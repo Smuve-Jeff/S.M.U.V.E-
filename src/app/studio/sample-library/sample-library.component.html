@@ -165,17 +165,17 @@
       <div class="sl-card-body">
         <div class="sl-card-name">{{ sample.name }}</div>
         <div class="sl-card-pack">{{ packLabel(sample) }}</div>
-        <div class="sl-card-tags">
-          <button
-            *ngFor="let tag of sample.tags.slice(0, 3)"
-            type="button"
-            class="sl-tag"
-            [class.sl-tag-active]="selectedTag() === tag"
-            (click)="toggleTag(tag); $event.stopPropagation()"
-          >
-            #{{ tag }}
-          </button>
-        </div>
+      </div>
+      <div class="sl-card-tags">
+        <button
+          *ngFor="let tag of sample.tags.slice(0, 3)"
+          type="button"
+          class="sl-tag"
+          [class.sl-tag-active]="selectedTag() === tag"
+          (click)="toggleTag(tag); $event.stopPropagation()"
+        >
+          #{{ tag }}
+        </button>
       </div>
       <div class="sl-card-meta">
         <button

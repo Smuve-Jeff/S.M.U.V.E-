@@ -173,6 +173,7 @@
   grid-template-columns: 44px minmax(0, 1fr);
   grid-template-areas:
     'icon body'
+    'tags tags'
     'meta meta';
   align-items: center;
   gap: 10px;
@@ -234,9 +235,25 @@
 }
 
 .sl-card-tags {
+  grid-area: tags;
   display: flex;
   gap: 4px;
-  flex-wrap: wrap;
+  /* One horizontally scrolled row: wrapping three 44px chips into a second
+     row is what made phone cards 160-200px tall. */
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+.sl-card-tags::-webkit-scrollbar {
+  display: none;
+}
+
+.sl-tag {
+  flex: 0 0 auto;
 }
 
 .sl-tag {
@@ -1107,5 +1124,14 @@
 
   .sl-grid {
     flex: 0 0 auto;
+  }
+
+  /* Share the second row with the card actions: the tags keep their 44px
+     height but no longer add a third stacked row. */
+  .sl-card {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'icon body body'
+      'tags tags meta';
   }
 }

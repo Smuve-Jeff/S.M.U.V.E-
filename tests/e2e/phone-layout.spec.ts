@@ -445,8 +445,13 @@ for (const viewport of [
         const names = Array.from(document.querySelectorAll('.sl-card-name'));
         return {
           cardBottom: card?.getBoundingClientRect().bottom ?? 0,
+          cardHeight: card?.getBoundingClientRect().height ?? 0,
           metaBottom: meta?.getBoundingClientRect().bottom ?? 0,
           gridHeight: grid?.getBoundingClientRect().height ?? 0,
+          tagsHeight:
+            document
+              .querySelector('.sl-card-tags')
+              ?.getBoundingClientRect().height ?? 0,
           undersizedChips: chips.filter(
             (chip) => chip.getBoundingClientRect().height < 44
           ).length,
@@ -464,6 +469,11 @@ for (const viewport of [
       expect(result.gridHeight).toBeGreaterThan(60);
       expect(result.undersizedChips).toBe(0);
       expect(result.clippedNames).toBe(0);
+      // Chips are a single 44px row; wrapping them made phone cards 160-200px.
+      expect(result.tagsHeight).toBeLessThanOrEqual(45);
+      expect(result.cardHeight).toBeLessThanOrEqual(
+        viewport.width <= 700 ? 130 : 200
+      );
       // The three 44px actions must stay inside the card that hosts them.
       expect(result.metaBottom).toBeLessThanOrEqual(result.cardBottom + 0.5);
     });
