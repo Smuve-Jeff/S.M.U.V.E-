@@ -677,6 +677,15 @@ the four steps collapse to one row of tabs. */
   }
 }
 
+/* Four 68px tabs cannot hold "04 MASTER" at 360px. Keep the compact row on
+   wider phones, but give the stage names a readable 2×2 grid here. */
+@media (max-width: 480px) {
+  .vs-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+}
+
 @media (max-width: 420px) {
   .vs-phone-tools {
     width: 44px;

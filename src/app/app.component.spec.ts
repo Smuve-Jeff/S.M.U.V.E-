@@ -939,8 +939,16 @@ describe('AppComponent', () => {
     });
   });
 
-  it.each(['/adaptive-profile', '/artist-coach', '/case-file', '/academy'])(
-    'hides the advisor FAB on the phone %s reading surface',
+  it.each([
+    '/adaptive-profile',
+    '/artist-coach',
+    '/case-file',
+    '/academy',
+    '/hub',
+    '/profile',
+    '/release-pipeline',
+  ])(
+    'hides the advisor FAB on the phone %s surface',
     async (route) => {
       const originalWidth = window.innerWidth;
 

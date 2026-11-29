@@ -1055,23 +1055,11 @@ export class AppComponent {
     // The Lab has its own Director console, so the global launcher steps aside
     // up to tablet width; desktop keeps it.
     if (this.isLabShellRoute() && window.innerWidth <= 1024) return false;
-    // Settings is a dense form on phones; the fixed advisor button covered
-    // account and RTMP controls. The Artist Intelligence reads are prose and
-    // score cards, and the FAB covered their middle rows while scrolling.
-    // The header still carries the advisor entry on both surfaces.
-    if (
-      window.innerWidth <= 480 &&
-      [
-        'settings',
-        'settings/streaming',
-        'adaptive-profile',
-        'artist-coach',
-        'case-file',
-        'academy',
-      ].includes(this.activeRoutePath())
-    ) {
-      return false;
-    }
+    // On phones the fixed launcher sat over the Hub hero, Profile headings,
+    // Release Pipeline actions and the Artist Intelligence reading cards. The
+    // header carries the same advisor toggle at every width, so the floating
+    // copy steps aside instead of covering the surface underneath it.
+    if (window.innerWidth <= 480) return false;
     return true;
   }
 
