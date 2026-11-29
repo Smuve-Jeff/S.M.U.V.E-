@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * The cinema engine room, end to end.
@@ -281,7 +281,12 @@ test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
   // The lab reaches for the AI proxy and the live-stream REST surface; neither
   // exists behind the preview, and a hanging request would stall the specs.
-  await page.route('**/api/**', (route) =>
+  // The shared mock answers everything else — including the profile read, which
+  // must not come back as a fake cloud record.
+  await mockAppApi(page);
+  // The AI calls read an `ok` field, so only those endpoints get `{ ok: true }`.
+  // Registered after the shared mock: Playwright runs the last match first.
+  await page.route('**/api/ai/**', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
