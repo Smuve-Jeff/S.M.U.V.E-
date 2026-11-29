@@ -537,6 +537,90 @@ describe('BusinessSuiteComponent', () => {
     expect(bizMock.archivePipeline).toHaveBeenCalledWith('biz-1');
   });
 
+  it('opens a finished expansion lane instead of building a second pathway', async () => {
+    await create(profile());
+    bizMock.activePipelines.set([
+      pipeline({
+        id: 'biz-film',
+        type: 'Film & TV',
+        name: 'Screen Reel Pathway',
+        status: 'Completed',
+      }),
+    ]);
+    fixture.detectChanges();
+    const navigate = jest
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+
+    const panel = fixture.nativeElement.querySelector('.expansion-action') as HTMLElement;
+    expect(panel.textContent).toContain('Pathway complete');
+    expect(panel.textContent).toContain('Screen Reel Pathway');
+    expect(panel.textContent).toContain('VIEW PATHWAY');
+    expect(panel.textContent).not.toContain('BUILD PATHWAY');
+
+    (panel.querySelector('button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+
+    expect(navigate).toHaveBeenCalledWith(['/business-pipeline', 'biz-film']);
+    // No naming prompt and no second pathway for a lane that is already done.
+    expect(dialogMock.prompt).not.toHaveBeenCalled();
+    expect(bizMock.initializeModule).not.toHaveBeenCalled();
+  });
+
+  it('still offers to build a lane that has never been started', async () => {
+    await create(profile());
+    const navigate = jest
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+
+    const panel = fixture.nativeElement.querySelector('.expansion-action') as HTMLElement;
+    expect(panel.textContent).toContain('BUILD PATHWAY');
+
+    (panel.querySelector('button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+
+    expect(dialogMock.prompt).toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/business-pipeline', 'biz-new']);
+  });
+
+  it('does not label an archived-only record Active Infrastructure', async () => {
+    const nativeElement = await create(profile());
+    bizMock.activePipelines.set([pipeline({ status: 'Active' })]);
+    fixture.detectChanges();
+    expect(nativeElement.textContent).toContain('Active Infrastructure');
+
+    bizMock.activePipelines.set([
+      pipeline({ id: 'biz-arch', name: 'Old Merch', status: 'Archived' }),
+    ]);
+    fixture.detectChanges();
+
+    // The archive list stands on its own; an "Active" heading above nothing
+    // claimed work that is not on the grid.
+    expect(nativeElement.textContent).not.toContain('Active Infrastructure');
+    expect(nativeElement.textContent).toContain('Archived (1)');
+  });
+
+  it('opens a pathway card from the keyboard, not only a pointer', async () => {
+    const nativeElement = await create(profile());
+    bizMock.activePipelines.set([pipeline({ status: 'Active' })]);
+    fixture.detectChanges();
+    const navigate = jest
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+
+    const card = nativeElement.querySelector(
+      '.material-depth[role="button"]'
+    ) as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.getAttribute('tabindex')).toBe('0');
+    card.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    );
+    await fixture.whenStable();
+
+    expect(navigate).toHaveBeenCalledWith(['/business-pipeline', 'biz-1']);
+  });
+
   it('keeps archived pathways out of the grid but restorable', async () => {
     const nativeElement = await create(profile());
     bizMock.activePipelines.set([

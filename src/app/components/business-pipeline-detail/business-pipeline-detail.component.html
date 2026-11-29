@@ -353,29 +353,38 @@
   </div>
 
   <!-- Specialized Action Overlay -->
-  <div
-    *ngIf="activeModuleAction()"
-    class="fixed inset-0 bg-black/90 backdrop-blur-xl z-50 flex items-start justify-center p-4 sm:p-8 lg:p-24 overflow-y-auto"
-  >
+  <!-- Above the shell chrome: the phone footer is z-1000 and sat on top of the
+       module's own save button at the bottom of the viewport. -->
+  <div *ngIf="activeModuleAction()" class="fixed inset-0 z-[1200]">
+    <!-- The backdrop and the exit sit outside the scroller. These modules are
+         taller than a phone and scrolling them used to carry an absolutely
+         positioned CLOSE out of view, including through the blur, which is
+         itself a containing block for a fixed child. -->
+    <div
+      class="absolute inset-0 bg-black/90 backdrop-blur-xl"
+      aria-hidden="true"
+    ></div>
+    <button
+      (click)="closeAction()"
+      class="absolute right-3 top-3 z-[60] flex items-center gap-2 rounded-lg bg-black/80 px-3 py-2 font-black uppercase tracking-widest text-[10px] text-white transition-colors hover:text-brand-primary"
+    >
+      CLOSE <i class="fas fa-times"></i>
+    </button>
+
     <!-- `items-start` + `my-auto`: a vertically centred flex child taller than
          the viewport starts above the top edge, which put the overlay's only
          exit off-screen on a phone. Centring still happens when it fits. -->
-    <div class="w-full max-w-6xl relative my-auto animate-enter">
-      <!-- Above the padded card on desktop; inside it on phones, where
-           `-top-12` against `p-8` put the only way out off-screen. -->
-      <button
-        (click)="closeAction()"
-        class="absolute right-0 top-0 md:-top-12 z-10 flex items-center gap-2 rounded-lg bg-black/70 px-3 font-black uppercase tracking-widest text-[10px] text-white transition-colors hover:text-brand-primary md:bg-transparent md:px-0"
-      >
-        CLOSE <i class="fas fa-times"></i>
-      </button>
-
-      <app-merch-design-lab
-        *ngIf="activeModuleAction() === 'Design'"
-      ></app-merch-design-lab>
-      <app-legal-template
-        *ngIf="activeModuleAction() === 'Template'"
-      ></app-legal-template>
+    <div
+      class="absolute inset-0 overflow-y-auto p-4 sm:p-8 lg:p-24 flex items-start justify-center"
+    >
+      <div class="w-full max-w-6xl relative my-auto animate-enter">
+        <app-merch-design-lab
+          *ngIf="activeModuleAction() === 'Design'"
+        ></app-merch-design-lab>
+        <app-legal-template
+          *ngIf="activeModuleAction() === 'Template'"
+        ></app-legal-template>
+      </div>
     </div>
   </div>
 </div>

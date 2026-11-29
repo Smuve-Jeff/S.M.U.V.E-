@@ -625,3 +625,22 @@
   line-height: 1.55;
   color: var(--text-dim, #94a3b8);
 }
+
+/*
+ * Phone fingertip targets. The pathway card's Rename / Archive / Remove links
+ * were 9px text at roughly 15px tall, and the lane tabs and resource chips sat
+ * just under the 44px floor the rest of the app uses.
+ */
+@media (max-width: 768px) {
+  :host button,
+  :host select,
+  :host input,
+  :host a[href] {
+    min-height: 44px;
+  }
+
+  :host button,
+  :host select {
+    min-width: 44px;
+  }
+}

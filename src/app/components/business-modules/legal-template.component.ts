@@ -6,6 +6,7 @@ import {
   type LegalDocument,
 } from '../legal-document-editor/legal-document-editor.component';
 import { saveJson } from '../../services/guarded-storage';
+import { InteractionDialogService } from '../../services/interaction-dialog.service';
 
 const LEGAL_DRAFT_STORAGE_KEY = 'smuve.legal.drafts.v1';
 
@@ -57,7 +58,7 @@ const LEGAL_DRAFT_STORAGE_KEY = 'smuve.legal.drafts.v1';
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-12">
+      <div class="legal-grid grid grid-cols-1 lg:grid-cols-2 gap-12">
         <div class="space-y-6">
           <div
             class="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-4"
@@ -67,13 +68,14 @@ const LEGAL_DRAFT_STORAGE_KEY = 'smuve.legal.drafts.v1';
           <div class="space-y-4">
             <button
               *ngFor="let t of legalTemplates"
-              (click)="selectedTemplate.set(t)"
+              (click)="selectTemplate(t)"
               class="w-full p-6 rounded-2xl border transition-all text-left flex justify-between items-center group"
               [ngClass]="
                 selectedTemplate()?.id === t.id
                   ? 'border-brand-primary bg-brand-primary/10'
                   : 'border-white/5 hover:border-white/20 bg-black/40'
               "
+              [attr.aria-pressed]="selectedTemplate()?.id === t.id"
             >
               <div>
                 <div
@@ -137,7 +139,7 @@ const LEGAL_DRAFT_STORAGE_KEY = 'smuve.legal.drafts.v1';
                   Edit
                 </button>
                 <button
-                  (click)="removeDraft(draft.id)"
+                  (click)="removeDraft(draft)"
                   class="text-[9px] font-black text-red-400/80 uppercase hover:text-red-400 transition-colors"
                 >
                   Del
@@ -157,7 +159,7 @@ const LEGAL_DRAFT_STORAGE_KEY = 'smuve.legal.drafts.v1';
               </h3>
               <span
                 class="text-[8px] font-black text-brand-primary uppercase tracking-widest border border-brand-primary/30 px-2 py-0.5 rounded"
-                >AI PROTECTED</span
+                >DRAFTING GUIDE</span
               >
             </div>
 
@@ -173,21 +175,28 @@ const LEGAL_DRAFT_STORAGE_KEY = 'smuve.legal.drafts.v1';
                 <div *ngFor="let field of t.fields" class="space-y-2">
                   <label
                     class="text-[10px] font-black text-silver-dim uppercase tracking-widest"
+                    [attr.for]="'legal-field-' + field.name"
                     >{{ field.label }}</label
                   >
                   <input
                     type="text"
+                    [id]="'legal-field-' + field.name"
+                    [value]="fieldValue(field.name)"
+                    (input)="setField(field.name, $event)"
                     class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:border-brand-primary outline-none"
                   />
                 </div>
               </div>
             </div>
 
+            <!-- The values typed above used to go nowhere while this button
+                 claimed to generate a watermarked PDF. It now seeds a real,
+                 savable draft from the fields the artist filled in. -->
             <button
-              (click)="generatePDF()"
+              (click)="draftFromTemplate()"
               class="w-full mt-8 py-4 bg-brand-primary text-black text-[10px] font-black uppercase tracking-[0.2em] rounded-2xl hover:scale-105 transition-all"
             >
-              Generate Official Document
+              Draft This Document
             </button>
             <button
               (click)="openDraft()"
@@ -202,9 +211,12 @@ const LEGAL_DRAFT_STORAGE_KEY = 'smuve.legal.drafts.v1';
       <!-- S.M.U.V.E. legal document editor — hosted modal surface -->
       <div
         *ngIf="editorOpen()"
-        class="fixed inset-0 z-[70] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 md:p-8 overflow-y-auto"
+        class="fixed inset-0 z-[70] bg-black/85 backdrop-blur-xl flex items-start justify-center p-4 md:p-8 overflow-y-auto"
       >
-        <div class="w-full max-w-3xl">
+        <!-- items-start plus my-auto, as on the pathway overlay: a centred
+             flex child taller than the viewport is clipped at the top, which
+             put the editor's own actions out of reach on a phone. -->
+        <div class="w-full max-w-3xl my-auto">
           <app-legal-document-editor
             [document]="draftTarget()"
             (save)="saveDraft($event)"
@@ -235,6 +247,31 @@ const LEGAL_DRAFT_STORAGE_KEY = 'smuve.legal.drafts.v1';
       .custom-scrollbar::-webkit-scrollbar-thumb {
         background: rgba(16, 185, 129, 0.2);
         border-radius: 10px;
+      }
+
+      @media (max-width: 520px) {
+        :host > div {
+          padding: 1rem;
+        }
+      }
+
+      /*
+       * This panel is its own component view, so the pathway page's phone floor
+       * does not reach the template cards, the drafting desk buttons, or the
+       * field inputs. Every fingertip target gets the same 44px floor.
+       */
+      @media (max-width: 768px) {
+        :host button,
+        :host select,
+        :host input,
+        :host a[href] {
+          min-height: 44px;
+        }
+
+        :host button,
+        :host select {
+          min-width: 44px;
+        }
       }
     `,
   ],
@@ -280,8 +317,12 @@ export class LegalTemplateComponent {
   ];
 
   private artistFinetune = inject(ArtistProfileFinetuneService);
+  private dialog = inject(InteractionDialogService);
 
   selectedTemplate = signal<any>(this.legalTemplates[0]);
+
+  /** Values typed into the selected template, keyed by field name. */
+  fieldValues = signal<Record<string, string>>({});
 
   /** Legal drafting desk. Drafts persist so they survive the pipeline overlay. */
   drafts = signal<LegalDocument[]>(this.loadDrafts());
@@ -298,10 +339,52 @@ export class LegalTemplateComponent {
     };
   });
 
-  generatePDF() {
-    alert(
-      'S.M.U.V.E. AI generating official PDF... Security watermarks applied.'
+  /** Switching templates must not carry another template's answers over. */
+  selectTemplate(template: { id: string }): void {
+    this.selectedTemplate.set(template);
+    this.fieldValues.set({});
+  }
+
+  fieldValue(name: string): string {
+    return this.fieldValues()[name] ?? '';
+  }
+
+  setField(name: string, event: Event): void {
+    const value = (event.target as HTMLInputElement | null)?.value ?? '';
+    this.fieldValues.update((values) => ({ ...values, [name]: value }));
+  }
+
+  /**
+   * Fields the artist filled in become a real draft they can edit and save.
+   * The old button announced a generated, watermarked PDF and produced nothing.
+   */
+  draftFromTemplate(): void {
+    const template = this.selectedTemplate();
+    if (!template) return;
+
+    const values = this.fieldValues();
+    const fields: { label: string; name: string }[] = template.fields ?? [];
+    const lines = fields.map(
+      (field) =>
+        `${field.label}: ${
+          (values[field.name] ?? '').trim() ||
+          `[ENTER ${field.label.toUpperCase()}]`
+        }`
     );
+
+    this.draftTarget.set({
+      id: '',
+      title: template.name,
+      content: [
+        template.name.toUpperCase(),
+        '',
+        template.description,
+        '',
+        ...lines,
+      ].join('\n'),
+      type: this.documentTypeFor(template.name),
+    });
+    this.editorOpen.set(true);
   }
 
   /** Opens the editor: an existing draft, or a blank one seeded from the library. */
@@ -314,22 +397,52 @@ export class LegalTemplateComponent {
     this.editorOpen.set(false);
   }
 
-  saveDraft(doc: LegalDocument) {
+  async saveDraft(doc: LegalDocument) {
     const list = this.drafts();
     const index = list.findIndex((entry) => entry.id === doc.id);
     const next =
       index > -1
         ? list.map((entry, i) => (i === index ? doc : entry))
         : [doc, ...list];
-    this.drafts.set(next);
-    this.persistDrafts(next);
     this.closeDraft();
+
+    // A draft that cannot be written is not saved, and saying nothing let it
+    // look saved until the next load.
+    if (!this.persistDrafts(next)) {
+      await this.dialog.alert({
+        title: 'Draft not saved',
+        message:
+          'The document could not be written to this browser\'s storage, so it will not survive a reload. Nothing else was changed.',
+        confirmLabel: 'Got it',
+      });
+      return;
+    }
+    this.drafts.set(next);
   }
 
-  removeDraft(id: string) {
-    const next = this.drafts().filter((entry) => entry.id !== id);
+  /** Deleting a draft is permanent, so it is confirmed like any other removal. */
+  async removeDraft(draft: LegalDocument) {
+    const confirmed = await this.dialog.confirm({
+      title: `Delete ${draft.title || 'this draft'}?`,
+      message:
+        'The document and everything typed into it are removed from this browser. This cannot be undone.',
+      confirmLabel: 'Delete draft',
+      cancelLabel: 'Keep it',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+
+    const next = this.drafts().filter((entry) => entry.id !== draft.id);
+    if (!this.persistDrafts(next)) {
+      await this.dialog.alert({
+        title: 'Draft not deleted',
+        message:
+          'Storage refused the change, so the draft is still on this browser. Try again once storage is available.',
+        confirmLabel: 'Got it',
+      });
+      return;
+    }
     this.drafts.set(next);
-    this.persistDrafts(next);
   }
 
   private buildDraftSeed(): LegalDocument {
@@ -359,8 +472,8 @@ export class LegalTemplateComponent {
     }
   }
 
-  private persistDrafts(docs: LegalDocument[]) {
-    if (typeof window === 'undefined') return;
-    saveJson(LEGAL_DRAFT_STORAGE_KEY, docs, 'localStorage');
+  private persistDrafts(docs: LegalDocument[]): boolean {
+    if (typeof window === 'undefined') return false;
+    return saveJson(LEGAL_DRAFT_STORAGE_KEY, docs, 'localStorage');
   }
 }

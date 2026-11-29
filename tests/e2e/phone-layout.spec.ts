@@ -367,6 +367,174 @@ test.describe('Pathway Detail at 1440px', () => {
   });
 });
 
+test.describe('Legal template overlay at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('drafts, saves and deletes a document inside the phone', async ({
+    page,
+  }) => {
+    await deployModule(page, 'Legal', 'Split Sheet System');
+
+    // The template overlay is opened from the pathway step that needs it.
+    await page
+      .locator('.group', { hasText: 'Split Sheets' })
+      .getByRole('button', { name: 'Run Template' })
+      .click();
+
+    const suite = page.locator('app-legal-template');
+    await expect(suite).toBeVisible({ timeout: 20_000 });
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    expect(await controlsUnderTouchFloor(page, 'app-legal-template')).toEqual(
+      []
+    );
+
+    // The template's fields are the draft. They used to be decorative.
+    await suite.getByLabel('Song Title').fill('Midnight Run');
+    await suite.getByRole('button', { name: 'Draft This Document' }).click();
+
+    const editor = page.locator('app-legal-document-editor');
+    await expect(editor).toBeVisible();
+    await expect(editor.locator('textarea')).toHaveValue(
+      /Song Title: Midnight Run/
+    );
+    expect(
+      await controlsUnderTouchFloor(page, 'app-legal-document-editor')
+    ).toEqual([]);
+
+    await editor.getByLabel('Document Identifier').fill('Midnight Run Split');
+    await editor.getByRole('button', { name: 'Execute' }).click();
+    await expect(editor).toHaveCount(0);
+
+    await expect(suite.getByText('Midnight Run Split')).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+    // Deleting a draft is permanent, so it asks first — and keeping it works.
+    const confirm = page.locator('app-interaction-dialog [role="dialog"]');
+    await suite.getByRole('button', { name: 'Del' }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Keep it' }).click();
+    await expect(suite.getByText('Midnight Run Split')).toBeVisible();
+
+    await suite.getByRole('button', { name: 'Del' }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Delete draft' }).click();
+    await expect(suite.getByText('Midnight Run Split')).toHaveCount(0);
+    await expect(suite.getByText('No documents drafted yet.')).toBeVisible();
+
+    // The overlay's only exit stays on screen.
+    const close = page.getByRole('button', { name: /CLOSE/ });
+    const closeBox = await close.boundingBox();
+    expect(closeBox!.x).toBeGreaterThanOrEqual(-0.5);
+    expect(closeBox!.y).toBeGreaterThanOrEqual(-0.5);
+    expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(320.5);
+    await close.click();
+    await expect(suite).toHaveCount(0);
+  });
+});
+
+test.describe('Business Hub surfaces at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('keeps every control on the floor and opens a card by keyboard', async ({
+    page,
+  }) => {
+    await deployModule(page, 'Legal', 'Split Sheet System');
+    await page.getByRole('button', { name: /Return to Hub/ }).click();
+    await expect(page).toHaveURL(/\/business-suite$/);
+
+    const card = page.locator('.material-depth[role="button"]').first();
+    await expect(card).toHaveAttribute('aria-label', /Split Sheet System/);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    expect(await controlsUnderTouchFloor(page, 'app-business-suite')).toEqual(
+      []
+    );
+
+    // A pathway card was a pointer-only div: no focus, no Enter.
+    await card.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.pipeline-detail-title')).toHaveText(
+      'Split Sheet System'
+    );
+  });
+
+  test('a completed lane offers its pathway back instead of a second build', async ({
+    page,
+  }) => {
+    await page.goto('/business-suite');
+
+    // Inspect a lane, then build its pathway from the lane's own action.
+    const lanes = page.getByRole('tablist', { name: 'Expansion lanes' });
+    const publishing = lanes.getByRole('tab', {
+      name: /Books & Publishing/,
+    });
+    await publishing.click();
+    await expect(publishing).toHaveAttribute('aria-selected', 'true');
+
+    const panel = page.getByRole('tabpanel');
+    await expect(panel).toContainText('Books & Publishing');
+    await expect(
+      panel.getByRole('link', { name: /IngramSpark/ })
+    ).toHaveAttribute('href', /ingramspark/);
+    await expect(
+      panel.getByRole('button', { name: 'BUILD PATHWAY' })
+    ).toBeVisible();
+
+    await panel.getByRole('button', { name: 'BUILD PATHWAY' }).click();
+    const naming = page.locator('app-interaction-dialog [role="dialog"]');
+    await expect(naming).toBeVisible();
+    await naming.locator('input').fill('Book Launch');
+    await naming.getByRole('button', { name: 'Create pathway' }).click();
+    await expect(page.locator('.pipeline-detail-title')).toHaveText(
+      'Book Launch'
+    );
+
+    // Six steps over three phases: each completion opens the next phase.
+    for (let index = 0; index < 6; index += 1) {
+      const step = page
+        .locator('.group')
+        .filter({ has: page.getByRole('button', { name: 'Mark Complete' }) })
+        .first();
+      await expect(step).toBeVisible({ timeout: 10_000 });
+      await step.getByRole('button', { name: 'Mark Complete' }).click();
+      await page.waitForTimeout(250);
+    }
+    await expect(page.locator('.pipeline-detail-status')).toContainText(
+      'Completed',
+      { timeout: 15_000 }
+    );
+
+    await page.getByRole('button', { name: /Return to Hub/ }).click();
+    await expect(page).toHaveURL(/\/business-suite$/);
+    await page.getByRole('tab', { name: /Books & Publishing/ }).click();
+
+    // The lane is finished, not empty: the panel used to offer BUILD PATHWAY
+    // beside a lane whose own progress read 100%.
+    const finished = page.getByRole('tabpanel');
+    await expect(finished).toContainText('Pathway complete');
+    await expect(finished).toContainText('Book Launch');
+    const view = finished.getByRole('button', { name: 'VIEW PATHWAY' });
+    await expect(view).toBeVisible();
+    await expect(
+      finished.getByRole('button', { name: 'BUILD PATHWAY' })
+    ).toHaveCount(0);
+
+    await view.click();
+    await expect(page.locator('.pipeline-detail-title')).toHaveText(
+      'Book Launch'
+    );
+  });
+});
+
 /**
  * Phone regressions for the main routed workspaces. These are geometric
  * checks: page-level sideways scroll and route controls outside the viewport.

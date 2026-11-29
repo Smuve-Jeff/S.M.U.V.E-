@@ -34,7 +34,7 @@ export interface LegalDocument {
           class="block text-[10px] uppercase text-[#af25f4] mb-2 opacity-70"
           >Template Selection</label
         >
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <button
             (click)="loadTemplate('Split Sheet')"
             class="px-3 py-1 bg-[#af25f4]/10 border border-[#af25f4]/30 text-[10px] text-white hover:bg-[#af25f4]/20 transition-colors uppercase"

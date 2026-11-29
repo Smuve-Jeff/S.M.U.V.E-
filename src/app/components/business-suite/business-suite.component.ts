@@ -384,6 +384,16 @@ export class BusinessSuiteComponent implements OnInit {
       ) ?? this.expansionLanes[0]
   );
 
+  /** Which lane tab owns the panel, so the panel can name its own tab. */
+  selectedExpansionIndex = computed(() =>
+    Math.max(
+      0,
+      this.expansionLanes.findIndex(
+        (lane) => lane.type === this.selectedExpansion()
+      )
+    )
+  );
+
   selectExpansion(type: BusinessPipelineType): void {
     this.selectedExpansion.set(type);
   }
@@ -635,5 +645,32 @@ export class BusinessSuiteComponent implements OnInit {
 
   navigateToPipeline(id: string) {
     this.router.navigate(['/business-pipeline', id]);
+  }
+
+  /**
+   * The newest pathway of a type that is still on the working record, including
+   * a completed one. `activePipelineFor` deliberately stops at an open pathway,
+   * so an expansion lane whose work is finished read as "not started" here and
+   * its action offered to build a second pathway beside the finished one.
+   */
+  recordedPipelineFor(type: BusinessPipelineType): BusinessPipeline | null {
+    return (
+      [...this.bizService.activePipelines()]
+        .filter(
+          (pipeline) =>
+            pipeline.type === type && pipeline.status !== 'Archived'
+        )
+        .sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null
+    );
+  }
+
+  /** Opens the lane's existing pathway, or starts one when the lane is empty. */
+  openLanePathway(type: BusinessPipelineType): void {
+    const existing = this.recordedPipelineFor(type);
+    if (existing) {
+      this.navigateToPipeline(existing.id);
+      return;
+    }
+    void this.startModule(type);
   }
 }

@@ -176,9 +176,10 @@
 
     <div class="expansion-lanes" role="tablist" aria-label="Expansion lanes">
       <button
-        *ngFor="let lane of expansionLanes"
+        *ngFor="let lane of expansionLanes; let i = index"
         type="button"
         role="tab"
+        [id]="'expansion-tab-' + i"
         class="expansion-lane"
         [class.is-selected]="selectedExpansion() === lane.type"
         [attr.aria-selected]="selectedExpansion() === lane.type"
@@ -200,6 +201,7 @@
       id="expansion-detail"
       class="expansion-detail"
       role="tabpanel"
+      [attr.aria-labelledby]="'expansion-tab-' + selectedExpansionIndex()"
       *ngIf="selectedExpansionLane() as lane"
     >
       <div class="expansion-copy">
@@ -239,30 +241,43 @@
         </div>
       </div>
 
+      <!-- A finished pathway is still on the record. The panel used to call
+           that lane "BUILD PATHWAY", which offered a second pathway while the
+           lane's own progress read 100%. -->
       <aside class="expansion-action">
-        <div class="expansion-label">
-          {{ activePipelineFor(lane.type) ? 'Pathway open' : 'Next pathway' }}
-        </div>
-        <strong>
-          {{
-            activePipelineFor(lane.type)?.name ||
-              'Build the evidence, one stage at a time'
-          }}
-        </strong>
-        <p>
-          {{
-            activePipelineFor(lane.type)
-              ? 'Pick up where you left off. Completed steps stay on your record.'
-              : 'Three stages. Every step is marked from work you can prove, not projected reach.'
-          }}
-        </p>
-        <button
-          type="button"
-          class="btn-pro btn-pro-outline w-full text-[9px] font-black uppercase tracking-widest"
-          (click)="startModule(lane.type)"
-        >
-          {{ activePipelineFor(lane.type) ? 'RESUME PATHWAY' : 'BUILD PATHWAY' }}
-        </button>
+        <ng-container *ngIf="recordedPipelineFor(lane.type) as existing">
+          <div class="expansion-label">
+            {{ existing.status === 'Completed' ? 'Pathway complete' : 'Pathway open' }}
+          </div>
+          <strong>{{ existing.name }}</strong>
+          <p>
+            {{
+              existing.status === 'Completed'
+                ? 'Every stage is evidenced. Review it here, or archive it from the hub before starting another cycle.'
+                : 'Pick up where you left off. Completed steps stay on your record.'
+            }}
+          </p>
+          <button
+            type="button"
+            class="btn-pro btn-pro-outline w-full text-[9px] font-black uppercase tracking-widest"
+            (click)="openLanePathway(lane.type)"
+          >
+            {{ existing.status === 'Completed' ? 'VIEW PATHWAY' : 'RESUME PATHWAY' }}
+          </button>
+        </ng-container>
+        <ng-container *ngIf="!recordedPipelineFor(lane.type)">
+          <div class="expansion-label">Next pathway</div>
+          <strong>Build the evidence, one stage at a time</strong>
+          <p>
+            Three stages. Every step is marked from work you can prove, not
+            projected reach.
+          </p>
+          <button
+            type="button"
+            class="btn-pro btn-pro-outline w-full text-[9px] font-black uppercase tracking-widest"
+            (click)="openLanePathway(lane.type)"
+          >BUILD PATHWAY</button>
+        </ng-container>
       </aside>
     </article>
   </section>
@@ -278,23 +293,24 @@
     </p>
   </section>
 
-  <!-- Active Pipelines Section -->
-  <section
-    *ngIf="activePipelines().length > 0 || archivedPipelines().length > 0"
-    class="mb-12 md:mb-16"
-  >
+  <!-- Active Pipelines Section: archived-only records get no "Active" heading -->
+  <section *ngIf="activePipelines().length > 0" class="mb-12 md:mb-16">
     <h2
       class="text-lg md:text-xl font-black text-text-main uppercase italic tracking-widest mb-6 border-l-4 border-brand-primary pl-4"
     >
       Active Infrastructure
     </h2>
-    <div
-      *ngIf="activePipelines().length > 0"
-      class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
-    >
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
       <div
         *ngFor="let pipeline of activePipelines()"
         (click)="navigateToPipeline(pipeline.id)"
+        (keydown.enter)="navigateToPipeline(pipeline.id)"
+        (keydown.space)="
+          $event.preventDefault(); navigateToPipeline(pipeline.id)
+        "
+        role="button"
+        tabindex="0"
+        [attr.aria-label]="'Open ' + pipeline.name + ' pathway'"
         class="material-depth p-6 md:p-8 border border-border hover:border-brand-primary transition-all cursor-pointer group relative overflow-hidden flex flex-col h-full bg-surface/30"
       >
         <div class="flex justify-between items-start mb-6">

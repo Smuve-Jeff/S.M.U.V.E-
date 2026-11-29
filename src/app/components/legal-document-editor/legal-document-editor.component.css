@@ -66,3 +66,27 @@
 .cancel-button:hover {
   background-color: #5a6268;
 }
+
+/*
+ * The editor opens from the pathway's template overlay, and this component's
+ * buttons and fields are its own view: the overlay's floor does not reach
+ * them. Template Selection sat at ~24px and the field labels at 10px.
+ */
+@media (max-width: 768px) {
+  :host button,
+  :host select,
+  :host input,
+  :host textarea,
+  :host a[href] {
+    min-height: 44px;
+  }
+
+  :host button,
+  :host select {
+    min-width: 44px;
+  }
+
+  .modal-content {
+    padding: 1rem;
+  }
+}
