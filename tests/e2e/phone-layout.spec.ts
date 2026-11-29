@@ -75,6 +75,29 @@ async function deployModule(page: Page, heading: string, name: string) {
   await expect(page.locator('.pipeline-detail-title')).toHaveText(name);
 }
 
+/** Opens the Merch Lab from the pathway step that serves it. */
+async function openMerchLab(page: Page) {
+  await deployModule(page, 'Merch', 'Tour Merch');
+  for (const step of ['Moodboard', 'Style Selection']) {
+    await page
+      .locator('.group', { hasText: step })
+      .getByRole('button', { name: 'Mark Complete' })
+      .click();
+    await page.waitForTimeout(200);
+  }
+  await expect(page.locator('.pipeline-stage-heading h2')).toContainText(
+    'Phase 2: Design Lab',
+    { timeout: 10_000 }
+  );
+  await page
+    .locator('.group', { hasText: 'AI Mockups' })
+    .getByRole('button', { name: 'Run Design' })
+    .click();
+  const lab = page.locator('app-merch-design-lab');
+  await expect(lab).toBeVisible({ timeout: 20_000 });
+  return lab;
+}
+
 test.describe('phone layout', () => {
   test.use({ viewport: PHONE });
 
@@ -131,6 +154,9 @@ test.describe('phone layout', () => {
   test('builds a pathway from Deploy New Module and retires it again', async ({
     page,
   }) => {
+    // Two full pathways are completed step by step here: the three-phase Legal
+    // plan and the four-phase Merch plan.
+    test.setTimeout(150_000);
     await page.goto('/business-suite');
 
     // Deploy a module from the grid and name the pathway on the record.
@@ -152,18 +178,37 @@ test.describe('phone layout', () => {
       'Split Sheet System'
     );
 
-    // Every step the module built can be completed from its detail page.
-    for (const title of ['Split Sheets', 'Work-for-Hire']) {
+    // Every step the module built can be completed from its detail page. A
+    // pathway that stopped at its first phase could never reach a finish.
+    for (const title of [
+      'Split Sheets',
+      'Work-for-Hire',
+      'Operating Agreement',
+      'Contractor Paperwork',
+      'Copyright Registrations',
+      'Annual Contract Review',
+    ]) {
       const step = page.locator('.group', { hasText: title });
       await expect(step).toBeVisible();
       await step.getByRole('button', { name: 'Mark Complete' }).click();
-      await expect(
-        step.getByRole('button', { name: /Reopen/ })
-      ).toBeVisible({ timeout: 10_000 });
+      // The action is consumed: either the step flips to Reopen or its phase
+      // closes and the view moves on to the next one.
+      await expect(step.getByRole('button', { name: 'Mark Complete' })).toHaveCount(
+        0,
+        { timeout: 10_000 }
+      );
     }
     await expect(page.locator('.pipeline-detail-status')).toContainText(
       'Completed'
     );
+
+    // A finished phase stays reviewable, so a mistaken completion is reversible.
+    await page.locator('.stage-pick').first().click();
+    await expect(
+      page
+        .locator('.group', { hasText: 'Split Sheets' })
+        .getByRole('button', { name: /Reopen/ })
+    ).toBeVisible();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
 
     // The completion is on the record, not only in the live view.
@@ -235,7 +280,7 @@ test.describe('phone layout', () => {
     await expect(
       page.locator('.stage-pick').first().locator('.fa-check')
     ).toHaveCount(1);
-    await expect(page.getByText('1/3 stages complete')).toBeVisible();
+    await expect(page.getByText('1/4 stages complete')).toBeVisible();
 
     await page
       .locator('.group', { hasText: 'AI Mockups' })
@@ -245,10 +290,31 @@ test.describe('phone layout', () => {
       'Phase 3: Logistics',
       { timeout: 10_000 }
     );
+
+    // A phase closes only when its last step is done, so Logistics stays open
+    // after its first step and opens the launch phase after its second.
     await page
       .locator('.group', { hasText: 'Vendor Setup' })
       .getByRole('button', { name: 'Mark Complete' })
       .click();
+    await expect(page.locator('.pipeline-stage-heading h2')).toContainText(
+      'Phase 3: Logistics'
+    );
+    await page
+      .locator('.group', { hasText: 'Price the Line' })
+      .getByRole('button', { name: 'Mark Complete' })
+      .click();
+    await expect(page.locator('.pipeline-stage-heading h2')).toContainText(
+      'Phase 4: Drop & Fulfillment',
+      { timeout: 10_000 }
+    );
+
+    for (const step of ['Store Launch', 'Fulfill the First Drop']) {
+      await page
+        .locator('.group', { hasText: step })
+        .getByRole('button', { name: 'Mark Complete' })
+        .click();
+    }
     await expect(page.locator('.pipeline-detail-status')).toContainText(
       'Completed',
       { timeout: 10_000 }
@@ -434,6 +500,133 @@ test.describe('Legal template overlay at 320px', () => {
     expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(320.5);
     await close.click();
     await expect(suite).toHaveCount(0);
+  });
+});
+
+test.describe('Merch Design overlay at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('records a variant, deletes it, and keeps its exit on screen', async ({
+    page,
+  }) => {
+    const lab = await openMerchLab(page);
+
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    expect(await controlsUnderTouchFloor(page, 'app-merch-design-lab')).toEqual(
+      []
+    );
+    const labBox = await lab.boundingBox();
+    expect(labBox).not.toBeNull();
+    expect(labBox!.x).toBeGreaterThanOrEqual(-0.5);
+    expect(labBox!.x + labBox!.width).toBeLessThanOrEqual(320.5);
+
+    // The product chooser is labelled and exposes which mockup is selected.
+    const tee = lab.getByRole('button', { name: 'Preview Oversized Tee' });
+    await expect(tee).toHaveAttribute('aria-pressed', 'true');
+    await lab.getByRole('button', { name: 'Preview Classic Hoodie' }).click();
+    await expect(
+      lab.getByRole('button', { name: 'Preview Classic Hoodie' })
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    // A variant is a record now, not a window alert.
+    await lab.getByRole('button', { name: /Generate Variant/ }).click();
+    await expect(lab.getByText('Saved Variants (1)')).toBeVisible();
+    await expect(lab.locator('.merch-design-row')).toHaveCount(1);
+    await expect(lab.locator('.merch-design-row')).toContainText(
+      'Classic Hoodie'
+    );
+    await expect(lab.locator('.merch-preview-title')).toContainText(
+      'Classic Hoodie'
+    );
+
+    const confirm = page.locator('app-interaction-dialog [role="dialog"]');
+    await lab.getByRole('button', { name: /^Delete Classic Hoodie/ }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Keep it' }).click();
+    await expect(lab.locator('.merch-design-row')).toHaveCount(1);
+
+    await lab.getByRole('button', { name: /^Delete Classic Hoodie/ }).click();
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Delete variant' }).click();
+    await expect(lab.getByText('No variants saved yet.')).toBeVisible();
+
+    // Scrolling the tall panel must not carry the overlay's only exit away.
+    const close = page.getByRole('button', { name: /CLOSE/ });
+    const before = await close.boundingBox();
+    await page.mouse.move(160, 400);
+    await page.mouse.wheel(0, 1600);
+    await expect(lab.getByText('S.M.U.V.E. Advice')).toBeVisible();
+    const after = await close.boundingBox();
+    expect(after).not.toBeNull();
+    expect(after!.x).toBeGreaterThanOrEqual(-0.5);
+    expect(after!.y).toBeGreaterThanOrEqual(-0.5);
+    expect(after!.x + after!.width).toBeLessThanOrEqual(320.5);
+    expect(Math.round(after!.y)).toBe(Math.round(before!.y));
+    await close.click();
+    await expect(lab).toHaveCount(0);
+
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe('Merch Design overlay at 1440px', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('keeps the two-column lab and every control inside the viewport', async ({
+    page,
+  }) => {
+    const lab = await openMerchLab(page);
+
+    const preview = await lab
+      .locator('.merch-design-grid > div')
+      .first()
+      .boundingBox();
+    const controls = await lab
+      .locator('.merch-design-grid > div')
+      .nth(1)
+      .boundingBox();
+    expect(preview).not.toBeNull();
+    expect(controls).not.toBeNull();
+    // Side by side, not stacked: the desktop layout must not collapse.
+    expect(controls!.x).toBeGreaterThanOrEqual(preview!.x + preview!.width - 1);
+
+    for (const name of [
+      'Preview Oversized Tee',
+      'Preview Classic Hoodie',
+      'Preview Tote Bag',
+    ]) {
+      const button = lab.getByRole('button', { name });
+      await expect(button).toBeVisible();
+      const box = await button.boundingBox();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(1440.5);
+    }
+
+    // Desktop keeps its roomier padding instead of the phone's 1rem inset.
+    const padding = await lab
+      .locator('.merch-lab')
+      .evaluate((element) => parseFloat(getComputedStyle(element).paddingLeft));
+    expect(padding).toBeGreaterThanOrEqual(24);
+
+    await lab.getByRole('button', { name: /Generate Variant/ }).click();
+    await expect(lab.locator('.merch-design-row')).toHaveCount(1);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+    const close = page.getByRole('button', { name: /CLOSE/ });
+    const closeBox = await close.boundingBox();
+    expect(closeBox!.x).toBeGreaterThanOrEqual(-0.5);
+    expect(closeBox!.y).toBeGreaterThanOrEqual(-0.5);
+    await close.click();
+    await expect(lab).toHaveCount(0);
   });
 });
 

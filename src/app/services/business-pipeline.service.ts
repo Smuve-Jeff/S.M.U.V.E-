@@ -362,6 +362,40 @@ export class BusinessPipelineService {
                 aiGuidance:
                   'Efficiency is king. I recommend starting with POD to test the market.',
               },
+              {
+                id: 'step-5',
+                title: 'Price the Line',
+                description:
+                  'Set a retail price from the real blank cost, print cost, shipping, and platform fee — then name your margin.',
+                status: 'Pending',
+                aiGuidance:
+                  'Two numbers decide this: what one unit costs you and what one unit returns. Price from a quote, never from a guess about what fans will pay.',
+              },
+            ],
+          },
+          {
+            id: 'stg-4',
+            name: 'Drop & Fulfillment',
+            status: 'Locked',
+            steps: [
+              {
+                id: 'step-6',
+                title: 'Store Launch',
+                description:
+                  'Publish the product pages with real photos, sizes, shipping windows, and a working checkout.',
+                status: 'Pending',
+                aiGuidance:
+                  'Place one real order yourself before launch. If the confirmation, shipping estimate, or size chart is wrong, fans find it first.',
+              },
+              {
+                id: 'step-7',
+                title: 'Fulfill the First Drop',
+                description:
+                  'Ship on the promised date, answer sizing and tracking questions, and record returns and refunds.',
+                status: 'Pending',
+                aiGuidance:
+                  'A first drop is a promise kept. Log every order issue — it is the data your next drop is built from.',
+              },
             ],
           },
         ];
@@ -411,6 +445,56 @@ export class BusinessPipelineService {
                 description: 'Get your Federal Tax ID.',
                 status: 'Pending',
                 aiGuidance: 'You cannot scale without a Tax ID. Do it now.',
+              },
+            ],
+          },
+          {
+            id: 'stg-3',
+            name: 'Release Operations',
+            status: 'Locked',
+            steps: [
+              {
+                id: 'step-5',
+                title: 'Distributor Setup',
+                description:
+                  'Open a distributor or label account, add the label’s payout details, and confirm release lead times.',
+                status: 'Pending',
+                aiGuidance:
+                  'Compare distributors on delivery fees, payout terms, and who controls the release dates. Read the takedown and split rules before uploading a catalog.',
+              },
+              {
+                id: 'step-6',
+                title: 'First Release Rollout',
+                description:
+                  'Set the release date, deliver the master and artwork on time, and attach the correct label and artist credits.',
+                status: 'Pending',
+                aiGuidance:
+                  'Deliver early. A rejected master the week of release is the most common first-release failure.',
+              },
+            ],
+          },
+          {
+            id: 'stg-4',
+            name: 'Royalties & Roster',
+            status: 'Locked',
+            steps: [
+              {
+                id: 'step-7',
+                title: 'Split Agreements',
+                description:
+                  'Put every artist and producer split in writing before the first statement arrives, and keep the signed copies together.',
+                status: 'Pending',
+                aiGuidance:
+                  'A label without written splits pays the loudest person, not the right one. Paper the deal at signing, not at payout.',
+              },
+              {
+                id: 'step-8',
+                title: 'Statement Review',
+                description:
+                  'Reconcile the first royalty statement against known releases, and pay the roster from what actually landed.',
+                status: 'Pending',
+                aiGuidance:
+                  'Match every statement line to a release you recognize. Missing or misrouted royalties are cheapest to fix in the first cycle.',
               },
             ],
           },
@@ -464,6 +548,31 @@ export class BusinessPipelineService {
               },
             ],
           },
+          {
+            id: 'stg-3',
+            name: 'Collection & Audit',
+            status: 'Locked',
+            steps: [
+              {
+                id: 'step-5',
+                title: 'Collection Setup',
+                description:
+                  'Confirm your publisher or administrator is collecting on registered works, and link your IPI everywhere you release music.',
+                status: 'Pending',
+                aiGuidance:
+                  'Registration without collection is a filing cabinet. Check that each release carries your IPI and the correct writer and publisher shares.',
+              },
+              {
+                id: 'step-6',
+                title: 'Statement Audit',
+                description:
+                  'Review the first statements against your registered works, and open a claim for anything missing or mis-titled.',
+                status: 'Pending',
+                aiGuidance:
+                  'Unclaimed performance royalties expire. Compare statement titles to your catalog once a quarter, not once a year.',
+              },
+            ],
+          },
         ];
 
       case 'Website':
@@ -505,6 +614,40 @@ export class BusinessPipelineService {
                   'Focus on your latest release. The hero section must convert visitors into fans.',
                 actionType: 'Design',
               },
+              {
+                id: 'step-4',
+                title: 'Build the Core Pages',
+                description:
+                  'Publish home, music, tour, and contact pages with your latest release and a working booking or mailing-list form.',
+                status: 'Pending',
+                aiGuidance:
+                  'Four honest pages beat twenty placeholders. Every link should open something real before the site goes live.',
+              },
+            ],
+          },
+          {
+            id: 'stg-3',
+            name: 'Launch & Measure',
+            status: 'Locked',
+            steps: [
+              {
+                id: 'step-5',
+                title: 'Go-Live Checklist',
+                description:
+                  'Check the domain, SSL, mobile layout, page speed, and that every form reaches an inbox you read.',
+                status: 'Pending',
+                aiGuidance:
+                  'Send the contact form to yourself before announcing the site. A dead form costs bookings silently.',
+              },
+              {
+                id: 'step-6',
+                title: 'Analytics and List Capture',
+                description:
+                  'Add one analytics tool and a mailing-list capture, then confirm both record a real visit and a real signup.',
+                status: 'Pending',
+                aiGuidance:
+                  'Own the audience: an email list survives every platform change. Track two numbers you will actually check, not twenty you will ignore.',
+              },
             ],
           },
         ];
@@ -534,6 +677,58 @@ export class BusinessPipelineService {
                 aiGuidance:
                   'Maintain total control. Every contractor must sign a Work-for-Hire agreement.',
                 actionType: 'Template',
+              },
+            ],
+          },
+          {
+            id: 'stg-2',
+            name: 'Ownership & Entity',
+            status: 'Locked',
+            steps: [
+              {
+                id: 'step-3',
+                title: 'Operating Agreement',
+                description:
+                  'Record who owns what percentage of the entity, who can sign, and what happens if a member leaves.',
+                status: 'Pending',
+                aiGuidance:
+                  'Formation papers are not ownership. Write the percentages and decision rights down, and have a qualified attorney review the document for your state.',
+                actionType: 'Template',
+              },
+              {
+                id: 'step-4',
+                title: 'Contractor Paperwork',
+                description:
+                  'Keep a signed agreement, W-9 or local equivalent, and deliverable list for everyone you pay.',
+                status: 'Pending',
+                aiGuidance:
+                  'One folder, one naming rule: name, service, date. Paperwork you cannot find is paperwork you do not have.',
+                actionType: 'Template',
+              },
+            ],
+          },
+          {
+            id: 'stg-3',
+            name: 'Protection & Review',
+            status: 'Locked',
+            steps: [
+              {
+                id: 'step-5',
+                title: 'Copyright Registrations',
+                description:
+                  'Register the works that matter with your national copyright office and store the registration numbers with the masters.',
+                status: 'Pending',
+                aiGuidance:
+                  'Registration is evidence, not insurance. File the works you would actually enforce, and keep the confirmation with the project files.',
+              },
+              {
+                id: 'step-6',
+                title: 'Annual Contract Review',
+                description:
+                  'Re-read your active deals each year: terms, renewals, exclusivity, and anything you signed under pressure.',
+                status: 'Pending',
+                aiGuidance:
+                  'Contracts age badly. Put a yearly reminder on your calendar and get professional review before you sign anything that controls your masters.',
               },
             ],
           },

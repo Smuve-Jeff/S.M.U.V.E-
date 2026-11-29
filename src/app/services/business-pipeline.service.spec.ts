@@ -131,12 +131,19 @@ describe('BusinessPipelineService', () => {
     await service.updateStep(id, 'stg-1', 'step-2', 'Completed');
 
     expect(current().currentStageIndex).toBe(1);
-    expect(pipelineProgress(current())).toBe(33);
+    expect(pipelineProgress(current())).toBe(25);
 
     await service.updateStep(id, 'stg-2', 'step-3', 'Completed');
-    expect(pipelineProgress(current())).toBe(67);
+    expect(pipelineProgress(current())).toBe(50);
 
+    // A phase only counts once every step in it is done.
     await service.updateStep(id, 'stg-3', 'step-4', 'Completed');
+    expect(pipelineProgress(current())).toBe(50);
+    await service.updateStep(id, 'stg-3', 'step-5', 'Completed');
+    expect(pipelineProgress(current())).toBe(75);
+
+    await service.updateStep(id, 'stg-4', 'step-6', 'Completed');
+    await service.updateStep(id, 'stg-4', 'step-7', 'Completed');
     expect(current().status).toBe('Completed');
     expect(pipelineProgress(current())).toBe(100);
   });
@@ -192,6 +199,38 @@ describe('BusinessPipelineService', () => {
       expect(pipeline.stages.every((stage) => stage.steps.length > 0)).toBe(
         true
       );
+    }
+  });
+
+  it('runs every pathway from a first stage to a real finish', async () => {
+    load(profile());
+
+    for (const type of BUSINESS_PIPELINE_TYPES) {
+      const id = await service.initializeModule(type, `Named ${type} pathway`);
+      const pipeline = service
+        .activePipelines()
+        .find((candidate) => candidate.id === id)!;
+      const stages = pipeline.stages;
+
+      // A plan that stops after its first phase never reaches a launch, a
+      // payout, or a review — those modules were only a stub.
+      expect(stages.length).toBeGreaterThanOrEqual(3);
+      expect(stages.flatMap((stage) => stage.steps).length).toBeGreaterThanOrEqual(
+        5
+      );
+      expect(stages[0].status).toBe('In Progress');
+      expect(stages.slice(1).every((stage) => stage.status === 'Locked')).toBe(
+        true
+      );
+
+      // Step ids address a write; a duplicate would update the wrong step.
+      const ids = stages.flatMap((stage) =>
+        stage.steps.map((step) => step.id)
+      );
+      expect(new Set(ids).size).toBe(ids.length);
+
+      // The last phase has real work, not a placeholder step.
+      expect(stages[stages.length - 1].steps.length).toBeGreaterThanOrEqual(2);
     }
   });
 
