@@ -30,6 +30,7 @@
       <div class="hidden lg:flex items-center gap-1.5">
         @for (quick of quickPanels; track quick.panel) {
           <button
+            type="button"
             (click)="openPanel(quick.panel)"
             class="flex items-center gap-1 px-3 py-2 rounded-xl border border-white/10 text-[8px] font-black uppercase tracking-widest transition-all"
             [class.text-violet-300]="activePanel() === quick.panel"
@@ -46,6 +47,7 @@
         }
       </div>
       <button
+        type="button"
         (click)="scanNow()"
         [disabled]="isScanning()"
         class="shrink-0 min-h-[44px] px-4 py-2 bg-violet-500/20 border border-violet-500/30 rounded-xl text-[9px] font-black uppercase tracking-widest text-violet-400 hover:bg-violet-500/30 transition-all disabled:opacity-40"
@@ -111,10 +113,13 @@
   <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
     <!-- 0. Official Pathway -->
     <div
-      class="lg:col-span-2 bg-brand-surface/20 border border-violet-500/25 rounded-3xl p-6"
+      id="dev-hub-panel-pathway"
+      class="lg:col-span-2 bg-brand-surface/20 border border-violet-500/25 rounded-3xl p-6 scroll-mt-4"
     >
       <button
+        type="button"
         (click)="setPanel('pathway')"
+        [attr.aria-expanded]="activePanel() === 'pathway'"
         class="flex items-center gap-3 w-full text-left"
       >
         <div
@@ -237,7 +242,7 @@
 
             @if (lifecycle().risks.length) {
               <ul class="space-y-1">
-                @for (risk of lifecycle().risks.slice(0, 3); track risk.message) {
+                @for (risk of lifecycle().risks.slice(0, 3); track $index) {
                   <li class="text-[9px] text-amber-300/90 leading-relaxed">
                     {{ risk.message }}
                   </li>
@@ -455,7 +460,7 @@
 
               @if (readiness().blockingGaps.length) {
                 <ul class="space-y-1">
-                  @for (gap of readiness().blockingGaps.slice(0, 3); track gap) {
+                  @for (gap of readiness().blockingGaps.slice(0, 3); track $index) {
                     <li class="text-[9px] text-amber-300/90 leading-relaxed">
                       {{ gap }}
                     </li>
@@ -577,7 +582,7 @@
               </p>
 
               <ul class="mt-3 space-y-1">
-                @for (action of next.step.actions; track action) {
+                @for (action of next.step.actions; track $index) {
                   <li class="text-[10px] text-slate-300 flex gap-2">
                     <span class="text-violet-400">→</span>
                     <span>{{ action }}</span>
@@ -784,9 +789,14 @@
     </div>
 
     <!-- 1. Digital Fingerprint -->
-    <div class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6">
+    <div
+      id="dev-hub-panel-fingerprint"
+      class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6 scroll-mt-4"
+    >
       <button
+        type="button"
         (click)="setPanel('fingerprint')"
+        [attr.aria-expanded]="activePanel() === 'fingerprint'"
         class="flex items-center gap-3 w-full text-left mb-4"
       >
         <div
@@ -927,9 +937,14 @@
     </div>
 
     <!-- 2. PRO Registry -->
-    <div class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6">
+    <div
+      id="dev-hub-panel-pro"
+      class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6 scroll-mt-4"
+    >
       <button
+        type="button"
         (click)="setPanel('pro')"
+        [attr.aria-expanded]="activePanel() === 'pro'"
         class="flex items-center gap-3 w-full text-left mb-4"
       >
         <div
@@ -969,8 +984,10 @@
                     >{{ pro.status }}</span
                   >
                   <button
+                    type="button"
                     (click)="removePro(pro.organization)"
                     class="text-red-400 text-[8px]"
+                    [attr.aria-label]="'Remove ' + pro.organization + ' registration'"
                   >
                     ✕
                   </button>
@@ -1075,17 +1092,32 @@
           >
             Works Registered ({{ workRegistrations().length }})
           </h3>
-          @for (work of workRegistrations(); track work.iswc) {
+          @for (work of workRegistrations(); track $index) {
             <div
-              class="bg-brand-dark/30 rounded-xl px-3 py-2 text-[8px] text-slate-400 flex justify-between"
+              class="bg-brand-dark/30 rounded-xl px-3 py-2 text-[8px] text-slate-400 flex items-center justify-between gap-2"
             >
-              <span
-                >{{ work.title }} —
-                <span class="text-slate-500">{{ work.role }}</span></span
-              >
-              <span class="text-slate-500 font-mono text-[7px]"
-                >{{ work.sharePercentage }}%</span
-              >
+              <span class="min-w-0">
+                {{ work.title }} —
+                <span class="text-slate-500">{{ work.role }}</span>
+                @if (work.iswc) {
+                  <span class="text-slate-600 font-mono text-[7px]"
+                    >· {{ work.iswc }}</span
+                  >
+                }
+              </span>
+              <span class="flex items-center gap-2 shrink-0">
+                <span class="text-slate-500 font-mono text-[7px]"
+                  >{{ work.sharePercentage }}%</span
+                >
+                <button
+                  type="button"
+                  (click)="removeWork($index)"
+                  class="text-red-400 text-[8px]"
+                  [attr.aria-label]="'Remove ' + work.title"
+                >
+                  ✕
+                </button>
+              </span>
             </div>
           }
           @if (!showWorkForm()) {
@@ -1102,6 +1134,12 @@
                 [(ngModel)]="workForm().title"
                 type="text"
                 placeholder="Work title"
+                class="w-full bg-brand-dark border border-white/10 rounded-lg px-3 py-1.5 text-[8px] text-white placeholder:text-slate-700"
+              />
+              <input
+                [(ngModel)]="workForm().iswc"
+                type="text"
+                placeholder="ISWC (optional, assigned by your PRO)"
                 class="w-full bg-brand-dark border border-white/10 rounded-lg px-3 py-1.5 text-[8px] text-white placeholder:text-slate-700"
               />
               <div class="flex gap-2">
@@ -1133,9 +1171,14 @@
     </div>
 
     <!-- 3. DSP Analytics -->
-    <div class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6">
+    <div
+      id="dev-hub-panel-dsp"
+      class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6 scroll-mt-4"
+    >
       <button
+        type="button"
         (click)="setPanel('dsp')"
+        [attr.aria-expanded]="activePanel() === 'dsp'"
         class="flex items-center gap-3 w-full text-left mb-4"
       >
         <div
@@ -1406,9 +1449,14 @@
     </div>
 
     <!-- 3b. Money & Royalties -->
-    <div class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6">
+    <div
+      id="dev-hub-panel-money"
+      class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6 scroll-mt-4"
+    >
       <button
+        type="button"
         (click)="setPanel('money')"
+        [attr.aria-expanded]="activePanel() === 'money'"
         class="flex items-center gap-3 w-full text-left"
       >
         <div
@@ -1481,6 +1529,7 @@
             <input
               type="number"
               min="0"
+              aria-label="Sustainable monthly budget"
               [ngModel]="monthlyBudget()"
               (ngModelChange)="setMonthlyBudget($event)"
               class="w-full bg-brand-dark/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white"
@@ -1506,8 +1555,10 @@
                     {{ entry.amount | currency }}
                   </span>
                   <button
+                    type="button"
                     (click)="removeRevenueEntry($index)"
                     class="text-[8px] font-black uppercase tracking-widest text-red-400"
+                    [attr.aria-label]="'Remove ' + entry.month + ' revenue'"
                   >
                     Remove
                   </button>
@@ -1517,6 +1568,7 @@
             <div class="flex gap-2">
               <input
                 type="month"
+                aria-label="Revenue month"
                 [ngModel]="revenueForm().month"
                 (ngModelChange)="updateRevenueForm('month', $event)"
                 class="flex-1 bg-brand-dark/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white"
@@ -1525,6 +1577,7 @@
                 type="number"
                 min="0"
                 placeholder="Amount"
+                aria-label="Revenue amount"
                 [ngModel]="revenueForm().amount"
                 (ngModelChange)="updateRevenueForm('amount', $event)"
                 class="w-28 bg-brand-dark/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white"
@@ -1562,8 +1615,10 @@
                     {{ account.balance | currency }}
                   </span>
                   <button
+                    type="button"
                     (click)="removePayoutAccount($index)"
                     class="text-[8px] font-black uppercase tracking-widest text-red-400"
+                    [attr.aria-label]="'Remove ' + account.provider + ' payout account'"
                   >
                     Remove
                   </button>
@@ -1579,12 +1634,14 @@
             <div class="grid grid-cols-2 gap-2">
               <input
                 placeholder="Provider (e.g. DistroKid)"
+                aria-label="Payout provider"
                 [ngModel]="payoutForm().provider"
                 (ngModelChange)="updatePayoutForm('provider', $event)"
                 class="bg-brand-dark/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white"
               />
               <input
                 placeholder="Account name"
+                aria-label="Payout account name"
                 [ngModel]="payoutForm().accountName"
                 (ngModelChange)="updatePayoutForm('accountName', $event)"
                 class="bg-brand-dark/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white"
@@ -1595,6 +1652,7 @@
                 type="number"
                 min="0"
                 placeholder="Balance"
+                aria-label="Payout account balance"
                 [ngModel]="payoutForm().balance"
                 (ngModelChange)="updatePayoutForm('balance', $event)"
                 class="flex-1 bg-brand-dark/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] text-white"
@@ -1612,9 +1670,14 @@
     </div>
 
     <!-- 4. Social Link Hub -->
-    <div class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6">
+    <div
+      id="dev-hub-panel-social"
+      class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6 scroll-mt-4"
+    >
       <button
+        type="button"
         (click)="setPanel('social')"
+        [attr.aria-expanded]="activePanel() === 'social'"
         class="flex items-center gap-3 w-full text-left mb-4"
       >
         <div
@@ -1690,12 +1753,24 @@
                     Link
                   </button>
                 } @else {
-                  <button
-                    (click)="disconnectSocial(i)"
-                    class="px-3 py-1.5 bg-red-500/10 border border-red-500/30 rounded-lg text-[7px] font-black uppercase tracking-widest text-red-400 hover:bg-red-500/20 transition-all"
-                  >
-                    ✕
-                  </button>
+                  <div class="flex items-center gap-1">
+                    <button
+                      type="button"
+                      (click)="startEditSocial(i)"
+                      class="px-3 py-1.5 bg-white/5 border border-white/10 rounded-lg text-[7px] font-black uppercase tracking-widest text-slate-300 hover:bg-white/10 transition-all"
+                      [attr.aria-label]="'Edit ' + acct.platform"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      (click)="disconnectSocial(i)"
+                      class="px-3 py-1.5 bg-red-500/10 border border-red-500/30 rounded-lg text-[7px] font-black uppercase tracking-widest text-red-400 hover:bg-red-500/20 transition-all"
+                      [attr.aria-label]="'Disconnect ' + acct.platform"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 }
               </div>
 
@@ -1730,9 +1805,14 @@
   </div>
 
   <!-- 5. Catalog Management (Discography) -->
-  <div class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6">
+  <div
+    id="dev-hub-panel-catalog"
+    class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6 scroll-mt-4"
+  >
     <button
+      type="button"
       (click)="setPanel('catalog')"
+      [attr.aria-expanded]="activePanel() === 'catalog'"
       class="flex items-center gap-3 w-full text-left mb-4"
     >
       <div
@@ -1762,7 +1842,7 @@
             (ngModelChange)="catalogQuery.set($event)"
             type="text"
             placeholder="Filter releases by title, type or status..."
-            class="w-full bg-brand-dark/40 border border-white/10 rounded-xl px-4 py-2 text-[10px] text-white placeholder:text-slate-700 focus:border-cyan-500/40 outline-none transition-all"
+            class="w-full bg-brand-dark/40 border border-white/10 rounded-xl px-4 py-2 pr-20 text-[10px] text-white placeholder:text-slate-700 focus:border-cyan-500/40 outline-none transition-all"
             data-testid="catalog-filter"
           />
           @if (catalogQuery().length > 0) {
@@ -1797,11 +1877,14 @@
 
         @for (rel of filteredCatalog(); track rel.id) {
           <div
-            class="bg-brand-dark/40 rounded-2xl p-4 cursor-pointer hover:bg-brand-dark/60 transition-all"
-            (click)="selectRelease(rel.id)"
+            class="bg-brand-dark/40 rounded-2xl p-4 hover:bg-brand-dark/60 transition-all"
           >
             <div class="flex items-start justify-between">
-              <div class="flex-1 min-w-0">
+              <button
+                type="button"
+                (click)="selectRelease(rel.id)"
+                class="flex-1 min-w-0 text-left"
+              >
                 <div class="flex items-center gap-2 mb-1">
                   <span
                     class="material-symbols-outlined text-sm"
@@ -1823,7 +1906,7 @@
                     [class]="getReleaseStatusColor(rel.status)"
                     >{{ rel.status }}</span
                   >
-                  <span>{{ formatDate(rel.createdAt.toString()) }}</span>
+                  <span>{{ formatDate(rel.createdAt) }}</span>
                 </div>
                 <!-- Track progress bar -->
                 @if (rel.tracks.length > 0) {
@@ -1843,10 +1926,12 @@
                     }
                   </div>
                 }
-              </div>
+              </button>
               <button
-                (click)="$event.stopPropagation(); deleteRelease(rel.id)"
+                type="button"
+                (click)="deleteRelease(rel.id)"
                 class="text-red-400/50 hover:text-red-400 text-[8px] ml-2"
+                [attr.aria-label]="'Delete ' + rel.name"
               >
                 ✕
               </button>
@@ -1928,9 +2013,14 @@
   </div>
 
   <!-- 6. Release Pipeline -->
-  <div class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6">
+  <div
+    id="dev-hub-panel-release"
+    class="bg-brand-surface/20 border border-white/5 rounded-3xl p-6 scroll-mt-4"
+  >
     <button
+      type="button"
       (click)="setPanel('release')"
+      [attr.aria-expanded]="activePanel() === 'release'"
       class="flex items-center gap-3 w-full text-left mb-4"
     >
       <div
@@ -1970,8 +2060,10 @@
               </div>
             </div>
             <button
+              type="button"
               (click)="selectedRelease.set(null)"
               class="text-slate-600 hover:text-slate-400 text-[8px]"
+              aria-label="Close the selected release"
             >
               ✕
             </button>
@@ -2011,34 +2103,34 @@
                     <button
                       (click)="updateTrackStage(rel.id, track.id, stage)"
                       class="flex flex-col items-center gap-1 p-1.5 rounded-lg text-[6px] uppercase tracking-widest font-bold transition-all hover:bg-white/5"
-                      [class]="getStageColor(track.stages[stage])"
+                      [class]="getStageColor(stageStatus(track, stage))"
                     >
                       <span
-                        [class.text-white]="track.stages[stage] === 'Completed'"
+                        [class.text-white]="stageStatus(track, stage) === 'Completed'"
                         [class.text-amber-400]="
-                          track.stages[stage] === 'In Progress'
+                          stageStatus(track, stage) === 'In Progress'
                         "
                         [class.text-slate-500]="
-                          track.stages[stage] === 'Pending'
+                          stageStatus(track, stage) === 'Pending'
                         "
                         >{{ stage.slice(0, 4) }}</span
                       >
                       <span
                         class="material-symbols-outlined text-sm"
                         [class.text-emerald-400]="
-                          track.stages[stage] === 'Completed'
+                          stageStatus(track, stage) === 'Completed'
                         "
                         [class.text-amber-400]="
-                          track.stages[stage] === 'In Progress'
+                          stageStatus(track, stage) === 'In Progress'
                         "
                         [class.text-slate-600]="
-                          track.stages[stage] === 'Pending'
+                          stageStatus(track, stage) === 'Pending'
                         "
                       >
                         {{
-                          track.stages[stage] === 'Completed'
+                          stageStatus(track, stage) === 'Completed'
                             ? 'check_circle'
-                            : track.stages[stage] === 'In Progress'
+                            : stageStatus(track, stage) === 'In Progress'
                               ? 'hourglass_top'
                               : 'radio_button_unchecked'
                         }}
@@ -2136,14 +2228,16 @@
       }
     }
   </div>
-</div>
 
-<!-- Open Profile CTA -->
-<div class="mt-8 text-center">
-  <button
-    (click)="goToProfile()"
-    class="px-6 py-3 bg-violet-500/20 border border-violet-500/30 rounded-2xl text-[10px] font-black uppercase tracking-widest text-violet-400 hover:bg-violet-500/30 transition-all"
-  >
-    Open Profile Editor → Complete Your Artist Identity
-  </button>
+  <!-- Open Profile CTA. This sat outside the padded shell, so at 320px the
+       uppercase label pushed the button wider than the phone. -->
+  <div class="mt-8 text-center">
+    <button
+      type="button"
+      (click)="goToProfile()"
+      class="max-w-full whitespace-normal px-6 py-3 bg-violet-500/20 border border-violet-500/30 rounded-2xl text-[10px] font-black uppercase tracking-widest leading-relaxed text-violet-400 hover:bg-violet-500/30 transition-all"
+    >
+      Open Profile Editor → Complete Your Artist Identity
+    </button>
+  </div>
 </div>

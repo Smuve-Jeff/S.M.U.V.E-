@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { ArtistDevelopmentHubComponent } from './artist-development-hub.component';
 import { InteractionDialogService } from '../../services/interaction-dialog.service';
+import { ArtistDevelopmentService } from '../../services/artist-development.service';
 import { UserProfileService } from '../../services/user-profile.service';
 import type { UserProfile } from '../../services/user-profile.service';
 
@@ -568,5 +569,59 @@ describe('ArtistDevelopmentHubComponent', () => {
     expect(component.readiness().state).toBe('ready');
     expect(text()).toContain('100% ready');
     expect(text()).toContain('Window Light');
+  });
+
+  it('corrects a month instead of counting the same revenue twice', async () => {
+    const { component } = await createComponent();
+
+    component.updateRevenueForm('month', '2026-01');
+    component.updateRevenueForm('amount', 100);
+    component.addRevenueEntry();
+    component.updateRevenueForm('month', '2026-01');
+    component.updateRevenueForm('amount', 150);
+    component.addRevenueEntry();
+
+    expect(component.revenueHistory().length).toBe(1);
+    expect(component.revenueTotal()).toBe(150);
+  });
+
+  it('renders an unusable date as N/A and keeps stream bars inside the chart', async () => {
+    const { component } = await createComponent();
+
+    expect(component.formatDate('not a date')).toBe('N/A');
+    expect(component.formatDate('')).toBe('N/A');
+    expect(component.formatDate('1700000000000')).not.toBe('N/A');
+    expect(component.streamBarPx(500, 100)).toBe(100);
+    expect(component.streamBarPx(0, 0)).toBe(3);
+    expect(component.formatNumber(Number.NaN)).toBe('0');
+  });
+
+  it('files a work without inventing an ISWC or a PRO affiliation', async () => {
+    const { component } = await createComponent();
+    const dev = TestBed.inject(ArtistDevelopmentService);
+
+    component.workForm.set({
+      title: 'Untitled Work',
+      role: 'Writer' as any,
+      sharePercentage: 140,
+    });
+    component.addWorkRegistration();
+
+    expect(dev.workRegistrations().length).toBe(1);
+    expect(dev.workRegistrations()[0].iswc).toBe('');
+    expect(dev.workRegistrations()[0].registeredWith).toEqual([]);
+    // A share above 100 is not a share; it is stored as the whole work.
+    expect(dev.workRegistrations()[0].sharePercentage).toBe(100);
+  });
+
+  it('reads a stage a legacy track never recorded as Pending', async () => {
+    const { component } = await createComponent();
+
+    expect(
+      component.stageStatus(
+        { id: 't', title: 'Old', status: 'Pending', stages: {} } as any,
+        'mixing'
+      )
+    ).toBe('Pending');
   });
 });

@@ -1,7 +1,11 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { UserProfileService } from './user-profile.service';
 import { ArtistPathwayService } from './artist-pathway.service';
-import { ReleaseProject } from '../types/release.types';
+import {
+  ProductionStageStatus,
+  ProductionTrack,
+  ReleaseProject,
+} from '../types/release.types';
 import { saveJson, deleteSaved } from './guarded-storage';
 
 // ── PRO Registry ──────────────────────────────────────────
@@ -72,6 +76,25 @@ export interface DspAnalytics {
   topTerritories: { country: string; streams: number; percentage: number }[];
   weeklyTrend: { date: string; streams: number }[];
 }
+
+/**
+ * The public profile address each platform serves handles from.
+ *
+ * The fallback used to lowercase the platform name, so "Twitter / X" produced
+ * `https://twitter/x.com/handle` — a dead link saved as the artist's profile.
+ */
+const SOCIAL_PROFILE_BASES: Record<string, string> = {
+  Instagram: 'https://instagram.com/',
+  TikTok: 'https://tiktok.com/@',
+  YouTube: 'https://youtube.com/@',
+  'Twitter / X': 'https://x.com/',
+  Facebook: 'https://facebook.com/',
+  SoundCloud: 'https://soundcloud.com/',
+  Spotify: 'https://open.spotify.com/artist/',
+  'Apple Music': 'https://music.apple.com/artist/',
+  Bandcamp: 'https://bandcamp.com/',
+  Twitch: 'https://twitch.tv/',
+};
 
 /** Platform dashboards an artist can read numbers from. */
 export const DSP_PLATFORMS = [
@@ -191,8 +214,25 @@ export class ArtistDevelopmentService {
     this.saveToStorage('smuve_pro_registrations', this.proRegistrations());
   }
 
+  /** Upserts by ISWC when one is recorded, so the same work is not filed twice. */
   addWorkRegistration(work: WorkRegistration): void {
-    this.workRegistrations.update((list) => [...list, work]);
+    this.workRegistrations.update((list) => {
+      const iswc = String(work.iswc || '').trim();
+      const index = iswc
+        ? list.findIndex((entry) => String(entry.iswc || '').trim() === iswc)
+        : -1;
+      if (index < 0) return [...list, work];
+      const updated = [...list];
+      updated[index] = work;
+      return updated;
+    });
+    this.saveToStorage('smuve_work_registrations', this.workRegistrations());
+  }
+
+  removeWorkRegistration(index: number): void {
+    this.workRegistrations.update((list) =>
+      list.filter((_, position) => position !== index)
+    );
     this.saveToStorage('smuve_work_registrations', this.workRegistrations());
   }
 
@@ -229,6 +269,9 @@ export class ArtistDevelopmentService {
       return null;
     }
 
+    /** The previous reading, used only to compare like with like. */
+    const previousTotal = this.dspAnalytics()?.totalStreams ?? null;
+
     const count = (value: unknown): number => {
       const parsed = Number(value);
       return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
@@ -259,13 +302,21 @@ export class ArtistDevelopmentService {
     const sum = (pick: (platform: DspPlatform) => number): number =>
       platforms.reduce((total, platform) => total + pick(platform), 0);
 
+    const totalStreams = sum((platform) => platform.streams);
     const dsp: DspAnalytics = {
       source: 'self-reported',
-      totalStreams: sum((platform) => platform.streams),
+      totalStreams,
       totalFollowers: sum((platform) => platform.followers),
       totalPlaylistAdds: sum((platform) => platform.playlistAdds),
-      // Growth needs a previous reading to compare against; one entry is not one.
-      monthlyGrowth: null,
+      // Growth needs an earlier reading to compare against; one entry is not
+      // one. When a previous reading exists it is computed from the two totals
+      // the artist actually reported, never estimated.
+      monthlyGrowth:
+        previousTotal !== null && previousTotal > 0
+          ? Math.round(
+              ((totalStreams - previousTotal) / previousTotal) * 1000
+            ) / 10
+          : null,
       platforms,
       // Territories and weekly trends are dashboard-specific breakdowns this app
       // cannot derive from per-platform totals, so they stay empty rather than
@@ -320,8 +371,59 @@ export class ArtistDevelopmentService {
     }));
   }
 
+  /**
+   * The public address for a handle, so a saved account is a working link.
+   * A URL the artist typed wins; `@handle` and bare handles are normalised.
+   */
+  socialProfileUrl(platform: string, handle: string, provided = ''): string {
+    const explicit = String(provided || '').trim();
+    if (explicit) {
+      return /^https?:\/\//i.test(explicit)
+        ? explicit
+        : `https://${explicit.replace(/^\/+/, '')}`;
+    }
+    const base = SOCIAL_PROFILE_BASES[platform];
+    const clean = String(handle || '')
+      .trim()
+      .replace(/^@+/, '');
+    return base && clean ? base + encodeURIComponent(clean) : '';
+  }
+
+  /**
+   * Restores saved social rows onto the current platform list.
+   *
+   * A stored list from an older build could be short, reordered or missing a
+   * platform, which misaligned every row's icon, handle and URL.
+   */
+  private normalizeSocialAccounts(saved: SocialAccount[]): SocialAccount[] {
+    return this.getDefaultSocialAccounts().map((fallback) => {
+      const match = saved.find(
+        (row) => row && String(row.platform || '') === fallback.platform
+      );
+      if (!match) return fallback;
+      return {
+        ...fallback,
+        ...match,
+        platform: fallback.platform,
+        handle: String(match.handle || '').replace(/^@+/, ''),
+        url:
+          match.url ||
+          this.socialProfileUrl(fallback.platform, match.handle || ''),
+        connected: Boolean(match.connected && match.handle),
+        verified: false,
+        followers: Number(match.followers) || 0,
+        engagement: Number(match.engagement) || 0,
+      };
+    });
+  }
+
   /** Connect a social account */
   connectSocialAccount(index: number, handle: string, url: string): void {
+    const platform = this.socialAccounts()[index]?.platform;
+    const clean = String(handle || '')
+      .trim()
+      .replace(/^@+/, '');
+    if (!platform || !clean) return;
     this.socialAccounts.update((list) => {
       const updated = [...list];
       if (updated[index]) {
@@ -331,8 +433,9 @@ export class ArtistDevelopmentService {
         // separately, as a verified link on the official fingerprint.
         updated[index] = {
           ...updated[index],
-          handle,
-          url,
+          platform,
+          handle: clean,
+          url: this.socialProfileUrl(platform, clean, url),
           connected: true,
           verified: false,
         };
@@ -473,6 +576,9 @@ export class ArtistDevelopmentService {
     };
 
     this.digitalFingerprint.set(fingerprint);
+    // A scan that is not written down disappears on reload, which reads as the
+    // fingerprint having been lost rather than never saved.
+    this.saveToStorage('smuve_digital_fingerprint', fingerprint);
     this.isScanning.set(false);
     return fingerprint;
   }
@@ -507,20 +613,57 @@ export class ArtistDevelopmentService {
     this.selectedRelease.set(this.catalog().find((r) => r.id === id) || null);
   }
 
+  /**
+   * Advances one stage Pending → In Progress → Completed → Pending.
+   *
+   * A track stored before a stage existed has no key for it. That used to be
+   * read as "no status", so the first click resolved to Pending and the chip
+   * appeared dead. A missing stage is Pending and therefore advances.
+   */
+  cycleTrackStage(releaseId: string, trackId: string, stage: string): void {
+    const order: ProductionStageStatus[] = [
+      'Pending',
+      'In Progress',
+      'Completed',
+    ];
+    const track = this.catalog()
+      .find((release) => release.id === releaseId)
+      ?.tracks.find((entry) => entry.id === trackId);
+    const current =
+      (track?.stages as Record<string, ProductionStageStatus> | undefined)?.[
+        stage
+      ] ?? 'Pending';
+    const next = order[(order.indexOf(current) + 1) % order.length];
+    this.updateTrackStatus(releaseId, trackId, stage, next);
+  }
+
   updateTrackStatus(
     releaseId: string,
     trackId: string,
     stage: string,
-    status: 'Pending' | 'In Progress' | 'Completed'
+    status: ProductionStageStatus
   ): void {
     this.catalog.update((list) =>
       list.map((r) => {
         if (r.id !== releaseId) return r;
-        const updatedTracks = r.tracks.map((t) =>
-          t.id === trackId
-            ? { ...t, stages: { ...t.stages, [stage]: status } }
-            : t
-        );
+        const updatedTracks = r.tracks.map((t) => {
+          if (t.id !== trackId) return t;
+          const stages = {
+            ...t.stages,
+            [stage]: status,
+          } as ProductionTrack['stages'];
+          // The track's own status is derived from its stages, so it cannot
+          // keep saying "Pending" while every stage has moved on.
+          const values = Object.values(stages);
+          const rolledUp: ProductionStageStatus = values.every(
+            (value) => value === 'Completed'
+          )
+            ? 'Completed'
+            : values.some((value) => value !== 'Pending')
+              ? 'In Progress'
+              : 'Pending';
+          return { ...t, stages, status: rolledUp };
+        });
         return { ...r, tracks: updatedTracks, updatedAt: Date.now() };
       })
     );
@@ -542,28 +685,26 @@ export class ArtistDevelopmentService {
 
   /** Load all data from localStorage */
   loadAll(): void {
-    const pro = this.loadFromStorage<ProRegistration[]>(
-      'smuve_pro_registrations'
-    );
-    if (pro) this.proRegistrations.set(pro);
+    const pro = this.loadFromStorage<unknown>('smuve_pro_registrations');
+    if (Array.isArray(pro)) this.proRegistrations.set(pro as ProRegistration[]);
 
-    const works = this.loadFromStorage<WorkRegistration[]>(
-      'smuve_work_registrations'
-    );
-    if (works) this.workRegistrations.set(works);
+    const works = this.loadFromStorage<unknown>('smuve_work_registrations');
+    if (Array.isArray(works))
+      this.workRegistrations.set(works as WorkRegistration[]);
 
-    const social = this.loadFromStorage<SocialAccount[]>(
-      'smuve_social_accounts'
+    const social = this.loadFromStorage<unknown>('smuve_social_accounts');
+    this.socialAccounts.set(
+      this.normalizeSocialAccounts(
+        Array.isArray(social) ? (social as SocialAccount[]) : []
+      )
     );
-    if (social) this.socialAccounts.set(social);
-    else this.socialAccounts.set(this.getDefaultSocialAccounts());
 
     // The catalogue must be restored BEFORE the analytics decision below, because
     // `hasDeliveredWork()` reads it. Restoring it last made that check see an
     // empty catalogue on every load, so stored figures were discarded even for
     // an artist with a released work.
-    const cat = this.loadFromStorage<ReleaseProject[]>('smuve_catalog');
-    if (cat) this.catalog.set(cat);
+    const cat = this.loadFromStorage<unknown>('smuve_catalog');
+    if (Array.isArray(cat)) this.catalog.set(cat as ReleaseProject[]);
 
     const dsp = this.loadFromStorage<DspAnalytics>('smuve_dsp_analytics');
     // Two ways stored figures have to go: the artist has nothing delivered, or
@@ -580,7 +721,7 @@ export class ArtistDevelopmentService {
     const fp = this.loadFromStorage<DigitalFingerprint>(
       'smuve_digital_fingerprint'
     );
-    if (fp) this.digitalFingerprint.set(fp);
+    if (fp && typeof fp === 'object') this.digitalFingerprint.set(fp);
   }
 
   /**

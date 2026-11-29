@@ -26,7 +26,12 @@ import {
   LIFECYCLE_PHASE_ORDER,
 } from '../../types/artist-lifecycle.types';
 import { ReadinessState } from '../../types/release-readiness.types';
-import { ReleaseProject, ReleaseType } from '../../types/release.types';
+import {
+  ProductionStageStatus,
+  ProductionTrack,
+  ReleaseProject,
+  ReleaseType,
+} from '../../types/release.types';
 
 /** Every expandable card in this hub, owned by the service so they cannot drift. */
 type HubPanel = ArtistDevelopmentPanel;
@@ -81,6 +86,30 @@ const historyTime = (entry: ArtistLifecycleHistoryEntry): number => {
       }
       .score-ring {
         transition: stroke-dashoffset 1s ease;
+      }
+
+      /* ── Phone touch floor ────────────────────────────────────────────
+         This hub was built for a mouse: dismiss buttons are 20-28px, mini
+         links and "+ Register Work" are bare text, and the stage chips are
+         5-up inside a card. On a phone every one of those is a thumb target,
+         so each interactive control gets a 44px box at phone widths. */
+      @media (max-width: 768px) {
+        :host button,
+        :host select,
+        :host input,
+        :host a[href] {
+          min-height: 44px;
+        }
+        /* Only controls that are icon-sized need a width floor. A blanket
+           width would push the 5-up stage chips past the card at 320px. */
+        :host button[aria-label],
+        :host select {
+          min-width: 44px;
+        }
+        :host a[href] {
+          display: inline-flex;
+          align-items: center;
+        }
       }
     `,
   ],
@@ -504,26 +533,54 @@ export class ArtistDevelopmentHubComponent implements OnInit {
     this.proForm.set({ organization: 'BMI' as any });
   }
 
-  removePro(org: string) {
-    this.dev.removeProRegistration(org);
+  async removePro(org: string) {
+    const confirmed = await this.dialog.confirm({
+      title: 'Remove Registration',
+      message: `Remove your ${org} record from this hub? ${org} still holds the membership; this clears only what S.M.U.V.E. stores.`,
+      confirmLabel: 'Remove Record',
+      cancelLabel: 'Keep Record',
+      tone: 'danger',
+    });
+    if (confirmed) this.dev.removeProRegistration(org);
   }
 
   addWorkRegistration() {
     const form = this.workForm();
-    if (!form.title) return;
+    const title = String(form.title || '').trim();
+    if (!title) return;
+    // An ISWC is assigned by a registration agency. The old fallback minted a
+    // random `T-…` code, which put a fabricated identifier on a real work.
     this.dev.addWorkRegistration({
-      iswc:
-        form.iswc ||
-        `T-${Math.random().toString(36).slice(2, 11).toUpperCase()}`,
-      title: form.title || '',
+      iswc: String(form.iswc || '').trim(),
+      title,
       role: (form.role as any) || 'Writer',
-      sharePercentage: form.sharePercentage || 100,
+      sharePercentage: this.sharePercentage(form.sharePercentage),
       registrationDate:
         form.registrationDate || new Date().toISOString().split('T')[0],
-      registeredWith: form.registeredWith || ['BMI'],
+      registeredWith: this.proRegistrations().map((reg) => reg.organization),
     });
     this.showWorkForm.set(false);
     this.workForm.set({ role: 'Writer' as any, sharePercentage: 100 });
+  }
+
+  async removeWork(index: number): Promise<void> {
+    const title = this.dev.workRegistrations()[index]?.title || 'this work';
+    const confirmed = await this.dialog.confirm({
+      title: 'Remove Work',
+      message: `Remove "${title}" from the works you have registered here?`,
+      confirmLabel: 'Remove Work',
+      cancelLabel: 'Keep Work',
+      tone: 'danger',
+    });
+    if (confirmed) this.dev.removeWorkRegistration(index);
+  }
+
+  /** A writer's share is 0-100; anything else is stored as the whole work. */
+  private sharePercentage(value: unknown): number {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100
+      ? Math.round(parsed)
+      : 100;
   }
 
   // ── Social Links ──────────────────────────────────────
@@ -532,12 +589,10 @@ export class ArtistDevelopmentHubComponent implements OnInit {
     const handle = this.socialHandleInput().trim();
     const url = this.socialUrlInput().trim();
     if (!handle) return;
-    this.dev.connectSocialAccount(
-      index,
-      handle,
-      url ||
-        `https://${this.socialAccounts()[index].platform.toLowerCase().replace(/ /g, '')}.com/${handle}`
-    );
+    // The service owns the platform→address mapping; building it here produced
+    // `twitter/x.com/...` for "Twitter / X" and dead links for every handle
+    // saved without a typed URL.
+    this.dev.connectSocialAccount(index, handle, url);
     this.socialHandleInput.set('');
     this.socialUrlInput.set('');
     this.editingSocialIndex.set(null);
@@ -637,16 +692,16 @@ export class ArtistDevelopmentHubComponent implements OnInit {
   }
 
   updateTrackStage(releaseId: string, trackId: string, stage: string) {
-    const statuses: ('Pending' | 'In Progress' | 'Completed')[] = [
-      'Pending',
-      'In Progress',
-      'Completed',
-    ];
-    const track = this.selectedRelease()?.tracks.find((t) => t.id === trackId);
-    if (!track) return;
-    const currentIdx = statuses.indexOf(track.stages[stage]);
-    const nextStatus = statuses[(currentIdx + 1) % statuses.length];
-    this.dev.updateTrackStatus(releaseId, trackId, stage, nextStatus);
+    this.dev.cycleTrackStage(releaseId, trackId, stage);
+  }
+
+  /** Legacy tracks can be missing a stage; that reads as Pending, not blank. */
+  stageStatus(track: ProductionTrack, stage: string): ProductionStageStatus {
+    return (
+      (track.stages as Record<string, ProductionStageStatus> | undefined)?.[
+        stage
+      ] ?? 'Pending'
+    );
   }
 
   // ── DSP Analytics ─────────────────────────────────────
@@ -663,8 +718,20 @@ export class ArtistDevelopmentHubComponent implements OnInit {
     followers: 0,
   });
 
-  updateDspForm(field: 'platform' | 'streams' | 'monthlyListeners' | 'followers', value: any): void {
-    this.dspForm.update((form) => ({ ...form, [field]: value }));
+  updateDspForm(
+    field: 'platform' | 'streams' | 'monthlyListeners' | 'followers',
+    value: any
+  ): void {
+    this.dspForm.update((form) => ({
+      ...form,
+      [field]: field === 'platform' ? String(value) : this.nonNegative(value),
+    }));
+  }
+
+  /** Inputs hand back strings; a count is a whole, non-negative number. */
+  private nonNegative(value: unknown): number {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
   }
 
   /** Adds one platform reading, replacing an earlier reading for that platform. */
@@ -782,16 +849,25 @@ export class ArtistDevelopmentHubComponent implements OnInit {
     });
   }
 
+  /**
+   * One record per month: adding the same month again corrects it instead of
+   * counting the same royalties twice.
+   */
   addRevenueEntry(): void {
     const form = this.revenueForm();
     const month = String(form.month || '').trim();
     if (!month) return;
     const amount = Number(form.amount);
+    const entry = { month, amount: Number.isFinite(amount) ? amount : 0 };
+    const existing = this.revenueHistory();
+    const index = existing.findIndex((row: any) => row?.month === month);
     this.writeFinancials({
-      revenueHistory: [
-        ...this.revenueHistory(),
-        { month, amount: Number.isFinite(amount) ? amount : 0 },
-      ],
+      revenueHistory:
+        index >= 0
+          ? existing.map((row: any, position: number) =>
+              position === index ? entry : row
+            )
+          : [...existing, entry],
     });
     this.revenueForm.set({ month: '', amount: 0 });
   }
@@ -825,9 +901,19 @@ export class ArtistDevelopmentHubComponent implements OnInit {
     }
   }
 
-  /** Open a panel unconditionally, unlike the toggle used by the card headers. */
+  /**
+   * Open a panel unconditionally, unlike the toggle used by the card headers.
+   * The quick-jump chips live in the header, so the card they open is usually
+   * below the fold; without the scroll the chip looks like it did nothing.
+   */
   openPanel(panel: HubPanel) {
     this.activePanel.set(panel);
+    if (typeof document === 'undefined') return;
+    setTimeout(() => {
+      document
+        .getElementById(`dev-hub-panel-${panel}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   recordStep(step: PathwayStepProgress['step']): void {
@@ -859,18 +945,27 @@ export class ArtistDevelopmentHubComponent implements OnInit {
 
   // ── Fingerprint ───────────────────────────────────────
 
+  /**
+   * Scanning from the header used to change nothing visible: the result card
+   * can be collapsed far below the header, so only a static trust number moved.
+   * Opening the panel shows both the scan and its outcome.
+   */
   scanNow() {
-    this.dev.scanFingerprint();
+    this.openPanel('fingerprint');
+    void this.dev.scanFingerprint();
   }
 
   goToProfile() {
     this.router.navigate(['/profile']);
   }
 
-  formatNumber(n: number): string {
-    if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
-    if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
-    return n.toString();
+  formatNumber(value: number): string {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '0';
+    const magnitude = Math.abs(n);
+    if (magnitude >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+    if (magnitude >= 1000) return (n / 1000).toFixed(1) + 'K';
+    return String(Math.round(n));
   }
 
   /**
@@ -879,18 +974,32 @@ export class ArtistDevelopmentHubComponent implements OnInit {
    * from templates — `{{ Math.max(...) }}` throws at runtime.
    */
   streamBarPx(streams: number, total: number): number {
-    return Math.max(3, (streams / Math.max(1, total)) * 100);
+    const whole = Math.max(0, Number(total) || 0);
+    const part = Math.max(0, Number(streams) || 0);
+    return Math.min(100, Math.max(3, (part / Math.max(1, whole)) * 100));
   }
 
-  formatDate(d: string): string {
-    if (!d || d === 'N/A') return 'N/A';
-    try {
-      return new Date(d).toLocaleDateString();
-    } catch {
-      return d;
+  /** Numeric timestamps, ISO strings and dates all render, or 'N/A'. */
+  formatDate(value: string | number | Date | null | undefined): string {
+    if (
+      value === null ||
+      value === undefined ||
+      value === '' ||
+      value === 'N/A'
+    ) {
+      return 'N/A';
     }
+    const date =
+      value instanceof Date
+        ? value
+        : new Date(
+            typeof value === 'string' && /^\d+$/.test(value)
+              ? Number(value)
+              : value
+          );
+    // `new Date('nonsense')` does not throw — it yields an invalid date, so the
+    // old try/catch printed "Invalid Date" into the panel.
+    if (Number.isNaN(date.getTime())) return 'N/A';
+    return date.toLocaleDateString();
   }
-
-  // Expose Math for template usage
-  Math = Math;
 }

@@ -77,6 +77,93 @@ describe('ArtistDevelopmentService (dev-hub)', () => {
     expect(sut.workRegistrations()[0].title).toBe('Anthem');
   });
 
+  it('upserts a work by its ISWC and lets the artist remove one', () => {
+    const work = {
+      iswc: 'T-123456789',
+      title: 'Anthem',
+      role: 'Writer' as const,
+      sharePercentage: 100,
+      registrationDate: '2026-01-01',
+      registeredWith: ['BMI'],
+    };
+    sut.addWorkRegistration(work);
+    sut.addWorkRegistration({ ...work, title: 'Anthem (Remix)' });
+    expect(sut.workRegistrations().length).toBe(1);
+    expect(sut.workRegistrations()[0].title).toBe('Anthem (Remix)');
+
+    // Without an ISWC there is nothing to match, so both works stand.
+    sut.addWorkRegistration({ ...work, iswc: '', title: 'Second Work' });
+    sut.addWorkRegistration({ ...work, iswc: '', title: 'Third Work' });
+    expect(sut.workRegistrations().length).toBe(3);
+
+    sut.removeWorkRegistration(0);
+    expect(sut.workRegistrations().length).toBe(2);
+    expect(JSON.parse(localStorage.getItem('smuve_work_registrations')!)).toHaveLength(
+      2
+    );
+  });
+
+  it('builds a working profile address for every platform', () => {
+    sut.loadAll();
+    const index = (platform: string) =>
+      sut.SOCIAL_PLATFORMS.findIndex((entry) => entry.platform === platform);
+
+    sut.connectSocialAccount(index('Twitter / X'), '@smuve', '');
+    expect(sut.socialAccounts()[index('Twitter / X')].url).toBe(
+      'https://x.com/smuve'
+    );
+
+    sut.connectSocialAccount(index('Apple Music'), 'smuve', '');
+    expect(sut.socialAccounts()[index('Apple Music')].url).toBe(
+      'https://music.apple.com/artist/smuve'
+    );
+
+    // A typed address wins, with or without a protocol.
+    sut.connectSocialAccount(
+      index('YouTube'),
+      'smuve',
+      'youtube.com/@smuve'
+    );
+    expect(sut.socialAccounts()[index('YouTube')].url).toBe(
+      'https://youtube.com/@smuve'
+    );
+  });
+
+  it('restores saved social rows onto the current platform list', () => {
+    localStorage.setItem(
+      'smuve_social_accounts',
+      JSON.stringify([
+        {
+          platform: 'Instagram',
+          url: '',
+          handle: '@old_ig',
+          connected: true,
+          verified: true,
+          followers: 12,
+          engagement: 3,
+        },
+      ])
+    );
+
+    sut.loadAll();
+
+    // Rows are matched by platform, so a short or reordered list cannot put a
+    // handle on the wrong network.
+    expect(sut.socialAccounts().length).toBe(sut.SOCIAL_PLATFORMS.length);
+    const instagram = sut.socialAccounts().find(
+      (account) => account.platform === 'Instagram'
+    )!;
+    expect(instagram.handle).toBe('old_ig');
+    expect(instagram.connected).toBe(true);
+    expect(instagram.url).toBe('https://instagram.com/old_ig');
+    // A stored badge from the old coin-flip is not a platform verification.
+    expect(instagram.verified).toBe(false);
+    expect(
+      sut.socialAccounts().find((account) => account.platform === 'TikTok')
+        ?.connected
+    ).toBe(false);
+  });
+
   it('seeds default social accounts and connect/disconnect toggles them', () => {
     sut.loadAll();
     expect(sut.socialAccounts().length).toBe(sut.SOCIAL_PLATFORMS.length);
@@ -176,6 +263,13 @@ describe('ArtistDevelopmentService (dev-hub)', () => {
     expect(fp.riskFlags.some((flag) => flag.includes('No delivered release yet'))).toBe(
       true
     );
+
+    // The scan has to reach storage, or a reload silently discards it.
+    const stored = JSON.parse(
+      localStorage.getItem('smuve_digital_fingerprint') || 'null'
+    );
+    expect(stored).not.toBeNull();
+    expect(stored.trustScore).toBe(fp.trustScore);
   });
 
   const deliveredRelease = () =>
@@ -219,6 +313,20 @@ describe('ArtistDevelopmentService (dev-hub)', () => {
     // Territorial and weekly breakdowns cannot be derived from totals.
     expect(dsp?.topTerritories).toEqual([]);
     expect(dsp?.weeklyTrend).toEqual([]);
+  });
+
+  it('computes growth from a second recorded reading, never from one', () => {
+    deliveredRelease();
+
+    const first = sut.recordDspAnalytics([
+      { name: 'Spotify', streams: 1000, followers: 20 },
+    ])!;
+    expect(first.monthlyGrowth).toBeNull();
+
+    const second = sut.recordDspAnalytics([
+      { name: 'Spotify', streams: 1250, followers: 25 },
+    ])!;
+    expect(second.monthlyGrowth).toBe(25);
   });
 
   it('treats unusable readings as unreported instead of guessing a number', () => {
@@ -301,6 +409,39 @@ describe('ArtistDevelopmentService (dev-hub)', () => {
     sut.removeRelease(id);
     expect(sut.catalog().length).toBe(0);
     expect(sut.selectedRelease()).toBeNull();
+  });
+
+  it('advances a stage the track never recorded', () => {
+    sut.addRelease({
+      id: 'legacy',
+      name: 'Legacy Tape',
+      type: 'Mixtape',
+      description: '',
+      status: 'Production',
+      tracks: [
+        {
+          id: 'trk-legacy',
+          title: 'Old Song',
+          status: 'Pending',
+          // A record written before the mastering stage existed.
+          stages: { instrumental: 'Pending' } as any,
+        },
+      ],
+      credits: { artistName: 'Artist', collaborators: [] },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      artworkUrl: '',
+      visualsUrl: '',
+    });
+
+    sut.cycleTrackStage('legacy', 'trk-legacy', 'mastering');
+    expect(sut.catalog()[0].tracks[0].stages.mastering).toBe('In Progress');
+    // The track's headline status is derived from its stages.
+    expect(sut.catalog()[0].tracks[0].status).toBe('In Progress');
+    sut.cycleTrackStage('legacy', 'trk-legacy', 'mastering');
+    expect(sut.catalog()[0].tracks[0].stages.mastering).toBe('Completed');
+    sut.cycleTrackStage('legacy', 'trk-legacy', 'mastering');
+    expect(sut.catalog()[0].tracks[0].stages.mastering).toBe('Pending');
   });
 
   it('loadAll restores persisted registrations and defaults socials otherwise', () => {
