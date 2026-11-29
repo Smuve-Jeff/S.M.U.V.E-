@@ -62,12 +62,14 @@ describe('ImageVideoLab device CSS', () => {
     expect(narrow).toContain('.film-maker-close');
   });
 
-  it('gives phone form controls the 16px no-zoom floor', () => {
-    const phone = blockAt(
-      "@media (max-width: 767.98px) and (pointer: coarse) {\n  .cinema-shell input[type='text']",
+  it('gives touch form controls the 16px no-zoom floor in every orientation', () => {
+    // iOS zooms on focus by font size, not by viewport: a landscape phone is
+    // wider than the old 767.98px cap and still zoomed on a 10px select.
+    const touch = blockAt(
+      "@media (pointer: coarse) {\n  .cinema-shell input[type='text']",
     );
 
-    expect(phone).toContain('font-size: 16px');
-    expect(phone).toContain('.cinema-shell select');
+    expect(touch).toContain('font-size: 16px');
+    expect(touch).toContain('.cinema-shell select');
   });
 });

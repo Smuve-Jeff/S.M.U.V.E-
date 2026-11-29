@@ -4325,10 +4325,12 @@ app-live-relay-strip {
 }
 
 /*
-  iOS Safari zooms the whole page when a control smaller than 16px takes focus.
-  Phones get the 16px floor; tablet and desktop chrome stays compact.
+  iOS Safari zooms the whole page when a control smaller than 16px takes focus,
+  in landscape as well as portrait: a 915px-wide phone still zooms the Lab when
+  a 10px export select takes focus. Every coarse-pointer surface gets the floor;
+  mouse and trackpad chrome stays compact.
 */
-@media (max-width: 767.98px) and (pointer: coarse) {
+@media (pointer: coarse) {
   .cinema-shell input[type='text'],
   .cinema-shell input[type='number'],
   .cinema-shell textarea,
