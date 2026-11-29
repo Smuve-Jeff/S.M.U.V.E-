@@ -14,7 +14,8 @@ export type LabLessonTarget =
   | 'fx'
   | 'camera'
   | 'projects'
-  | 'export';
+  | 'export'
+  | 'display';
 
 export interface LabLesson {
   id: string;
@@ -203,6 +204,26 @@ export const LAB_LESSONS: readonly LabLesson[] = [
       'Asking for a long 4K/60 take and expecting it instantly. Capture runs in real time and the window is capped; rehearse the section first.',
     actionLabel: 'Show export controls',
     target: 'export',
+    tutorialAt: 247.89,
+  },
+  {
+    id: 'display',
+    number: '10',
+    title: 'Calibrate the display before the edit',
+    kicker: 'Display Lab',
+    summary:
+      'Chrome GPU stabilization and hardware upgrade path: one review baseline for calibration, the browser pipeline, device settings and the hardware behind them.',
+    goal: 'Review picture on a repeatable display, not on whatever the last app left behind.',
+    steps: [
+      'Baseline: set neutral grayscale, skin-tone and contrast references, then lock white balance, brightness and black levels before an edit pass.',
+      'Chrome pipeline: verify hardware acceleration and GPU stability under live image and video playback, and check render smoothness, browser zoom and export fidelity.',
+      'Standardized settings: normalize Android and desktop display profiles, keep one document of browser, driver and panel settings per device, and repeat the QA checklist after every update.',
+      'Hardware upgrades: prioritize a monitor with accurate color, upgrade GPU, drivers and the display pipeline for smoother Chrome playback, and stage display first, then GPU, calibration and lab expansion.',
+    ],
+    mistake:
+      'Grading contrast or skin tone on an uncalibrated panel and then chasing the difference in the grade. Fix the reference display first; the edit should not compensate for the screen.',
+    actionLabel: 'Show the program monitor',
+    target: 'display',
     tutorialAt: 247.89,
   },
 ];

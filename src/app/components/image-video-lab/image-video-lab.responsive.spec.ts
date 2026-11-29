@@ -105,4 +105,18 @@ describe('ImageVideoLab device CSS', () => {
 
     expect(base).toContain('display: contents');
   });
+
+  it('keeps CANCEL and STOP on one line inside the export unit', () => {
+    const tablet = blockAt(
+      '@media (min-width: 768px) and (max-width: 1366px) and (pointer: coarse) {',
+    );
+
+    expect(tablet).toContain('.export-actions');
+    expect(tablet).toContain('flex-wrap: nowrap');
+  });
+
+  it('keeps the safe-zone and stop controls at the touch floor', () => {
+    expect(blockAt('.safe-zone-toggle {')).toContain('min-height: 2.75rem');
+    expect(blockAt('.export-queue-stop {')).toContain('min-width: 2.75rem');
+  });
 });

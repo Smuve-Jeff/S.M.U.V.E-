@@ -9639,7 +9639,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       fx: '.fx-rack',
       camera: '.monitor-tabs',
       projects: '.project-console',
-      export: '.export-window'
+      export: '.export-window',
+      display: '.monitor-section'
     };
     const raw = document.querySelector(selectors[target]);
     const el = raw instanceof HTMLElement ? raw : (raw?.parentElement ?? null);
