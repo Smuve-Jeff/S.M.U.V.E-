@@ -1683,6 +1683,104 @@ canvas {
   text-transform: uppercase;
 }
 
+/* A restore report has to be actionable, not a line in a toast. */
+.project-relink {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.7rem;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 0.75rem;
+  background: rgba(251, 191, 36, 0.07);
+}
+
+.project-relink-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.project-relink-head .material-symbols-outlined {
+  color: #fbbf24;
+  font-size: 1.1rem;
+}
+
+.project-relink-title {
+  margin: 0;
+  color: #fbbf24;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.project-relink-copy {
+  margin: 0.2rem 0 0;
+  color: rgba(226, 232, 240, 0.82);
+  font-size: 0.6rem;
+  line-height: 1.45;
+}
+
+.project-relink-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-relink-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.project-relink-name {
+  min-width: 0;
+  overflow: hidden;
+  color: #e2e8f0;
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-relink-pick {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.6rem;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 0.55rem;
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  cursor: pointer;
+  font-size: 0.56rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  touch-action: manipulation;
+}
+
+.project-relink-pick input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.project-relink-pick:focus-within {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
 .project-delete {
   flex: 0 0 auto;
   display: inline-flex;

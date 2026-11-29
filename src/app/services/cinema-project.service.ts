@@ -261,6 +261,21 @@ export class CinemaProjectService {
     }
   }
 
+  /**
+   * Read the footage a recovery snapshot references from its project library.
+   *
+   * A draft stores media ids, not blob urls, so applying one has to rehydrate
+   * the same way opening a project does. A scratch draft has no project id and
+   * therefore no stored footage; its clips come back offline for relinking.
+   */
+  async mediaForSnapshot(
+    projectId: string | null,
+    snapshot: CinemaSnapshot
+  ): Promise<Map<string, Blob>> {
+    if (!projectId) return new Map();
+    return this.loadMedia(projectId, this.referencedMediaIds(snapshot));
+  }
+
   /** The recovery copy, if it is still recent enough to trust. */
   async readDraft(): Promise<CinemaDraftRecord | null> {
     const state = await this.storage.persistenceStatus();

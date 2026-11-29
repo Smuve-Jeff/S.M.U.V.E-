@@ -520,6 +520,29 @@ describe('CinemaProjectService', () => {
       expect(opened.report?.clipsMissingMedia).toBe(0);
     });
 
+    it('hands a recovery draft the footage stored for its project', async () => {
+      const { service, engine } = createHarness();
+      const mediaId = 'draft-take';
+      engine.addClip('t1', clip({ url: 'blob:take-1', mediaId }));
+      const footage = new Blob(['draft-bytes'], { type: 'video/webm' });
+      const saved = await service.save(
+        'Draft Source',
+        null,
+        new Map([[mediaId, footage]])
+      );
+
+      const media = await service.mediaForSnapshot(
+        saved.id,
+        engine.snapshot()
+      );
+
+      expect(media.get(mediaId)).toBe(footage);
+      // A scratch draft has no project library to read from.
+      expect(await service.mediaForSnapshot(null, engine.snapshot())).toEqual(
+        new Map()
+      );
+    });
+
     it('prunes footage that is no longer referenced by the saved cut', async () => {
       const { service, engine } = createHarness();
       const mediaId = 'keep-me';

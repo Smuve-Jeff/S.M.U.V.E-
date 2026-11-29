@@ -59,6 +59,13 @@ interface EditHistoryEntry {
   snapshot: CinemaSnapshot;
   audioBed: AudioOverlay | null;
 }
+
+/** A clip whose cut survived a reopen or recovery but whose bytes did not. */
+interface OfflineClip {
+  id: string;
+  name: string;
+  type: 'video' | 'image';
+}
 import { FfmpegVideoExportService } from '../../services/ffmpeg-video-export.service';
 import {
   createFrameLockPlan,
@@ -2568,7 +2575,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       // project.
       return;
     }
-    this.applyDraft(draft);
+    await this.applyDraft(draft);
   }
 
   /**
@@ -2588,15 +2595,26 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       await this.cinemaProjects.clearDraft();
       return;
     }
-    this.applyDraft(draft);
+    await this.applyDraft(draft);
   }
 
   /** Put a recovery copy back on the timeline without changing its owner. */
-  private applyDraft(draft: CinemaDraftRecord): void {
+  private async applyDraft(draft: CinemaDraftRecord): Promise<void> {
     this.videoEngine.restore(draft.snapshot);
     this.projectName.set(draft.name);
+    // A recovery copy now carries media ids instead of blob urls, exactly like
+    // a saved project. Reload the bytes from the project it belongs to so the
+    // draft does not open as a timeline full of blank clips.
+    const media = await this.cinemaProjects.mediaForSnapshot(
+      draft.projectId,
+      draft.snapshot
+    );
+    this.adoptStoredMedia(media);
+    const missing = this.missingMediaClips().length;
     this.aiFeedback.set(
-      'UNSAVED EDITS FROM YOUR LAST SESSION WERE RESTORED — SAVE TO KEEP THEM, OR UNDO.'
+      missing > 0
+        ? `UNSAVED EDITS FROM YOUR LAST SESSION WERE RESTORED — ${missing} CLIP(S) NEED FOOTAGE; RELINK IN PROJECTS. SAVE TO KEEP THEM, OR UNDO.`
+        : 'UNSAVED EDITS FROM YOUR LAST SESSION WERE RESTORED — SAVE TO KEEP THEM, OR UNDO.'
     );
   }
 
@@ -2974,6 +2992,27 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   resumingProjectName = signal('');
 
   /**
+   * Clips that have no url to draw. This is the restore report made
+   * actionable: `restore()` blanks a session-only url, `adoptStoredMedia()`
+   * mints it again when the bytes came back, and whatever is left here — even
+   * a recovery copy that never got a media id — is a clip that needs relinking.
+   */
+  readonly missingMediaClips = computed<readonly OfflineClip[]>(() =>
+    this.videoEngine
+      .tracks()
+      .flatMap((track) => track.clips)
+      .filter(
+        (clip): clip is VideoClip & { type: 'video' | 'image' } =>
+          clip.type !== 'overlay' && !clip.url
+      )
+      .map((clip) => ({
+        id: clip.id,
+        name: clip.name || 'Untitled clip',
+        type: clip.type,
+      }))
+  );
+
+  /**
    * Fingerprint of the open edit at its last save/open. `null` until a project
    * has been loaded or saved this session, so an untracked scratch timeline is
    * not mistaken for a clean project.
@@ -3331,9 +3370,11 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * single element's playback position later.
    */
   private adoptStoredMedia(media?: Map<string, Blob>): void {
+    // A draft or project with no stored footage must not inherit the previous
+    // project's blob map: those bytes belong to clips that are no longer here.
+    this.mediaBlobs.clear();
     if (!media || media.size === 0) return;
 
-    this.mediaBlobs.clear();
     media.forEach((blob, mediaId) => this.mediaBlobs.set(mediaId, blob));
 
     const urls = new Map<string, string>();
@@ -3350,6 +3391,42 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         }
         this.videoEngine.updateClip(clip.id, { url });
       })
+    );
+  }
+
+  /**
+   * Reattach a file to a clip whose stored bytes are gone.
+   *
+   * The clip gets a fresh media id instead of reusing the dead one: the file
+   * may be a different take, and a new id also makes the edit dirty so the
+   * next save writes the bytes into the project library. The old library entry
+   * is pruned by that save because no clip references it any more.
+   */
+  relinkClipMedia(clip: OfflineClip, event: Event): void {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0] ?? null;
+    if (input) input.value = '';
+    if (!file) return;
+
+    const expected = clip.type === 'image' ? 'image/' : 'video/';
+    if (file.type && !file.type.startsWith(expected)) {
+      this.aiFeedback.set(
+        `RELINK FAILED: ${clip.name.toUpperCase()} NEEDS A ${clip.type.toUpperCase()} FILE.`
+      );
+      return;
+    }
+
+    const url = URL.createObjectURL(file);
+    this.ownedObjectUrls.add(url);
+    const mediaId = `r${Date.now().toString(36)}${++this.mediaCounter}`;
+    this.videoEngine.updateClip(clip.id, { url, mediaId });
+    this.mediaBlobs.set(mediaId, file);
+
+    const missing = this.missingMediaClips().length;
+    this.aiFeedback.set(
+      missing > 0
+        ? `RELINKED ${clip.name.toUpperCase()} — ${missing} CLIP(S) STILL NEED FOOTAGE. SAVE PROJECT TO KEEP THEM.`
+        : `RELINKED ${clip.name.toUpperCase()} — SAVE PROJECT TO KEEP IT.`
     );
   }
 

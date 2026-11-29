@@ -1687,6 +1687,43 @@
             </button>
           </div>
 
+          @if (missingMediaClips().length > 0) {
+            <div class="project-relink" role="status" aria-live="polite">
+              <div class="project-relink-head">
+                <span class="material-symbols-outlined" aria-hidden="true"
+                  >link_off</span
+                >
+                <div>
+                  <p class="project-relink-title">
+                    Restore report · {{ missingMediaClips().length }} clip(s) need
+                    footage
+                  </p>
+                  <p class="project-relink-copy">
+                    The cut, titles and markers reopened. Relink each original
+                    file, then save to store it with the project.
+                  </p>
+                </div>
+              </div>
+              <ul class="project-relink-list">
+                @for (clip of missingMediaClips(); track clip.id) {
+                  <li class="project-relink-row">
+                    <span class="project-relink-name">{{ clip.name }}</span>
+                    <label class="project-relink-pick">
+                      <input
+                        type="file"
+                        [attr.accept]="
+                          clip.type === 'image' ? 'image/*' : 'video/*'
+                        "
+                        (change)="relinkClipMedia(clip, $event)"
+                      />
+                      <span>Choose file</span>
+                    </label>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+
           @if (resumableLastProject(); as pending) {
             <button
               type="button"
@@ -1733,8 +1770,8 @@
                       >
                       @if (project.needsMediaCount > 0) {
                         <span class="project-warning"
-                          >{{ project.needsMediaCount }} clip(s) need media
-                          re-ingested</span
+                          >{{ project.needsMediaCount }} clip(s) need media —
+                          open to relink</span
                         >
                       }
                     </button>

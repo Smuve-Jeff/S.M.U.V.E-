@@ -659,6 +659,7 @@ describe('ImageVideoLabComponent', () => {
       remove: jest.fn(async () => true),
       saveDraft: jest.fn(async () => undefined),
       readDraft: jest.fn(async () => null),
+      mediaForSnapshot: jest.fn(async () => new Map<string, Blob>()),
       clearDraft: jest.fn(async () => undefined),
       startNew: jest.fn(),
       refresh: jest.fn(async () => []),
@@ -4815,6 +4816,108 @@ describe('ImageVideoLabComponent', () => {
       );
       component.selectLesson(exportLesson!);
       expect(video.currentTime).toBe(247.89);
+    });
+
+    it('lists offline clips and relinks a chosen file for the next save', async () => {
+      const { component, videoEngine } = await createComponent();
+      const offline = createVideoClip({
+        id: 'offline-1',
+        name: 'Take A',
+        url: '',
+        mediaId: 'm1',
+      });
+      videoEngine.tracks.update((tracks) =>
+        tracks.map((track) =>
+          track.id === 't1' ? { ...track, clips: [offline] } : track
+        )
+      );
+
+      expect(component.missingMediaClips()).toEqual([
+        { id: 'offline-1', name: 'Take A', type: 'video' },
+      ]);
+
+      const file = new File(['take'], 'take.mp4', { type: 'video/mp4' });
+      const input = document.createElement('input');
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [file],
+      });
+
+      component.relinkClipMedia(component.missingMediaClips()[0], {
+        target: input,
+      } as unknown as Event);
+
+      const update = (videoEngine.updateClip as jest.Mock).mock.calls.at(-1)!;
+      expect(update[0]).toBe('offline-1');
+      expect(update[1].url).toBe('blob:test');
+      // A fresh id makes the edit dirty, so the next save stores these bytes.
+      expect(update[1].mediaId).not.toBe('m1');
+      expect(
+        (component as unknown as { mediaBlobs: Map<string, Blob> }).mediaBlobs.get(
+          update[1].mediaId
+        )
+      ).toBe(file);
+      expect(component.aiFeedback()).toContain('RELINKED TAKE A');
+    });
+
+    it('refuses to relink a picture clip with a video file', async () => {
+      const { component, videoEngine } = await createComponent();
+      const file = new File(['take'], 'take.mp4', { type: 'video/mp4' });
+      const input = document.createElement('input');
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [file],
+      });
+      (videoEngine.updateClip as jest.Mock).mockClear();
+
+      component.relinkClipMedia(
+        { id: 'still-1', name: 'Still', type: 'image' },
+        { target: input } as unknown as Event
+      );
+
+      expect(videoEngine.updateClip).not.toHaveBeenCalled();
+      expect(component.aiFeedback()).toContain('RELINK FAILED');
+    });
+
+    it('rehydrates stored footage before applying a recovery draft', async () => {
+      const { component, videoEngine, cinemaProjects } = await createComponent();
+      const offline = createVideoClip({
+        id: 'offline-2',
+        name: 'Take B',
+        url: '',
+        mediaId: 'm2',
+      });
+      videoEngine.tracks.update((tracks) =>
+        tracks.map((track) =>
+          track.id === 't1' ? { ...track, clips: [offline] } : track
+        )
+      );
+      const blob = new Blob(['take-b'], { type: 'video/webm' });
+      (cinemaProjects.mediaForSnapshot as jest.Mock).mockResolvedValue(
+        new Map([['m2', blob]])
+      );
+
+      await (
+        component as unknown as {
+          applyDraft: (draft: unknown) => Promise<void>;
+        }
+      ).applyDraft({
+        id: 'draft',
+        projectId: 'p1',
+        name: 'Recovered',
+        savedAt: Date.now(),
+        snapshot: { version: 1, tracks: [], markers: [], captions: [] },
+      });
+
+      expect(cinemaProjects.mediaForSnapshot).toHaveBeenCalledWith(
+        'p1',
+        expect.anything()
+      );
+      expect(videoEngine.updateClip).toHaveBeenCalledWith(
+        'offline-2',
+        expect.objectContaining({ url: 'blob:test' })
+      );
+      expect(component.aiFeedback()).toContain('UNSAVED EDITS');
     });
 
     it('does not clear the recovery draft when an opened project resets history', async () => {
