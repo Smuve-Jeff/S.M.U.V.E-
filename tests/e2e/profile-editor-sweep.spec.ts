@@ -171,7 +171,20 @@ for (const viewport of [
     await page.locator('.eq-input').fill('Questionnaire Sweep Artist');
     await expectActionInViewport(next);
     await next.click();
-    await expect(page.locator('.eq-question-title')).toContainText('origin story');
+    // The origin question was reworded to "How did you actually get here as an
+    // artist?" while the field stayed the same, so the flow is pinned to the
+    // field it writes rather than to copy that will be rewritten again.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as any).ng.getComponent(
+              document.querySelector('app-artist-questionnaire')
+            ).currentQuestion()?.field
+        )
+      )
+      .toBe('musicalJourney.originStory');
+    await expect(page.locator('.eq-question-title')).toHaveText(/\S/);
     await page.locator('.eq-option-card').first().click();
     await expectActionInViewport(next);
 
