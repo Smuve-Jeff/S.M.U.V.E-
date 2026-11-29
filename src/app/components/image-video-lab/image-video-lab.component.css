@@ -4346,6 +4346,24 @@ app-live-relay-strip {
   letter-spacing: 0.04em;
 }
 
+.film-maker-readiness {
+  margin: 0.55rem 0 0;
+  color: #fca5a5;
+  font-size: 0.58rem;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.03em;
+}
+
+.film-maker-readiness strong {
+  color: #f87171;
+  font-weight: 900;
+}
+
+.film-maker-readiness span {
+  color: rgba(252, 165, 165, 0.72);
+}
+
 .film-maker-retry {
   width: 100%;
   min-height: 2.75rem;

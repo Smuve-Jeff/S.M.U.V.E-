@@ -412,6 +412,18 @@
               DOWNLOAD MANIFEST
             </button>
           </div>
+          @if (exportSections().length && !manifestReadiness().ready) {
+            <p class="film-maker-readiness" role="status">
+              <strong>MANIFEST BLOCKED:</strong>
+              {{ manifestReadiness().issues[0] }}
+              @if (manifestReadiness().issues.length > 1) {
+                <span>
+                  +{{ manifestReadiness().issues.length - 1 }} MORE
+                  {{ manifestReadiness().issues.length === 2 ? 'ISSUE' : 'ISSUES' }}.
+                </span>
+              }
+            </p>
+          }
           @if (failedExportSections().length) {
             <button
               type="button"

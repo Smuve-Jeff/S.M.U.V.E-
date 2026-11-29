@@ -161,6 +161,105 @@ export interface FilmSectionRecord extends MasterExportRange {
   status: ExportSectionStatus;
 }
 
+export interface FilmManifestReadiness {
+  ready: boolean;
+  issues: string[];
+}
+
+/** Rounded timecodes can differ by a millisecond without leaving a real gap. */
+const COVERAGE_TOLERANCE = 0.001;
+
+/**
+ * Check that a manifest describes a complete, unambiguous delivery.
+ *
+ * A manifest is an assembly instruction, not a progress report: every planned
+ * part must have rendered, every rendered part must name its file, no two parts
+ * may point at the same file, and the recorded timecodes must be contiguous.
+ * `expectedRanges` catches a record that stops early or omits a planned part.
+ */
+export function checkFilmManifestReadiness(
+  sections: readonly FilmSectionRecord[],
+  expectedRanges: readonly MasterExportRange[] = []
+): FilmManifestReadiness {
+  if (!sections.length) {
+    return {
+      ready: false,
+      issues: ['No section files have been queued yet.'],
+    };
+  }
+
+  const issues: string[] = [];
+  const ordered = [...sections].sort(
+    (a, b) => a.start - b.start || a.index - b.index
+  );
+  const rendered = ordered.filter((section) => section.status === 'rendered');
+
+  for (const section of ordered) {
+    if (section.status !== 'rendered') {
+      const state =
+        section.status === 'skipped'
+          ? 'was not captured (skipped)'
+          : section.status === 'failed'
+            ? 'failed to render'
+            : section.status === 'incomplete'
+              ? 'was interrupted and is incomplete'
+              : 'is still pending';
+      issues.push(`Part ${section.index + 1} ${state}.`);
+      continue;
+    }
+    if (!section.fileName?.trim()) {
+      issues.push(
+        `Part ${section.index + 1} is marked rendered but has no file name.`
+      );
+    }
+  }
+
+  const byFileName = new Map<string, FilmSectionRecord[]>();
+  for (const section of rendered) {
+    const name = section.fileName?.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    const matches = byFileName.get(key) ?? [];
+    matches.push(section);
+    byFileName.set(key, matches);
+  }
+  for (const matches of byFileName.values()) {
+    if (matches.length < 2) continue;
+    const parts = matches.map((section) => section.index + 1).join(' and ');
+    const name = matches[0].fileName?.trim() ?? '';
+    issues.push(`Parts ${parts} share the file name "${name}".`);
+  }
+
+  for (let index = 1; index < ordered.length; index += 1) {
+    const previous = ordered[index - 1];
+    const current = ordered[index];
+    if (current.start > previous.end + COVERAGE_TOLERANCE) {
+      issues.push(
+        `Coverage gap: part ${previous.index + 1} ends at ${previous.end}s but part ${current.index + 1} starts at ${current.start}s.`
+      );
+    } else if (current.start < previous.end - COVERAGE_TOLERANCE) {
+      issues.push(
+        `Parts ${previous.index + 1} and ${current.index + 1} overlap in the timeline.`
+      );
+    }
+  }
+
+  for (const expected of expectedRanges) {
+    const matched = ordered.some(
+      (section) =>
+        Math.abs(section.start - expected.start) <= COVERAGE_TOLERANCE &&
+        Math.abs(section.end - expected.end) <= COVERAGE_TOLERANCE
+    );
+    if (!matched) {
+      issues.push(
+        `Part ${expected.index + 1} (${expected.start}s–${expected.end}s) is missing from the export record.`
+      );
+    }
+  }
+
+  return { ready: issues.length === 0, issues };
+}
+
 export interface MusicGridMeta {
   bpm: number;
   beatSeconds: number;

@@ -6658,19 +6658,96 @@ describe('ImageVideoLabComponent', () => {
       ]);
       expect(component.plannedSectionCount()).toBe(2);
 
-      // The manifest keeps the unchecked section explicit instead of leaving
-      // a silent gap between PART 1 and PART 3.
+      // The unchecked section stays explicit in the record as a gap, so it
+      // cannot silently disappear from a delivery manifest.
+      expect(component.exportManifestReady()).toBe(false);
       component.downloadExportManifest();
-      const blob = exportService.downloadBlob.mock.calls[0][0] as Blob;
-      const manifest = JSON.parse(
-        new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()))
+      expect(exportService.downloadBlob).not.toHaveBeenCalled();
+      expect(component.aiFeedback()).toContain('MANIFEST NOT READY');
+      expect(component.manifestReadiness().issues.join(' ')).toContain(
+        'Part 2 was not captured (skipped)'
       );
-      expect(manifest.sections.map((s: { status: string }) => s.status)).toEqual([
-        'rendered',
-        'skipped',
-        'rendered',
+    });
+
+    it('lists every reason a manifest is not ready to download', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      videoEngine.duration.set(300);
+      component.exportSections.set([
+        {
+          index: 0,
+          start: 0,
+          seconds: 120,
+          end: 120,
+          fileName: 'part-001.mp4',
+          status: 'rendered',
+        },
+        {
+          index: 1,
+          start: 120,
+          seconds: 120,
+          end: 240,
+          fileName: null,
+          status: 'failed',
+        },
+        {
+          index: 2,
+          start: 260,
+          seconds: 20,
+          end: 280,
+          fileName: 'part-001.mp4',
+          status: 'rendered',
+        },
+        {
+          index: 3,
+          start: 280,
+          seconds: 20,
+          end: 300,
+          fileName: null,
+          status: 'rendered',
+        },
       ]);
-      expect(manifest.sections[1]).toMatchObject({ start: 120, end: 240 });
+
+      const issues = component.manifestReadiness().issues.join(' ');
+      expect(issues).toContain('Part 2');
+      expect(issues).toContain('failed to render');
+      expect(issues).toContain('Parts 1 and 3 share the file name');
+      expect(issues).toContain('Coverage gap');
+      expect(issues).toContain('Part 4 is marked rendered but has no file name');
+      expect(issues).toContain('is missing from the export record');
+      expect(component.manifestReadiness().ready).toBe(false);
+
+      component.downloadExportManifest();
+      expect(exportService.downloadBlob).not.toHaveBeenCalled();
+      expect(component.aiFeedback()).toContain('MANIFEST NOT READY');
+
+      component.exportSections.set([
+        {
+          index: 0,
+          start: 0,
+          seconds: 120,
+          end: 120,
+          fileName: 'part-001.mp4',
+          status: 'rendered',
+        },
+        {
+          index: 1,
+          start: 120,
+          seconds: 120,
+          end: 240,
+          fileName: 'part-002.mp4',
+          status: 'rendered',
+        },
+        {
+          index: 2,
+          start: 240,
+          seconds: 60,
+          end: 300,
+          fileName: 'part-003.mp4',
+          status: 'rendered',
+        },
+      ]);
+      expect(component.manifestReadiness().ready).toBe(true);
     });
 
     it('arms WebM, labels the master, and remembers alpha export', async () => {

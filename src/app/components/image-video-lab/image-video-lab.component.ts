@@ -93,6 +93,7 @@ import {
 import {
   MUSIC_BARS_PER_PART_OPTIONS,
   buildFilmManifest,
+  checkFilmManifestReadiness,
   planMasterRanges,
   planMusicVideoRanges,
   sanitizeMusicBarsPerPart,
@@ -896,7 +897,14 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   /** How many delivery parts the queue would capture from the current start. */
   queuedRangeCount = computed(() => this.availableExportRanges().length);
 
-  exportManifestReady = computed(() => this.exportSections().length > 0);
+  /** The exact reasons a manifest cannot be assembled yet. */
+  readonly manifestReadiness = computed(() =>
+    checkFilmManifestReadiness(
+      this.exportSections(),
+      this.availableExportRanges()
+    )
+  );
+  exportManifestReady = computed(() => this.manifestReadiness().ready);
 
   renderedSectionCount = computed(
     () => this.exportSections().filter((section) => section.status === 'rendered').length
@@ -7827,6 +7835,16 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const sections = this.exportSections();
     if (!sections.length) {
       this.aiFeedback.set('NO SECTIONS YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.');
+      return;
+    }
+    const readiness = this.manifestReadiness();
+    if (!readiness.ready) {
+      const [first, ...rest] = readiness.issues;
+      this.aiFeedback.set(
+        `MANIFEST NOT READY — ${first.toUpperCase()}${
+          rest.length ? ` (+${rest.length} MORE ${rest.length === 1 ? 'ISSUE' : 'ISSUES'})` : ''
+        } FIX THE SECTIONS BEFORE DOWNLOADING.`
+      );
       return;
     }
 
