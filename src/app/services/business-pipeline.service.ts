@@ -92,7 +92,10 @@ export class BusinessPipelineService {
     }
 
     const newPipeline: BusinessPipeline = {
-      id: `biz-${Date.now()}`,
+      // Two pathways started in the same millisecond used to share an id, and
+      // the detail route resolves `:id` to the first match — so the second
+      // pathway silently disappeared behind the first.
+      id: `biz-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       type,
       name,
       status: 'Active',

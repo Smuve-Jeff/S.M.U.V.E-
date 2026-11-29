@@ -73,6 +73,74 @@ test.describe('phone layout', () => {
     });
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   });
+
+  test('builds a pathway from Deploy New Module and retires it again', async ({
+    page,
+  }) => {
+    await page.goto('/business-suite');
+
+    // Deploy a module from the grid and name the pathway on the record.
+    // The Record Label card's description also says "legal entity", so the
+    // card is matched on its heading rather than on arbitrary body text.
+    const legalCard = page
+      .locator('.biz-module-card')
+      .filter({ has: page.locator('h4', { hasText: 'Legal' }) });
+    await expect(legalCard).toBeVisible();
+    await legalCard.locator('button').click();
+
+    const dialog = page.locator('app-interaction-dialog [role="dialog"]');
+    await expect(dialog).toBeVisible();
+    await dialog.locator('input').fill('Split Sheet System');
+    await dialog.getByRole('button', { name: 'Create pathway' }).click();
+
+    await expect(page).toHaveURL(/\/business-pipeline\/.+/);
+    await expect(page.locator('.pipeline-detail-title')).toHaveText(
+      'Split Sheet System'
+    );
+
+    // Every step the module built can be completed from its detail page.
+    for (const title of ['Split Sheets', 'Work-for-Hire']) {
+      const step = page.locator('.group', { hasText: title });
+      await expect(step).toBeVisible();
+      await step.getByRole('button', { name: 'Mark Complete' }).click();
+      await expect(
+        step.getByRole('button', { name: /Reopen/ })
+      ).toBeVisible({ timeout: 10_000 });
+    }
+    await expect(page.locator('.pipeline-detail-status')).toContainText(
+      'Completed'
+    );
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+    // The completion is on the record, not only in the live view.
+    await page.reload();
+    await expect(page.locator('.pipeline-detail-status')).toContainText(
+      'Completed'
+    );
+
+    await page.getByRole('button', { name: /Return to Hub/ }).click();
+    await expect(page).toHaveURL(/\/business-suite$/);
+    await expect(page.getByText('Split Sheet System')).toBeVisible();
+
+    // Archive, restore, then remove it once and for all.
+    await page.getByRole('button', { name: 'Archive pathway' }).click();
+    const archived = page.getByRole('button', { name: /Archived \(1\)/ });
+    await expect(archived).toBeVisible();
+    await archived.click();
+    await page.getByRole('button', { name: 'Restore' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Archive pathway' })
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Remove pathway' }).click();
+    const confirm = page.locator('app-interaction-dialog [role="dialog"]');
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: 'Remove pathway' }).click();
+
+    await expect(page.getByText('Split Sheet System')).toHaveCount(0);
+    await expect(page.getByText('Pick a module and build one')).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  });
 });
 
 /**

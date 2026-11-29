@@ -209,6 +209,45 @@ describe('BusinessSuiteComponent', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('does not open a second naming prompt while the first is pending', async () => {
+    await create(profile());
+    let resolvePrompt: (value: string | null) => void = () => {};
+    dialogMock.prompt.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolvePrompt = resolve;
+        })
+    );
+    const navigate = jest
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
+
+    const first = component.startModule('Merch');
+    const second = component.startModule('Merch');
+    expect(dialogMock.prompt).toHaveBeenCalledTimes(1);
+
+    resolvePrompt('Official Merch Pathway');
+    await Promise.all([first, second]);
+
+    expect(bizMock.initializeModule).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a pathway that could not be saved instead of failing silently', async () => {
+    await create(profile());
+    bizMock.initializeModule.mockRejectedValueOnce(new Error('quota exceeded'));
+    const navigate = jest.spyOn(TestBed.inject(Router), 'navigate');
+
+    await component.startModule('Merch');
+
+    expect(dialogMock.alert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Pathway not created' })
+    );
+    expect(navigate).not.toHaveBeenCalled();
+    // The guard clears, so a retry is possible after a real failure.
+    expect(component.startingModule()).toBeNull();
+  });
+
   it('renames a pathway from its card without opening it', async () => {
     await create(profile());
     bizMock.activePipelines.set([pipeline({ name: 'Official Merch Pathway' })]);

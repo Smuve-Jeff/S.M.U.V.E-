@@ -195,6 +195,22 @@ describe('BusinessPipelineService', () => {
     }
   });
 
+  it('gives two pathways created in the same millisecond different ids', async () => {
+    load(profile());
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+
+    try {
+      const first = await service.initializeModule('Merch', 'Merch A');
+      const second = await service.initializeModule('Website', 'Site B');
+
+      // A shared id makes the detail route resolve to the wrong pathway.
+      expect(first).not.toBe(second);
+      expect(service.activePipelines()).toHaveLength(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('renames a pathway and keeps the new name on the profile', async () => {
     load(profile());
     const id = await service.initializeModule(

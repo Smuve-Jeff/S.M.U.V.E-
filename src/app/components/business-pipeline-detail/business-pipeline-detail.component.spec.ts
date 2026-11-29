@@ -127,6 +127,43 @@ describe('BusinessPipelineDetailComponent', () => {
     ).toBeNull();
   });
 
+  it('surfaces a failed step write instead of leaving a dead button', async () => {
+    pipelines.set([
+      {
+        ...pipeline(),
+        status: 'Active',
+        currentStageIndex: 0,
+        stages: [
+          {
+            id: 's1',
+            name: 'Stage One',
+            status: 'In Progress',
+            steps: [
+              {
+                id: 'step-1',
+                title: 'Split Sheets',
+                description: '',
+                status: 'Pending',
+                aiGuidance: '',
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    fixture.detectChanges();
+
+    const service = TestBed.inject(BusinessPipelineService) as any;
+    const dialog = TestBed.inject(InteractionDialogService) as any;
+    service.updateStep.mockRejectedValueOnce(new Error('quota exceeded'));
+
+    await component.completeStep(component.displayStage()!.steps[0]);
+
+    expect(dialog.alert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Step not saved' })
+    );
+  });
+
   it('explains a missing pathway instead of rendering a blank page', () => {
     pipelines.set([]);
     fixture.detectChanges();

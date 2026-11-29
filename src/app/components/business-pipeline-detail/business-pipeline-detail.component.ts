@@ -163,13 +163,13 @@ export class BusinessPipelineDetailComponent implements OnInit {
       : phase.score;
   }
 
-  completeStep(step: BusinessStep) {
+  async completeStep(step: BusinessStep) {
     const p = this.pipeline();
     const s = this.displayStage();
     // Upcoming stages are read-only. Without this, the timeline let an artist
     // mark work complete two phases before its prerequisites existed.
     if (!p || !s || this.stageState(s) === 'upcoming') return;
-    void this.bizService.updateStep(p.id, s.id, step.id, 'Completed');
+    await this.writeStep(p.id, s.id, step, 'Completed');
   }
 
   /**
@@ -177,11 +177,33 @@ export class BusinessPipelineDetailComponent implements OnInit {
    * to this stage, so a reopened step cannot leave a finished pathway claiming
    * to be complete.
    */
-  reopenStep(step: BusinessStep) {
+  async reopenStep(step: BusinessStep) {
     const p = this.pipeline();
     const s = this.displayStage();
     if (p && s) {
-      void this.bizService.updateStep(p.id, s.id, step.id, 'Pending');
+      await this.writeStep(p.id, s.id, step, 'Pending');
+    }
+  }
+
+  /**
+   * A step write is only real once the profile has taken it. The old
+   * fire-and-forget call left a dead button with no explanation when storage
+   * refused the write.
+   */
+  private async writeStep(
+    pipelineId: string,
+    stageId: string,
+    step: BusinessStep,
+    status: 'Completed' | 'Pending'
+  ): Promise<void> {
+    try {
+      await this.bizService.updateStep(pipelineId, stageId, step.id, status);
+    } catch {
+      await this.dialog.alert({
+        title: 'Step not saved',
+        message: `"${step.title}" could not be written to your record, so it will not survive a reload. Nothing else was changed — try again once storage is available.`,
+        confirmLabel: 'Got it',
+      });
     }
   }
 

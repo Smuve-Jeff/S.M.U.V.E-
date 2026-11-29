@@ -159,6 +159,9 @@ export class BusinessSuiteComponent implements OnInit {
 
   showArchived = signal(false);
 
+  /** The module whose naming prompt is open, so a double tap cannot open two. */
+  startingModule = signal<BusinessPipelineType | null>(null);
+
   /**
    * Expansion lanes turn a music catalog into a portfolio of adjacent work.
    * Each lane packages assets the artist can evidence, not projected reach or
@@ -504,21 +507,38 @@ export class BusinessSuiteComponent implements OnInit {
       return;
     }
 
-    const suggested = `Official ${type} Pathway`;
-    const answer = await this.dialog.prompt({
-      title: `Name the ${type} pathway`,
-      message:
-        'This is how the pathway is listed on your record. You can rename it later.',
-      initialValue: suggested,
-      placeholder: suggested,
-      confirmLabel: 'Create pathway',
-      cancelLabel: 'Cancel',
-    });
-    if (answer === null) return;
+    // A second tap used to queue a second naming prompt for the same module.
+    if (this.startingModule()) return;
+    this.startingModule.set(type);
 
-    const name = answer.trim() || suggested;
-    const id = await this.bizService.initializeModule(type, name);
-    this.router.navigate(['/business-pipeline', id]);
+    try {
+      const suggested = `Official ${type} Pathway`;
+      const answer = await this.dialog.prompt({
+        title: `Name the ${type} pathway`,
+        message:
+          'This is how the pathway is listed on your record. You can rename it later.',
+        initialValue: suggested,
+        placeholder: suggested,
+        confirmLabel: 'Create pathway',
+        cancelLabel: 'Cancel',
+      });
+      if (answer === null) return;
+
+      const name = answer.trim() || suggested;
+      const id = await this.bizService.initializeModule(type, name);
+      this.router.navigate(['/business-pipeline', id]);
+    } catch {
+      // The pathway only exists once it is saved onto the record. A failed save
+      // used to close the prompt and do nothing at all, as if the tap was lost.
+      await this.dialog.alert({
+        title: 'Pathway not created',
+        message:
+          'The pathway could not be saved to your record, so it was not opened. Nothing was changed — try again once storage is available.',
+        confirmLabel: 'Got it',
+      });
+    } finally {
+      this.startingModule.set(null);
+    }
   }
 
   /** Keeps a finished pathway's evidence without leaving it on the grid. */
