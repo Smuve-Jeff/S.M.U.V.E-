@@ -1,0 +1,73 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const css = readFileSync(
+  join(__dirname, 'image-video-lab.component.css'),
+  'utf8',
+);
+
+/** The full first block whose text starts with `needle`, braces included. */
+const blockAt = (needle: string): string => {
+  const start = css.indexOf(needle);
+  if (start < 0) return '';
+  const open = css.indexOf('{', start);
+  if (open < 0) return css.slice(start);
+  let depth = 0;
+  for (let index = open; index < css.length; index += 1) {
+    if (css[index] === '{') depth += 1;
+    else if (css[index] === '}') {
+      depth -= 1;
+      if (depth === 0) return css.slice(start, index + 1);
+    }
+  }
+  return css.slice(start);
+};
+
+describe('ImageVideoLab device CSS', () => {
+  it('gives the Academy a short-landscape layout above the 900px breakpoint', () => {
+    const short = blockAt('@media (max-height: 560px) {\n  .learn-overlay');
+
+    expect(short).toContain('.learn-shell');
+    expect(short).toContain('max-height: 100dvh');
+    expect(short).toContain('.learn-body');
+    expect(short).toContain('.learn-head p');
+  });
+
+  it('keeps a vh fallback before every dvh cap', () => {
+    expect(css).toContain(
+      'max-height: calc(100vh - 2rem);\n  max-height: calc(100dvh - 2rem);',
+    );
+    expect(css).toMatch(/max-height: 100vh;\s*\n\s*max-height: 100dvh;/);
+  });
+
+  it('protects the page from the landscape cutout', () => {
+    expect(css).toMatch(
+      /:host \{[^}]*padding-left: env\(safe-area-inset-left/s,
+    );
+  });
+
+  it('keeps the Academy close target at the 44px floor on touch', () => {
+    const touch = blockAt(
+      '@media (max-width: 900px), (max-height: 560px), (pointer: coarse)',
+    );
+
+    expect(touch).toContain('.learn-close');
+    expect(touch).toContain('min-height: 2.75rem');
+  });
+
+  it('stacks the film-maker header on a phone', () => {
+    const narrow = blockAt('@media (max-width: 640px) {\n  .film-maker-head');
+
+    expect(narrow).toContain('flex-direction: column');
+    expect(narrow).toContain('.film-maker-close');
+  });
+
+  it('gives phone form controls the 16px no-zoom floor', () => {
+    const phone = blockAt(
+      "@media (max-width: 767.98px) and (pointer: coarse) {\n  .cinema-shell input[type='text']",
+    );
+
+    expect(phone).toContain('font-size: 16px');
+    expect(phone).toContain('.cinema-shell select');
+  });
+});
