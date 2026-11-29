@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * Phone-width guard for the merged Songwriting Studio and the Business Hub.
@@ -924,20 +924,8 @@ const FIXED_PHONE_ROUTES = [
   },
 ] as const;
 
-async function mockAppApi(page: Page) {
-  await page.route('**/api/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    const body =
-      path.endsWith('/security/logs') || path.endsWith('/security/sessions')
-        ? '[]'
-        : '{}';
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body,
-    });
-  });
-}
+/* `mockAppApi` lives in helpers: it keeps the profile the app reads back, so
+ * the blanket `{}` response cannot erase a record on reload. */
 
 /**
  * A release with every production stage, so the pipeline's chip row — the

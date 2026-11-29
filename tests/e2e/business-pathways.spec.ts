@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * Every pathway the engine can build, driven to completion in the browser.
@@ -40,21 +40,6 @@ function allowedActions(type: string): string[] {
   if (type === 'Merch') return ['Run Design'];
   if (type === 'Legal') return ['Run Template'];
   return [];
-}
-
-async function mockAppApi(page: Page) {
-  await page.route('**/api/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    const body =
-      path.endsWith('/security/logs') || path.endsWith('/security/sessions')
-        ? '[]'
-        : '{}';
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body,
-    });
-  });
 }
 
 /**
@@ -102,6 +87,8 @@ test.describe('business pathway plans', () => {
 
       const phases = new Set<string>();
       let completed = 0;
+      let designsOpened = 0;
+      let templatesOpened = 0;
       const markComplete = () => page.getByRole('button', { name: 'Mark Complete' });
 
       while ((await markComplete().count()) > 0) {
@@ -134,6 +121,29 @@ test.describe('business pathway plans', () => {
           ).toContain(action.toLowerCase());
         }
 
+        // A tool the step offers must actually open, so every offered action
+        // is used and closed again before the step is recorded.
+        for (const action of actions) {
+          const label = action.toLowerCase();
+          if (label === 'run design') {
+            await card.getByRole('button', { name: /^Run Design$/i }).click();
+            const lab = page.locator('app-merch-design-lab');
+            await expect(lab).toBeVisible({ timeout: 20_000 });
+            await expect(lab).toContainText(/merch lab/i);
+            designsOpened += 1;
+            await page.getByRole('button', { name: /CLOSE/ }).click();
+            await expect(lab).toHaveCount(0);
+          } else if (label === 'run template') {
+            await card.getByRole('button', { name: /^Run Template$/i }).click();
+            const suite = page.locator('app-legal-template');
+            await expect(suite).toBeVisible({ timeout: 20_000 });
+            await expect(suite).toContainText(/legal suite/i);
+            templatesOpened += 1;
+            await page.getByRole('button', { name: /CLOSE/ }).click();
+            await expect(suite).toHaveCount(0);
+          }
+        }
+
         const title = (await card.locator('h3').innerText()).trim();
         await card.getByRole('button', { name: 'Mark Complete' }).click();
         // The write landed: this step can no longer be marked complete.
@@ -146,6 +156,14 @@ test.describe('business pathway plans', () => {
       }
 
       expect(completed, `${plan.type} step count`).toBe(plan.steps);
+      // Only the modules with a tool opened one, and every step that offers it
+      // was exercised: one design step on Merch, four template steps on Legal.
+      expect(designsOpened, `${plan.type} design tool`).toBe(
+        plan.type === 'Merch' ? 1 : 0
+      );
+      expect(templatesOpened, `${plan.type} template tool`).toBe(
+        plan.type === 'Legal' ? 4 : 0
+      );
       // Phase headings are uppercase by CSS as well.
       expect(
         [...phases].map((phase) => phase.toLowerCase()),
@@ -166,6 +184,13 @@ test.describe('business pathway plans', () => {
       await page.getByRole('button', { name: /Return to Hub/ }).click();
       await expect(page).toHaveURL(/\/business-suite$/);
     }
+
+    // The API stand-in now keeps the profile it was sent, so a real reload
+    // must restore all eleven records instead of seeding an empty one.
+    await page.reload();
+    await expect(page.locator('.biz-module-card').first()).toBeVisible({
+      timeout: 30_000,
+    });
 
     // All eleven records are complete on the hub, not only in the live view.
     for (const plan of PLANS) {
