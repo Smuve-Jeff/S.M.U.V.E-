@@ -828,6 +828,30 @@ describe('AppComponent', () => {
     expect(component.showAdvisorFab()).toBe(true);
   });
 
+  it('keeps the advisor FAB off the arcade at every width', async () => {
+    const originalWidth = window.innerWidth;
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 844,
+    });
+    const { component } = await createComponent('/tha-spot');
+    // It parked on the bottom-right catalog tile's name and tap target.
+    expect(component.showAdvisorFab()).toBe(false);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 1440,
+    });
+    component.onResize();
+    expect(component.showAdvisorFab()).toBe(false);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    });
+  });
+
   it('keeps the advisor FAB off the Lab timeline up to tablet width', async () => {
     const originalWidth = window.innerWidth;
 

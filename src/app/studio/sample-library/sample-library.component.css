@@ -782,8 +782,9 @@
 }
 
 .sl-tag {
-  min-height: 26px;
-  padding: 2px 7px;
+  /* A tag is a real filter target on a phone; 26px was a mouse-sized hit box. */
+  min-height: 44px;
+  padding: 2px 10px;
   border-color: var(--sl-line);
   border-radius: 6px;
   background: color-mix(in srgb, var(--sl-panel) 70%, transparent);
@@ -992,6 +993,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--ivory-line);
   border-radius: 999px;
@@ -1023,6 +1025,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-height: 44px;
   margin-left: auto;
   padding: 7px 10px;
   border: 1px solid var(--ivory-line);

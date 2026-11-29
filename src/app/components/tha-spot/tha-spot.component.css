@@ -872,6 +872,19 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A phone tile leaves the title ~77-117px, so one nowrap line turned most
+   catalog names into an ellipsis. Two lines keep the game identifiable and
+   keep one- and two-line cards the same height. */
+@media (max-width: 1024px) {
+  .game-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    line-height: 1.25;
+    min-height: 2.5em;
+  }
+}
 .game-genre {
   font-size: 0.6rem;
   font-weight: 700;

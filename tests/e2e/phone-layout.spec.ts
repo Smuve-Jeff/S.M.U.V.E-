@@ -131,6 +131,36 @@ const FIXED_PHONE_ROUTES = [
     surfaces: ['h1'],
   },
   {
+    path: '/tha-spot',
+    ready: '.catalog-grid',
+    surfaces: ['.catalog-grid'],
+  },
+  {
+    path: '/store',
+    ready: 'h1',
+    surfaces: ['h1'],
+  },
+  {
+    path: '/inbox',
+    ready: 'h1',
+    surfaces: ['h1'],
+  },
+  {
+    path: '/business-suite',
+    ready: '.biz-module-card',
+    surfaces: ['.biz-module-card'],
+  },
+  {
+    path: '/cloud',
+    ready: 'h1',
+    surfaces: ['h1'],
+  },
+  {
+    path: '/settings',
+    ready: '.settings-content-area',
+    surfaces: ['.settings-content-area'],
+  },
+  {
     path: '/masterclass',
     ready: '.sg-shell',
     surfaces: ['.sg-header', '.sg-tabs'],
@@ -350,6 +380,40 @@ test.describe('AI Strategy touch floors at 320px', () => {
       expect(undersized).toEqual([]);
     });
   }
+});
+
+test.describe('Remix Arena sample browser at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('keeps every filter chip at the 44px touch floor', async ({ page }) => {
+    await page.goto('/remix-arena');
+    await expect(page.locator('.sl-cat').first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(400);
+
+    // Category, pack, pack-tool and #tag chips were 26-40px tall.
+    const undersized = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll(
+          '.sl-cat, .sl-pack, .sl-fav-filter, .sl-tag'
+        )
+      )
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        })
+        .map((element) => ({
+          text: (element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30),
+          height: Math.round(element.getBoundingClientRect().height),
+        }))
+        .filter((chip) => chip.height < 44)
+    );
+    expect(undersized).toEqual([]);
+  });
 });
 
 test.describe('Masterclass phone layout at 390px', () => {

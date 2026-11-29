@@ -1049,6 +1049,11 @@ export class AppComponent {
    */
   showAdvisorFab(): boolean {
     if (this.isStudioShellRoute()) return false;
+    // The arcade's catalog fills the page, and the fixed launcher parked on the
+    // bottom-right game tile's name and tap target at landscape-tablet widths.
+    // These routes keep the header's assistant toggle, exactly like the
+    // floating lesson action that a game canvas already suppresses.
+    if (this.isGameRoute()) return false;
     // The Lab's own controls live in the bottom-right corner: the timeline's
     // DELETE button on a phone, the transport timecode in landscape, the
     // capture tabs on a small deck. The floating Advisor sat on top of them.
