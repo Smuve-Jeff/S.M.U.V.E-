@@ -258,13 +258,22 @@ describe('BusinessPipelineService', () => {
     expect(layout.actionType).toBeUndefined();
     expect(website.some((step) => step.actionType === 'Design')).toBe(false);
 
-    // And a design action exists only on a pathway that can run it.
+    // No plan may attach an action this app cannot open. The pathway page only
+    // runs the Merch Lab and the legal suite; "External", "Form" and "Upload"
+    // buttons used to open a note that the work was being prepared.
     for (const type of BUSINESS_PIPELINE_TYPES) {
-      const designSteps = (await stepsFor(type)).filter(
-        (step) => step.actionType === 'Design'
-      );
-      if (designSteps.length) expect(type).toBe('Merch');
+      for (const step of await stepsFor(type)) {
+        if (!step.actionType) continue;
+        expect(['Design', 'Template']).toContain(step.actionType);
+        if (step.actionType === 'Design') expect(type).toBe('Merch');
+      }
     }
+
+    // Filing an LLC happens at the registry, so the step carries no action.
+    const label = await stepsFor('Record Label');
+    expect(
+      label.find((step) => step.title === 'Business Structure')?.actionType
+    ).toBeUndefined();
   });
 
   it('gives two pathways created in the same millisecond different ids', async () => {

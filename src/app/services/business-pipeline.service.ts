@@ -433,11 +433,13 @@ export class BusinessPipelineService {
               {
                 id: 'step-3',
                 title: 'Business Structure',
-                description: 'Form an LLC or Corp.',
+                // Registration happens at the relevant agency, not in this app,
+                // so the step records the work without dangling a dead action.
+                description:
+                  'Form an LLC or corporation with your state or national registry.',
                 status: 'Pending',
                 aiGuidance:
-                  'Protect your assets. An LLC is the bare minimum for a S.M.U.V.E 2.0.',
-                actionType: 'External',
+                  'Protect your assets. An LLC is the bare minimum for a S.M.U.V.E 2.0. File through the official registry — a registered agent or filing service is optional.',
               },
               {
                 id: 'step-4',

@@ -630,7 +630,7 @@ test.describe('Merch Design overlay at 1440px', () => {
   });
 });
 
-test.describe('Website design step at 320px', () => {
+test.describe('Pathway step actions at 320px', () => {
   test.use({ viewport: { width: 320, height: 720 } });
 
   test.beforeEach(async ({ page }) => {
@@ -667,6 +667,36 @@ test.describe('Website design step at 320px', () => {
     await layout.getByRole('button', { name: 'Mark Complete' }).click();
     await expect(
       layout.getByRole('button', { name: /Reopen/ })
+    ).toBeVisible({ timeout: 10_000 });
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  });
+
+  test('does not offer a Run External button on Business Structure', async ({
+    page,
+  }) => {
+    await deployModule(page, 'Record Label', 'Night Shift Records');
+
+    for (const step of ['Brand Mission', 'Visual Identity']) {
+      await page
+        .locator('.group', { hasText: step })
+        .getByRole('button', { name: 'Mark Complete' })
+        .click();
+      await page.waitForTimeout(200);
+    }
+    await expect(page.locator('.pipeline-stage-heading h2')).toContainText(
+      'Phase 2: Legal Foundation',
+      { timeout: 10_000 }
+    );
+
+    // Entity filing happens at a registry, so the step used to offer a Run
+    // External button that only announced the work was being prepared.
+    const structure = page.locator('.group', { hasText: 'Business Structure' });
+    await expect(structure).toBeVisible();
+    await expect(structure.getByRole('button', { name: /^Run / })).toHaveCount(0);
+
+    await structure.getByRole('button', { name: 'Mark Complete' }).click();
+    await expect(
+      structure.getByRole('button', { name: /Reopen/ })
     ).toBeVisible({ timeout: 10_000 });
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   });

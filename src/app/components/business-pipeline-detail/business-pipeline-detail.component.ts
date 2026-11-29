@@ -209,32 +209,30 @@ export class BusinessPipelineDetailComponent implements OnInit {
     }
   }
 
+  /**
+   * Whether this step has a real tool behind its action.
+   *
+   * Steps used to carry action types with no handler — "External", "Form",
+   * "Upload" — which rendered a button that only announced the work was "being
+   * prepared". A pathway may keep those types on stored records, so the check
+   * is on the value, and a step with no tool simply offers no action.
+   */
+  actionAvailable(step: BusinessStep): boolean {
+    if (step.actionType === 'Design') {
+      // The Merch Lab designs merchandise only; no other pathway has a
+      // design tool attached.
+      return this.pipeline()?.type === 'Merch';
+    }
+    return step.actionType === 'Template';
+  }
+
   performAction(step: BusinessStep) {
     const stage = this.displayStage();
     if (!stage || this.stageState(stage) === 'upcoming') return;
-    if (step.actionType === 'Design') {
-      // Only Merch has a design tool. The Website pathway's "Layout
-      // Generation" step shares the action type, and opening the merch lab
-      // there handed the artist the wrong tool for the module.
-      if (this.pipeline()?.type === 'Merch') {
-        this.activeModuleAction.set('Design');
-      } else {
-        void this.dialog.alert({
-          title: 'Design module not connected',
-          message: `The Merch Lab designs merchandise only, so it does not open for a ${this.pipeline()?.type ?? 'this'} pathway. Record this step once the design is finished in your own tools.`,
-          confirmLabel: 'Got it',
-        });
-      }
-    } else if (step.actionType === 'Template') {
-      this.activeModuleAction.set('Template');
-    } else {
-      void this.dialog.alert({
-        title: `${step.actionType} Queued`,
-        message:
-          'This business action is being prepared. Keep moving through the pipeline while we connect the relevant module.',
-        confirmLabel: 'Got it',
-      });
-    }
+    if (!this.actionAvailable(step)) return;
+    this.activeModuleAction.set(
+      step.actionType === 'Design' ? 'Design' : 'Template'
+    );
   }
 
   /**

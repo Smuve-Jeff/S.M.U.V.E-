@@ -11,7 +11,7 @@ import {
   initialProfile,
 } from '../../services/user-profile.service';
 import type { UserProfile } from '../../types/profile.types';
-import type { BusinessPipeline } from '../../types/business.types';
+import type { BusinessPipeline, BusinessStep } from '../../types/business.types';
 
 /**
  * The pipeline timeline used to colour every stage up to `currentStageIndex`
@@ -235,7 +235,7 @@ describe('BusinessPipelineDetailComponent', () => {
       description: '',
       status: 'Pending' as const,
       aiGuidance: '',
-      actionType: 'External' as const,
+      actionType: 'Template' as const,
     };
     const base = pipeline();
     pipelines.set([
@@ -259,7 +259,7 @@ describe('BusinessPipelineDetailComponent', () => {
       (fixture.nativeElement as HTMLElement).querySelectorAll('button')
     ).map((button) => button.textContent?.trim());
     expect(labels).not.toContain('Mark Complete');
-    expect(labels).not.toContain('Run External');
+    expect(labels).not.toContain('Run Template');
 
     // The template is not the only gate: direct calls must be refused too.
     component.completeStep(step);
@@ -336,9 +336,54 @@ describe('BusinessPipelineDetailComponent', () => {
         'app-merch-design-lab'
       )
     ).toBeNull();
-    expect(dialog.alert).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Design module not connected' })
-    );
+    expect(dialog.alert).not.toHaveBeenCalled();
+    expect(
+      Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll('button')
+      ).map((button) => button.textContent?.trim())
+    ).not.toContain('Run Design');
+  });
+
+  it('hides an action whose tool does not exist on a stored pathway', () => {
+    // Pathways saved before this guard keep their old action types on the
+    // record. "Run External" only ever announced that work was being prepared.
+    pipelines.set([
+      {
+        ...designPipeline('Record Label'),
+        stages: [
+          {
+            id: 's1',
+            name: 'Legal Foundation',
+            status: 'In Progress',
+            steps: [
+              {
+                id: 'step-structure',
+                title: 'Business Structure',
+                description: '',
+                status: 'Pending',
+                aiGuidance: '',
+                actionType: 'External' as unknown as BusinessStep['actionType'],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    fixture.detectChanges();
+    const dialog = TestBed.inject(InteractionDialogService) as unknown as {
+      alert: jest.Mock;
+    };
+
+    const labels = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('button')
+    ).map((button) => button.textContent?.trim());
+    expect(labels).not.toContain('Run External');
+    expect(labels).toContain('Mark Complete');
+
+    // A direct call is refused too, so no dead action can run.
+    component.performAction(component.displayStage()!.steps[0]);
+    expect(component.activeModuleAction()).toBeNull();
+    expect(dialog.alert).not.toHaveBeenCalled();
   });
 
   it('renames the pathway from its own header', async () => {

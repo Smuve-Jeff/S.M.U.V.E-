@@ -179,7 +179,9 @@
 
                 <div class="pipeline-step-actions flex gap-3">
                   <button
-                    *ngIf="step.actionType && stageState(stage) !== 'upcoming'"
+                    *ngIf="
+                      actionAvailable(step) && stageState(stage) !== 'upcoming'
+                    "
                     (click)="performAction(step)"
                     class="px-4 py-2 bg-brand-primary text-black text-[9px] font-black uppercase tracking-widest rounded-lg hover:scale-105 transition-all"
                   >
