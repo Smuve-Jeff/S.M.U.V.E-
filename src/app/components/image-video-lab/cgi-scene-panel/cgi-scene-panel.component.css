@@ -452,3 +452,62 @@
   background: rgba(248, 113, 113, 0.1);
   color: #fca5a5;
 }
+
+/* A control the panel refuses (object cap, playhead outside the layer) must
+   look refused, not merely do nothing when pressed. */
+.cgi-button:disabled,
+.cgi-import input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cgi-import input:disabled ~ span {
+  opacity: 0.6;
+}
+
+/* Touch targets: the row-sized controls in this panel are sized for a mouse at
+   desktop density; a phone needs a finger-sized box for the object name, the
+   halo toggle, the remove button, the finish chips and the key chips. */
+@media (hover: none) {
+  .cgi-object-pick,
+  .cgi-object-halo,
+  .cgi-object-remove,
+  .cgi-object input[type='color'],
+  .cgi-key,
+  .cgi-preset,
+  .cgi-track-head button,
+  .cgi-key-actions button {
+    min-height: 1.9rem;
+  }
+
+  .cgi-object-halo,
+  .cgi-key,
+  .cgi-preset {
+    padding-block: 0.3rem;
+    font-size: 0.62rem;
+  }
+
+  /* The name is the only way to open an object's inspector, so it needs the
+     same finger-sized row as the buttons beside it. */
+  .cgi-object-pick {
+    display: flex;
+    align-items: center;
+    font-size: 0.68rem;
+  }
+
+  .cgi-object input[type='color'] {
+    width: 2rem;
+    height: 1.9rem;
+  }
+
+  .cgi-object-remove {
+    width: 2rem;
+    height: 2rem;
+    font-size: 1rem;
+  }
+
+  .cgi-key-actions button,
+  .cgi-track-head button {
+    padding: 0.35rem 0.55rem;
+  }
+}

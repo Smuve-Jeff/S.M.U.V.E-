@@ -467,7 +467,7 @@ function normalizeCgiKeys(keys: CgiKeyframe[]): CgiKeyframe[] {
       out.push(key);
     }
   }
-    return out.slice(0, MAX_CGI_KEYFRAMES_PER_TRACK);
+  return out.slice(0, MAX_CGI_KEYFRAMES_PER_TRACK);
 }
 
 /**

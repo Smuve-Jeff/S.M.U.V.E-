@@ -1,4 +1,11 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -53,6 +60,18 @@ export class CgiScenePanelComponent {
   readonly scene = input<CgiSceneSettings | null>(null);
   /** Clip-local seconds of the playhead, where a new key is written. */
   readonly playhead = input<number>(0);
+  /**
+   * The clip this panel is editing. Selecting another layer resets the target,
+   * key selection and inspector, so a stale object id cannot point at a scene
+   * that no longer holds it.
+   */
+  readonly clipId = input<string | null>(null);
+  /**
+   * Whether the playhead is inside the layer's visible span. A key authored
+   * outside it never plays, so the panel refuses one instead of saving a dead
+   * key that only resurfaces after a trim.
+   */
+  readonly inClip = input(true);
   readonly sceneChange = output<CgiSceneSettings>();
   readonly addLayer = output<void>();
   readonly removeLayer = output<void>();
@@ -79,6 +98,43 @@ export class CgiScenePanelComponent {
   readonly animChannel = signal<CgiAnimationChannel>('camera.distance');
   /** Curve leaving the next key; the smooth stage default. */
   readonly animEasing = signal<KeyframeEasing>('ease-in-out');
+  /**
+   * The animation target that still exists in this scene.
+   *
+   * The target is remembered across edits, so switching to a layer without that
+   * object (or deleting the object) used to leave an object-only channel aimed
+   * at a missing id; the sanitizer then dropped the key the operator just
+   * added. Falling back to the scene keeps authoring visible instead of silent.
+   */
+  readonly activeTarget = computed<string | null>(() => {
+    const target = this.animTarget();
+    if (!target) return null;
+    return (this.scene()?.objects ?? []).some(
+      (object) => object.id === target,
+    )
+      ? target
+      : null;
+  });
+  /** Last clip this panel authored, so a layer switch resets the editor. */
+  private lastClipId: string | null | undefined;
+
+  constructor() {
+    effect(() => {
+      const id = this.clipId();
+      if (this.lastClipId === undefined) {
+        this.lastClipId = id;
+        return;
+      }
+      if (this.lastClipId === id) return;
+      this.lastClipId = id;
+      this.animTarget.set('');
+      this.animChannel.set('camera.distance');
+      this.valueDraft.set(null);
+      this.selectedKeyRef.set(null);
+      this.selectedObjectId.set(null);
+      this.sceneError.set(null);
+    });
+  }
   /** A value typed for the next key, or null to follow the playhead value. */
   private readonly valueDraft = signal<number | null>(null);
   /** The key loaded for editing, tracked by channel and id across scene edits. */
@@ -100,7 +156,9 @@ export class CgiScenePanelComponent {
 
   readonly targetChannels = computed(() =>
     CGI_ANIMATION_CHANNELS.filter((channel) =>
-      this.animTarget() ? channel.scope === 'object' : channel.scope === 'scene',
+      this.activeTarget()
+        ? channel.scope === 'object'
+        : channel.scope === 'scene',
     ),
   );
 
@@ -123,7 +181,7 @@ export class CgiScenePanelComponent {
     if (!scene) return 0;
     return cgiChannelValueAt(
       scene,
-      this.animTarget() || null,
+      this.activeTarget(),
       this.channelSpec().id,
       this.playhead(),
     );
@@ -136,7 +194,7 @@ export class CgiScenePanelComponent {
   });
 
   readonly tracksForTarget = computed(() => {
-    const target = this.animTarget() || null;
+    const target = this.activeTarget();
     return (this.scene()?.animation?.tracks ?? []).filter(
       (track) => track.targetObjectId === target,
     );
@@ -145,7 +203,11 @@ export class CgiScenePanelComponent {
   patch(patch: Partial<CgiSceneSettings>): void {
     const scene = this.scene();
     if (!scene) return;
-    this.sceneChange.emit({ ...scene, ...patch });
+    // Every scene control persists through the sanitizer for the same reason an
+    // object edit does: a value the panel shows must be the value a reload
+    // restores, not one the loader clamps back into range.
+    const next = sanitizeCgiScene({ ...scene, ...patch });
+    if (next) this.sceneChange.emit(next);
   }
 
   addPrimitive(): void {
@@ -366,7 +428,11 @@ export class CgiScenePanelComponent {
 
   setKeyframeValue(value: number | string): void {
     const numeric = Number(value);
-    this.valueDraft.set(Number.isFinite(numeric) ? numeric : 0);
+    const spec = this.channelSpec();
+    // Clamp the draft the way the key will be clamped: a typed 9999 used to
+    // stay in the field while the saved key sat at the channel maximum.
+    const clamped = Number.isFinite(numeric) ? numeric : 0;
+    this.valueDraft.set(Math.max(spec.min, Math.min(spec.max, clamped)));
   }
 
   setAnimEasing(value: string): void {
@@ -388,11 +454,11 @@ export class CgiScenePanelComponent {
 
   addKeyframe(): void {
     const scene = this.scene();
-    if (!scene) return;
+    if (!scene || !this.inClip()) return;
     this.sceneChange.emit(
       setCgiKeyframe(
         scene,
-        this.animTarget() || null,
+        this.activeTarget(),
         this.channelSpec().id,
         this.playhead(),
         this.keyframeValue(),
@@ -422,7 +488,7 @@ export class CgiScenePanelComponent {
     this.sceneChange.emit(
       setCgiKeyframe(
         scene,
-        this.animTarget() || null,
+        this.activeTarget(),
         ref.channel,
         key.time,
         this.keyframeValue(),
@@ -443,7 +509,7 @@ export class CgiScenePanelComponent {
     const scene = this.scene();
     if (!scene) return;
     this.sceneChange.emit(
-      removeCgiKeyframe(scene, this.animTarget() || null, channel, keyId),
+      removeCgiKeyframe(scene, this.activeTarget(), channel, keyId),
     );
     if (this.selectedKeyRef()?.id === keyId) this.selectedKeyRef.set(null);
   }
@@ -452,7 +518,7 @@ export class CgiScenePanelComponent {
     const scene = this.scene();
     if (!scene) return;
     this.sceneChange.emit(
-      removeCgiKeyframe(scene, this.animTarget() || null, channel),
+      removeCgiKeyframe(scene, this.activeTarget(), channel),
     );
     if (this.selectedKeyRef()?.channel === channel) {
       this.selectedKeyRef.set(null);
@@ -463,7 +529,7 @@ export class CgiScenePanelComponent {
     channel: CgiAnimationChannel,
     keyId: string,
   ): CgiKeyframe | undefined {
-    const target = this.animTarget() || null;
+    const target = this.activeTarget();
     return (this.scene()?.animation?.tracks ?? [])
       .find(
         (track) =>

@@ -49,13 +49,13 @@
         <span>GLB / embedded GLTF · stored in the project</span>
       </div>
       @if (atObjectLimit()) {
-        <p class="cgi-error">
+        <p class="cgi-error" role="status">
           Scene full — {{ maxObjects }} objects is the cap. Remove one to add
           another object or model.
         </p>
       }
       @if (sceneError(); as error) {
-        <p class="cgi-error">{{ error }}</p>
+        <p class="cgi-error" role="alert">{{ error }}</p>
       }
 
       <div class="cgi-presets" role="group" aria-label="CGI stage looks">
@@ -157,10 +157,10 @@
         <span>Key light {{ (stage.lightIntensity * 100) | number: '1.0-0' }}%</span>
         <input
           type="range"
-          min="0.2"
-          max="3"
-          step="0.1"
-          aria-label="CGI key light intensity"
+                      min="0.2"
+            max="4"
+            step="0.1"
+            aria-label="CGI key light intensity"
           [ngModel]="stage.lightIntensity"
           (ngModelChange)="patch({ lightIntensity: +$event })"
         />
@@ -257,7 +257,7 @@
             <select
               class="cgi-select"
               aria-label="Keyframe target"
-              [ngModel]="animTarget()"
+              [ngModel]="activeTarget() ?? ''"
               (ngModelChange)="setAnimTarget($event)"
             >
               <option value="">Scene</option>
@@ -310,9 +310,20 @@
           </label>
         </div>
 
-        <button type="button" class="cgi-button" (click)="addKeyframe()">
+        <button
+          type="button"
+          class="cgi-button"
+          [disabled]="!inClip()"
+          (click)="addKeyframe()"
+        >
           + KEY @ {{ playhead() | number: '1.2-2' }}s
         </button>
+        @if (!inClip()) {
+          <p class="cgi-copy" role="status">
+            The playhead is outside this CGI layer — park it inside the clip to
+            author a key. A key placed past the layer would never play.
+          </p>
+        }
 
         @if (tracksForTarget().length) {
           <div class="cgi-keys" aria-label="Authored CGI keyframes">

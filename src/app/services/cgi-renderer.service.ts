@@ -863,6 +863,12 @@ export class CgiRendererService implements OnDestroy {
     } catch {
       // The context was already gone.
     }
+    // The dev drill's handle outlives the surface otherwise, leaving a released
+    // canvas reachable from the page for the rest of the session.
+    const dev = globalThis as { __smuveCgiSurface?: HTMLCanvasElement };
+    if (renderer && dev.__smuveCgiSurface === renderer.domElement) {
+      delete dev.__smuveCgiSurface;
+    }
     this.renderer = null;
     this.scene = null;
     this.camera = null;

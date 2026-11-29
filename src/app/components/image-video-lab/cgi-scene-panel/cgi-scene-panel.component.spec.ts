@@ -387,4 +387,63 @@ describe('CgiScenePanelComponent', () => {
     expect(emitted[0].objects).toHaveLength(1);
     expect(emitted[0].objects[0].position).toEqual([0, 0, 0]);
   });
+
+  it('writes a scene key when the remembered target is not in this scene', () => {
+    const { component, emitted, fixture } = create(createDefaultCgiScene(), 1);
+    component.setAnimTarget('cgi-torus');
+    expect(component.activeTarget()).toBe('cgi-torus');
+
+    const other = createDefaultCgiScene();
+    other.objects = [createCgiPrimitive('cube', 1)];
+    fixture.componentRef.setInput('scene', other);
+    fixture.detectChanges();
+
+    // No object-only channel can aim at an id the scene does not hold.
+    expect(component.activeTarget()).toBeNull();
+    expect(component.channelSpec().scope).toBe('scene');
+    component.addKeyframe();
+
+    expect(emitted[0].animation?.tracks[0]).toMatchObject({
+      targetObjectId: null,
+      channel: 'camera.distance',
+    });
+  });
+
+  it('resets the keyframe editor when another CGI layer is selected', () => {
+    const { component, fixture } = create(createDefaultCgiScene(), 1);
+    fixture.componentRef.setInput('clipId', 'clip-a');
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    component.setAnimTarget('cgi-torus');
+    component.selectObject('cgi-torus');
+
+    fixture.componentRef.setInput('clipId', 'clip-b');
+    fixture.detectChanges();
+    TestBed.flushEffects();
+
+    expect(component.animTarget()).toBe('');
+    expect(component.selectedObjectId()).toBeNull();
+  });
+
+  it('refuses a key with the playhead outside the layer', () => {
+    const { component, emitted, fixture } = create(createDefaultCgiScene(), 12);
+    fixture.componentRef.setInput('inClip', false);
+    fixture.detectChanges();
+
+    component.addKeyframe();
+
+    expect(emitted).toHaveLength(0);
+    expect(component.keyframeValue()).toBeGreaterThan(0);
+  });
+
+  it('clamps a typed key value the way the saved key is clamped', () => {
+    const { component } = create(createDefaultCgiScene(), 1);
+    const spec = component.channelSpec();
+
+    component.setKeyframeValue('9999');
+    expect(component.keyframeValue()).toBe(spec.max);
+
+    component.setKeyframeValue('-9999');
+    expect(component.keyframeValue()).toBe(spec.min);
+  });
 });
