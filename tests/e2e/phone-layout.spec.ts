@@ -718,6 +718,18 @@ test.describe('Release lane at 320px', () => {
     expect(
       await undersizedInHost(page, 'app-projects', ['.projects-add-btn'])
     ).toEqual([]);
+
+    // Seed a release cycle so the detail pane's actions actually render.
+    await page.locator('.projects-add-btn').click();
+    await page.getByPlaceholder('Aurora EP Release').fill('Phone Floor EP');
+    await page.getByRole('button', { name: 'Create project' }).click();
+    await expect(
+      page.locator('app-projects h2', { hasText: 'Phone Floor EP' })
+    ).toBeVisible({ timeout: 15_000 });
+
+    expect(
+      await undersizedInHost(page, 'app-projects', ['.projects-action'])
+    ).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   });
 
@@ -729,10 +741,44 @@ test.describe('Release lane at 320px', () => {
       page.getByRole('button', { name: /Deploy Strategy/i })
     ).toBeVisible({ timeout: 30_000 });
 
+    // The empty-state setup fields are only on screen before a release exists.
     expect(
       await undersizedInHost(page, 'app-release-pipeline', [
         '.release-field',
         '.release-deploy',
+      ])
+    ).toEqual([]);
+
+    // Seed a release, a master track and a charter so the action surfaces in
+    // this test are the real ones rather than the empty state's copy.
+    await page.getByPlaceholder('Release Title').fill('Phone Floor EP');
+    await page
+      .locator('app-release-pipeline select')
+      .first()
+      .selectOption('EP');
+    await page.getByRole('button', { name: /Deploy Strategy/i }).click();
+    await expect(page.locator('.charter-card')).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.getByRole('button', { name: /\+ Add Track/i }).click();
+    await expect(page.locator('.stage-chip').first()).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.getByRole('button', { name: /Generate Charter/i }).click();
+    await expect(page.locator('.charter-mini-btn').first()).toBeVisible({
+      timeout: 15_000,
+    });
+
+    expect(
+      await undersizedInHost(page, 'app-release-pipeline', [
+        '.charter-actions select',
+        '.charter-btn',
+        '.charter-mini-btn',
+        '.charter-commit-btn',
+        '.stage-chip',
+        '.stage-open',
       ])
     ).toEqual([]);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
