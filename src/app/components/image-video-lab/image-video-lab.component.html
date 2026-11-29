@@ -1217,7 +1217,13 @@
             <button type="button" class="timeline-tool" (click)="seekRelativeMarker(-1)">PREV</button>
             <button type="button" class="timeline-tool" (click)="seekRelativeMarker(1)">NEXT</button>
           </div>
-          <div class="selected-clip-toolbar" *ngIf="selectedClip() as clip">
+          <!--
+            Layout-only wrapper: it hosts the right-edge fade that says the
+            clip strip scrolls sideways. `as clip` stays on the wrapper so
+            every control inside keeps its binding.
+          -->
+          <div class="selected-clip-scroll" *ngIf="selectedClip() as clip">
+          <div class="selected-clip-toolbar">
             <span class="selected-clip-name">{{ clip.name }}</span>
             <span>{{ clip.startTime | number: '1.2-2' }}s · {{ clip.duration | number: '1.2-2' }}s</span>
             <span class="selected-clip-bars">{{ selectedClipBars() }}</span>
@@ -1339,6 +1345,7 @@
                 </span>
               }
             </span>
+          </div>
           </div>
         </div>
 
@@ -1496,8 +1503,12 @@
                     <!--
                       Trim handles, one per edge. They are pointer targets only:
                       the clip keeps the single Tab stop and the bracket keys
-                      are the keyboard route, so this adds no focus stops.
+                      are the keyboard route, so this adds no focus stops. A
+                      clip too narrow to hold both handles and a body keeps
+                      none of them: trimming is one zoom-in away, losing the
+                      drag target would not be.
                     -->
+                    @if (showsTrimHandles(clip)) {
                     <span
                       class="clip-trim-handle clip-trim-handle-start"
                       aria-hidden="true"
@@ -1520,6 +1531,7 @@
                       (pointerup)="onTrimPointerUp($event)"
                       (pointercancel)="onTrimPointerUp($event)"
                     ></span>
+                    }
                     @if (clipPoster(clip.id); as poster) {
                       <img
                         class="clip-poster"
@@ -3212,12 +3224,20 @@
           <!-- Real Three.js overlay: primitives/GLB, lights, shadows, reflections -->
           <app-cgi-scene-panel
             [scene]="selectedCgiScene()"
+            [clipId]="selectedClipId()"
             [playhead]="cgiPlayhead()"
+            [inClip]="cgiPlayheadInClip()"
             (addLayer)="addCgiLayer()"
             (sceneChange)="updateSelectedCgiScene($event)"
             (seekRequest)="seekToCgiKey($event)"
             (removeLayer)="removeSelectedCgiLayer()"
           />
+          @if (selectedCgiLaneLocked()) {
+            <p class="cgi-surface-note locked" role="status">
+              <span class="material-symbols-outlined">lock</span>
+              THE OVERLAY LANE IS LOCKED — UNLOCK IT TO EDIT THIS CGI LAYER.
+            </p>
+          }
           @if (cgiSurfaceStatus(); as status) {
             <p class="cgi-surface-note" [class.failed]="status === 'failed'">
               <span class="material-symbols-outlined">{{

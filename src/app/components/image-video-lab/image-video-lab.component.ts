@@ -277,6 +277,14 @@ const MAX_TIMELINE_ZOOM = 4;
 const PINCH_START_DISTANCE_PX = 24;
 /** One 30fps frame — the step the arrow keys scrub by. */
 const FRAME_STEP_SECONDS = 1 / 30;
+
+/**
+ * Narrowest clip (in timeline pixels) that still shows both trim handles.
+ *
+ * Each handle is 14px on a precise pointer and 24px under a finger; below this
+ * width the two of them would eat the clip, leaving no body to grab and drag.
+ */
+const MIN_TRIM_HANDLE_CLIP_WIDTH = 96;
 /** Ruler density cap: past this, the beat grid steps up by whole bars. */
 const MAX_RULER_TICKS = 120;
 /** Countdown length when the host fires the broadcast cue. */
@@ -1271,6 +1279,16 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   selectedCgiScene = computed<CgiSceneSettings | null>(
     () => this.selectedClip()?.effects.cgiScene ?? null,
   );
+  /**
+   * A locked lane refuses every other timeline edit, so it has to refuse scene
+   * authoring too: without this the panel rewrote a clip the operator had
+   * pinned, and the change only showed up after the next unlock.
+   */
+  readonly selectedCgiLaneLocked = computed(() => {
+    const clip = this.selectedClip();
+    if (!clip?.effects.cgiScene) return false;
+    return this.videoEngine.trackOfClip(clip.id)?.locked === true;
+  });
   /** Timeline time where the authored CGI clip's own zero sits. */
   private readonly cgiClipOffset = computed(() => {
     const clip = this.selectedClip();
@@ -1310,16 +1328,46 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * Clip-local playhead for CGI keyframe authoring: the same time the renderer
    * resolves the scene at, so a key lands on the frame the operator sees.
    */
+  /** Visible seconds of the selected CGI layer, the span a key can live in. */
+  private readonly cgiVisibleDuration = computed(() => {
+    const clip = this.selectedClip();
+    if (!clip?.effects.cgiScene) return 0;
+    const trimStart = Math.max(0, Number(clip.effects.trimStart) || 0);
+    const trimEnd = Math.max(0, Number(clip.effects.trimEnd) || 0);
+    return Math.max(
+      MIN_ACTIVE_CLIP_DURATION,
+      clip.duration - trimStart - trimEnd,
+    );
+  });
+  /**
+   * Whether the playhead is parked inside the selected layer. Authoring a key
+   * with the playhead outside it writes a key that can never be seen, so the
+   * panel uses this to refuse instead.
+   */
+  readonly cgiPlayheadInClip = computed(() => {
+    const offset = this.cgiClipOffset();
+    if (offset === null) return false;
+    const local = this.videoEngine.currentTime() - offset;
+    return local >= -1e-6 && local <= this.cgiVisibleDuration() + 1e-6;
+  });
   cgiPlayhead = computed(() => {
     const offset = this.cgiClipOffset();
-    return offset === null
-      ? 0
-      : Math.max(0, this.videoEngine.currentTime() - offset);
+    if (offset === null) return 0;
+    // Clamped to the layer: the label must never promise a key outside it.
+    return Math.min(
+      this.cgiVisibleDuration(),
+      Math.max(0, this.videoEngine.currentTime() - offset),
+    );
   });
   /** Park the playhead on a key so the monitor shows the frame it edits. */
   seekToCgiKey(localTime: number): void {
     const offset = this.cgiClipOffset();
-    if (offset !== null) this.videoEngine.seek(offset + localTime);
+    if (offset === null) return;
+    const local = Math.min(
+      this.cgiVisibleDuration(),
+      Math.max(0, localTime),
+    );
+    this.videoEngine.seek(offset + local);
   }
   /**
    * Shot length in bars.
@@ -2262,6 +2310,17 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * The clip keeps its timeline position and length; only how much source plays
    * at that edge changes.
    */
+  /**
+   * Whether a clip is wide enough to carry trim handles on both edges.
+   *
+   * A zoomed-out short clip would otherwise be all handle and no body, so the
+   * handles step aside and the clip stays draggable; the bracket keys still
+   * trim it, since the keyboard never needs a pixel target.
+   */
+  showsTrimHandles(clip: VideoClip): boolean {
+    return clip.duration * this.pxPerSecond() >= MIN_TRIM_HANDLE_CLIP_WIDTH;
+  }
+
   trimClipEdge(clipId: string, edge: 'start' | 'end', offsetSeconds: number): void {
     const clip = this.videoEngine.findClip(clipId);
     if (!clip) return;
@@ -3323,6 +3382,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   updateSelectedCgiScene(scene: CgiSceneSettings): void {
     const clip = this.selectedClip();
     if (!clip) return;
+    if (this.selectedCgiLaneLocked()) {
+      this.aiFeedback.set(
+        'THE OVERLAY LANE IS LOCKED — UNLOCK IT, THEN EDIT THIS CGI LAYER.',
+      );
+      return;
+    }
     this.videoEngine.updateClip(clip.id, {
       effects: { ...clip.effects, cgiScene: scene },
     });

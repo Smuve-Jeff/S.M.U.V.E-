@@ -3071,6 +3071,37 @@ describe('ImageVideoLabComponent', () => {
       });
     });
 
+    it('refuses a scene edit while the CGI lane is locked', async () => {
+      const { component, videoEngine } = await createComponent();
+      const clip = createVideoClip({
+        id: 'cgi-1',
+        trackId: 't2',
+        type: 'overlay',
+        source: 'ai',
+        url: '',
+        effects: {
+          ...createVideoClip().effects,
+          cgiScene: createDefaultCgiScene(),
+        },
+      });
+      videoEngine.findClip.mockReturnValue(clip);
+      videoEngine.trackOfClip.mockReturnValue({
+        id: 't2',
+        name: 'Overlays',
+        locked: true,
+      });
+      component.selectedClipId.set('cgi-1');
+
+      component.updateSelectedCgiScene({
+        ...createDefaultCgiScene(),
+        cameraMove: 'push-in',
+      });
+
+      expect(component.selectedCgiLaneLocked()).toBe(true);
+      expect(videoEngine.updateClip).not.toHaveBeenCalled();
+      expect(component.aiFeedback()).toContain('LOCKED');
+    });
+
     it('shows the 3D surface status only while starting or failed', async () => {
       const { component, videoEngine } = await createComponent();
       const clip = createVideoClip({
@@ -3387,6 +3418,38 @@ describe('ImageVideoLabComponent', () => {
       component.seekToCgiKey(2.5);
 
       expect(videoEngine.seek).toHaveBeenCalledWith(12.5);
+    });
+
+    it('clamps the CGI playhead to the layer it authors', async () => {
+      const { component, videoEngine } = await createComponent();
+      const clip = createVideoClip({
+        id: 'cgi-1',
+        trackId: 't2',
+        type: 'overlay',
+        source: 'ai',
+        url: '',
+        startTime: 10,
+        duration: 6,
+        effects: {
+          ...createVideoClip().effects,
+          cgiScene: createDefaultCgiScene(),
+        },
+      });
+      videoEngine.findClip.mockReturnValue(clip);
+      component.selectedClipId.set('cgi-1');
+
+      // Playhead past the layer: the label must not promise a key at 20s.
+      videoEngine.currentTime.set(30);
+      expect(component.cgiPlayheadInClip()).toBe(false);
+      expect(component.cgiPlayhead()).toBe(6);
+
+      videoEngine.currentTime.set(12.5);
+      expect(component.cgiPlayheadInClip()).toBe(true);
+      expect(component.cgiPlayhead()).toBe(2.5);
+
+      // A key restored from a project that sat past the layer is reachable.
+      component.seekToCgiKey(40);
+      expect(videoEngine.seek).toHaveBeenLastCalledWith(16);
     });
 
     it('removes the CGI clip instead of leaving an empty placeholder', async () => {
@@ -4733,6 +4796,53 @@ describe('ImageVideoLabComponent', () => {
       expect(component.selectedClipId()).toBe('clip-kb');
       // The Lab's global map toggles playback on Space; picking a clip must win.
       expect(onWindow).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('clip edges and the scrolling clip strip', () => {
+    const html = readFileSync(
+      join(__dirname, 'image-video-lab.component.html'),
+      'utf8'
+    );
+    const css = readFileSync(
+      join(__dirname, 'image-video-lab.component.css'),
+      'utf8'
+    );
+
+    it('keeps a narrow, zoomed-out clip draggable by its body', async () => {
+      const { component } = await createComponent();
+      const clip = createVideoClip({ duration: 20 });
+
+      // 20s at the base 10px/s leaves plenty of body between the handles.
+      expect(component.showsTrimHandles(clip)).toBe(true);
+
+      // Zoomed out to 2px/s the clip is 40px: two handles would cover it and
+      // there would be nothing left to grab and drag.
+      component.zoomLevel.set(0.2);
+      expect(component.showsTrimHandles(clip)).toBe(false);
+
+      // Boundary: 96px is the last width that still carries both handles.
+      component.zoomLevel.set(96 / 20 / 10);
+      expect(component.showsTrimHandles(clip)).toBe(true);
+    });
+
+    it('guards the handles behind that check', () => {
+      const start = html.indexOf('class="clip-block');
+      const block = html.slice(start, start + 6500);
+
+      expect(block).toContain('@if (showsTrimHandles(clip))');
+      expect(block).toContain('clip-trim-handle-start');
+      expect(block).toContain('clip-trim-handle-end');
+    });
+
+    it('says that the selected-clip strip scrolls', () => {
+      // CHROMA KEY and the mask/PiP controls sit past the fold at 1440 too, so
+      // the strip is scrollable — it has to look scrollable.
+      expect(html).toContain('class="selected-clip-scroll"');
+      expect(css).toContain('.selected-clip-scroll::after');
+      expect(css).toContain('scrollbar-width: thin');
+      expect(css).toContain('.selected-clip-toolbar::-webkit-scrollbar-thumb');
+      expect(css).toContain('padding-inline-end: 2rem');
     });
   });
 

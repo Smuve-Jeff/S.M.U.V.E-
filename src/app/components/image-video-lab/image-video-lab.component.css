@@ -896,6 +896,55 @@ canvas {
   flex: 0 0 auto;
 }
 
+/*
+ * The clip strip is wider than the head on every viewport (CHROMA KEY and the
+ * mask/PiP controls sit past the fold), so it scrolls. A styled scrollbar and a
+ * fade at the trailing edge are what say so: the browser's overlay scrollbar is
+ * invisible until it is already in use, and a cut-off button reads as a bug.
+ */
+.selected-clip-scroll {
+  position: relative;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.selected-clip-scroll::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0.7rem;
+  width: 2rem;
+  pointer-events: none;
+  border-radius: 0 0.45rem 0.45rem 0;
+  background: linear-gradient(
+    to right,
+    rgba(2, 6, 23, 0),
+    rgba(2, 6, 23, 0.92) 70%
+  );
+}
+
+.selected-clip-toolbar {
+  /* Room for the trailing control to clear the fade. */
+  padding-inline-end: 2rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(34, 211, 238, 0.55) rgba(148, 163, 184, 0.14);
+}
+
+.selected-clip-toolbar::-webkit-scrollbar {
+  height: 6px;
+}
+
+.selected-clip-toolbar::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.14);
+  border-radius: 999px;
+}
+
+.selected-clip-toolbar::-webkit-scrollbar-thumb {
+  background: rgba(34, 211, 238, 0.55);
+  border-radius: 999px;
+}
+
 /* The clip box is the only way to pick a clip, so keyboard focus has to be
  * visible; its selection ring marks the selected clip, not the focused one. */
 .clip-block:focus-visible {
@@ -1762,6 +1811,10 @@ canvas {
 
 .cgi-surface-note.failed {
   color: #fca5a5;
+}
+
+.cgi-surface-note.locked {
+  color: #fbbf24;
 }
 
 .cgi-surface-note .material-symbols-outlined {
