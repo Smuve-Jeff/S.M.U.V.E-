@@ -148,7 +148,12 @@ export function planMusicVideoRanges(
   return ranges;
 }
 
-export type ExportSectionStatus = 'pending' | 'rendered' | 'failed' | 'skipped';
+export type ExportSectionStatus =
+  | 'pending'
+  | 'rendered'
+  | 'failed'
+  | 'incomplete'
+  | 'skipped';
 
 /** One queued section plus the file it produced, for the film manifest. */
 export interface FilmSectionRecord extends MasterExportRange {

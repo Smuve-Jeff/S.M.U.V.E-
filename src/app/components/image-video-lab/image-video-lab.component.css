@@ -571,6 +571,73 @@ canvas {
 }
 
 .director-plan-meta,
+.command-exchange {
+  display: grid;
+  gap: 0.18rem;
+  padding: 0.5rem 0.6rem;
+  border-left: 2px solid rgba(16, 185, 129, 0.55);
+  border-radius: 0.45rem;
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.command-exchange-label {
+  color: #34d399;
+  font-size: 0.52rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.command-exchange p {
+  margin: 0 0 0.15rem;
+  color: rgba(226, 232, 240, 0.9);
+  font-size: 0.62rem;
+  line-height: 1.4;
+}
+
+.command-history {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.command-history-label {
+  flex: 0 0 auto;
+  color: rgba(148, 163, 184, 0.8);
+  font-size: 0.52rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.command-history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.command-history-chip {
+  min-height: 2.75rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 0.5rem;
+  background: rgba(148, 163, 184, 0.06);
+  color: #cbd5e1;
+  font-size: 0.55rem;
+  font-weight: 700;
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.command-hint {
+  margin: 0;
+  color: rgba(148, 163, 184, 0.6);
+  font-size: 0.52rem;
+  letter-spacing: 0.04em;
+}
+
 .command-console-label {
   color: #10b981;
   font-size: 0.55rem;
@@ -4269,6 +4336,22 @@ app-live-relay-strip {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.film-maker-paused {
+  margin: 0.65rem 0 0;
+  color: #fbbf24;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.film-maker-retry {
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 0.45rem;
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fbbf24;
 }
 
 .film-maker-file {

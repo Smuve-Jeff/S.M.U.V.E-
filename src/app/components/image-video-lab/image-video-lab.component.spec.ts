@@ -6291,6 +6291,44 @@ describe('ImageVideoLabComponent', () => {
     });
   });
 
+  describe('interactive direction', () => {
+    it('remembers, answers and recalls a typed direction', async () => {
+      const { component, videoEngine } = await createComponent();
+
+      component.commandInput.set('roll');
+      component.runTypedCommand();
+
+      expect(videoEngine.play).toHaveBeenCalled();
+      expect(component.commandHistory()).toEqual(['roll']);
+      expect(component.commandExchange()?.heard).toBe('roll');
+      expect(component.commandExchange()?.reply).toContain('ROLLING');
+
+      component.commandInput.set('cut');
+      component.runTypedCommand();
+      expect(component.commandHistory()).toEqual(['cut', 'roll']);
+
+      component.recallCommand(-1);
+      expect(component.commandInput()).toBe('cut');
+      component.recallCommand(-1);
+      expect(component.commandInput()).toBe('roll');
+      component.recallCommand(1);
+      expect(component.commandInput()).toBe('cut');
+    });
+
+    it('explains an unmatched direction in the exchange', async () => {
+      const { component } = await createComponent();
+
+      component.commandInput.set('dance');
+      component.runTypedCommand();
+
+      expect(component.commandExchange()?.heard).toBe('dance');
+      expect(component.commandExchange()?.reply).toContain(
+        'No cinema command matched'
+      );
+      expect(component.aiFeedback()).toContain('NO CINEMA COMMAND MATCHED');
+    });
+  });
+
   describe('video export', () => {
     it('refuses to undo or redo while the timeline is being captured', async () => {
       const { component, videoEngine } = await createComponent();
@@ -6406,6 +6444,135 @@ describe('ImageVideoLabComponent', () => {
         'failed',
         'skipped',
       ]);
+    });
+
+    it('restarts a section paused by a hidden tab without losing completed parts', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      let attempts = 0;
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementation(async () => {
+          attempts += 1;
+          if (attempts === 2) {
+            (component as any).exportPausedForHidden = true;
+            return false;
+          }
+          return true;
+        });
+      jest
+        .spyOn(component as any, 'waitForVisibleTab')
+        .mockResolvedValue(undefined);
+
+      await component.queueExportRanges();
+
+      expect(run).toHaveBeenCalledTimes(4);
+      expect(component.exportSections().map((section) => section.status)).toEqual([
+        'rendered',
+        'rendered',
+        'rendered',
+      ]);
+      expect(component.queueCompleted()).toBe(3);
+      expect(component.aiFeedback()).toContain('EXPORT QUEUE COMPLETE');
+    });
+
+    it('holds and releases a screen wake lock while queueing', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      jest.spyOn(component as any, 'runExportRange').mockResolvedValue(true);
+      const release = jest.fn().mockResolvedValue(undefined);
+      const request = jest.fn().mockResolvedValue({ release });
+      Object.defineProperty(navigator, 'wakeLock', {
+        configurable: true,
+        value: { request },
+      });
+
+      await component.queueExportRanges();
+
+      expect(request).toHaveBeenCalledWith('screen');
+      expect(release).toHaveBeenCalledTimes(1);
+      delete (navigator as unknown as { wakeLock?: unknown }).wakeLock;
+    });
+
+    it('retries only failed sections and keeps the rendered ones', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+
+      await component.queueExportRanges();
+      expect(component.exportSections().map((section) => section.status)).toEqual([
+        'rendered',
+        'failed',
+        'skipped',
+      ]);
+
+      run.mockReset().mockResolvedValue(true);
+      await component.retryFailedExportSections();
+
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(run).toHaveBeenCalledWith(120, 120, expect.any(String));
+      expect(component.exportSections().map((section) => section.status)).toEqual([
+        'rendered',
+        'rendered',
+        'skipped',
+      ]);
+    });
+
+    it('pauses the active export while the tab is hidden', async () => {
+      const { component } = await createComponent();
+      const abort = jest.fn();
+      (component as any).exportAbort = abort;
+      component.isExporting.set(true);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+      component.onExportVisibilityChange();
+
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(component.exportPaused()).toBe(true);
+      expect(component.aiFeedback()).toContain('EXPORT PAUSED');
+
+      hidden.mockReturnValue(false);
+      component.onExportVisibilityChange();
+
+      expect(component.exportPaused()).toBe(false);
+      expect(component.aiFeedback()).toContain('TAB VISIBLE');
+      hidden.mockRestore();
+      component.isExporting.set(false);
+      (component as any).exportAbort = null;
+    });
+
+    it('restarts a single capture when the tab returns', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(10);
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementationOnce(async () => {
+          (component as any).exportPausedForHidden = true;
+          return false;
+        })
+        .mockResolvedValue(true);
+
+      await component.exportVideo();
+      expect(run).toHaveBeenCalledTimes(1);
+
+      component.onExportVisibilityChange();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(component.exportPaused()).toBe(false);
+    });
+
+    it('does not pause an idle tab', async () => {
+      const { component } = await createComponent();
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+      component.onExportVisibilityChange();
+
+      expect(component.exportPaused()).toBe(false);
+      hidden.mockRestore();
     });
 
     it('finishes the current section before cancelling the queue', async () => {

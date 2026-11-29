@@ -657,6 +657,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   exportWindow = signal(DEFAULT_EXPORT_WINDOW);
   /** Set while an export should abandon its remaining frames. */
   readonly exportCancelRequested = signal(false);
+  /** A hidden tab paused the active section; the queue restarts it on return. */
+  readonly exportPaused = signal(false);
+  private exportPausedForHidden = false;
+  private exportWakeLock: { release: () => Promise<void> } | null = null;
+  /** A single capture stopped by a hidden tab, restarted when it returns. */
+  private pendingHiddenExport: { start: number; seconds: number } | null = null;
   /** Stops the real-time recorder; the frame-locked loop checks the flag. */
   private exportAbort: (() => void) | null = null;
   /** Timeline offset the next master starts from; ranges serve long pieces. */
@@ -724,6 +730,14 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   voiceTranscript = signal<string | null>(null);
   /** Fallback command line for browsers without speech recognition. */
   commandInput = signal('');
+  /** Last directions, newest first, for arrow-key recall and quick replay. */
+  readonly commandHistory = signal<readonly string[]>([]);
+  /** The current exchange, shown inside the console instead of only a toast. */
+  readonly commandExchange = signal<{
+    heard: string;
+    reply: string;
+  } | null>(null);
+  private commandHistoryCursor = -1;
   /** Every platform selected for one Go Live session. */
   liveDestinations = signal<GoLivePlatform[]>(['smuve']);
   /** First selection, used as the session's compatibility platform. */
@@ -3999,20 +4013,65 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   runVoiceTranscript(text: string): void {
     const command = this.director.parseVoiceCommand(text);
     if (!command) {
-      this.aiFeedback.set(
-        `HEARD "${text.toUpperCase()}" — NO CINEMA COMMAND MATCHED. TRY "ROLL", "CUT", "MARK" OR "GO LIVE".`
-      );
+      const reply =
+        'No cinema command matched. Try "roll", "cut", "mark scene", "beat snap" or "go live".';
+      this.aiFeedback.set(`HEARD "${text.toUpperCase()}" — ${reply.toUpperCase()}`);
+      this.commandExchange.set({ heard: text, reply });
       return;
     }
     this.runCinemaCommand(command);
+    // Most directions answer synchronously; the exchange keeps that answer
+    // beside the command line instead of leaving only the distant feedback.
+    this.commandExchange.set({ heard: text, reply: this.aiFeedback() });
   }
 
   /** Text fallback for the same command path (no microphone required). */
   runTypedCommand(): void {
     const text = this.commandInput().trim();
     if (!text) return;
+    this.rememberCommand(text);
     this.commandInput.set('');
     this.runVoiceTranscript(text);
+  }
+
+  /** Remember a direction without duplicating it, newest first. */
+  private rememberCommand(text: string): void {
+    const prior = this.commandHistory().filter(
+      (entry) => entry.toLowerCase() !== text.toLowerCase()
+    );
+    this.commandHistory.set([text, ...prior].slice(0, 5));
+    this.commandHistoryCursor = -1;
+  }
+
+  /** Arrow-key recall: up walks back through directions, down returns. */
+  recallCommand(step: -1 | 1): void {
+    const history = this.commandHistory();
+    if (!history.length) return;
+    this.commandHistoryCursor =
+      step === -1
+        ? this.commandHistoryCursor < 0
+          ? 0
+          : Math.min(history.length - 1, this.commandHistoryCursor + 1)
+        : this.commandHistoryCursor <= 0
+          ? -1
+          : this.commandHistoryCursor - 1;
+    this.commandInput.set(
+      this.commandHistoryCursor < 0
+        ? ''
+        : history[this.commandHistoryCursor]
+    );
+  }
+
+  /** Run a direction chosen from the recent list. */
+  repeatCommand(text: string): void {
+    this.commandInput.set(text);
+    this.runTypedCommand();
+  }
+
+  /** A new keystroke starts a fresh direction, not a recalled one. */
+  onCommandInput(value: string): void {
+    this.commandInput.set(value);
+    this.commandHistoryCursor = -1;
   }
 
   runCinemaCommand(command: CinemaCommand): void {
@@ -4090,6 +4149,44 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (!this.hasUnsavedProjectWork()) return;
     event.preventDefault();
     event.returnValue = '';
+  }
+
+  /**
+   * A hidden tab stops painting, so a real-time capture would encode blank
+   * frames. Pause the active section instead, keep completed parts, and let
+   * the queue restart that section when the operator returns.
+   */
+  @HostListener('document:visibilitychange')
+  onExportVisibilityChange(): void {
+    if (typeof document === 'undefined') return;
+    if (!document.hidden) {
+      if (this.pendingHiddenExport && !this.isExporting() && !this.isQueueing()) {
+        const pending = this.pendingHiddenExport;
+        this.pendingHiddenExport = null;
+        this.exportPausedForHidden = false;
+        this.exportPaused.set(false);
+        this.aiFeedback.set('TAB VISIBLE — RESTARTING THE PAUSED CAPTURE.');
+        void this.restartHiddenExport(pending);
+        return;
+      }
+      if (!this.exportPausedForHidden) return;
+      this.exportPaused.set(false);
+      void this.acquireExportWakeLock();
+      this.aiFeedback.set(
+        'TAB VISIBLE — RESTARTING THE PAUSED SECTION.'
+      );
+      return;
+    }
+    if (!this.isExporting() && !this.isQueueing()) return;
+    this.exportPausedForHidden = true;
+    this.exportPaused.set(true);
+    // The browser releases a screen lock when the document hides; drop the
+    // stale sentinel so the visible path can request a fresh one.
+    this.exportWakeLock = null;
+    this.exportAbort?.();
+    this.aiFeedback.set(
+      'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED PARTS ARE KEPT.'
+    );
   }
 
   @HostListener('document:pointerdown', ['$event'])
@@ -7463,6 +7560,21 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.selectedRangeIndexes.set(new Set());
   }
 
+  /** Sections the operator can retry without re-rendering completed parts. */
+  readonly failedExportSections = computed(() =>
+    this.exportSections().filter(
+      (section) =>
+        section.status === 'failed' || section.status === 'incomplete'
+    )
+  );
+
+  /** Retry failed or interrupted sections, keeping every rendered part. */
+  async retryFailedExportSections(): Promise<void> {
+    const failed = this.failedExportSections();
+    if (!failed.length || this.isExporting() || this.isQueueing()) return;
+    await this.queueExportRanges(failed, true);
+  }
+
   /** Queue only the checked sections, keeping the panel open for progress. */
   async queueSelectedRanges(): Promise<void> {
     const ranges = this.selectedExportRanges();
@@ -7480,27 +7592,41 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * manifest, including sections that were never reached.
    */
   async queueExportRanges(
-    ranges: readonly MasterExportRange[] = this.availableExportRanges()
+    ranges: readonly MasterExportRange[] = this.availableExportRanges(),
+    preserveCompleted = false
   ): Promise<void> {
     if (this.isExporting() || this.isQueueing()) return;
     this.exportCancelRequested.set(false);
+    this.exportPausedForHidden = false;
+    this.exportPaused.set(false);
+    this.pendingHiddenExport = null;
     if (!ranges.length) {
       this.aiFeedback.set(
         'NOTHING TO QUEUE: SET AN EXPORT START BEFORE THE END OF THE TIMELINE.'
       );
       return;
     }
+    const wakeLock = this.acquireExportWakeLock();
+    if (wakeLock) await wakeLock;
 
     const selected = new Set(ranges.map((range) => range.index));
     // Every offered range is recorded: a part the operator unchecked is
     // marked skipped so the manifest still reconstructs the whole timeline.
-    const records: FilmSectionRecord[] = this.availableExportRanges().map(
-      (range) => ({
-        ...range,
-        fileName: null,
-        status: selected.has(range.index) ? ('pending' as const) : ('skipped' as const),
-      }),
-    );
+    // A retry reuses the existing records so rendered files and their names
+    // survive; only the parts being retried go back on the queue.
+    const records: FilmSectionRecord[] = preserveCompleted
+      ? this.exportSections().map((section) =>
+          selected.has(section.index)
+            ? { ...section, status: 'pending' as const }
+            : section
+        )
+      : this.availableExportRanges().map((range) => ({
+          ...range,
+          fileName: null,
+          status: selected.has(range.index)
+            ? ('pending' as const)
+            : ('skipped' as const),
+        }));
     const queued = records.filter((record) => record.status === 'pending');
     this.exportSections.set(records);
 
@@ -7510,21 +7636,36 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.queueCompleted.set(0);
     const skippedCount = records.length - queued.length;
     this.aiFeedback.set(
-      `EXPORT QUEUE ARMED: ${queued.length} ${this.makerUnit()} OF ${this.makerSectionSummary()}.${
-        skippedCount
-          ? ` ${skippedCount} UNCHECKED ${
-              skippedCount === 1 ? 'PART IS' : 'PARTS ARE'
-            } MARKED SKIPPED IN THE MANIFEST.`
-          : ''
-      } EACH PART DOWNLOADS WHEN IT FINISHES.`
+      preserveCompleted
+        ? `RETRYING ${queued.length} ${
+            queued.length === 1 ? 'SECTION' : 'SECTIONS'
+          }. COMPLETED PARTS ARE KEPT.`
+        : `EXPORT QUEUE ARMED: ${queued.length} ${this.makerUnit()} OF ${this.makerSectionSummary()}.${
+            skippedCount
+              ? ` ${skippedCount} UNCHECKED ${
+                  skippedCount === 1 ? 'PART IS' : 'PARTS ARE'
+                } MARKED SKIPPED IN THE MANIFEST.`
+              : ''
+          } EACH PART DOWNLOADS WHEN IT FINISHES.`
     );
 
     const stamp = this.exportStamp();
     const originalStart = this.exportStart();
     let completed = 0;
+    let queuedIndex = 0;
     try {
-      for (const record of queued) {
-        if (this.exportQueueCancelled) break;
+      while (queuedIndex < queued.length && !this.exportQueueCancelled) {
+        const record = queued[queuedIndex];
+        if (typeof document !== 'undefined' && document.hidden) {
+          this.updateSectionRecord(record.index, { status: 'incomplete' });
+          this.aiFeedback.set(
+            `SECTION ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.`
+          );
+          await this.waitForVisibleTab();
+          if (this.exportQueueCancelled) break;
+          await this.acquireExportWakeLock();
+        }
+        this.exportPausedForHidden = false;
         this.exportStart.set(record.start);
         const fileNameHint = `smuve_${this.videoEngine.productionMode()}_${this.activePreset().id}_${stamp}_part-${String(
           record.index + 1
@@ -7535,6 +7676,19 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
           fileNameHint
         );
         if (!ok) {
+          if (this.exportPausedForHidden) {
+            // The recorder was stopped because the tab hid. Keep the part
+            // incomplete, wait for the operator to return, then restart the
+            // same section instead of skipping it or failing the queue.
+            this.updateSectionRecord(record.index, { status: 'incomplete' });
+            this.aiFeedback.set(
+              `SECTION ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.`
+            );
+            await this.waitForVisibleTab();
+            if (this.exportQueueCancelled) break;
+            await this.acquireExportWakeLock();
+            continue;
+          }
           this.updateSectionRecord(record.index, { status: 'failed' });
           this.aiFeedback.update(
             (message) =>
@@ -7547,6 +7701,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
           fileName: this.lastExportFileName(),
         });
         completed += 1;
+        queuedIndex += 1;
         this.queueCompleted.set(completed);
         if (completed < queued.length) {
           this.aiFeedback.set(
@@ -7573,7 +7728,61 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       // the operator left it so the header still describes the next master.
       this.exportStart.set(originalStart);
       this.isQueueing.set(false);
+      this.exportPausedForHidden = false;
+      this.exportPaused.set(false);
+      this.pendingHiddenExport = null;
+      this.releaseExportWakeLock();
     }
+  }
+
+  /**
+   * Hold the screen awake while a capture is running. Returns null when the
+   * host has no Wake Lock API, so callers can start a capture synchronously
+   * instead of waiting a microtask for a feature that is not there.
+   */
+  private acquireExportWakeLock(): Promise<void> | null {
+    if (this.exportWakeLock) return null;
+    const wakeLock =
+      typeof navigator === 'undefined'
+        ? undefined
+        : (navigator as unknown as {
+            wakeLock?: {
+              request: (
+                type: 'screen'
+              ) => Promise<{ release: () => Promise<void> }>;
+            };
+          }).wakeLock;
+    if (!wakeLock?.request) return null;
+    return (async () => {
+      try {
+        this.exportWakeLock = await wakeLock.request('screen');
+      } catch {
+        // A denied or unsupported lock must not fail the render; the manual
+        // keep-visible rule still applies.
+        this.exportWakeLock = null;
+      }
+    })();
+  }
+
+  private releaseExportWakeLock(): void {
+    const lock = this.exportWakeLock;
+    this.exportWakeLock = null;
+    void lock?.release?.().catch(() => undefined);
+  }
+
+  /** Resolve when the tab is visible again, so a paused section can restart. */
+  private waitForVisibleTab(): Promise<void> {
+    if (typeof document === 'undefined' || !document.hidden) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const listener = () => {
+        if (document.hidden) return;
+        document.removeEventListener('visibilitychange', listener);
+        resolve();
+      };
+      document.addEventListener('visibilitychange', listener);
+    });
   }
 
   /** Let the current section finish, then stop the queue. */
@@ -7746,6 +7955,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   async exportVideo(): Promise<void> {
     if (this.isExporting() || this.isQueueing()) return;
     this.exportCancelRequested.set(false);
+    this.exportPausedForHidden = false;
+    this.exportPaused.set(false);
+    this.pendingHiddenExport = null;
     const plan = this.exportPlan();
     if (plan.seconds <= 0) {
       this.aiFeedback.set(
@@ -7753,7 +7965,36 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       );
       return;
     }
-    await this.runExportRange(plan.start, plan.seconds);
+    const wakeLock = this.acquireExportWakeLock();
+    if (wakeLock) await wakeLock;
+    try {
+      const ok = await this.runExportRange(plan.start, plan.seconds);
+      if (!ok && this.exportPausedForHidden) {
+        this.pendingHiddenExport = {
+          start: plan.start,
+          seconds: plan.seconds,
+        };
+      }
+    } finally {
+      this.releaseExportWakeLock();
+    }
+  }
+
+  /** Restart the single capture a hidden tab interrupted. */
+  private async restartHiddenExport(plan: {
+    start: number;
+    seconds: number;
+  }): Promise<void> {
+    const wakeLock = this.acquireExportWakeLock();
+    if (wakeLock) await wakeLock;
+    try {
+      const ok = await this.runExportRange(plan.start, plan.seconds);
+      if (!ok && this.exportPausedForHidden) {
+        this.pendingHiddenExport = plan;
+      }
+    } finally {
+      this.releaseExportWakeLock();
+    }
   }
 
   /**
@@ -7801,6 +8042,14 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     seconds: number,
     fileNameHint?: string
   ): Promise<boolean> {
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.exportPausedForHidden = true;
+      this.exportPaused.set(true);
+      this.aiFeedback.set(
+        'EXPORT PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO START THE CAPTURE; COMPLETED PARTS ARE KEPT.'
+      );
+      return false;
+    }
     this.lastExportFileName.set(null);
     const { width, height } = this.exportDimensions();
     const fps = this.exportFps();
@@ -7936,6 +8185,14 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       const blob = await session.result;
       clearTimeout(stopTimer);
       this.exportAbort = null;
+
+      if (this.exportPausedForHidden) {
+        this.exportProgress.set(0);
+        this.aiFeedback.set(
+          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
+        );
+        return false;
+      }
 
       if (this.exportCancelRequested()) {
         this.exportProgress.set(0);
@@ -8082,7 +8339,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         // audio pass before the export lets go.
         const audioWaitMs = seconds * 1000 + EXPORT_TAIL_GUARD_MS;
         for (let waited = 0; waited < audioWaitMs; waited += 100) {
-          if (this.exportCancelRequested()) break;
+          if (
+            this.exportCancelRequested() ||
+            this.exportPausedForHidden
+          ) {
+            break;
+          }
           await this.waitMs(Math.min(100, audioWaitMs - waited));
         }
         audioSession.stop();
@@ -8095,6 +8357,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         }
       }
       this.exportService.setClipAudioLevel(0);
+      if (this.exportPausedForHidden) {
+        this.exportProgress.set(0);
+        return false;
+      }
 
       this.aiFeedback.set(
         `AUDIO CAPTURED - RENDERING ${framePlan.totalFrames} FRAME-LOCKED SLOTS. THE TAB MAY TAKE AS LONG AS THE CGI NEEDS.`
@@ -8115,7 +8381,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         frameIndex < framePlan.totalFrames;
         frameIndex++
       ) {
-        if (this.exportCancelRequested()) break;
+        if (
+          this.exportCancelRequested() ||
+          this.exportPausedForHidden
+        ) {
+          break;
+        }
         await this.prepareFrameForExport(
           start + frameTimeSeconds(framePlan, frameIndex)
         );
@@ -8131,6 +8402,16 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         // Yield between frames so the progress readout and the tab's own
         // events are not starved by a long 4K loop.
         if ((frameIndex & 1) === 0) await this.waitMs(0);
+      }
+
+      if (this.exportPausedForHidden) {
+        encoder.close();
+        encoder = null;
+        this.exportProgress.set(0);
+        this.aiFeedback.set(
+          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
+        );
+        return false;
       }
 
       if (this.exportCancelRequested()) {
@@ -8287,7 +8568,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         this.videoEngine.play();
         const audioWaitMs = seconds * 1000 + EXPORT_TAIL_GUARD_MS;
         for (let waited = 0; waited < audioWaitMs; waited += 100) {
-          if (this.exportCancelRequested()) break;
+          if (
+            this.exportCancelRequested() ||
+            this.exportPausedForHidden
+          ) {
+            break;
+          }
           await this.waitMs(Math.min(100, audioWaitMs - waited));
         }
         audioSession.stop();
@@ -8296,6 +8582,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         if (!audioBlob || audioBlob.size === 0) audioBlob = null;
       }
       this.exportService.setClipAudioLevel(0);
+      if (this.exportPausedForHidden) {
+        this.exportProgress.set(0);
+        return false;
+      }
       const audioBuffer = audioBlob
         ? await this.exportService.decodeAudioBlob(audioBlob)
         : null;
@@ -8320,7 +8610,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         frameIndex < framePlan.totalFrames;
         frameIndex++
       ) {
-        if (this.exportCancelRequested()) break;
+        if (
+          this.exportCancelRequested() ||
+          this.exportPausedForHidden
+        ) {
+          break;
+        }
         await this.prepareFrameForExport(
           start + frameTimeSeconds(framePlan, frameIndex)
         );
@@ -8334,6 +8629,16 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
           )
         );
         if ((frameIndex & 1) === 0) await this.waitMs(0);
+      }
+
+      if (this.exportPausedForHidden) {
+        encoder.close();
+        encoder = null;
+        this.exportProgress.set(0);
+        this.aiFeedback.set(
+          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
+        );
+        return false;
       }
 
       if (this.exportCancelRequested()) {

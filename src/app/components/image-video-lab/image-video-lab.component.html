@@ -392,6 +392,12 @@
               QUEUE {{ selectedRangeCount() }} {{ makerUnit() }}
             }
           </button>
+          @if (exportPaused()) {
+            <p class="film-maker-paused" role="status">
+              Export paused — return to this tab and the active section will
+              restart. Completed parts are kept.
+            </p>
+          }
           <div class="film-maker-meta">
             <span
               >{{ renderedSectionCount() }} /
@@ -406,6 +412,17 @@
               DOWNLOAD MANIFEST
             </button>
           </div>
+          @if (failedExportSections().length) {
+            <button
+              type="button"
+              class="film-maker-secondary film-maker-retry"
+              (click)="retryFailedExportSections()"
+              [disabled]="isExporting() || isQueueing()"
+            >
+              RETRY {{ failedExportSections().length }}
+              {{ failedExportSections().length === 1 ? 'SECTION' : 'SECTIONS' }}
+            </button>
+          }
         </section>
 
         <section class="film-maker-panel" aria-label="Stitch sections">
@@ -2159,11 +2176,38 @@
                 aria-label="Cinema command"
                 placeholder="Try: roll, cut on the beat, mark scene, go live…"
                 [ngModel]="commandInput()"
-                (ngModelChange)="commandInput.set($event)"
+                (ngModelChange)="onCommandInput($event)"
                 (keyup.enter)="runTypedCommand()"
+                (keydown.arrowup)="recallCommand(-1); $event.preventDefault()"
+                (keydown.arrowdown)="recallCommand(1); $event.preventDefault()"
               />
               <button type="button" class="director-button" (click)="runTypedCommand()">RUN</button>
             </div>
+            @if (commandExchange(); as exchange) {
+              <div class="command-exchange" aria-live="polite">
+                <span class="command-exchange-label">Heard</span>
+                <p>{{ exchange.heard }}</p>
+                <span class="command-exchange-label">S.M.U.V.E</span>
+                <p>{{ exchange.reply }}</p>
+              </div>
+            }
+            @if (commandHistory().length) {
+              <div class="command-history">
+                <span class="command-history-label">Recent</span>
+                <div class="command-history-list">
+                  @for (entry of commandHistory(); track $index) {
+                    <button
+                      type="button"
+                      class="command-history-chip"
+                      (click)="repeatCommand(entry)"
+                    >
+                      {{ entry }}
+                    </button>
+                  }
+                </div>
+              </div>
+              <p class="command-hint">↑ ↓ recall a recent direction</p>
+            }
             <div class="director-actions director-actions-compact">
               <button type="button" class="director-button" [class.active]="voiceEnabled()" (click)="toggleVoiceControl()">
                 {{ voiceEnabled() ? 'VOICE ARMED' : 'ARM VOICE' }}
