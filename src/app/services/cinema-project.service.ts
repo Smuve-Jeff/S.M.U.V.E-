@@ -100,6 +100,8 @@ export interface CinemaMediaRecord {
 const STORE = 'cinema_projects';
 const MEDIA_STORE = 'cinema_media';
 const DRAFT_STORE = 'cinema_drafts';
+/** Media scope used by a recovery draft that is not attached to a project. */
+const DRAFT_MEDIA_SCOPE = 'draft';
 const DRAFT_ID = 'image-video-lab';
 /** A week-old draft is more likely to surprise than to recover anything. */
 const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -244,7 +246,10 @@ export class CinemaProjectService {
    * crash or a closed tab does not throw the session away. It is replaced in
    * place, never listed as a project, and cleared by the next successful save.
    */
-  async saveDraft(name: string): Promise<void> {
+  async saveDraft(
+    name: string,
+    media?: Map<string, Blob>
+  ): Promise<void> {
     const state = await this.storage.persistenceStatus();
     if (state !== 'ready') return;
     const record: CinemaDraftRecord = {
@@ -255,6 +260,18 @@ export class CinemaProjectService {
       snapshot: this.engine.snapshot(),
     };
     try {
+      // A scratch timeline has no project library, so its recovery copy owns
+      // the bytes. A draft attached to a saved project reads them from that
+      // project's library instead.
+      if (record.projectId === null) {
+        await this.persistMedia(
+          DRAFT_MEDIA_SCOPE,
+          this.referencedMediaIds(record.snapshot),
+          media,
+          record.snapshot,
+          true
+        );
+      }
       await this.storage.saveItem(DRAFT_STORE, record);
     } catch (error) {
       this.logger.error('CinemaProjectService: could not save the draft', error);
@@ -272,8 +289,10 @@ export class CinemaProjectService {
     projectId: string | null,
     snapshot: CinemaSnapshot
   ): Promise<Map<string, Blob>> {
-    if (!projectId) return new Map();
-    return this.loadMedia(projectId, this.referencedMediaIds(snapshot));
+    const referenced = this.referencedMediaIds(snapshot);
+    // A scratch draft has no project library; the bytes live in its own scope.
+    if (!projectId) return this.loadMedia(DRAFT_MEDIA_SCOPE, referenced);
+    return this.loadMedia(projectId, referenced);
   }
 
   /** The recovery copy, if it is still recent enough to trust. */
@@ -299,6 +318,7 @@ export class CinemaProjectService {
   async clearDraft(): Promise<void> {
     try {
       await this.storage.deleteItem(DRAFT_STORE, DRAFT_ID);
+      await this.clearMediaScope(DRAFT_MEDIA_SCOPE);
     } catch (error) {
       this.logger.error('CinemaProjectService: could not clear the draft', error);
     }
@@ -691,9 +711,13 @@ export class CinemaProjectService {
     projectId: string,
     referenced: Set<string>,
     media: Map<string, Blob> | undefined,
-    snapshot: CinemaSnapshot
+    snapshot: CinemaSnapshot,
+    keepExisting = false
   ): Promise<number> {
     const keys = await this.storage.getAllKeys(MEDIA_STORE);
+    const existing = new Set(
+      keys.filter((key): key is string => typeof key === 'string')
+    );
     for (const key of keys) {
       if (typeof key !== 'string' || !key.startsWith(`${projectId}::`)) continue;
       if (referenced.has(key.slice(projectId.length + 2))) continue;
@@ -721,10 +745,20 @@ export class CinemaProjectService {
         size: blob.size,
         blob,
       };
+      if (keepExisting && existing.has(record.id)) continue;
       await this.storage.saveItem(MEDIA_STORE, record);
       stored += 1;
     }
     return stored;
+  }
+
+  /** Release every stored blob in a scope, used when a draft is discarded. */
+  private async clearMediaScope(scope: string): Promise<void> {
+    const keys = await this.storage.getAllKeys(MEDIA_STORE);
+    for (const key of keys) {
+      if (typeof key !== 'string' || !key.startsWith(`${scope}::`)) continue;
+      await this.storage.deleteItem(MEDIA_STORE, key);
+    }
   }
 
   /** Read back the footage a snapshot references, one key at a time. */

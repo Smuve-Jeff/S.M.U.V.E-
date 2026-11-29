@@ -4879,6 +4879,30 @@ describe('ImageVideoLabComponent', () => {
       expect(component.aiFeedback()).toContain('RELINK FAILED');
     });
 
+    it('carries scratch footage into the recovery copy', async () => {
+      const { component, videoEngine, cinemaProjects } = await createComponent();
+      const clip = createVideoClip({
+        id: 'scratch-1',
+        name: 'Scratch Take',
+        url: 'blob:scratch',
+        mediaId: undefined,
+      });
+      videoEngine.tracks.update((tracks) =>
+        tracks.map((track) =>
+          track.id === 't1' ? { ...track, clips: [clip] } : track
+        )
+      );
+
+      await (
+        component as unknown as { saveDraftSnapshot: () => Promise<void> }
+      ).saveDraftSnapshot();
+
+      expect(cinemaProjects.saveDraft).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(Map)
+      );
+    });
+
     it('rehydrates stored footage before applying a recovery draft', async () => {
       const { component, videoEngine, cinemaProjects } = await createComponent();
       const offline = createVideoClip({

@@ -126,6 +126,29 @@ describe('CinemaProjectService', () => {
       expect(await service.readDraft()).toBeNull();
     });
 
+    it('stores footage for a scratch draft and hands it back on recovery', async () => {
+      const { service, engine } = createHarness();
+      const mediaId = 'scratch-take';
+      engine.addClip('t1', clip({ url: 'blob:scratch', mediaId }));
+      const footage = new Blob(['scratch-bytes'], { type: 'video/webm' });
+
+      await service.saveDraft('Crash Cut', new Map([[mediaId, footage]]));
+      const draft = await service.readDraft();
+      expect(draft).not.toBeNull();
+
+      const media = await service.mediaForSnapshot(
+        draft!.projectId,
+        draft!.snapshot
+      );
+
+      expect(draft!.projectId).toBeNull();
+      expect(media.get(mediaId)).toBe(footage);
+      expect(mediaStored.get(`draft::${mediaId}`).blob).toBe(footage);
+
+      await service.clearDraft();
+      expect(mediaStored.has(`draft::${mediaId}`)).toBe(false);
+    });
+
     it('forgets a draft older than a week', async () => {
       const { service } = createHarness();
       stored.set('image-video-lab', {

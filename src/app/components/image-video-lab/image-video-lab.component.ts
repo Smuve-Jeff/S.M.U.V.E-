@@ -2551,9 +2551,22 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (this.draftSaveTimer !== null) clearTimeout(this.draftSaveTimer);
     this.draftSaveTimer = setTimeout(() => {
       this.draftSaveTimer = null;
-      if (!this.hasUnsavedProjectWork()) return;
-      void this.cinemaProjects.saveDraft(this.projectName());
+      void this.saveDraftSnapshot();
     }, 3_000);
+  }
+
+  /**
+   * Write the recovery copy, carrying footage when the timeline is not attached
+   * to a project. A saved project already owns its media library, so its draft
+   * only needs the edit; a scratch cut has nowhere else to keep its takes.
+   */
+  private async saveDraftSnapshot(): Promise<void> {
+    if (!this.hasUnsavedProjectWork()) return;
+    const media =
+      this.cinemaProjects.activeProjectId() === null
+        ? await this.collectTimelineMedia()
+        : undefined;
+    await this.cinemaProjects.saveDraft(this.projectName(), media);
   }
 
   /** Bring back the previous session's unsaved edits, once per page load. */
@@ -6562,7 +6575,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       if (!persistableUrl) continue;
       try {
         const blob = await (await fetch(clip.url)).blob();
-        if (blob.size > 0) footage.set(clip.mediaId, blob);
+        if (blob.size > 0) {
+          footage.set(clip.mediaId, blob);
+          // A scratch draft is rewritten after every lull in editing; keeping
+          // the bytes here stops a large take being read again for each one.
+          this.mediaBlobs.set(clip.mediaId, blob);
+        }
       } catch (error) {
         // A url whose bytes are gone leaves the clip unstored, and the save
         // reports it as needing footage rather than failing outright.
