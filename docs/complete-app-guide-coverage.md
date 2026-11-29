@@ -9,7 +9,7 @@ dedicated deep dive.
 | Surface | Guide | Status |
 | --- | --- | --- |
 | S.M.U.V.E. assistant / chatbot | 9 chapters + `chat-music-manager-tutorial.mp4` | Shipped |
-| Image & Video Lab | 9 chapters + `image-video-lab-tutorial.mp4` | Shipped |
+| Image & Video Lab | 9 chapters + `image-video-lab-tutorial.mp4` (the CGI stage is not yet its own chapter) | Shipped |
 | Studio | Masterclass tracks + surface atlas | Shipped |
 | Tha Spot | `tha-spot-feature-tour.mp4` | Video exists; **not yet wired to in-app lessons** |
 | Whole application | 13 chapters + `complete-app-guide.mp4` | Shipped in Settings |

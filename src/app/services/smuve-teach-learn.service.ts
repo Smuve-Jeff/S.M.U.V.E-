@@ -139,11 +139,13 @@ export const LEARN_TRACKS: readonly LearnTrack[] = [
       'Cut on motion, lyric emphasis or a new visual question — not on every kick. The song already has a rhythm.',
       'Hero framing matters more than coverage volume: a repeatable look, consistent eyeline, and a performance take with real energy.',
       'Finish for the destination: vertical, square and 16:9 are separate compositions, not the same frame cropped later.',
+      'The 3D stage is a layer, not a scene: import a self-contained GLB/glTF, frame it with a camera move, and make every spin or scale key deliberate. A master waits for imported models before its first frame, and the timeline refuses edits while it records.',
     ],
     practice: [
       'Write a treatment shorter than one page: concept, world, three images, and how the hook pays it off.',
       'Build a beat map with a shot or transition for each section before you book anything.',
       'Shoot the performance first while energy is high; protect one clean take with no effects or crowd.',
+      'Block one CGI insert with a single imported model, save the project, then verify the recovery draft returns your unsaved edits on the next visit.',
       'Assemble a rough cut with temp titles, then watch it muted. If the story still reads, the visual structure is working.',
     ],
     mistake:

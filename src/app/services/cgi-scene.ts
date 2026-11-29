@@ -471,6 +471,24 @@ const isGltfAsset = (value: unknown): boolean => {
   );
 };
 
+/**
+ * A model may only reference bytes it carries. A `.gltf` that points at sibling
+ * `.bin`/texture files embeds cleanly and then fails to resolve them, so the
+ * import gate and the restore pass both refuse it instead.
+ */
+const isSelfContainedGltf = (value: unknown): boolean => {
+  if (!isGltfAsset(value)) return false;
+  for (const key of ['buffers', 'images'] as const) {
+    const entries = (value as Record<string, unknown>)[key];
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries) {
+      const uri = (entry as { uri?: unknown } | null)?.uri;
+      if (typeof uri === 'string' && !/^data:/i.test(uri)) return false;
+    }
+  }
+  return true;
+};
+
 /** A GLB must carry the binary header and a JSON chunk naming a 2.x asset. */
 const isGlbPayloadValid = (bytes: Uint8Array): boolean => {
   if (bytes.byteLength < 20) return false;
@@ -482,7 +500,7 @@ const isGlbPayloadValid = (bytes: Uint8Array): boolean => {
   if (view.getUint32(16, true) !== 0x4e4f534a) return false; // 'JSON'
   if (20 + jsonLength > totalLength) return false;
   try {
-    return isGltfAsset(
+    return isSelfContainedGltf(
       JSON.parse(
         new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)),
       ),
@@ -522,10 +540,57 @@ export function isCgiModelPayloadValid(value: unknown): boolean {
   try {
     const text =
       typeof payload === 'string' ? payload : new TextDecoder().decode(payload);
-    return isGltfAsset(JSON.parse(text));
+    return isSelfContainedGltf(JSON.parse(text));
   } catch {
     return false;
   }
+}
+
+/**
+ * Remove restored models a project can never render.
+ *
+ * `sanitizeCgiScene` only sees the data URL shape, so a corrupt payload saved
+ * by an older build used to restore and then fail every load with no report.
+ * Dropping it here keeps the rest of the scene intact instead.
+ */
+export function dropUnreadableCgiModels(
+  scene: CgiSceneSettings,
+): CgiSceneSettings {
+  const objects = scene.objects.filter(
+    (object) =>
+      object.kind !== 'model' ||
+      (!!object.modelDataUrl && isCgiModelPayloadValid(object.modelDataUrl)),
+  );
+  if (objects.length === scene.objects.length) return scene;
+  return sanitizeCgiScene({ ...scene, objects }) ?? scene;
+}
+
+/**
+ * A short, stable stand-in for an embedded model's bytes.
+ *
+ * Undo and unsaved-work detection have to notice that a model was replaced
+ * without copying megabytes of base64 on every slider move. Length plus the
+ * start of the payload separates real models (which differ in their GLB header
+ * or glTF JSON) while staying O(1) instead of O(size).
+ */
+export function cgiModelFingerprint(dataUrl: string | undefined): string {
+  if (!dataUrl) return '';
+  const start = dataUrl.indexOf(',') + 1;
+  return `${dataUrl.length}:${dataUrl.slice(start, start + 32)}`;
+}
+
+/** Scene data with embedded bytes swapped for fingerprints, for signatures. */
+export function cgiSceneSignature(
+  scene: CgiSceneSettings | undefined,
+): unknown {
+  if (!scene) return null;
+  return {
+    ...scene,
+    objects: scene.objects.map((object) => ({
+      ...object,
+      modelDataUrl: cgiModelFingerprint(object.modelDataUrl),
+    })),
+  };
 }
 
 const isCameraMove = (value: unknown): value is CgiCameraMove =>

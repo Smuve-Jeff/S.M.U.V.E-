@@ -48,6 +48,15 @@ interface CinemaProjectRecord extends CinemaProjectSummary {
   snapshot: CinemaSnapshot;
 }
 
+/** One recovery copy of the timeline while it has unsaved edits. */
+export interface CinemaDraftRecord {
+  id: string;
+  projectId: string | null;
+  name: string;
+  savedAt: number;
+  snapshot: CinemaSnapshot;
+}
+
 /** Outcome of a save, so the UI reports what happened instead of assuming. */
 export interface CinemaSaveOutcome {
   ok: boolean;
@@ -90,6 +99,10 @@ export interface CinemaMediaRecord {
 
 const STORE = 'cinema_projects';
 const MEDIA_STORE = 'cinema_media';
+const DRAFT_STORE = 'cinema_drafts';
+const DRAFT_ID = 'image-video-lab';
+/** A week-old draft is more likely to surprise than to recover anything. */
+const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * The project that was open when the page last unloaded. Kept outside the
  * project records so a new document can ask for it before the async project
@@ -223,6 +236,56 @@ export class CinemaProjectService {
       this.lastError.set('Saved projects could not be read on this device.');
       this.projects.set([]);
       return [];
+    }
+  }
+
+  /**
+   * Keep one recovery copy of the timeline while it has unsaved edits, so a
+   * crash or a closed tab does not throw the session away. It is replaced in
+   * place, never listed as a project, and cleared by the next successful save.
+   */
+  async saveDraft(name: string): Promise<void> {
+    const state = await this.storage.persistenceStatus();
+    if (state !== 'ready') return;
+    const record: CinemaDraftRecord = {
+      id: DRAFT_ID,
+      projectId: this.activeProjectId(),
+      name: this.normalizeName(name),
+      savedAt: Date.now(),
+      snapshot: this.engine.snapshot(),
+    };
+    try {
+      await this.storage.saveItem(DRAFT_STORE, record);
+    } catch (error) {
+      this.logger.error('CinemaProjectService: could not save the draft', error);
+    }
+  }
+
+  /** The recovery copy, if it is still recent enough to trust. */
+  async readDraft(): Promise<CinemaDraftRecord | null> {
+    const state = await this.storage.persistenceStatus();
+    if (state !== 'ready') return null;
+    try {
+      const record = (await this.storage.getItem(DRAFT_STORE, DRAFT_ID)) as
+        | CinemaDraftRecord
+        | null;
+      if (!record?.snapshot) return null;
+      if (Date.now() - record.savedAt > DRAFT_MAX_AGE_MS) {
+        await this.storage.deleteItem(DRAFT_STORE, DRAFT_ID);
+        return null;
+      }
+      return record;
+    } catch (error) {
+      this.logger.error('CinemaProjectService: could not read the draft', error);
+      return null;
+    }
+  }
+
+  async clearDraft(): Promise<void> {
+    try {
+      await this.storage.deleteItem(DRAFT_STORE, DRAFT_ID);
+    } catch (error) {
+      this.logger.error('CinemaProjectService: could not clear the draft', error);
     }
   }
 

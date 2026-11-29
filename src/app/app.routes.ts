@@ -352,6 +352,7 @@ const protectedRoutes: Routes = [
   },
   {
     path: 'image-editor',
+    canDeactivate: [imageVideoLabCanDeactivate],
     loadComponent: () =>
       import('./components/image-video-lab/image-video-lab.component').then(
         (m) => m.ImageVideoLabComponent
@@ -359,6 +360,7 @@ const protectedRoutes: Routes = [
   },
   {
     path: 'video-editor',
+    canDeactivate: [imageVideoLabCanDeactivate],
     loadComponent: () =>
       import('./components/image-video-lab/image-video-lab.component').then(
         (m) => m.ImageVideoLabComponent

@@ -439,6 +439,14 @@ describe('AiService', () => {
     expect(prompt).toContain('LEGAL:');
   });
 
+  it('tells the model the Cinema Lab capabilities instead of describing them', () => {
+    const prompt = service.personaSystemPrompt;
+
+    expect(prompt).toContain('CGI stage');
+    expect(prompt).toContain('recovery draft');
+    expect(prompt).toContain('/image-editor');
+  });
+
   it('keeps the ominous persona contract while gating profile answers', () => {
     (userProfileServiceMock.profile as any).set(calibratedProfile);
     const prompt = service.personaSystemPrompt;

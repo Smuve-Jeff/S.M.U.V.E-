@@ -77,14 +77,17 @@ describe('masterclass workspace wiring', () => {
 
 describe('image video lab unsaved-work guard', () => {
   const protectedRoutes = routes.flatMap((route) => route.children ?? []);
-  const route = protectedRoutes.find(
-    (entry) => entry.path === 'image-video-lab'
-  );
 
-  it('asks the Lab before a route change discards unsaved work', () => {
-    expect(route).toBeDefined();
-    expect(route?.canDeactivate).toHaveLength(1);
-  });
+  // The two legacy aliases mount the same Lab, so leaving through either one
+  // has to ask the same question or unsaved work disappears silently.
+  it.each(['image-video-lab', 'image-editor', 'video-editor'])(
+    'asks the Lab before /%s discards unsaved work',
+    (path) => {
+      const route = protectedRoutes.find((entry) => entry.path === path);
+      expect(route).toBeDefined();
+      expect(route?.canDeactivate).toHaveLength(1);
+    }
+  );
 });
 
 describe('streaming settings wiring', () => {

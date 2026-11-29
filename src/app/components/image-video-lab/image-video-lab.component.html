@@ -253,6 +253,9 @@
             {{ cinemaProjects.activeProject()?.name ?? 'Untitled Film' }} ·
             {{ activePreset().name }} ·
             {{ exportDimensions().width }}×{{ exportDimensions().height }} ·
+            @if (exportRasterClamped()) {
+              CAPPED BY THIS DEVICE ·
+            }
             {{ exportFps() }}fps · {{ exportCodec().toUpperCase() }}
             @if (isMusicVideoMode()) {
               · {{ videoEngine.bpm().toFixed(1) }} BPM ·
@@ -1126,6 +1129,13 @@
                       >
                         <span class="material-symbols-outlined">my_location</span>
                       </button>
+                      <button
+                        type="button"
+                        (click)="removeCapture(capture)"
+                        [attr.aria-label]="'Remove ' + capture.name + ' from the deck'"
+                      >
+                        <span class="material-symbols-outlined">close</span>
+                      </button>
                     </div>
                   </li>
                 }
@@ -1307,7 +1317,7 @@
               <button type="button" (click)="toggleStabilization(false)">NO STAB</button>
             </span>
             <span class="keyframe-editor" aria-label="Caption controls">
-              <input type="text" placeholder="Caption text" [ngModel]="captionText()" (ngModelChange)="captionText.set($event)" (keyup.enter)="addCaptionAtPlayhead()" />
+              <input type="text" placeholder="Caption text" aria-label="Caption text" [ngModel]="captionText()" (ngModelChange)="captionText.set($event)" (keyup.enter)="addCaptionAtPlayhead()" />
               <button type="button" (click)="addCaptionAtPlayhead()">+ CAPTION</button>
               <button type="button" (click)="generateCaptionsFromVoiceover()" title="Generate cues from every voiceover line">AUTO (VO)</button>
               <button type="button" (click)="toggleAutoCaptionCapture()" [attr.aria-pressed]="autoCaptionListening()">{{ autoCaptionListening() ? 'STOP CAPTURING' : 'LIVE CAPTIONS' }}</button>
@@ -1335,7 +1345,7 @@
               <button type="button" (click)="toggleOpticalFlow(false)">STEP SLOW-MO</button>
             </span>
             <span class="keyframe-editor" aria-label="Multicam controls">
-              <input type="text" placeholder="Angle name" [ngModel]="multicamAngleName()" (ngModelChange)="multicamAngleName.set($event)" />
+              <input type="text" placeholder="Angle name" aria-label="Multicam angle name" [ngModel]="multicamAngleName()" (ngModelChange)="multicamAngleName.set($event)" />
               <button type="button" (click)="assignMulticamAngle()">+ ANGLE</button>
               @for (group of multicamGroups(); track group.id) {
                 <span>
@@ -3259,6 +3269,12 @@
               }
             </p>
           }
+          @if (cgiModelFailureNote(); as note) {
+            <p class="cgi-surface-note failed" role="alert">
+              <span class="material-symbols-outlined">error</span>
+              {{ note }}
+            </p>
+          }
 
           <!-- Camera moves and speed, applied to the selected clip -->
           <div class="fx-rack" aria-labelledby="motion-title">
@@ -3620,8 +3636,9 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="cinema-learn-title"
+    (keydown)="trapLearnDialogFocus($event)"
   >
-    <div class="learn-shell">
+    <div #learnShell class="learn-shell">
       <header class="learn-head">
         <div class="learn-head-copy">
           <span class="learn-eyebrow">S.M.U.V.E. Cinema Academy</span>
@@ -3636,6 +3653,7 @@
             {{ learnProgress().done }} / {{ learnProgress().total }} mastered
           </span>
           <button
+            #learnClose
             type="button"
             class="learn-close"
             (click)="closeLearn()"

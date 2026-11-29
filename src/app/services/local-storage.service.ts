@@ -36,7 +36,7 @@ export type StorageDurability =
 })
 export class LocalStorageService {
   private dbName = 'SMUVE_OFFLINE_DB';
-  private dbVersion = 11;
+  private dbVersion = 12;
   private db: IDBDatabase | null = null;
   /** Why persistence is unavailable, when it is. Null while everything works. */
   private unavailableReason: Exclude<PersistenceState, 'ready'> | null = null;
@@ -154,6 +154,12 @@ export class LocalStorageService {
       // Added in v11 — earlier DBs get it on upgrade.
       if (!db.objectStoreNames.contains('project_sync_status')) {
         db.createObjectStore('project_sync_status', { keyPath: 'id' });
+      }
+      // One recovery copy of the Cinema timeline while it has unsaved edits.
+      // Kept apart from `cinema_projects` so a crash draft never appears in the
+      // project list. Added in v12 — earlier DBs get it on upgrade.
+      if (!db.objectStoreNames.contains('cinema_drafts')) {
+        db.createObjectStore('cinema_drafts', { keyPath: 'id' });
       }
     };
 

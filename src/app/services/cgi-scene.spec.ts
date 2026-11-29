@@ -11,6 +11,9 @@ import {
   clearCgiMaterialPreset,
   cgiChannelValueAt,
   createCgiPrimitive,
+  cgiModelFingerprint,
+  cgiSceneSignature,
+  dropUnreadableCgiModels,
   createDefaultCgiScene,
   isCgiModelPayloadValid,
   removeCgiKeyframe,
@@ -511,6 +514,64 @@ describe('CGI animation data', () => {
       isCgiModelPayloadValid('data:model/gltf-binary;base64,bm90IGEgbW9kZWw='),
     ).toBe(false);
     expect(isCgiModelPayloadValid('data:image/png;base64,AAAA')).toBe(false);
+  });
+
+  it('drops a corrupt embedded model when a project is restored', () => {
+    const scene = sanitizeCgiScene({
+      objects: [
+        {
+          id: 'hero',
+          kind: 'model',
+          modelDataUrl: 'data:model/gltf-binary;base64,AAAAAAAA',
+        },
+        { id: 'ball', kind: 'sphere' },
+      ],
+    })!;
+    expect(scene.objects).toHaveLength(2);
+
+    const restored = dropUnreadableCgiModels(scene);
+
+    expect(restored.objects.map((object) => object.id)).toEqual(['ball']);
+  });
+
+  it('refuses a glTF that points at external files', () => {
+    const embedded = (buffers: object[]) =>
+      'data:model/gltf+json;base64,' +
+      btoa(
+        JSON.stringify({
+          asset: { version: '2.0' },
+          buffers,
+          images: [{ uri: 'data:image/png;base64,AAAA' }],
+        }),
+      );
+
+    expect(
+      isCgiModelPayloadValid(embedded([{ uri: 'data:application/octet-stream;base64,AAAA' }])),
+    ).toBe(true);
+    expect(
+      isCgiModelPayloadValid(embedded([{ uri: 'scene.bin' }])),
+    ).toBe(false);
+  });
+
+  it('fingerprints a model for signatures instead of copying its bytes', () => {
+    const scene = sanitizeCgiScene({
+      objects: [
+        {
+          id: 'hero',
+          kind: 'model',
+          modelDataUrl: `data:model/gltf-binary;base64,${'A'.repeat(5_000_000)}`,
+        },
+      ],
+    })!;
+
+    const signature = JSON.stringify(cgiSceneSignature(scene));
+
+    expect(signature.length).toBeLessThan(20_000);
+    expect(signature).toContain(cgiModelFingerprint(scene.objects[0].modelDataUrl));
+    expect(cgiSceneSignature(undefined)).toBeNull();
+    expect(
+      cgiModelFingerprint('data:model/gltf-binary;base64,AAAA'),
+    ).not.toBe(cgiModelFingerprint('data:model/gltf-binary;base64,BBBB'));
   });
 
   it('gives duplicate key ids in one track unique identity', () => {

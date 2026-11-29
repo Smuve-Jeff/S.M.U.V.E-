@@ -95,6 +95,7 @@ import { sanitizeLut } from './lut';
 export { evaluateKeyframes, sanitizeKeyframes, addKeyframe, removeKeyframe } from './clip-keyframes';
 import { evaluateKeyframes, sanitizeKeyframes, addKeyframe, removeKeyframe } from './clip-keyframes';
 import {
+  dropUnreadableCgiModels,
   sanitizeCgiScene,
   splitCgiAnimationAt,
   type CgiSceneSettings,
@@ -1491,6 +1492,16 @@ export class VideoEngineService {
    * Drop FX entries a record cannot have written meaningfully: an unknown id, a
    * non-finite value, or the neutral 0 which is the absence of the effect.
    */
+  /**
+   * Restore a scene, then drop embedded models the bytes cannot back. The
+   * second pass only runs on open, not on every edit, because it decodes the
+   * payload instead of trusting the data-URL prefix.
+   */
+  private restoreCgiScene(value: unknown): CgiSceneSettings | undefined {
+    const scene = sanitizeCgiScene(value);
+    return scene ? dropUnreadableCgiModels(scene) : undefined;
+  }
+
   private sanitizeEffects(fx: unknown): ClipEffect[] {
     if (!Array.isArray(fx)) return [];
     return fx.reduce<ClipEffect[]>((entries, raw) => {
@@ -2150,7 +2161,7 @@ export class VideoEngineService {
             speedCurve: sanitizeSpeedCurve(effects.speedCurve),
             stabilization: sanitizeStabilization(effects.stabilization) ?? undefined,
             lut: sanitizeLut(effects.lut) ?? undefined,
-            cgiScene: sanitizeCgiScene(effects.cgiScene) ?? undefined,
+            cgiScene: this.restoreCgiScene(effects.cgiScene),
             freezeAt: Number.isFinite(effects.freezeAt) ? Math.max(0, effects.freezeAt) : undefined,
             reversed: effects.reversed === true,
             opticalFlow: effects.opticalFlow === true,

@@ -156,7 +156,10 @@ The visual workspace is a cinema-style editor rather than a simple preview:
 - clip controls for trimming, transitions, filters, brightness/contrast, noise
   reduction, background removal, and upscale toggles,
 - an engine-room layer renderer with titles, narration, an FX rack, and cutdowns,
-- canvas-based preview and export integration.
+- a Three.js CGI stage with imported GLB/glTF layers, camera moves, and keyframed objects,
+- a Capture Deck for stills and takes, and a seven-day recovery draft for unsaved edits,
+- canvas-based preview and export integration, with master exports waiting for
+  imported CGI models to finish loading before the first frame.
 
 ---
 

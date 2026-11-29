@@ -46,6 +46,11 @@ export class CgiRendererService implements OnDestroy {
    */
   readonly status = signal<CgiSurfaceStatus>('idle');
   readonly statusDetail = signal('');
+  /**
+   * Embedded models that failed to read or parse. The editor shows this so a
+   * missing object is a reported failure, not an empty slot in the master.
+   */
+  readonly failedModels = signal<readonly string[]>([]);
   private startingAt = 0;
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
@@ -485,6 +490,7 @@ export class CgiRendererService implements OnDestroy {
     for (const url of this.modelFailures.keys()) {
       if (!active.has(url)) this.modelFailures.delete(url);
     }
+    this.failedModels.update((list) => list.filter((url) => active.has(url)));
   }
 
   private createPrimitive(object: CgiObject): THREE.Mesh {
@@ -754,6 +760,9 @@ export class CgiRendererService implements OnDestroy {
               wrapper.scale.setScalar(2 / maxDimension);
               this.modelCache.set(dataUrl, wrapper);
               this.modelFailures.delete(dataUrl);
+              this.failedModels.update((list) =>
+                list.filter((entry) => entry !== dataUrl),
+              );
               this.objectsDirty = true;
               resolve();
             } catch (error) {
@@ -794,6 +803,9 @@ export class CgiRendererService implements OnDestroy {
       MODEL_RETRY_BASE_MS * 2 ** (attempts - 1),
     );
     this.modelFailures.set(dataUrl, { attempts, nextAt: Date.now() + delay });
+    this.failedModels.update((list) =>
+      list.includes(dataUrl) ? list : [...list, dataUrl],
+    );
     if (attempts >= MAX_MODEL_LOAD_ATTEMPTS) return;
     const timer = setTimeout(() => {
       this.modelRetryTimers.delete(timer);
@@ -936,6 +948,7 @@ export class CgiRendererService implements OnDestroy {
     for (const model of this.modelCache.values()) this.disposeObject(model);
     this.modelCache.clear();
     this.modelFailures.clear();
+    this.failedModels.set([]);
     for (const timer of this.modelRetryTimers) clearTimeout(timer);
     this.modelRetryTimers.clear();
     this.modelLoads.clear();

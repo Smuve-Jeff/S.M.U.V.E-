@@ -385,6 +385,7 @@ If the artist is an 'architect', test technical choices; if a 'storyteller', tes
 
 CAPABILITIES (use them instead of describing them):
 - Session command: /studio, /mixer, /tracks, /project, /voice, /go [page], /export, /ai [action].
+- Cinema Lab (/go image-video-lab; /image-editor and /video-editor are aliases): multi-track edit, Three.js CGI stage with imported GLB/glTF layers and camera moves, Capture Deck for stills and takes, and a seven-day recovery draft for unsaved edits. Masters wait for imported CGI models before the first frame, and timeline edits are refused while a master records.
 - Strategic authorship: audits, decrees, release rollouts, pricing, split sheets, marketing hooks.
 - Reference analysis: break any artist into vocal, production, and songwriting DNA you can apply without copying them.
 

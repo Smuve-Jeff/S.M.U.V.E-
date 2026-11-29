@@ -139,6 +139,7 @@ import {
 import {
   AUDIO_BED_MEDIA_ID,
   CinemaProjectService,
+  type CinemaDraftRecord,
   type CinemaProjectSummary,
 } from '../../services/cinema-project.service';
 import {
@@ -166,6 +167,7 @@ import { LiveChatComponent } from '../live-chat/live-chat.component';
 import { CgiScenePanelComponent } from './cgi-scene-panel/cgi-scene-panel.component';
 import { CgiRendererService } from '../../services/cgi-renderer.service';
 import {
+  cgiSceneSignature,
   createDefaultCgiScene,
   type CgiSceneSettings,
 } from '../../services/cgi-scene';
@@ -526,6 +528,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     };
   });
   @ViewChild('tutorialVideo') tutorialVideo?: ElementRef<HTMLVideoElement>;
+  @ViewChild('learnShell') learnShell?: ElementRef<HTMLElement>;
+  @ViewChild('learnClose') learnCloseButton?: ElementRef<HTMLButtonElement>;
 
   /** The account's AI media budget, as last read from the backend ledger. */
   aiQuota = signal<AiQuotaStatus | null>(null);
@@ -726,6 +730,24 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Master raster for the next take, derived from the delivery preset. */
   exportDimensions = computed(() => this.resolveExportDimensions());
+
+  /** True when the raster cap reduced the preset the operator picked. */
+  exportRasterClamped = computed(() => {
+    const cutdown = this.cutdownAspect();
+    const preset = this.activePreset();
+    const declaredWidth = cutdown ? cutdown.width : preset.width;
+    const ratio = cutdown
+      ? this.parseRatio(cutdown.ratio)
+      : this.resolveAspectRatio(preset);
+    const declaredHeight = Math.round(
+      (declaredWidth || PREVIEW_MAX_EDGE) / (ratio || 16 / 9),
+    );
+    const actual = this.exportDimensions();
+    return (
+      Math.max(actual.width, actual.height) <
+      Math.max(declaredWidth, declaredHeight)
+    );
+  });
 
   /** Encoder target for that raster, shown before a take starts. */
   exportBitrate = computed(() => {
@@ -953,6 +975,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Stills and takes captured this session, newest first. */
   captures = signal<CinemaCapture[]>([]);
+  /** Takes dismissed from the deck; the timeline clip itself is untouched. */
+  dismissedTakeIds = signal<readonly string[]>([]);
 
   /** Visible window of the timeline, tracked from the scroll container. */
   private readonly timelineViewport = signal({ start: 0, span: 60 });
@@ -1306,6 +1330,15 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     return status === 'starting' || status === 'failed' ? status : null;
   });
   readonly cgiSurfaceDetail = this.cgiRenderer.statusDetail;
+
+  /** A model that failed to load is called out where the operator stages it. */
+  readonly cgiModelFailureNote = computed(() => {
+    const failed = this.cgiRenderer.failedModels();
+    if (!failed.length) return null;
+    return failed.length === 1
+      ? '1 CGI MODEL COULD NOT BE READ — IT WILL BE MISSING FROM PREVIEW AND THE MASTER. REPLACE THE FILE OR REMOVE THE LAYER.'
+      : `${failed.length} CGI MODELS COULD NOT BE READ — THEY WILL BE MISSING FROM PREVIEW AND THE MASTER. REPLACE THE FILES OR REMOVE THE LAYERS.`;
+  });
   /**
    * Whether the monitor badge is showing its reason. A touch screen has no
    * hover, so the badge itself has to open the line that the title only hints at.
@@ -1454,7 +1487,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     // Decide before the first paint whether the empty timeline is about to be
     // replaced, then reopen the last project through the normal project path.
     this.resumingProject.set(this.cinemaProjects.hasResumableProject());
-    void this.resumeLastProject();
+    void this.resumeLastProject().then(() => this.restoreUnsavedDraft());
     this.restoreTransparentExportPreference();
     void this.detectAlphaExportSupport();
     // A reload during a broadcast must bring the ON AIR strip, viewer link and
@@ -2118,6 +2151,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   }
 
   onClipPointerDown(event: PointerEvent, clip: VideoClip): void {
+    // A drag would move or trim the clip under the encoder mid-take.
+    if (this.refuseTimelineEditDuringExport()) return;
     // Keep the lane's click-to-seek from firing under the clip drag.
     event.stopPropagation();
     if (!event.isPrimary || event.button > 0) return;
@@ -2236,7 +2271,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    */
   private focusClipSoon(clipId: string): void {
     if (typeof setTimeout !== 'function') return;
-    setTimeout(() => this.focusClip(clipId), 0);
+    this.scheduleLabTask(() => this.focusClip(clipId), 0);
   }
 
   /** Move the timeline's single tab stop, and DOM focus with it. */
@@ -2405,8 +2440,22 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     );
   }
 
+  /**
+   * A capture owns the timeline while it runs. Editing mid-take changes the
+   * frames under the encoder, so the master would not match the range that was
+   * requested; refuse instead of recording a moving target.
+   */
+  private refuseTimelineEditDuringExport(): boolean {
+    if (!this.isExporting()) return false;
+    this.aiFeedback.set(
+      'THE MASTER IS RECORDING — CANCEL THE EXPORT BEFORE EDITING THE TIMELINE.'
+    );
+    return true;
+  }
+
   /** Cut every unlocked clip under the playhead in two. */
   splitAtPlayhead(): void {
+    if (this.refuseTimelineEditDuringExport()) return;
     const time = this.videoEngine.currentTime();
     const created = this.videoEngine.splitClipsAt(time);
     if (created.length === 0) {
@@ -2481,6 +2530,74 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (this.undoHistory.length > 40) this.undoHistory.shift();
     this.redoHistory = [];
     this.syncHistoryFlags();
+    this.scheduleDraftSave();
+  }
+
+  private draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Keep a recovery copy of the timeline while it has unsaved edits, so a crash
+   * or a closed tab does not throw the session away. Debounced so a burst of
+   * edits writes once, and skipped when the saved project is already current.
+   */
+  private scheduleDraftSave(): void {
+    if (this.draftSaveTimer !== null) clearTimeout(this.draftSaveTimer);
+    this.draftSaveTimer = setTimeout(() => {
+      this.draftSaveTimer = null;
+      if (!this.hasUnsavedProjectWork()) return;
+      void this.cinemaProjects.saveDraft(this.projectName());
+    }, 3_000);
+  }
+
+  /** Bring back the previous session's unsaved edits, once per page load. */
+  private async restoreUnsavedDraft(): Promise<void> {
+    const draft = await this.cinemaProjects.readDraft();
+    if (!draft) return;
+    const active = this.cinemaProjects.activeProject();
+    if (active) {
+      // One project's unsaved work must never be painted onto another project.
+      if (active.id !== draft.projectId) return;
+      if (active.updatedAt >= draft.savedAt) {
+        // The stored project already contains everything the draft holds.
+        await this.cinemaProjects.clearDraft();
+        return;
+      }
+    } else if (draft.projectId !== null) {
+      // The draft belongs to a saved project that is not open yet. Its open
+      // path adopts it; painting it on a blank cut would move it to the wrong
+      // project.
+      return;
+    }
+    this.applyDraft(draft);
+  }
+
+  /**
+   * Adopt a draft when its own project finishes opening. Only a draft written
+   * against this project id may land here; opening another project already
+   * discarded that edit, and applying it would replace what was just opened.
+   */
+  private async adoptDraftForProject(projectId: string): Promise<void> {
+    const draft = await this.cinemaProjects.readDraft();
+    if (!draft) return;
+    if (draft.projectId !== projectId) {
+      await this.cinemaProjects.clearDraft();
+      return;
+    }
+    const opened = this.cinemaProjects.activeProject();
+    if (opened && opened.updatedAt >= draft.savedAt) {
+      await this.cinemaProjects.clearDraft();
+      return;
+    }
+    this.applyDraft(draft);
+  }
+
+  /** Put a recovery copy back on the timeline without changing its owner. */
+  private applyDraft(draft: CinemaDraftRecord): void {
+    this.videoEngine.restore(draft.snapshot);
+    this.projectName.set(draft.name);
+    this.aiFeedback.set(
+      'UNSAVED EDITS FROM YOUR LAST SESSION WERE RESTORED — SAVE TO KEEP THEM, OR UNDO.'
+    );
   }
 
   private flushHistoryCommit(): void {
@@ -2549,9 +2666,17 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.lastHistoryEntry = this.captureHistoryEntry();
     this.lastHistorySignature = this.projectContentSignature();
     this.syncHistoryFlags();
+    if (this.draftSaveTimer !== null) {
+      clearTimeout(this.draftSaveTimer);
+      this.draftSaveTimer = null;
+    }
+    // Deliberately does not clear the recovery draft: opening a project must
+    // read it first (`adoptDraftForProject`), and a blank startup must not
+    // delete the previous session's unsaved work before anything reads it.
   }
 
   duplicateSelectedClip(): void {
+    if (this.refuseTimelineEditDuringExport()) return;
     const id = this.selectedClipId();
     if (!id) {
       this.aiFeedback.set('SELECT A CLIP FIRST, THEN DUPLICATE IT.');
@@ -2567,6 +2692,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   }
 
   deleteSelectedClip(): void {
+    if (this.refuseTimelineEditDuringExport()) return;
     const id = this.selectedClipId();
     if (!id) {
       this.aiFeedback.set('SELECT A CLIP FIRST, THEN DELETE IT.');
@@ -2579,6 +2705,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Move the selected clip to another lane (overlays, voiceover, score…). */
   moveSelectedClipToLane(trackId: string): void {
+    if (this.refuseTimelineEditDuringExport()) return;
     const id = this.selectedClipId();
     if (id) this.moveClipToLane(id, trackId);
   }
@@ -2604,6 +2731,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * it means tabbing out of the timeline mid-edit.
    */
   moveClipToAdjacentLane(clipId: string, direction: -1 | 1): boolean {
+    if (this.refuseTimelineEditDuringExport()) return false;
     const tracks = this.videoEngine.tracks();
     const current = this.videoEngine.trackOfClip(clipId);
     if (!current) return false;
@@ -2914,9 +3042,23 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * already omitted by the engine snapshot because they do not survive a reload.
    */
   private projectContentSignature(): string {
+    const snapshot = this.videoEngine.snapshot();
     return JSON.stringify({
-      ...this.videoEngine.snapshot(),
+      ...snapshot,
       currentTime: null,
+      // An embedded model can be megabytes. Serializing the payload on every
+      // edit made the signature cost scale with the model; a fingerprint still
+      // notices a replaced model without rebuilding its bytes each time.
+      tracks: snapshot.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.map((clip) => ({
+          ...clip,
+          effects: {
+            ...clip.effects,
+            cgiScene: cgiSceneSignature(clip.effects.cgiScene),
+          },
+        })),
+      })),
       director: {
         sectionVfxPlan: this.director.sectionVfxPlan(),
         shotPlan: this.director.shotPlanRecord(),
@@ -2960,6 +3102,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       if (saved) this.projectName.set(saved.name);
       this.aiFeedback.set(outcome.message);
       this.savedProjectSignature.set(savedSignature);
+      void this.cinemaProjects.clearDraft();
       return true;
     }
     this.aiFeedback.set(outcome.message.toUpperCase());
@@ -3168,6 +3311,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       // A newly opened project is a new document: its undo stack must not step
       // back into the footage of the project that was just closed.
       this.resetEditHistory();
+      this.aiFeedback.set(outcome.message.toUpperCase());
+      // Read the draft after the open, never before: history reset must not
+      // delete the recovery copy this path is about to consider. It runs last
+      // so its "restored" notice is not overwritten by the open message.
+      await this.adoptDraftForProject(id);
+      return;
     }
     this.aiFeedback.set(outcome.message.toUpperCase());
   }
@@ -3348,6 +3497,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Create a real 3D overlay clip at the playhead. */
   addCgiLayer(): void {
+    if (this.refuseTimelineEditDuringExport()) return;
     const track = this.videoEngine
       .tracks()
       .find((candidate) => candidate.id === 't2');
@@ -3380,6 +3530,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Replace the selected CGI clip's scene with a validated panel result. */
   updateSelectedCgiScene(scene: CgiSceneSettings): void {
+    if (this.refuseTimelineEditDuringExport()) return;
     const clip = this.selectedClip();
     if (!clip) return;
     if (this.selectedCgiLaneLocked()) {
@@ -3396,6 +3547,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Remove the CGI clip rather than leave an empty storyboard placeholder. */
   removeSelectedCgiLayer(): void {
+    if (this.refuseTimelineEditDuringExport()) return;
     const clip = this.selectedClip();
     if (!clip?.effects.cgiScene) return;
     this.discardClip(clip.id);
@@ -4244,8 +4396,29 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         capturedAt: 0,
         ingested: true,
       }));
-    return [...this.captures(), ...takes];
+    const dismissed = new Set(this.dismissedTakeIds());
+    return [...this.captures(), ...takes].filter(
+      (capture) => !dismissed.has(capture.id),
+    );
   });
+
+  /** Drop a capture from the deck without touching a timeline clip. */
+  removeCapture(capture: CinemaCapture): void {
+    if (capture.kind === 'photo') {
+      this.captures.update((list) =>
+        list.filter((entry) => entry.id !== capture.id),
+      );
+      // An ingested still is still referenced by its timeline clip.
+      if (!capture.ingested && this.ownedObjectUrls.delete(capture.url)) {
+        URL.revokeObjectURL(capture.url);
+      }
+    } else {
+      this.dismissedTakeIds.update((ids) =>
+        ids.includes(capture.id) ? ids : [...ids, capture.id],
+      );
+    }
+    this.aiFeedback.set('CAPTURE REMOVED FROM THE DECK.');
+  }
 
   /**
    * Still width follows the capture quality the operator picked: a 4K take
@@ -7520,6 +7693,11 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (!scenes.length) return;
     this.aiFeedback.set('PREPARING IMPORTED CGI MODELS BEFORE EXPORT…');
     await this.cgiRenderer.preload(scenes);
+    if (this.cgiRenderer.failedModels().length) {
+      this.aiFeedback.set(
+        'SOME CGI MODELS COULD NOT BE READ — THE EXPORT WILL MISS THEM. REPLACE THE FILE OR REMOVE THE LAYER.'
+      );
+    }
   }
 
   /** Record one contiguous range and resolve true only when it downloads. */
@@ -9319,6 +9497,19 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     );
   }
 
+  private readonly labTimers = new Set<ReturnType<typeof setTimeout>>();
+  private learnReturnFocus: HTMLElement | null = null;
+  private learnBodyOverflow = '';
+
+  /** Run a lab task on a timer that ngOnDestroy can cancel. */
+  private scheduleLabTask(task: () => void, delay: number): void {
+    const timer = setTimeout(() => {
+      this.labTimers.delete(timer);
+      task();
+    }, delay);
+    this.labTimers.add(timer);
+  }
+
   /** Open the lesson player, resuming the first unfinished chapter. */
   openLearn(): void {
     const next = this.labLessons.find(
@@ -9328,14 +9519,70 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.activeLessonId.set(lesson.id);
     this.learnOpen.set(true);
     this.pauseLabPreview();
+    // An overlay that hides the page behind it must hold focus there and stop
+    // the page scrolling underneath; both are restored when it closes.
+    this.learnReturnFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    this.learnBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    this.scheduleLabTask(() => {
+      const close =
+        this.learnCloseButton?.nativeElement ??
+        this.learnShell?.nativeElement?.querySelector<HTMLButtonElement>(
+          '.learn-close',
+        ) ??
+        null;
+      close?.focus();
+    }, 0);
     // The player is created by the @if block. Position it on the lesson the
     // panel is about to describe, without autoplaying narration on open.
-    setTimeout(() => this.seekTutorial(lesson.tutorialAt, false), 120);
+    this.scheduleLabTask(() => this.seekTutorial(lesson.tutorialAt, false), 120);
   }
 
   closeLearn(): void {
+    const wasOpen = this.learnOpen();
     this.learnOpen.set(false);
     this.pauseTutorial();
+    if (!wasOpen) return;
+    document.body.style.overflow = this.learnBodyOverflow;
+    this.learnReturnFocus?.focus();
+    this.learnReturnFocus = null;
+  }
+
+  /** Keep Tab inside the Academy dialog and close it on Escape. */
+  trapLearnDialogFocus(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.closeLearn();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const shell = this.learnShell?.nativeElement;
+    if (!shell) return;
+    const focusable = Array.from(
+      shell.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, video[controls], [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => !element.hasAttribute('disabled'));
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    if (
+      event.shiftKey &&
+      (active === first || !active || !shell.contains(active))
+    ) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   /** Follow a chapter: select it and seek the shipped tutorial to its start. */
@@ -9378,7 +9625,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const section =
       lesson.target === 'ingest' ? 'assets' : lesson.target === 'fx' ? 'fx' : null;
     if (section && this.isSectionCollapsed(section)) this.toggleSection(section);
-    setTimeout(() => this.focusLessonTarget(lesson.target), 180);
+    this.scheduleLabTask(() => this.focusLessonTarget(lesson.target), 180);
   }
 
   private focusLessonTarget(target: LabLessonTarget): void {
@@ -9399,7 +9646,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.classList.add('learn-spotlight');
-    window.setTimeout(() => el.classList.remove('learn-spotlight'), 2400);
+    this.scheduleLabTask(() => el.classList.remove('learn-spotlight'), 2400);
   }
 
   private pauseTutorial(): void {
@@ -9697,6 +9944,16 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   ngOnDestroy() {
     this.destroyed = true;
+    for (const timer of this.labTimers) clearTimeout(timer);
+    this.labTimers.clear();
+    if (this.draftSaveTimer !== null) {
+      clearTimeout(this.draftSaveTimer);
+      this.draftSaveTimer = null;
+    }
+    if (this.learnOpen()) {
+      this.learnOpen.set(false);
+      document.body.style.overflow = this.learnBodyOverflow || '';
+    }
     if (this.animFrame) cancelAnimationFrame(this.animFrame);
     this.liveVideo.stopHosting();
     this.liveVideo.resetViewerHealthThresholds();

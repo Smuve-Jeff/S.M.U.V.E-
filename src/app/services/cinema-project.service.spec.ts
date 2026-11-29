@@ -105,6 +105,42 @@ describe('CinemaProjectService', () => {
     expect(service.activeProjectId()).toBeNull();
   });
 
+  describe('recovery draft', () => {
+    it('keeps one recovery copy and clears it on demand', async () => {
+      const { service, engine, storage } = createHarness();
+      engine.addClip('t1', clip({ url: STILL }));
+
+      await service.saveDraft('Recovery Cut');
+      const draft = await service.readDraft();
+
+      expect(draft?.name).toBe('Recovery Cut');
+      expect(
+        draft?.snapshot.tracks.flatMap((track) => track.clips)
+      ).toHaveLength(1);
+      expect(storage.saveItem).toHaveBeenCalledWith(
+        'cinema_drafts',
+        expect.objectContaining({ id: 'image-video-lab' })
+      );
+
+      await service.clearDraft();
+      expect(await service.readDraft()).toBeNull();
+    });
+
+    it('forgets a draft older than a week', async () => {
+      const { service } = createHarness();
+      stored.set('image-video-lab', {
+        id: 'image-video-lab',
+        projectId: null,
+        name: 'STALE',
+        savedAt: Date.now() - 8 * 24 * 60 * 60 * 1000,
+        snapshot: { version: 3, tracks: [] },
+      });
+
+      expect(await service.readDraft()).toBeNull();
+      expect(stored.has('image-video-lab')).toBe(false);
+    });
+  });
+
   describe('save', () => {
     it('creates a project and makes it the active one', async () => {
       const { service, engine } = createHarness();

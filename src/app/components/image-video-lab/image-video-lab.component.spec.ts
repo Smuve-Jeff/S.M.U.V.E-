@@ -657,6 +657,9 @@ describe('ImageVideoLabComponent', () => {
         message: 'PROJECT OPENED: FEATURE CUT.',
       })),
       remove: jest.fn(async () => true),
+      saveDraft: jest.fn(async () => undefined),
+      readDraft: jest.fn(async () => null),
+      clearDraft: jest.fn(async () => undefined),
       startNew: jest.fn(),
       refresh: jest.fn(async () => []),
       hasResumableProject: jest.fn(() => false),
@@ -4522,6 +4525,71 @@ describe('ImageVideoLabComponent', () => {
   });
 
   describe('edit history and beat fitting', () => {
+    it('signs a large embedded model without serialising its bytes on every edit', async () => {
+      const { component, videoEngine, fixture } = await createComponent();
+      const sceneWith = (repeat: number): CgiSceneSettings => ({
+        ...createDefaultCgiScene(),
+        objects: [
+          {
+            id: 'hero',
+            name: 'hero.glb',
+            kind: 'model',
+            color: '#94a3b8',
+            position: [0, 0, 0],
+            scale: 1,
+            spin: 0.4,
+            modelDataUrl:
+              'data:model/gltf-binary;base64,glTF' + 'A'.repeat(repeat),
+          },
+        ],
+      });
+      const trackWith = (scene: CgiSceneSettings) => [
+        {
+          id: 't2',
+          name: 'Overlays',
+          type: 'overlay',
+          muted: false,
+          locked: false,
+          clips: [
+            createVideoClip({
+              id: 'cgi-signature',
+              trackId: 't2',
+              type: 'overlay',
+              source: 'ai',
+              url: '',
+              effects: { ...createVideoClip().effects, cgiScene: scene },
+            }),
+          ],
+        },
+      ];
+      const signature = () =>
+        (
+          component as unknown as { projectContentSignature: () => string }
+        ).projectContentSignature();
+
+      videoEngine.tracks.set(trackWith(sceneWith(64)));
+      const small = signature();
+
+      // One real edit on a scene carrying a 12 MB model.
+      videoEngine.tracks.set(trackWith(sceneWith(12_000_000)));
+      const startedAt = performance.now();
+      fixture.detectChanges();
+      TestBed.flushEffects();
+      const large = signature();
+      const elapsed = performance.now() - startedAt;
+
+      // The signature holds a fingerprint, never the payload, so its size does
+      // not grow with the model.
+      expect(small.length).toBeLessThan(20_000);
+      expect(large.length).toBeLessThan(20_000);
+      expect(large).not.toContain('A'.repeat(1024));
+      // A replaced model is still an edit.
+      expect(large).not.toBe(small);
+      // The old signature serialised every base64 byte; this pass must stay a
+      // fraction of that or a model import stalls every later edit.
+      expect(elapsed).toBeLessThan(250);
+    });
+
     it('undoes and redoes a timeline edit', async () => {
       const { component, videoEngine } = await createComponent();
       TestBed.flushEffects();
@@ -4622,6 +4690,187 @@ describe('ImageVideoLabComponent', () => {
       component.clearSocialCutdown();
 
       expect(videoEngine.applyDeliveryPreset).toHaveBeenLastCalledWith(modePreset);
+    });
+  });
+
+  describe('lab hardening', () => {
+    it('refuses timeline edits while the master is recording', async () => {
+      const { component, videoEngine } = await createComponent();
+      const tracksBefore = videoEngine.tracks().length;
+      component.isExporting.set(true);
+
+      component.splitAtPlayhead();
+      component.deleteSelectedClip();
+      component.addCgiLayer();
+
+      expect(videoEngine.tracks()).toHaveLength(tracksBefore);
+      expect(component.aiFeedback()).toContain('MASTER IS RECORDING');
+    });
+
+    it('removes a capture from the deck and revokes its bytes', async () => {
+      const { component } = await createComponent();
+      const revoke = jest
+        .spyOn(URL, 'revokeObjectURL')
+        .mockImplementation(() => undefined);
+      const url = 'blob:deck-still';
+      component.captures.set([
+        {
+          id: 'shot-1',
+          kind: 'photo',
+          name: 'Still 1',
+          fileName: 'still.png',
+          url,
+          blob: new Blob(),
+          width: 1920,
+          height: 1080,
+          seconds: 0,
+          sizeLabel: '1.2 MB',
+          capturedAt: 1,
+          ingested: false,
+        },
+      ]);
+      (
+        component as unknown as { ownedObjectUrls: Set<string> }
+      ).ownedObjectUrls.add(url);
+      expect(component.deckCaptures()).toHaveLength(1);
+
+      component.removeCapture(component.deckCaptures()[0]);
+
+      expect(component.deckCaptures()).toHaveLength(0);
+      expect(revoke).toHaveBeenCalledWith(url);
+      revoke.mockRestore();
+    });
+
+    it('traps focus, locks page scroll and restores both on close', async () => {
+      const { component } = await createComponent();
+      document.body.style.overflow = '';
+      const opener = document.createElement('button');
+      document.body.appendChild(opener);
+      opener.focus();
+
+      component.openLearn();
+      expect(component.learnOpen()).toBe(true);
+      expect(document.body.style.overflow).toBe('hidden');
+
+      // The spec's template override omits the Academy markup, so stand in for
+      // the dialog shell the real template binds.
+      const shell = document.createElement('div');
+      const first = document.createElement('button');
+      const last = document.createElement('button');
+      shell.append(first, last);
+      document.body.appendChild(shell);
+      (
+        component as unknown as { learnShell?: { nativeElement: HTMLElement } }
+      ).learnShell = { nativeElement: shell };
+
+      last.focus();
+      const tab = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        bubbles: true,
+        cancelable: true,
+      });
+      component.trapLearnDialogFocus(tab);
+      expect(tab.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(first);
+
+      component.trapLearnDialogFocus(
+        new KeyboardEvent('keydown', { key: 'Escape' }),
+      );
+      expect(component.learnOpen()).toBe(false);
+      expect(document.activeElement).toBe(opener);
+      expect(document.body.style.overflow).toBe('');
+      shell.remove();
+      opener.remove();
+    });
+
+    it('does not clear the recovery draft when an opened project resets history', async () => {
+      const { component, cinemaProjects } = await createComponent();
+      (cinemaProjects.clearDraft as jest.Mock).mockClear();
+
+      (
+        component as unknown as { resetEditHistory: () => void }
+      ).resetEditHistory();
+
+      // Startup and open both reset history before the draft is read.
+      expect(cinemaProjects.clearDraft).not.toHaveBeenCalled();
+    });
+
+    it('never applies a draft that belongs to a different active project', async () => {
+      const { component, cinemaProjects, videoEngine, projectList } =
+        await createComponent();
+      projectList.set([{ id: 'p1', name: 'Feature Cut' }]);
+      cinemaProjects.activeProjectId.set('p1');
+      (cinemaProjects.readDraft as jest.Mock).mockResolvedValue({
+        id: 'image-video-lab',
+        projectId: 'p2',
+        name: 'OTHER CUT',
+        savedAt: Date.now(),
+        snapshot: {},
+      });
+      (videoEngine.restore as jest.Mock).mockClear();
+
+      await (
+        component as unknown as { restoreUnsavedDraft: () => Promise<void> }
+      ).restoreUnsavedDraft();
+
+      expect(videoEngine.restore).not.toHaveBeenCalled();
+      expect(component.projectName()).not.toBe('OTHER CUT');
+    });
+
+    it('adopts its own draft when that project finishes opening', async () => {
+      const { component, cinemaProjects, videoEngine } = await createComponent();
+      const snapshot = { version: 3, tracks: [] } as unknown as object;
+      (cinemaProjects.readDraft as jest.Mock).mockResolvedValue({
+        id: 'image-video-lab',
+        projectId: 'p1',
+        name: 'RECOVERED CUT',
+        savedAt: Date.now(),
+        snapshot,
+      });
+
+      await component.openProject('p1');
+
+      expect(videoEngine.restore).toHaveBeenCalledWith(snapshot);
+      expect(component.projectName()).toBe('RECOVERED CUT');
+      expect(component.aiFeedback()).toContain('RESTORED');
+    });
+
+    it('drops a draft written for another project when a project opens', async () => {
+      const { component, cinemaProjects, videoEngine } = await createComponent();
+      (cinemaProjects.readDraft as jest.Mock).mockResolvedValue({
+        id: 'image-video-lab',
+        projectId: 'p2',
+        name: 'OTHER CUT',
+        savedAt: Date.now(),
+        snapshot: {},
+      });
+      (cinemaProjects.clearDraft as jest.Mock).mockClear();
+      (videoEngine.restore as jest.Mock).mockClear();
+
+      await component.openProject('p1');
+
+      expect(videoEngine.restore).not.toHaveBeenCalled();
+      expect(cinemaProjects.clearDraft).toHaveBeenCalled();
+    });
+
+    it('restores a recovery draft that is newer than the saved project', async () => {
+      const { component, cinemaProjects, videoEngine } = await createComponent();
+      const snapshot = { version: 3, tracks: [] } as unknown as object;
+      (cinemaProjects.readDraft as jest.Mock).mockResolvedValueOnce({
+        id: 'image-video-lab',
+        projectId: null,
+        name: 'DRAFT CUT',
+        savedAt: Date.now(),
+        snapshot,
+      });
+
+      await (
+        component as unknown as { restoreUnsavedDraft: () => Promise<void> }
+      ).restoreUnsavedDraft();
+
+      expect(videoEngine.restore).toHaveBeenCalledWith(snapshot);
+      expect(component.projectName()).toBe('DRAFT CUT');
+      expect(component.aiFeedback()).toContain('RESTORED');
     });
   });
 
