@@ -734,6 +734,16 @@ export class VideoEngineService {
   productionMode = signal<ProductionMode>('movie');
   deliveryPreset = signal<DeliveryPreset>(DELIVERY_PRESETS[0]);
   safeZoneEnabled = signal(true);
+  /**
+   * Editing loop. Off by default so a full-length export and a normal pass
+   * stop on the last frame; on, the transport wraps to the top so a short
+   * section can be rehearsed without pressing play again.
+   */
+  loopPlayback = signal(false);
+
+  togglePlaybackLoop() {
+    this.loopPlayback.update((value) => !value);
+  }
 
   // ── Music-video beat grid ──────────────────────────────────────────────
 
@@ -1733,6 +1743,12 @@ export class VideoEngineService {
       // capturing the opening frame again after reaching its end.
       const newTime = this.currentTime() + dt;
       if (newTime >= this.duration()) {
+        if (this.loopPlayback() && this.duration() > 0) {
+          this.seek(0);
+          this.lastUpdateTime = now;
+          this.animationFrameId = requestAnimationFrame(loop);
+          return;
+        }
         this.seek(this.duration());
         this.pause();
       } else {

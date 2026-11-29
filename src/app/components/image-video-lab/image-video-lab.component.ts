@@ -9537,8 +9537,15 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       close?.focus();
     }, 0);
     // The player is created by the @if block. Position it on the lesson the
-    // panel is about to describe, without autoplaying narration on open.
-    this.scheduleLabTask(() => this.seekTutorial(lesson.tutorialAt, false), 120);
+    // panel is about to describe, without autoplaying narration on open. A
+    // written reference lesson has no video chapter, so it leaves the player
+    // where it was instead of seeking to an unrelated chapter.
+    if (lesson.tutorialAt !== undefined) {
+      this.scheduleLabTask(
+        () => this.seekTutorial(lesson.tutorialAt as number, false),
+        120,
+      );
+    }
   }
 
   closeLearn(): void {
@@ -9585,10 +9592,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     }
   }
 
-  /** Follow a chapter: select it and seek the shipped tutorial to its start. */
+  /** Follow a lesson: select it and seek the tutorial only when it has a chapter. */
   selectLesson(lesson: LabLesson): void {
     this.activeLessonId.set(lesson.id);
-    this.seekTutorial(lesson.tutorialAt);
+    if (lesson.tutorialAt !== undefined) this.seekTutorial(lesson.tutorialAt);
   }
 
   seekTutorial(seconds: number, autoplay = true): void {

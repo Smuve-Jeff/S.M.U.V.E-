@@ -867,6 +867,21 @@
           >
             <span class="material-symbols-outlined">stop</span>
           </button>
+          <button
+            type="button"
+            class="monitor-transport-button monitor-loop"
+            [class.is-on]="videoEngine.loopPlayback()"
+            [attr.aria-pressed]="videoEngine.loopPlayback()"
+            [attr.aria-label]="
+              videoEngine.loopPlayback()
+                ? 'Disable timeline loop'
+                : 'Loop timeline playback while editing'
+            "
+            title="Loop timeline playback while editing"
+            (click)="videoEngine.togglePlaybackLoop()"
+          >
+            <span class="material-symbols-outlined">repeat</span>
+          </button>
           <input
             type="range"
             class="monitor-scrub"
@@ -3559,10 +3574,11 @@
       <header class="learn-head">
         <div class="learn-head-copy">
           <span class="learn-eyebrow">S.M.U.V.E. Cinema Academy</span>
-          <h2 id="cinema-learn-title">Learn the lab in ten cuts</h2>
+          <h2 id="cinema-learn-title">Learn the lab in ten lessons</h2>
           <p>
-            A narrated walkthrough of the real console, then ten lessons you
-            can drive yourself. Progress is saved in this browser.
+            A nine-chapter narrated walkthrough, then ten lessons you can drive
+            yourself. The Display Lab lesson is a written reference with no
+            video chapter. Progress is saved in this browser.
           </p>
         </div>
         <div class="learn-head-actions">
@@ -3604,7 +3620,7 @@
             (play)="pauseLabPreview()"
           ></video>
           <div class="learn-player-caption">
-            <span>Narrated walkthrough · 10 lessons</span>
+            <span>Narrated walkthrough · 9 chapters</span>
             <span>Mixed voice narration</span>
           </div>
 
@@ -3624,7 +3640,12 @@
                   <span class="learn-chapter-copy">
                     <strong>{{ lesson.title }}</strong>
                     <span
-                      >{{ lesson.kicker }} · lesson {{ lesson.number }}</span
+                      >{{ lesson.kicker }} ·
+                      {{
+                        lesson.tutorialAt === undefined
+                          ? 'reference'
+                          : 'lesson ' + lesson.number
+                      }}</span
                     >
                   </span>
                   <span
@@ -3644,6 +3665,9 @@
           <span class="learn-kicker">
             {{ activeLesson().number }} · {{ activeLesson().kicker }}
           </span>
+          @if (activeLesson().tutorialAt === undefined) {
+            <span class="learn-reference">Written reference · no video chapter</span>
+          }
           <h3>{{ activeLesson().title }}</h3>
           <p class="learn-summary">{{ activeLesson().summary }}</p>
 

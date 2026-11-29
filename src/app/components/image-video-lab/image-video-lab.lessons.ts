@@ -28,8 +28,12 @@ export interface LabLesson {
   mistake: string;
   actionLabel: string;
   target: LabLessonTarget;
-  /** Chapter start in seconds inside the tutorial video. */
-  tutorialAt: number;
+  /**
+   * Chapter start in seconds inside the tutorial video. Omitted on written
+   * reference lessons that have no video chapter; those lessons must not seek
+   * the player to someone else's chapter.
+   */
+  tutorialAt?: number;
 }
 
 export const LAB_TUTORIAL_SRC = 'assets/learn/image-video-lab-tutorial.mp4';
@@ -224,6 +228,5 @@ export const LAB_LESSONS: readonly LabLesson[] = [
       'Grading contrast or skin tone on an uncalibrated panel and then chasing the difference in the grade. Fix the reference display first; the edit should not compensate for the screen.',
     actionLabel: 'Show the program monitor',
     target: 'display',
-    tutorialAt: 247.89,
   },
 ];

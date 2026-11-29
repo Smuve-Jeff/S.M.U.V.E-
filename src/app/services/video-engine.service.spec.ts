@@ -986,6 +986,38 @@ describe('VideoEngineService transport', () => {
       globals.cancelAnimationFrame = original.caf;
     }
   });
+
+  it('wraps to the start and keeps playing when the timeline loop is on', () => {
+    const globals = globalThis as any;
+    const original = {
+      raf: globals.requestAnimationFrame,
+      caf: globals.cancelAnimationFrame,
+    };
+    let callback: FrameRequestCallback | undefined;
+    globals.requestAnimationFrame = jest.fn((next: FrameRequestCallback) => {
+      callback = next;
+      return 1;
+    });
+    globals.cancelAnimationFrame = jest.fn();
+    const now = jest.spyOn(performance, 'now').mockReturnValue(1000);
+    try {
+      const engine = createEngine();
+      engine.duration.set(1);
+      engine.seek(0.9);
+      engine.loopPlayback.set(true);
+      engine.play();
+
+      callback?.(1200);
+
+      expect(engine.currentTime()).toBe(0);
+      expect(engine.isPlaying()).toBe(true);
+      expect(globals.requestAnimationFrame).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+      globals.requestAnimationFrame = original.raf;
+      globals.cancelAnimationFrame = original.caf;
+    }
+  });
 });
 
 /**

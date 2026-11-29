@@ -4783,6 +4783,40 @@ describe('ImageVideoLabComponent', () => {
       opener.remove();
     });
 
+    it('never seeks the tutorial for the written Display Lab reference', async () => {
+      const { component } = await createComponent();
+      const video = {
+        currentTime: 42,
+        play: jest.fn().mockResolvedValue(undefined),
+        pause: jest.fn(),
+      };
+      (
+        component as unknown as {
+          tutorialVideo?: { nativeElement: typeof video };
+        }
+      ).tutorialVideo = { nativeElement: video };
+
+      const reference = component.labLessons.find(
+        (lesson) => lesson.id === 'display',
+      );
+      expect(reference).toBeDefined();
+      expect(reference?.tutorialAt).toBeUndefined();
+
+      component.selectLesson(reference!);
+
+      // The reference has no chapter: the player keeps its current position.
+      expect(component.activeLessonId()).toBe('display');
+      expect(video.currentTime).toBe(42);
+      expect(video.play).not.toHaveBeenCalled();
+
+      // A lesson that does have a chapter still seeks to its mapping.
+      const exportLesson = component.labLessons.find(
+        (lesson) => lesson.id === 'export',
+      );
+      component.selectLesson(exportLesson!);
+      expect(video.currentTime).toBe(247.89);
+    });
+
     it('does not clear the recovery draft when an opened project resets history', async () => {
       const { component, cinemaProjects } = await createComponent();
       (cinemaProjects.clearDraft as jest.Mock).mockClear();
