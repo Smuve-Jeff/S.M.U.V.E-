@@ -416,6 +416,60 @@ test.describe('Remix Arena sample browser at 320px', () => {
   });
 });
 
+for (const viewport of [
+  { width: 320, height: 720 },
+  { width: 1440, height: 900 },
+] as const) {
+  test.describe(`Studio sample library at ${viewport.width}px`, () => {
+    test.use({ viewport });
+
+    test.beforeEach(async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await mockAppApi(page);
+    });
+
+    test('keeps chips and card content intact', async ({ page }) => {
+      await page.goto('/studio?view=sample-library');
+      await expect(page.locator('.sl-card').first()).toBeVisible({
+        timeout: 40_000,
+      });
+      await page.waitForTimeout(500);
+
+      const result = await page.evaluate(() => {
+        const card = document.querySelector('.sl-card') as HTMLElement | null;
+        const meta = card?.querySelector('.sl-card-meta') as HTMLElement | null;
+        const grid = document.querySelector('.sl-grid') as HTMLElement | null;
+        const chips = Array.from(
+          document.querySelectorAll('.sl-cat, .sl-pack, .sl-fav-filter, .sl-tag')
+        );
+        const names = Array.from(document.querySelectorAll('.sl-card-name'));
+        return {
+          cardBottom: card?.getBoundingClientRect().bottom ?? 0,
+          metaBottom: meta?.getBoundingClientRect().bottom ?? 0,
+          gridHeight: grid?.getBoundingClientRect().height ?? 0,
+          undersizedChips: chips.filter(
+            (chip) => chip.getBoundingClientRect().height < 44
+          ).length,
+          clippedNames: names.filter(
+            (name) => name.scrollWidth - name.clientWidth > 2
+          ).length,
+          pageOverflow:
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        };
+      });
+
+      expect(result.pageOverflow).toBeLessThanOrEqual(1);
+      // The 320px pane used to collapse this track to 4px.
+      expect(result.gridHeight).toBeGreaterThan(60);
+      expect(result.undersizedChips).toBe(0);
+      expect(result.clippedNames).toBe(0);
+      // The three 44px actions must stay inside the card that hosts them.
+      expect(result.metaBottom).toBeLessThanOrEqual(result.cardBottom + 0.5);
+    });
+  });
+}
+
 test.describe('Masterclass phone layout at 390px', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

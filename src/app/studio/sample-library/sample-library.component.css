@@ -167,7 +167,13 @@
 
 .sl-card {
   display: grid;
-  grid-template-columns: 44px 1fr auto;
+  /* Three 44px actions plus the icon left ~40px for the name in a 274px
+     card, so every sample rendered as "808…". Give the body the whole
+     second track and put the actions on their own row. */
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-areas:
+    'icon body'
+    'meta meta';
   align-items: center;
   gap: 10px;
   padding: 12px;
@@ -193,6 +199,7 @@
 }
 
 .sl-card-icon {
+  grid-area: icon;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -208,6 +215,7 @@
 }
 
 .sl-card-body {
+  grid-area: body;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -248,7 +256,9 @@
 }
 
 .sl-card-meta {
+  grid-area: meta;
   display: flex;
+  justify-content: flex-end;
   gap: 4px;
 }
 
@@ -726,6 +736,9 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  /* In this fixed-height scroll pane an `auto` row collapsed to the card's
+     74px minimum and the second row (actions) rendered outside the card. */
+  grid-auto-rows: min-content;
   align-content: start;
   padding: 2px 4px 2px 0;
   gap: 10px;
@@ -806,6 +819,7 @@
 
 .sl-card-meta {
   flex: 0 0 auto;
+  justify-content: flex-end;
   gap: 6px;
 }
 
@@ -1078,5 +1092,20 @@
   .sl-fav-filter {
     min-height: 44px;
     padding-block: 6px;
+  }
+}
+
+/* The 44px filter rows can exceed the Studio pane on a phone, and the grid's
+   `flex: 1 1 auto; min-height: 0` then collapsed it to a few pixels. On a
+   narrow or short pane the surface scrolls as one column instead, so every
+   card and chip stays reachable. */
+@media (max-width: 700px), (max-height: 640px) {
+  .sl-shell {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sl-grid {
+    flex: 0 0 auto;
   }
 }
