@@ -130,8 +130,10 @@ export class BusinessPipelineDetailComponent implements OnInit {
   constructor() {
     this.route.params.subscribe((params) => {
       this.pipelineId.set(params['id']);
-      // A different pathway must not inherit the previous stage selection.
+      // A different pathway must not inherit the previous stage selection or
+      // an overlay opened for another module.
       this.selectedStageIndex.set(null);
+      this.activeModuleAction.set(null);
     });
   }
 
@@ -211,7 +213,18 @@ export class BusinessPipelineDetailComponent implements OnInit {
     const stage = this.displayStage();
     if (!stage || this.stageState(stage) === 'upcoming') return;
     if (step.actionType === 'Design') {
-      this.activeModuleAction.set('Design');
+      // Only Merch has a design tool. The Website pathway's "Layout
+      // Generation" step shares the action type, and opening the merch lab
+      // there handed the artist the wrong tool for the module.
+      if (this.pipeline()?.type === 'Merch') {
+        this.activeModuleAction.set('Design');
+      } else {
+        void this.dialog.alert({
+          title: 'Design module not connected',
+          message: `The Merch Lab designs merchandise only, so it does not open for a ${this.pipeline()?.type ?? 'this'} pathway. Record this step once the design is finished in your own tools.`,
+          confirmLabel: 'Got it',
+        });
+      }
     } else if (step.actionType === 'Template') {
       this.activeModuleAction.set('Template');
     } else {

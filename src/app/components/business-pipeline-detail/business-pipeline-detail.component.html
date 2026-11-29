@@ -378,8 +378,10 @@
       class="absolute inset-0 overflow-y-auto p-4 sm:p-8 lg:p-24 flex items-start justify-center"
     >
       <div class="w-full max-w-6xl relative my-auto animate-enter">
+        <!-- The Merch Lab is a merchandise tool; it must not render for a
+             pathway whose design step needs something else. -->
         <app-merch-design-lab
-          *ngIf="activeModuleAction() === 'Design'"
+          *ngIf="activeModuleAction() === 'Design' && p.type === 'Merch'"
         ></app-merch-design-lab>
         <app-legal-template
           *ngIf="activeModuleAction() === 'Template'"

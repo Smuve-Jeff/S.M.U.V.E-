@@ -630,6 +630,51 @@ test.describe('Merch Design overlay at 1440px', () => {
   });
 });
 
+test.describe('Website design step at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('explains the design tool is not connected instead of opening the Merch Lab', async ({
+    page,
+  }) => {
+    await deployModule(page, 'Website', 'Artist Site');
+
+    // Reach the Website pathway's own design phase.
+    for (const step of ['Domain Selection', 'Hosting Setup']) {
+      await page
+        .locator('.group', { hasText: step })
+        .getByRole('button', { name: 'Mark Complete' })
+        .click();
+      await page.waitForTimeout(200);
+    }
+    await expect(page.locator('.pipeline-stage-heading h2')).toContainText(
+      'Phase 2: Design Lab',
+      { timeout: 10_000 }
+    );
+
+    // "Layout Generation" shares the Design action with Merch's "AI Mockups",
+    // and used to open the merchandise lab for a website.
+    await page
+      .locator('.group', { hasText: 'Layout Generation' })
+      .getByRole('button', { name: 'Run Design' })
+      .click();
+
+    const dialog = page.locator('app-interaction-dialog [role="dialog"]');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Design module not connected');
+    await expect(dialog).toContainText('Website pathway');
+    await expect(page.locator('app-merch-design-lab')).toHaveCount(0);
+
+    await dialog.getByRole('button', { name: 'Got it' }).click();
+    await expect(page.locator('app-merch-design-lab')).toHaveCount(0);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  });
+});
+
 test.describe('Business Hub surfaces at 320px', () => {
   test.use({ viewport: { width: 320, height: 720 } });
 

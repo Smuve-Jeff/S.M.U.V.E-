@@ -275,6 +275,70 @@ describe('BusinessPipelineDetailComponent', () => {
     expect(dialog.alert).not.toHaveBeenCalled();
   });
 
+  /** A pipeline whose open stage is a single "Design" step. */
+  const designPipeline = (
+    type: BusinessPipeline['type']
+  ): BusinessPipeline => ({
+    ...pipeline(),
+    type,
+    status: 'Active',
+    currentStageIndex: 0,
+    stages: [
+      {
+        id: 's1',
+        name: 'Design Lab',
+        status: 'In Progress',
+        steps: [
+          {
+            id: 'step-design',
+            title: 'Layout Generation',
+            description: '',
+            status: 'Pending',
+            aiGuidance: '',
+            actionType: 'Design',
+          },
+        ],
+      },
+    ],
+  });
+
+  it('opens the Merch Lab for a merchandise design step', () => {
+    pipelines.set([designPipeline('Merch')]);
+    fixture.detectChanges();
+
+    component.performAction(component.displayStage()!.steps[0]);
+    fixture.detectChanges();
+
+    expect(component.activeModuleAction()).toBe('Design');
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(
+        'app-merch-design-lab'
+      )
+    ).not.toBeNull();
+  });
+
+  it('refuses to open the Merch Lab for another module\u2019s design step', () => {
+    pipelines.set([designPipeline('Website')]);
+    fixture.detectChanges();
+    const dialog = TestBed.inject(InteractionDialogService) as unknown as {
+      alert: jest.Mock;
+    };
+
+    component.performAction(component.displayStage()!.steps[0]);
+    fixture.detectChanges();
+
+    // The Website layout step is not merchandise: the merch tool must stay shut.
+    expect(component.activeModuleAction()).toBeNull();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector(
+        'app-merch-design-lab'
+      )
+    ).toBeNull();
+    expect(dialog.alert).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Design module not connected' })
+    );
+  });
+
   it('renames the pathway from its own header', async () => {
     const rename = jest.fn().mockResolvedValue(true);
     (TestBed.inject(BusinessPipelineService) as any).renamePipeline = rename;
