@@ -210,26 +210,29 @@ export class CommandCenterComponent implements OnInit, OnDestroy {
   recallHistory(event: KeyboardEvent): void {
     const history = this.commandHistory();
     if (!history.length) return;
+    const input = event.target as HTMLInputElement;
     const index = this.historyIndex();
+
     if (event.key === 'ArrowUp') {
+      // Capture the in-progress line the first time the artist steps into
+      // history. The old check only did so at the oldest entry, so ArrowDown
+      // restored an empty field instead of what they had already typed.
+      if (index === -1) this.draft = input.value;
       this.historyIndex.set(Math.min(index + 1, history.length - 1));
     } else if (event.key === 'ArrowDown') {
       const next = index - 1;
       if (next < 0) {
         this.historyIndex.set(-1);
-        this.restoreDraft(event.target as HTMLInputElement);
+        this.restoreDraft(input);
+        event.preventDefault();
         return;
       }
       this.historyIndex.set(next);
     } else {
       return;
     }
-    const recalled = history[this.historyIndex()];
-    const input = event.target as HTMLInputElement;
-    if (this.historyIndex() === history.length - 1 && index === -1) {
-      this.draft = input.value;
-    }
-    input.value = recalled ?? '';
+
+    input.value = history[this.historyIndex()] ?? '';
     event.preventDefault();
   }
 
@@ -527,6 +530,15 @@ export class CommandCenterComponent implements OnInit, OnDestroy {
     }
     this.actionError.set('');
     this.pendingDirectiveIds.update((ids) => [...ids, rec.id]);
+
+    // Open the target before the first await. A `window.open` issued from the
+    // 1.2s overlay timer runs outside the click's user activation, so browsers
+    // blocked it and the upgrade page never appeared. `noopener` still matters:
+    // the target is third-party and must not reach back through `window.opener`.
+    if (rec.url) {
+      window.open(rec.url, '_blank', 'noopener,noreferrer');
+    }
+
     try {
       await this.profileService.acquireUpgrade({
         title: rec.title,
@@ -540,15 +552,7 @@ export class CommandCenterComponent implements OnInit, OnDestroy {
       );
       this.isPoweringUp.set(true);
 
-      this.trackTimeout(() => {
-        this.isPoweringUp.set(false);
-        if (rec.url) {
-          // `noopener` matters here: the target is a third-party site, and
-          // without it the opened page can reach back through `window.opener`
-          // and navigate the app underneath the user.
-          window.open(rec.url, '_blank', 'noopener,noreferrer');
-        }
-      }, 1200);
+      this.trackTimeout(() => this.isPoweringUp.set(false), 1200);
     } catch (error) {
       // The overlay used to be left on forever when the profile write failed.
       this.isPoweringUp.set(false);
@@ -608,10 +612,8 @@ export class CommandCenterComponent implements OnInit, OnDestroy {
 
   initializeOperation(srec: StrategicRecommendation) {
     const destination = this.directiveDestination(srec);
-    this.appendLog(
-      'system',
-      `INITIALIZING OPERATION: ${srec.action.toUpperCase()}...`
-    );
+    // Report the dead end before claiming the operation started; the old order
+    // left "INITIALIZING…" on screen with nothing behind it.
     if (!destination) {
       this.appendLog(
         'error',
@@ -619,6 +621,10 @@ export class CommandCenterComponent implements OnInit, OnDestroy {
       );
       return;
     }
+    this.appendLog(
+      'system',
+      `INITIALIZING OPERATION: ${srec.action.toUpperCase()}...`
+    );
     this.trackTimeout(() => {
       this.uiService.navigateToView(destination);
     }, 800);

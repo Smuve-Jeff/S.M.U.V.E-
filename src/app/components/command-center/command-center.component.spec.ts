@@ -217,8 +217,8 @@ describe('CommandCenterComponent', () => {
       url: 'https://example.test/upgrade',
     } as any);
 
-    jest.advanceTimersByTime(1200);
-
+    // The open happens inside the click, not from the overlay timer: a timer
+    // is outside the user activation and the browser blocks the popup.
     // Without `noopener` the opened third-party page can reach back through
     // `window.opener` and navigate the app underneath the user.
     expect(openSpy).toHaveBeenCalledWith(
@@ -317,6 +317,24 @@ describe('CommandCenterComponent', () => {
 
     await run('ArrowDown', 'protect the release window');
     expect(component.commandHistory()[0]).toBe('status');
+  });
+
+  it('restores a half-typed command after stepping back through history', async () => {
+    await component.handleCommand('status');
+
+    const input = document.createElement('input') as HTMLInputElement;
+    input.value = 'half typed directive';
+    const press = (key: string) =>
+      component.recallHistory({
+        key,
+        target: input,
+        preventDefault: () => {},
+      } as any);
+
+    press('ArrowUp');
+    expect(input.value).toBe('status');
+    press('ArrowDown');
+    expect(input.value).toBe('half typed directive');
   });
 
   it('clears the terminal buffer without losing the neural link', () => {

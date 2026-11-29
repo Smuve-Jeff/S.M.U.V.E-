@@ -774,6 +774,38 @@ test.describe('AI Strategy touch floors at 320px', () => {
       expect(undersized).toEqual([]);
     });
   }
+
+  test('/command-center leaves the terminal input a usable text box', async ({
+    page,
+  }) => {
+    await page.goto('/command-center');
+    await expect(page.locator('h1')).toContainText('CENTRAL_COMMAND', {
+      timeout: 30_000,
+    });
+
+    const input = page.getByRole('textbox', {
+      name: 'Execute a strategic command',
+    });
+
+    // `pr-48` reserved 192px for the keyboard hint at every width, leaving
+    // roughly one character of text space on a 320px phone.
+    const textWidth = await input.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return (
+        element.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight)
+      );
+    });
+    expect(textWidth).toBeGreaterThan(150);
+
+    // And a command still runs from the phone keyboard.
+    await input.fill('status');
+    await input.press('Enter');
+    await expect(page.getByRole('log')).toContainText('LINK:', {
+      timeout: 10_000,
+    });
+  });
 });
 
 test.describe('Career surfaces at 320px', () => {
