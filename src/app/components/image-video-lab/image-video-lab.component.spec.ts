@@ -6227,6 +6227,26 @@ describe('ImageVideoLabComponent', () => {
       expect(component.aiFeedback()).toContain('NEW PROJECT');
     });
 
+    it('refuses to open another project while an export is active', async () => {
+      const { component, cinemaProjects } = await createComponent();
+      component.isExporting.set(true);
+
+      await component.openProject('p1');
+
+      expect(cinemaProjects.open).not.toHaveBeenCalled();
+      expect(component.aiFeedback()).toContain('EXPORT IN PROGRESS');
+    });
+
+    it('refuses to start a new project while the export queue is active', async () => {
+      const { component, cinemaProjects } = await createComponent();
+      component.isQueueing.set(true);
+
+      component.startNewProject();
+
+      expect(cinemaProjects.startNew).not.toHaveBeenCalled();
+      expect(component.aiFeedback()).toContain('EXPORT QUEUE ACTIVE');
+    });
+
     it('drops the decoded media of the project it just closed', async () => {
       const { component, videoEngine, cinemaProjects, renderFrame } =
         await createComponent();

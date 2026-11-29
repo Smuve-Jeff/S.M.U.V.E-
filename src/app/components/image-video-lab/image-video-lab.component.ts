@@ -3219,6 +3219,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   private async confirmProjectReplacement(
     targetName: string
   ): Promise<boolean> {
+    if (this.blockProjectSwitchDuringExport()) return false;
     if (!this.hasUnsavedProjectWork()) return true;
 
     const activeId = this.cinemaProjects.activeProjectId();
@@ -3353,8 +3354,25 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     );
   }
 
+  /**
+   * A project switch would replace the timeline under a live capture. The
+   * queue keeps its own plan, so the next section would record the newly
+   * opened edit under the old project's timecodes. Refuse the switch and say
+   * exactly what is holding it instead of silently changing what is captured.
+   */
+  private blockProjectSwitchDuringExport(): boolean {
+    if (!this.isExporting() && !this.isQueueing()) return false;
+    this.aiFeedback.set(
+      this.isQueueing()
+        ? 'EXPORT QUEUE ACTIVE — FINISH OR CANCEL IT BEFORE OPENING OR STARTING ANOTHER PROJECT.'
+        : 'EXPORT IN PROGRESS — FINISH OR CANCEL IT BEFORE OPENING OR STARTING ANOTHER PROJECT.'
+    );
+    return true;
+  }
+
   /** Replace the current edit with a stored project. */
   async openProject(id: string): Promise<void> {
+    if (this.blockProjectSwitchDuringExport()) return;
     const outcome = await this.cinemaProjects.open(id);
     if (outcome.ok) {
       const opened = this.cinemaProjects.activeProject();
@@ -3482,6 +3500,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * this is "save as new", never a destructive reset.
    */
   startNewProject(): void {
+    if (this.blockProjectSwitchDuringExport()) return;
     this.cinemaProjects.startNew();
     this.savedProjectSignature.set(null);
     this.projectName.set('');
