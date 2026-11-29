@@ -126,6 +126,11 @@ const FIXED_PHONE_ROUTES = [
     surfaces: ['h1'],
   },
   {
+    path: '/remix-arena',
+    ready: 'h1',
+    surfaces: ['h1'],
+  },
+  {
     path: '/masterclass',
     ready: '.sg-shell',
     surfaces: ['.sg-header', '.sg-tabs'],
@@ -298,6 +303,53 @@ test.describe('Artist Development at 320px', () => {
     );
     expect(clipped).toEqual([]);
   });
+});
+
+test.describe('AI Strategy touch floors at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  for (const path of ['/command-center', '/neural-foundry'] as const) {
+    test(`${path} keeps every control at the 44px floor`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page.locator('h1')).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(600);
+
+      // Quick commands, recommendation actions, audit links and foundry chips
+      // used to sit at 12-40px and were easy to miss with a thumb.
+      const undersized = await page.evaluate(() =>
+        Array.from(
+          document.querySelectorAll(
+            '.route-anim-host button, .route-anim-host [role="button"]'
+          )
+        )
+          .filter((element) => {
+            const rect = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden'
+            );
+          })
+          .map((element) => {
+            const rect = element.getBoundingClientRect();
+            return {
+              text: (element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+            };
+          })
+          .filter((control) => control.width < 44 || control.height < 44)
+      );
+      expect(undersized).toEqual([]);
+    });
+  }
 });
 
 test.describe('Masterclass phone layout at 390px', () => {

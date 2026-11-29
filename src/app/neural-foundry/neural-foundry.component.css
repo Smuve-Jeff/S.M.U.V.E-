@@ -79,6 +79,8 @@
 }
 
 .filter-chip {
+  /* 44px touch floor; the chip still reads as a pill. */
+  min-height: 44px;
   padding: 8px 16px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -252,6 +254,8 @@
 }
 
 .tool-button {
+  /* 44px touch floor for the card action. */
+  min-height: 44px;
   padding: 10px 20px;
   border-radius: 10px;
   border: 1px solid var(--foundry-cyan);
