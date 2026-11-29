@@ -182,39 +182,41 @@
           videoEngine.isPlaying() ? 'pause' : 'play_arrow'
         }}</span>
       </button>
-      <button
-        (click)="exportVideo()"
-        [disabled]="isExporting() || isQueueing()"
-        class="export-primary btn-pro btn-pro-primary text-[9px] md:text-[10px] font-black tracking-widest px-4 md:px-8 h-11 md:h-12 flex-grow md:flex-grow-0"
-      >
-        {{ isExporting() ? 'RENDERING ' + exportProgress() + '%' : 'EXPORT VIDEO' }}
-      </button>
-      @if (isExporting()) {
+      <div class="export-actions">
+        <button
+          (click)="exportVideo()"
+          [disabled]="isExporting() || isQueueing()"
+          class="export-primary btn-pro btn-pro-primary text-[9px] md:text-[10px] font-black tracking-widest px-4 md:px-8 h-11 md:h-12 flex-grow md:flex-grow-0"
+        >
+          {{ isExporting() ? 'RENDERING ' + exportProgress() + '%' : 'EXPORT VIDEO' }}
+        </button>
+        @if (isExporting()) {
+          <button
+            type="button"
+            class="export-queue export-queue-stop"
+            (click)="cancelExport()"
+          >
+            CANCEL
+          </button>
+        }
         <button
           type="button"
-          class="export-queue export-queue-stop"
-          (click)="cancelExport()"
+          (click)="openFilmMaker()"
+          class="export-queue film-maker-launch"
+          title="Choose delivery parts, export a manifest, and stitch the master"
         >
-          CANCEL
+          {{ makerButtonLabel() }}
         </button>
-      }
-      <button
-        type="button"
-        (click)="openFilmMaker()"
-        class="export-queue"
-        title="Choose delivery parts, export a manifest, and stitch the master"
-      >
-        {{ makerButtonLabel() }}
-      </button>
-      @if (isQueueing()) {
-        <button
-          type="button"
-          (click)="cancelExportQueue()"
-          class="export-queue export-queue-stop"
-        >
-          STOP
-        </button>
-      }
+        @if (isQueueing()) {
+          <button
+            type="button"
+            (click)="cancelExportQueue()"
+            class="export-queue export-queue-stop"
+          >
+            STOP
+          </button>
+        }
+      </div>
     </div>
   </header>
 

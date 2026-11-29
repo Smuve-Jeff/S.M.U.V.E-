@@ -85,6 +85,24 @@ describe('ImageVideoLab device CSS', () => {
     const phone = blockAt('@media (max-width: 767.98px) {\n  .cinema-shell header');
 
     expect(phone).toContain('.export-primary');
+    expect(phone).toContain('.film-maker-launch');
     expect(phone).toContain('grid-column: 1 / -1');
+  });
+
+  it('stacks the brand over full-width actions on a touch tablet', () => {
+    const tablet = blockAt(
+      '@media (min-width: 768px) and (max-width: 1366px) and (pointer: coarse) {',
+    );
+
+    expect(tablet).toContain('flex-direction: column');
+    expect(tablet).toContain('align-items: stretch');
+    expect(tablet).toContain('column-gap: 0.5rem');
+    expect(tablet).toContain('display: flex');
+  });
+
+  it('keeps EXPORT and FILM MAKER in one wrap unit', () => {
+    const base = blockAt('.export-actions {');
+
+    expect(base).toContain('display: contents');
   });
 });

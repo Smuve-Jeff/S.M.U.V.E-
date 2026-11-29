@@ -1304,6 +1304,15 @@ canvas {
   flex-wrap: wrap;
 }
 
+/*
+  EXPORT, its cancel control and FILM MAKER behave as ordinary header items
+  everywhere; the tablet touch tier below turns the group into one flex unit so
+  the two buttons wrap together instead of FILM MAKER landing alone.
+*/
+.export-actions {
+  display: contents;
+}
+
 .export-window {
   display: grid;
   gap: 0.15rem;
@@ -3230,11 +3239,40 @@ canvas {
 
   /* EXPORT is the primary target and owns a full-width row; FILM MAKER
      follows as the full-width secondary. Targeting the last button alone put
-     FILM MAKER on that row and left EXPORT in a third-width cell. */
-  .header-actions > .export-primary,
-  .header-actions > button:last-of-type {
+     FILM MAKER on that row and left EXPORT in a third-width cell. The
+     display:contents wrapper keeps both as direct grid items here. */
+  .header-actions .export-primary,
+  .header-actions .film-maker-launch {
     grid-column: 1 / -1;
     width: 100%;
+  }
+}
+
+/*
+  Tablet and touch-laptop widths: the 16px no-zoom floor makes the action row
+  wider than the brand leaves room for, so side-by-side layout split the
+  controls over three lines and left FILM MAKER alone. Stack the brand above
+  the actions; the base gap and column widths already fill the header, so only
+  the direction and alignment change. EXPORT and FILM MAKER become one flex
+  unit, which keeps the secondary button beside the primary.
+*/
+@media (min-width: 768px) and (max-width: 1366px) and (pointer: coarse) {
+  .cinema-shell header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  /* At 900px the action row clears the header by only a few pixels, so the
+     8px column gap is what keeps EXPORT/FILM MAKER on the second line. */
+  .header-actions {
+    column-gap: 0.5rem;
+  }
+
+  .export-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.5rem;
   }
 }
 
