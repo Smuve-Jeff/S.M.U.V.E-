@@ -21,6 +21,60 @@ async function horizontalOverflow(page: import('@playwright/test').Page) {
   );
 }
 
+/** Visible controls on a surface smaller than the 44px touch floor. */
+async function controlsUnderTouchFloor(page: Page, surface: string) {
+  return page.evaluate((selector) => {
+    const root = document.querySelector(selector);
+    if (!root) return [{ text: 'missing surface', width: 0, height: 0 }];
+
+    return Array.from(root.querySelectorAll('button, a[href], select, input'))
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden'
+        );
+      })
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          text: (
+            element.textContent ||
+            element.getAttribute('aria-label') ||
+            ''
+          )
+            .trim()
+            .replace(/\s+/g, ' ')
+            .slice(0, 48),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        };
+      })
+      .filter((control) => control.width < 44 || control.height < 44);
+  }, surface);
+}
+
+/** Deploy a module from the hub's grid and land on its new pathway. */
+async function deployModule(page: Page, heading: string, name: string) {
+  await page.goto('/business-suite');
+  const card = page
+    .locator('.biz-module-card')
+    .filter({ has: page.locator('h4', { hasText: heading }) });
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await card.locator('button').click();
+
+  const dialog = page.locator('app-interaction-dialog [role="dialog"]');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('input').fill(name);
+  await dialog.getByRole('button', { name: 'Create pathway' }).click();
+
+  await expect(page).toHaveURL(/\/business-pipeline\/.+/);
+  await expect(page.locator('.pipeline-detail-title')).toHaveText(name);
+}
+
 test.describe('phone layout', () => {
   test.use({ viewport: PHONE });
 
@@ -139,6 +193,176 @@ test.describe('phone layout', () => {
 
     await expect(page.getByText('Split Sheet System')).toHaveCount(0);
     await expect(page.getByText('Pick a module and build one')).toBeVisible();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+
+    // A multi-stage module: finishing phase one must unlock phase two, not
+    // just advance a stored index nobody can see.
+    const merchCard = page
+      .locator('.biz-module-card')
+      .filter({ has: page.locator('h4', { hasText: 'Merch' }) });
+    await merchCard.locator('button').click();
+    const naming = page.locator('app-interaction-dialog [role="dialog"]');
+    await expect(naming).toBeVisible();
+    await naming.locator('input').fill('Tour Merch');
+    await naming.getByRole('button', { name: 'Create pathway' }).click();
+    await expect(page.locator('.pipeline-detail-title')).toHaveText('Tour Merch');
+
+    const moodboard = page.locator('.group', { hasText: 'Moodboard' });
+    await moodboard.getByRole('button', { name: 'Mark Complete' }).click();
+    await expect(
+      moodboard.getByRole('button', { name: /Reopen/ })
+    ).toBeVisible({ timeout: 10_000 });
+
+    // The second step closes phase one, so the view moves to phase two: it
+    // loses the read-only notice, its step is actionable, the finished phase
+    // is ticked, and progress reaches a third.
+    await page
+      .locator('.group', { hasText: 'Style Selection' })
+      .getByRole('button', { name: 'Mark Complete' })
+      .click();
+    await expect(page.locator('.pipeline-stage-heading h2')).toContainText(
+      'Phase 2: Design Lab',
+      { timeout: 10_000 }
+    );
+    await expect(
+      page.getByText('This phase unlocks after the open phase is complete')
+    ).toHaveCount(0);
+    await expect(
+      page
+        .locator('.group', { hasText: 'AI Mockups' })
+        .getByRole('button', { name: 'Mark Complete' })
+    ).toBeVisible();
+    await expect(
+      page.locator('.stage-pick').first().locator('.fa-check')
+    ).toHaveCount(1);
+    await expect(page.getByText('1/3 stages complete')).toBeVisible();
+
+    await page
+      .locator('.group', { hasText: 'AI Mockups' })
+      .getByRole('button', { name: 'Mark Complete' })
+      .click();
+    await expect(page.locator('.pipeline-stage-heading h2')).toContainText(
+      'Phase 3: Logistics',
+      { timeout: 10_000 }
+    );
+    await page
+      .locator('.group', { hasText: 'Vendor Setup' })
+      .getByRole('button', { name: 'Mark Complete' })
+      .click();
+    await expect(page.locator('.pipeline-detail-status')).toContainText(
+      'Completed',
+      { timeout: 10_000 }
+    );
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe('Pathway Detail at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('keeps the pathway, its stage action and its exit inside the phone', async ({
+    page,
+  }) => {
+    await deployModule(page, 'Merch', 'Tour Merch');
+
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+    expect(
+      await controlsUnderTouchFloor(page, 'app-business-pipeline-detail')
+    ).toEqual([]);
+
+    // The phase timeline is a deliberate rail, but it must start inside the
+    // phone rather than be pushed past the left edge by the header.
+    const rail = page.locator('.pipeline-detail-grid .overflow-x-auto').first();
+    const railBox = await rail.boundingBox();
+    expect(railBox).not.toBeNull();
+    expect(railBox!.x).toBeGreaterThanOrEqual(-0.5);
+    expect(railBox!.x + railBox!.width).toBeLessThanOrEqual(320.5);
+
+    const moodboard = page.locator('.group', { hasText: 'Moodboard' });
+    await moodboard.getByRole('button', { name: 'Mark Complete' }).click();
+    await expect(
+      moodboard.getByRole('button', { name: /Reopen/ })
+    ).toBeVisible({ timeout: 10_000 });
+
+    await page
+      .locator('.group', { hasText: 'Style Selection' })
+      .getByRole('button', { name: 'Mark Complete' })
+      .click();
+    await expect(page.locator('.pipeline-stage-heading h2')).toContainText(
+      'Phase 2: Design Lab',
+      { timeout: 10_000 }
+    );
+
+    // The stage's own action opens its module overlay, and the overlay's only
+    // exit was positioned above the overlay's padding — off-screen at 320.
+    await page
+      .locator('.group', { hasText: 'AI Mockups' })
+      .getByRole('button', { name: 'Run Design' })
+      .click();
+
+    const lab = page.locator('app-merch-design-lab');
+    await expect(lab).toBeVisible({ timeout: 20_000 });
+    const close = page.getByRole('button', { name: /CLOSE/ });
+    await expect(close).toBeVisible();
+    const closeBox = await close.boundingBox();
+    expect(closeBox!.x).toBeGreaterThanOrEqual(-0.5);
+    expect(closeBox!.y).toBeGreaterThanOrEqual(-0.5);
+    expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(320.5);
+    await close.click();
+    await expect(lab).toHaveCount(0);
+
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe('Pathway Detail at 1440px', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('keeps the two-column layout and the whole phase rail on desktop', async ({
+    page,
+  }) => {
+    await deployModule(page, 'Merch', 'Tour Merch');
+
+    const header = await page.locator('.pipeline-detail-header').boundingBox();
+    const status = await page.locator('.pipeline-detail-status').boundingBox();
+    expect(header).not.toBeNull();
+    expect(status).not.toBeNull();
+    // The status block sits at the far end of the header, not under the title.
+    expect(status!.x).toBeGreaterThan(header!.x + header!.width / 2);
+
+    const main = await page
+      .locator('.pipeline-detail-grid > div')
+      .first()
+      .boundingBox();
+    const aside = await page
+      .locator('.pipeline-detail-grid > div')
+      .nth(1)
+      .boundingBox();
+    expect(main).not.toBeNull();
+    expect(aside).not.toBeNull();
+    expect(aside!.x).toBeGreaterThanOrEqual(main!.x + main!.width - 1);
+
+    // Every phase of the three-stage module is on the rail at this width.
+    for (const phase of ['Brand Concept', 'Design Lab', 'Logistics']) {
+      await expect(page.locator('.stage-pick', { hasText: phase })).toBeVisible();
+    }
+
+    // Desktop keeps its roomier padding instead of the phone's 1rem inset.
+    const padding = await page
+      .locator('.pipeline-detail-page')
+      .evaluate((element) => parseFloat(getComputedStyle(element).paddingLeft));
+    expect(padding).toBeGreaterThanOrEqual(24);
+
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   });
 });

@@ -355,12 +355,17 @@
   <!-- Specialized Action Overlay -->
   <div
     *ngIf="activeModuleAction()"
-    class="fixed inset-0 bg-black/90 backdrop-blur-xl z-50 flex items-center justify-center p-8 lg:p-24 overflow-y-auto"
+    class="fixed inset-0 bg-black/90 backdrop-blur-xl z-50 flex items-start justify-center p-4 sm:p-8 lg:p-24 overflow-y-auto"
   >
-    <div class="w-full max-w-6xl relative animate-enter">
+    <!-- `items-start` + `my-auto`: a vertically centred flex child taller than
+         the viewport starts above the top edge, which put the overlay's only
+         exit off-screen on a phone. Centring still happens when it fits. -->
+    <div class="w-full max-w-6xl relative my-auto animate-enter">
+      <!-- Above the padded card on desktop; inside it on phones, where
+           `-top-12` against `p-8` put the only way out off-screen. -->
       <button
         (click)="closeAction()"
-        class="absolute -top-12 right-0 text-white hover:text-brand-primary transition-colors flex items-center gap-2 font-black uppercase text-[10px] tracking-widest"
+        class="absolute right-0 top-0 md:-top-12 z-10 flex items-center gap-2 rounded-lg bg-black/70 px-3 font-black uppercase tracking-widest text-[10px] text-white transition-colors hover:text-brand-primary md:bg-transparent md:px-0"
       >
         CLOSE <i class="fas fa-times"></i>
       </button>

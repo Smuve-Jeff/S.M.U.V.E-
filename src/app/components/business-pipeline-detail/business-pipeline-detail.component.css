@@ -1,15 +1,31 @@
+/*
+ * Keyframes are global by name, and the Business Hub already defines
+ * `slide-up`. Sharing that name let the hub's definition win here, so this
+ * page's entrance was not the one it declared.
+ */
 .animate-enter {
-  animation: slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  /*
+   * No `forwards`: a filling animation holds an identity matrix as its
+   * computed transform for the element's whole life, which keeps the page a
+   * containing block for `position: fixed`. The base state is already where
+   * the animation ends, so there is nothing to hold.
+   */
+  animation: pipeline-slide-up 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@keyframes slide-up {
+@keyframes pipeline-slide-up {
   from {
     opacity: 0;
     transform: translateY(20px);
   }
+  /*
+   * `none`, not `translateY(0)`: while a transform-filling animation applies,
+   * the page stays a containing block for `position: fixed`, and the module
+   * overlay anchored to the scrolled page — its CLOSE button rode off-screen.
+   */
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -90,7 +106,6 @@
 
   .pipeline-step-actions button {
     flex: 1 1 auto;
-    min-height: 40px;
   }
 
   .pipeline-guidance {
@@ -108,6 +123,25 @@
   .pipeline-detail-grid > * {
     grid-column: 1 / -1;
     min-width: 0;
+  }
+}
+
+/*
+ * Every control on this surface is a fingertip target at phone widths. The
+ * step buttons stopped at 40px and the stage pills were ~22px, which the 320px
+ * sweep measured below the 44px floor the rest of the app uses.
+ */
+@media (max-width: 768px) {
+  :host button,
+  :host select,
+  :host input,
+  :host a[href] {
+    min-height: 44px;
+  }
+
+  :host button,
+  :host select {
+    min-width: 44px;
   }
 }
 
