@@ -23,4 +23,17 @@
     min-width: 44px;
     min-height: 44px;
   }
+
+  /* The search field and its clear affordance carry the same floor: 34px and
+     20px respectively left both under a fingertip. */
+  .casefile-search {
+    min-height: 44px;
+    padding-right: 2.75rem;
+  }
+
+  .casefile-search-clear {
+    width: 44px;
+    height: 44px;
+    right: 0;
+  }
 }

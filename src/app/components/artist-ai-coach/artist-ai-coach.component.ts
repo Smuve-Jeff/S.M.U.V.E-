@@ -100,7 +100,7 @@ import { RouterModule } from '@angular/router';
     .held-note { max-width: 640px; margin: 1rem auto 0; text-align: left; padding: 0.9rem; border-left: 3px solid #f59e0b; border-radius: 4px; background: rgba(245, 158, 11, 0.1); }
     .held-note strong { display: block; font-size: 0.9rem; margin-bottom: 0.35rem; }
     .held-note p { font-size: 0.85rem; opacity: 0.8; line-height: 1.5; margin: 0 0 0.6rem 0; }
-    .link-button { display: inline-block; margin-top: 1rem; padding: 0.5rem 1rem; background: #6ee7b7; color: #000; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+    .link-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 1rem; padding: 0 1rem; background: #6ee7b7; color: #000; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 0.9rem; }
     .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
     .card { min-width: 0; border: 1px solid #2a2a2a; border-radius: 12px; padding: 1.5rem; background: rgba(255,255,255,0.02); backdrop-filter: blur(8px); }
     h2 { margin: 0 0 1rem 0; font-size: 1.1rem; font-weight: 600; }

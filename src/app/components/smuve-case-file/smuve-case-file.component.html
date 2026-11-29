@@ -161,7 +161,7 @@
         <button
           type="button"
           (click)="dismissSpoken()"
-          class="w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:bg-white/10"
+          class="casefile-touch-icon w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:bg-white/10"
           aria-label="Dismiss the spoken case-file line"
         >
           <span class="material-symbols-outlined text-sm">close</span>
@@ -208,13 +208,13 @@
           (input)="onSearch($event)"
           placeholder="Search the record…"
           aria-label="Search the case file"
-          class="w-full rounded-lg border border-white/10 bg-black/30 py-2 pl-8 pr-8 text-xs text-slate-200 placeholder:text-slate-600 focus:border-brand-primary/50 focus:outline-none"
+          class="casefile-search w-full rounded-lg border border-white/10 bg-black/30 py-2 pl-8 pr-8 text-xs text-slate-200 placeholder:text-slate-600 focus:border-brand-primary/50 focus:outline-none"
         />
         <button
           *ngIf="query()"
           type="button"
           (click)="clearSearch()"
-          class="absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-slate-500 hover:bg-white/10"
+          class="casefile-search-clear absolute right-1.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-slate-500 hover:bg-white/10"
           aria-label="Clear the search"
         >
           <span class="material-symbols-outlined text-xs">close</span>
@@ -477,7 +477,7 @@
           <button
             type="button"
             (click)="toggleRevisions()"
-            class="px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[9px] font-black uppercase tracking-widest text-slate-300 hover:border-brand-primary/40 hover:text-brand-primary transition-colors"
+            class="casefile-touch px-3 py-1.5 rounded-lg border border-white/10 bg-white/5 text-[9px] font-black uppercase tracking-widest text-slate-300 hover:border-brand-primary/40 hover:text-brand-primary transition-colors"
           >
             {{
               showingAllRevisions()

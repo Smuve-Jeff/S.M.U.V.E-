@@ -116,6 +116,11 @@ const FIXED_PHONE_ROUTES = [
     surfaces: ['.adaptive-dashboard', '.container'],
   },
   {
+    path: '/case-file',
+    ready: 'app-smuve-case-file',
+    surfaces: ['app-smuve-case-file'],
+  },
+  {
     path: '/command-center',
     ready: 'h1',
     surfaces: ['h1'],
@@ -380,6 +385,146 @@ test.describe('AI Strategy touch floors at 320px', () => {
       expect(undersized).toEqual([]);
     });
   }
+});
+
+test.describe('Career surfaces at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  const undersizedPageControls = (page: Page, host: string) =>
+    page.evaluate((selector) => {
+      const root = document.querySelector(selector);
+      if (!root) return [{ text: 'MISSING HOST', width: 0, height: 0 }];
+      return Array.from(
+        root.querySelectorAll('button, a, input, select, textarea, [role="button"]')
+      )
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden'
+          );
+        })
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            text: (element.textContent || '')
+              .trim()
+              .replace(/\s+/g, ' ')
+              .slice(0, 40),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          };
+        })
+        .filter((control) => control.width < 44 || control.height < 44);
+    }, host);
+
+  test('Artist Coach keeps its CTAs at the 44px touch floor', async ({
+    page,
+  }) => {
+    await page.goto('/artist-coach');
+    await expect(page.locator('.coach-container')).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.waitForTimeout(500);
+
+    // "Finish the artist interview" and "View Adaptive Profile" were 38px.
+    expect(await undersizedPageControls(page, 'app-artist-ai-coach')).toEqual(
+      []
+    );
+  });
+
+  test('Case File keeps its search, loop actions and voice controls usable', async ({
+    page,
+  }) => {
+    // A seeded record exercises room groups, open loops and resolved entries.
+    await page.addInitScript(() => {
+      const now = Date.now();
+      localStorage.setItem(
+        // The seeded session's user id scopes the case file per account.
+        'smuve.casefile.v1:user_e2e_exec',
+        JSON.stringify([
+          {
+            id: 'e1',
+            kind: 'verdict',
+            text: 'That low end is a corpse. The 808 is fighting the kick.',
+            surface: 'mixing',
+            surfaceLabel: 'Mixer',
+            at: now - 3_600_000,
+          },
+          {
+            id: 'e2',
+            kind: 'open-loop',
+            text: 'Cut 180Hz on the kick and reprint the mix before Friday.',
+            surface: 'mixing',
+            surfaceLabel: 'Mixer',
+            at: now - 3_500_000,
+          },
+          {
+            id: 'e3',
+            kind: 'goal',
+            text: 'My goal is to book three hometown shows.',
+            surface: 'hub',
+            surfaceLabel: 'Label Hub',
+            at: now - 86_400_000,
+          },
+        ])
+      );
+    });
+
+    await page.goto('/case-file');
+    await expect(page.locator('app-smuve-case-file')).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText('Cut 180Hz on the kick')).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // The search field was 34px and its clear affordance 20px.
+    const search = page.getByLabel('Search the case file');
+    await search.fill('kick');
+    await expect(page.getByLabel('Clear the search')).toBeVisible();
+    expect(await undersizedPageControls(page, 'app-smuve-case-file')).toEqual(
+      []
+    );
+
+    await page.getByLabel('Clear the search').click();
+    await page.getByRole('button', { name: /Hear the file/i }).click();
+    await expect(
+      page.getByLabel('Dismiss the spoken case-file line')
+    ).toBeVisible();
+    expect(await undersizedPageControls(page, 'app-smuve-case-file')).toEqual(
+      []
+    );
+
+    // Filtering, closing a loop and the no-match state all keep the record honest.
+    await page.getByRole('button', { name: /Open loops 1/i }).click();
+    await expect(page.getByText('Cut 180Hz on the kick')).toBeVisible();
+    await expect(
+      page.locator('app-smuve-case-file article')
+    ).toHaveCount(1);
+
+    await page.getByLabel(/^Mark done:/).click();
+    await expect(
+      page.getByRole('button', { name: /Open loops 0/i })
+    ).toBeVisible();
+    await page.getByRole('button', { name: /Everything 3/i }).click();
+    await expect(page.getByLabel(/^Reopen:/)).toBeVisible();
+
+    await page.getByLabel('Search the case file').fill('no such entry');
+    await expect(page.getByText('Nothing matches that filter.')).toBeVisible();
+    await page.getByRole('button', { name: 'Show everything' }).click();
+    await expect(
+      page.locator('app-smuve-case-file article')
+    ).toHaveCount(3);
+  });
 });
 
 test.describe('Remix Arena sample browser at 320px', () => {
