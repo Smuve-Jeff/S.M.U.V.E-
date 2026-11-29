@@ -1121,11 +1121,11 @@
           #nameInput
           type="text"
           placeholder="Release Title"
-          class="bg-brand-surface/50 border border-white/10 rounded-xl px-6 py-4 text-white font-bold uppercase tracking-widest focus:outline-none focus:border-brand-primary/50"
+          class="release-field bg-brand-surface/50 border border-white/10 rounded-xl px-6 py-4 text-white font-bold uppercase tracking-widest focus:outline-none focus:border-brand-primary/50"
         />
         <select
           #typeSelect
-          class="bg-brand-surface/50 border border-white/10 rounded-xl px-6 py-4 text-white font-bold uppercase tracking-widest focus:outline-none focus:border-brand-primary/50"
+          class="release-field bg-brand-surface/50 border border-white/10 rounded-xl px-6 py-4 text-white font-bold uppercase tracking-widest focus:outline-none focus:border-brand-primary/50"
         >
           <option value="Album">Album</option>
           <option value="EP">EP</option>
@@ -1133,7 +1133,7 @@
         </select>
         <button
           (click)="startNewRelease(nameInput.value, typeSelect.value)"
-          class="bg-brand-primary text-black font-black uppercase tracking-tighter italic text-sm py-4 rounded-xl hover:scale-105 transition-all"
+          class="release-deploy bg-brand-primary text-black font-black uppercase tracking-tighter italic text-sm py-4 rounded-xl hover:scale-105 transition-all"
         >
           Deploy Strategy
         </button>

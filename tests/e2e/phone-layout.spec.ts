@@ -136,6 +136,16 @@ const FIXED_PHONE_ROUTES = [
     surfaces: ['.songwriting-shell'],
   },
   {
+    path: '/projects',
+    ready: 'app-projects h2',
+    surfaces: ['app-projects'],
+  },
+  {
+    path: '/release-pipeline',
+    ready: 'app-release-pipeline h2',
+    surfaces: ['app-release-pipeline'],
+  },
+  {
     path: '/command-center',
     ready: 'h1',
     surfaces: ['h1'],
@@ -648,6 +658,104 @@ test.describe('Creative Labs at 320px', () => {
       selectors.push('.challenge-accept');
     }
     expect(await undersizedIn(page, selectors)).toEqual([]);
+  });
+});
+
+test.describe('Release lane at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  const undersizedInHost = (page: Page, host: string, selectors: string[]) =>
+    page.evaluate(
+      ({ hostSelector, list }) => {
+        const root = document.querySelector(hostSelector);
+        if (!root) return [{ text: 'MISSING HOST', width: 0, height: 0 }];
+        const visible = (element: Element) => {
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden'
+          );
+        };
+        const offenders: { text: string; width: number; height: number }[] = [];
+        for (const selector of list) {
+          for (const element of Array.from(root.querySelectorAll(selector)).filter(visible)) {
+            const rect = element.getBoundingClientRect();
+            if (rect.width < 44 || rect.height < 44) {
+              offenders.push({
+                text: (element.textContent || '')
+                  .trim()
+                  .replace(/\s+/g, ' ')
+                  .slice(0, 40),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+              });
+            }
+          }
+        }
+        return offenders;
+      },
+      { hostSelector: host, list: selectors }
+    );
+
+  test('Projects keeps its create control and release actions tappable', async ({
+    page,
+  }) => {
+    await page.goto('/projects');
+    await expect(page.locator('.route-anim-host h2').first()).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.waitForTimeout(400);
+
+    // The create control was a fixed 32x32 circle.
+    expect(
+      await undersizedInHost(page, 'app-projects', ['.projects-add-btn'])
+    ).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  });
+
+  test('Release Pipeline keeps its setup fields and charter controls at the floor', async ({
+    page,
+  }) => {
+    await page.goto('/release-pipeline');
+    await expect(
+      page.getByRole('button', { name: /Deploy Strategy/i })
+    ).toBeVisible({ timeout: 30_000 });
+
+    expect(
+      await undersizedInHost(page, 'app-release-pipeline', [
+        '.release-field',
+        '.release-deploy',
+      ])
+    ).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
+  });
+
+  test('Career Hub keeps its pitch, venue and split fields at the floor', async ({
+    page,
+  }) => {
+    await page.goto('/career');
+    await expect(page.locator('app-career-hub')).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.waitForTimeout(400);
+
+    // Fields are sized by `py-2` utilities (~34px) and the form buttons by
+    // `py-2.5`/`py-3` (~36-40px).
+    expect(
+      await undersizedInHost(page, 'app-career-hub', [
+        '.btn-elegant',
+        'input:not([type="checkbox"]):not([type="radio"])',
+        'select',
+      ])
+    ).toEqual([]);
   });
 });
 

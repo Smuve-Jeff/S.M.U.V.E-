@@ -28,3 +28,18 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Phone touch floor ──────────────────────────────────────────────
+   The pitch, venue and split forms are sized by their Tailwind utilities
+   (`py-2` fields, `py-2.5`/`py-3` buttons), so they landed at ~34-40px on a
+   phone. The floor is set here rather than per-field so a new field inherits
+   it, and `min-height` beats both the utilities and `.btn-elegant`'s own
+   padding without restructuring the forms. */
+@media (max-width: 768px) {
+  :host .btn-elegant,
+  :host input:not([type='checkbox']):not([type='radio']),
+  :host select,
+  :host textarea {
+    min-height: 44px;
+  }
+}

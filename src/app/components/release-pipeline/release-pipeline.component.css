@@ -434,3 +434,35 @@
 .stage-open:hover {
   color: #e2e8f0;
 }
+
+/* ── Phone touch floor ──────────────────────────────────────────────
+   The charter controls are sized for a mouse: the select and mini buttons
+   carry 0.2-0.5rem of padding (≈27-34px), the stage chip ≈40px, and
+   `stage-open` is a bare text button with no box at all. On a phone these
+   are the only way to draft, commit and open a stage, so every one of them
+   gets the 44px floor; the width floor applies to the icon-sized ones. */
+@media (max-width: 768px) {
+  .charter-actions select,
+  .charter-btn,
+  .charter-commit-btn,
+  .charter-mini-btn,
+  .release-field,
+  .release-deploy,
+  .stage-chip,
+  .stage-open {
+    min-height: 44px;
+  }
+
+  .charter-mini-btn,
+  .stage-chip,
+  .stage-open {
+    min-width: 44px;
+  }
+
+  /* The open-stage affordance read as a caption; keep it a caption but give
+     it the box the floor needs. */
+  .stage-open {
+    display: inline-flex;
+    align-items: center;
+  }
+}

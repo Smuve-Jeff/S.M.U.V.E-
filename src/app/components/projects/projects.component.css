@@ -1,0 +1,30 @@
+:host {
+  display: block;
+  min-height: 100%;
+}
+
+/* ── Phone touch floor ──────────────────────────────────────────────
+   The create control is a fixed 32px (`w-8 h-8`) circle and the release
+   actions are sized by `py-3`. Both sit under the 44px floor on a phone. */
+@media (max-width: 768px) {
+  .projects-add-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .projects-action {
+    min-height: 44px;
+  }
+
+  /* The 24px checklist box is the only way to tick a task. Keep the glyph
+     size and spread the tap area over the row's horizontal padding. */
+  .task-toggle {
+    position: relative;
+  }
+
+  .task-toggle::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+}

@@ -12,7 +12,7 @@
         (click)="addProject()"
         type="button"
         aria-label="Create project"
-        class="w-8 h-8 rounded-full bg-brand-primary text-black flex items-center justify-center text-xs"
+        class="projects-add-btn w-8 h-8 rounded-full bg-brand-primary text-black flex items-center justify-center text-xs"
       >
         <span class="material-symbols-outlined" aria-hidden="true">add</span>
       </button>
@@ -140,7 +140,7 @@
         >
           <div
             (click)="toggleTask(task)"
-            class="w-6 h-6 rounded-xl border-2 flex items-center justify-center cursor-pointer transition-all"
+            class="task-toggle w-6 h-6 rounded-xl border-2 flex items-center justify-center cursor-pointer transition-all"
             [ngClass]="
               task.completed
                 ? 'bg-brand-primary border-brand-primary'
@@ -165,18 +165,18 @@
         <button
           type="button"
           (click)="exportProject(project)"
-          class="border border-white/20 text-white py-3 px-4 rounded-xl"
+          class="projects-action border border-white/20 text-white py-3 px-4 rounded-xl"
         >Export backup</button>
         <button
           type="button"
           (click)="deleteProject(project)"
           [disabled]="!!deletingProjectId()"
           [attr.aria-label]="'Delete project ' + project.name"
-          class="border border-red-400/40 text-red-300 py-3 px-4 rounded-xl disabled:opacity-50"
+          class="projects-action border border-red-400/40 text-red-300 py-3 px-4 rounded-xl disabled:opacity-50"
         >{{ deletingProjectId() === project.id ? 'Deleting…' : 'Delete project' }}</button>
         <button
           (click)="finalizeReleaseCycle()"
-          class="bg-brand-primary hover:bg-emerald-400 text-black font-black uppercase tracking-tighter italic text-sm py-3 px-8 rounded-xl transition-all hover:scale-105 shadow-[0_0_30px_rgba(16,185,129,0.2)]"
+          class="projects-action bg-brand-primary hover:bg-emerald-400 text-black font-black uppercase tracking-tighter italic text-sm py-3 px-8 rounded-xl transition-all hover:scale-105 shadow-[0_0_30px_rgba(16,185,129,0.2)]"
         >
           Finalize Release Cycle
         </button>
