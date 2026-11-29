@@ -121,6 +121,21 @@ const FIXED_PHONE_ROUTES = [
     surfaces: ['app-smuve-case-file'],
   },
   {
+    path: '/composer',
+    ready: '.core',
+    surfaces: ['.core'],
+  },
+  {
+    path: '/image-video-lab',
+    ready: '.cinema-shell',
+    surfaces: ['.cinema-shell'],
+  },
+  {
+    path: '/songwriting',
+    ready: '.songwriting-shell',
+    surfaces: ['.songwriting-shell'],
+  },
+  {
     path: '/command-center',
     ready: 'h1',
     surfaces: ['h1'],
@@ -524,6 +539,115 @@ test.describe('Career surfaces at 320px', () => {
     await expect(
       page.locator('app-smuve-case-file article')
     ).toHaveCount(3);
+  });
+});
+
+test.describe('Creative Labs at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  const undersizedIn = (page: Page, selectors: string[]) =>
+    page.evaluate((list) => {
+      const visible = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden'
+        );
+      };
+      const offenders: { selector: string; text: string; width: number; height: number }[] = [];
+      for (const selector of list) {
+        const elements = Array.from(document.querySelectorAll(selector)).filter(visible);
+        if (!elements.length) {
+          offenders.push({ selector, text: 'NOT RENDERED', width: 0, height: 0 });
+          continue;
+        }
+        for (const element of elements) {
+          const rect = element.getBoundingClientRect();
+          if (rect.width < 44 || rect.height < 44) {
+            offenders.push({
+              selector,
+              text: (element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+            });
+          }
+        }
+      }
+      return offenders;
+    }, selectors);
+
+  test('Writer\u2019s Pad keeps its tabs, pages and fields at the floor', async ({
+    page,
+  }) => {
+    await page.goto('/songwriting/pad');
+    await expect(page.locator('.writer-pad')).toBeVisible({ timeout: 30_000 });
+
+    // Tabs were 42px; save/page buttons 32-37px; title and genre 35/30px.
+    expect(
+      await undersizedIn(page, [
+        '.songwriting-tab',
+        '.add-page',
+        '.page-tab',
+        '.writer-save button',
+        '.page-title-row input',
+        '.side-card select',
+      ])
+    ).toEqual([]);
+  });
+
+  test('Co-Write chips and fields meet the floor', async ({ page }) => {
+    await page.goto('/songwriting/cowrite');
+    await expect(page.locator('.artist-chip').first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // Artist-influence chips were 22px tall; the genre field 42px.
+    expect(
+      await undersizedIn(page, [
+        '.songwriting-tab',
+        '.artist-chip',
+        '.cowrite-container select',
+        '.cowrite-container input[type="text"]',
+      ])
+    ).toEqual([]);
+  });
+
+  test('Image & Video Lab wraps its headline instead of clipping it', async ({
+    page,
+  }) => {
+    await page.goto('/image-video-lab');
+    const title = page.locator('.upgrade-title');
+    await expect(title).toBeVisible({ timeout: 30_000 });
+
+    // At 320px the one-line headline cut off at "live social broadcasts".
+    const clipped = await title.evaluate(
+      (element) => element.scrollWidth - element.clientWidth
+    );
+    expect(clipped).toBeLessThanOrEqual(2);
+  });
+
+  test('Remix Arena keeps challenge, chat, and tags at the floor', async ({
+    page,
+  }) => {
+    await page.goto('/remix-arena');
+    await expect(page.locator('.sl-tag').first()).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // ACCEPT was 23px, the chat send 16x24, and short tags 37px wide.
+    const selectors = ['.chat-send', '.sl-tag'];
+    if ((await page.locator('.challenge-accept').count()) > 0) {
+      selectors.push('.challenge-accept');
+    }
+    expect(await undersizedIn(page, selectors)).toEqual([]);
   });
 });
 

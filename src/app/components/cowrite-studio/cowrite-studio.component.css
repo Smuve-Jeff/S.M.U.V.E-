@@ -62,6 +62,19 @@
   animation: pulseGlow 2s ease-in-out infinite;
 }
 
+/* The artist-influence chips were 22px tall: a row of them read as text and
+   was easy to miss with a thumb. */
+.artist-chip {
+  min-height: 44px;
+  /* "SZA" was a 41px-wide target. */
+  min-width: 44px;
+}
+
+.cowrite-container select,
+.cowrite-container input[type='text'] {
+  min-height: 44px;
+}
+
 /* Mobile responsive */
 @media (max-width: 768px) {
   .cowrite-container {

@@ -133,6 +133,9 @@
 
 .sl-cat .material-symbols-outlined {
   font-size: 18px;
+  /* The glyph needed 20px but the flex item shrank to 18px and clipped it. */
+  flex: 0 0 auto;
+  min-width: 20px;
   color: var(--teal-300);
 }
 
@@ -254,6 +257,9 @@
 
 .sl-tag {
   flex: 0 0 auto;
+  /* Short tags like "#fx" were 37px wide, below the 44px touch target. */
+  min-width: 44px;
+  justify-content: center;
 }
 
 .sl-tag {

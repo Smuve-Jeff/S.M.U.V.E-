@@ -44,6 +44,7 @@
   display: flex;
   align-items: center;
   gap: 0.55rem;
+  min-height: 44px;
   padding: 0.55rem 0.95rem;
   border-radius: 0.65rem;
   color: #cbd5e1;

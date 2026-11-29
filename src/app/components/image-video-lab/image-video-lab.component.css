@@ -866,6 +866,8 @@ canvas {
   /* 1.8rem ≈ 29px was too short for reliable thumbs; 44px-class targets on
      touch breakpoints, desktop stays compact. */
   min-height: 2.75rem;
+  /* Short labels (CUT, MARK) were only 38px wide on a phone. */
+  min-width: 2.75rem;
   border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 0.45rem;
   padding: 0.3rem 0.45rem;
@@ -3473,9 +3475,11 @@ canvas {
     font-size: 0.78rem;
     line-height: 1.25;
     font-weight: 800;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    /* Wrapping beats an ellipsis: at 320px the one-line headline cut off at
+       "live social broadcasts". */
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
   }
 
   .upgrade-description {

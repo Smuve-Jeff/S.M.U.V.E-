@@ -91,7 +91,7 @@
               @for (a of artists; track a) {
                 <button
                   (click)="toggleArtist(a)"
-                  class="px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest border transition-all whitespace-nowrap"
+                  class="artist-chip px-2.5 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest border transition-all whitespace-nowrap"
                   [class.bg-violet-500/30]="setupConfig().artists.includes(a)"
                   [class.text-white]="setupConfig().artists.includes(a)"
                   [class.border-violet-500/40]="

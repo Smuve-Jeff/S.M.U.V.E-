@@ -62,6 +62,7 @@
 }
 
 .writer-save button {
+  min-height: 44px;
   padding: 0.6rem 1.1rem;
   border: 0;
   border-radius: 0.55rem;
@@ -120,6 +121,7 @@
   align-items: center;
   gap: 0.45rem;
   flex: 0 0 auto;
+  min-height: 44px;
   max-width: 15rem;
   padding: 0.5rem 0.7rem;
   border: 1px solid rgba(255, 255, 255, 0.09);
@@ -177,6 +179,7 @@
 
 .add-page {
   flex-shrink: 0;
+  min-height: 44px;
   padding: 0.5rem 0.75rem;
   border: 1px dashed rgba(16, 185, 129, 0.45);
   border-radius: 0.55rem;
@@ -233,6 +236,7 @@
 
 .page-title-row input {
   min-width: 0;
+  min-height: 44px;
   padding: 0.35rem 0;
   border: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -386,6 +390,7 @@
 
 .side-card select {
   width: 100%;
+  min-height: 44px;
   padding: 0.45rem;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 0.4rem;

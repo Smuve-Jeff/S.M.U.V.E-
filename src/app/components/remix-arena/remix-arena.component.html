@@ -133,7 +133,7 @@
             }}</span>
             <button
               (click)="acceptChallenge(ch)"
-              class="text-[9px] font-black bg-white/5 border border-white/10 px-3 py-1 rounded hover:bg-brand-primary hover:text-black transition-all"
+              class="challenge-accept text-[9px] font-black bg-white/5 border border-white/10 px-3 py-1 rounded hover:bg-brand-primary hover:text-black transition-all"
             >
               ACCEPT
             </button>
@@ -167,12 +167,13 @@
             (ngModelChange)="newMessage.set($event)"
             (keyup.enter)="sendMessage()"
             placeholder="Send message..."
-            class="w-full p-3 bg-brand-surface-light border border-slate-700 rounded-xl text-xs outline-none focus:border-brand-primary transition-all"
+            class="w-full min-h-11 pl-3 pr-12 py-3 bg-brand-surface-light border border-slate-700 rounded-xl text-xs outline-none focus:border-brand-primary transition-all"
             aria-label="Chat message input"
           />
           <button
             (click)="sendMessage()"
-            class="absolute right-3 top-2 text-brand-primary"
+            class="chat-send absolute right-0 top-0 bottom-0 w-11 flex items-center justify-center text-brand-primary"
+            aria-label="Send chat message"
           >
             <i class="fas fa-paper-plane"></i>
           </button>
