@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { ArtistAdaptiveEngineService } from '../../services/artist-adaptive-engine.service';
 import { MusicalDnaService } from '../../services/musical-dna.service';
+import { UserProfileService } from '../../services/user-profile.service';
 
 @Component({
   selector: 'app-artist-adaptive-dashboard',
@@ -15,15 +16,37 @@ import { MusicalDnaService } from '../../services/musical-dna.service';
         <p>How S.M.U.V.E. understands and adapts to your music</p>
       </div>
 
-      <div class="container">
-        <div class="card dna-card">
+      @if (loading()) {
+        <div class="state-card" role="status" aria-live="polite">
+          <h2>Reading profile evidence…</h2>
+          <p>
+            S.M.U.V.E. is waiting for the stored profile before showing an
+            adaptation. These scores will stay blank until the profile is ready.
+          </p>
+        </div>
+      } @else if (!hasProfile()) {
+        <div class="state-card">
+          <h2>No profile evidence yet</h2>
+          <p>
+            There is no artist profile to read. Build the interview answers and
+            S.M.U.V.E. will show the evidence, genre defaults and next move here.
+          </p>
+          <div class="state-actions">
+            <a routerLink="/profile" class="state-link primary">Build your profile</a>
+            <a routerLink="/settings" class="state-link">Review privacy settings</a>
+          </div>
+        </div>
+      } @else {
+        <div class="container">
+          <div class="card dna-card">
           <h2>Musical DNA Fingerprint</h2>
           @if (dnaWithheld()) {
             <p class="privacy-note">
-              Withheld — this profile's answers are marked private from AI. S.M.U.V.E.
-              will not display or personalize against the fingerprint until sharing is
-              enabled in Settings → Privacy.
+              Withheld — AI sharing is off for this profile. S.M.U.V.E. will not
+              display or personalize against the fingerprint until sharing is
+              enabled.
             </p>
+            <a routerLink="/settings" class="held-link privacy-link">Review privacy settings</a>
           } @else {
             <div class="dna-signature">{{ dnaSignature() }}</div>
             <p class="fidelity">Profile evidence fidelity: {{ dnaReading().fidelity }}/100</p>
@@ -63,6 +86,26 @@ import { MusicalDnaService } from '../../services/musical-dna.service';
             Readiness scores on this page count declared questionnaire answers. They are
             not verified bookings, placements, or platform metrics.
           </p>
+          <div class="card-links">
+            <a routerLink="/profile" class="held-link">Review profile answers</a>
+            <a routerLink="/settings" class="held-link">Privacy settings</a>
+          </div>
+          @if (missingEvidence().length) {
+            <div class="missing-evidence">
+              <h3>Evidence still missing</h3>
+              <ul class="missing-list">
+                @for (item of missingEvidence(); track item) {
+                  <li>{{ item }}</li>
+                }
+              </ul>
+              @if (moreMissingEvidence()) {
+                <p class="missing-more">
+                  +{{ moreMissingEvidence() }} more in your full profile.
+                </p>
+              }
+              <a routerLink="/profile" class="held-link">Complete these in your profile</a>
+            </div>
+          }
         </div>
 
         <div class="card genre-card">
@@ -154,8 +197,12 @@ import { MusicalDnaService } from '../../services/musical-dna.service';
         <div class="card action-card">
           <h2>Next Prioritized Action</h2>
           <p class="action">{{ adaptation().nextPrioritizedAction }}</p>
+          <a routerLink="{{ nextActionLink() }}" class="action-cta">
+            {{ nextActionLabel() }}
+          </a>
         </div>
-      </div>
+        </div>
+      }
     </section>
   `,
   styles: [`
@@ -163,6 +210,12 @@ import { MusicalDnaService } from '../../services/musical-dna.service';
     .header { text-align: center; margin-bottom: 1rem; }
     .container { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
     .card { min-width: 0; border: 1px solid #2a2a2a; border-radius: 12px; padding: 1.5rem; background: rgba(255,255,255,0.02); backdrop-filter: blur(8px); }
+    .state-card { display: grid; gap: 0.75rem; width: min(100%, 720px); margin: 0 auto; border: 1px solid #2a2a2a; border-radius: 12px; padding: 1.5rem; background: rgba(255,255,255,0.02); }
+    .state-card h2 { margin: 0; }
+    .state-card p { margin: 0; font-size: 0.9rem; line-height: 1.55; opacity: 0.8; }
+    .state-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.25rem; }
+    .state-link { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0.5rem 0.8rem; border: 1px solid rgba(110, 231, 183, 0.35); border-radius: 8px; color: #6ee7b7; font-size: 0.85rem; font-weight: 700; text-decoration: none; }
+    .state-link.primary { border-color: #6ee7b7; background: rgba(110, 231, 183, 0.1); }
     h2 { margin: 0 0 1rem 0; font-size: 1.1rem; }
     h3 { margin: 0.75rem 0 0.5rem 0; font-size: 0.9rem; opacity: 0.8; }
     .dna-signature { font-size: 0.95rem; opacity: 0.9; margin-bottom: 0.75rem; }
@@ -172,9 +225,10 @@ import { MusicalDnaService } from '../../services/musical-dna.service';
     .posture { padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
     .posture[data-posture="aligned"] { background: #22c55e; color: #000; }
     .posture[data-posture="instinct-led"] { background: #f59e0b; color: #000; }
-    .posture[data-posture="vision-led"] { background: #3b82f6; color: #fff; }
+    .posture[data-posture="vision-led"] { background: #1d4ed8; color: #fff; }
     .posture[data-posture="unread"] { background: #6b7280; color: #fff; }
-    .privacy-note { font-size: 0.85rem; opacity: 0.75; line-height: 1.5; margin: 0; }
+    .privacy-note { font-size: 0.85rem; opacity: 0.75; line-height: 1.5; margin: 0 0 0.6rem; }
+    .privacy-link { margin-top: 0.15rem; }
     .held-note { margin: 0 0 1rem 0; padding: 0.9rem; border-left: 3px solid #f59e0b; border-radius: 4px; background: rgba(245, 158, 11, 0.1); }
     .held-note strong { display: block; font-size: 0.9rem; margin-bottom: 0.35rem; }
     .held-note p { font-size: 0.85rem; opacity: 0.8; line-height: 1.5; margin: 0 0 0.6rem 0; }
@@ -185,10 +239,17 @@ import { MusicalDnaService } from '../../services/musical-dna.service';
     .evidence-row { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.85rem; padding: 0.45rem 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
     .evidence-row span { opacity: 0.75; }
     .evidence-note { font-size: 0.8rem; opacity: 0.65; line-height: 1.45; margin: 0.9rem 0 0; }
+    .card-links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.85rem; }
+    .missing-evidence { margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid rgba(255,255,255,0.08); }
+    .missing-evidence h3 { margin-top: 0; }
+    .missing-list { display: grid; gap: 0.3rem; margin: 0.5rem 0 0.65rem; }
+    .missing-list li { padding-left: 0.9rem; position: relative; }
+    .missing-list li::before { content: '•'; position: absolute; left: 0; color: #fbbf24; }
+    .missing-more { font-size: 0.75rem; opacity: 0.65; margin: 0 0 0.55rem; }
     .section { margin-bottom: 1rem; }
     ul { list-style: none; padding: 0; margin: 0.5rem 0 0 0; }
     li { font-size: 0.85rem; opacity: 0.8; padding: 0.25rem 0; }
-    pre { background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 6px; overflow-x: auto; font-size: 0.8rem; line-height: 1.4; margin: 0; }
+    pre { background: rgba(0,0,0,0.3); padding: 1rem; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; line-height: 1.4; margin: 0; }
     .score { font-size: 2rem; font-weight: bold; color: #6ee7b7; margin-bottom: 0.5rem; }
     .gaps { display: grid; gap: 0.5rem; margin: 0.75rem 0; }
     .gap { font-size: 0.85rem; opacity: 0.8; padding: 0.5rem; background: rgba(239,68,68,0.1); border-left: 3px solid #ef4444; border-radius: 4px; }
@@ -199,6 +260,9 @@ import { MusicalDnaService } from '../../services/musical-dna.service';
     .warnings-card { border-color: #ef4444; border-width: 2px; }
     .warning { font-size: 0.85rem; padding: 0.5rem 0; opacity: 0.9; }
     .action { font-size: 0.95rem; margin: 0; }
+    .action-cta { display: inline-flex; align-items: center; min-height: 2.75rem; margin-top: 0.9rem; padding: 0.55rem 0.9rem; border: 1px solid #6ee7b7; border-radius: 8px; color: #6ee7b7; font-size: 0.85rem; font-weight: 700; text-decoration: none; }
+    .action-cta:hover { background: rgba(110, 231, 183, 0.1); }
+    .held-link:focus-visible, .state-link:focus-visible, .action-cta:focus-visible { outline: 2px solid #6ee7b7; outline-offset: 2px; }
     @media (max-width: 480px) {
       .adaptive-dashboard { padding: 1.25rem; }
       .evidence-row { flex-direction: column; gap: 0.25rem; }
@@ -211,11 +275,44 @@ import { MusicalDnaService } from '../../services/musical-dna.service';
 export class ArtistAdaptiveDashboardComponent {
   private readonly adaptiveEngine = inject(ArtistAdaptiveEngineService);
   private readonly dnaService = inject(MusicalDnaService);
+  private readonly profiles = inject(UserProfileService);
+
   readonly adaptation = computed(() => this.adaptiveEngine.adaptationState());
   readonly dnaReading = computed(() => this.dnaService.reading());
   readonly dnaWithheld = computed(
     () =>
       this.adaptation().profile?.settings?.security?.shareProfileAnswersWithAi !== true
+  );
+  /** The profile store starts with a placeholder; do not call it evidence. */
+  readonly loading = computed(() => this.profiles.hydrated?.() === false);
+  readonly hasProfile = computed(() => {
+    const profile = this.profiles.profile();
+    return profile !== null && profile !== undefined;
+  });
+  readonly missingEvidence = computed(() =>
+    this.adaptation().knowledge.missing.slice(0, 5)
+  );
+  readonly moreMissingEvidence = computed(
+    () =>
+      Math.max(
+        0,
+        this.adaptation().knowledge.missing.length -
+          this.missingEvidence().length
+      )
+  );
+  readonly nextActionLabel = computed(() =>
+    this.dnaWithheld()
+      ? 'Review privacy settings'
+      : this.adaptation().genreAdviceHeld
+        ? 'Finish the artist interview'
+        : 'Open Artist Development'
+  );
+  readonly nextActionLink = computed(() =>
+    this.dnaWithheld()
+      ? '/settings'
+      : this.adaptation().genreAdviceHeld
+        ? '/profile'
+        : '/artist-development'
   );
   dnaSignature(): string { return this.dnaService.signature() || 'Fingerprint still forming.'; }
 }

@@ -10,6 +10,7 @@ import {
 
 describe('ArtistAdaptiveDashboardComponent', () => {
   let profile: ReturnType<typeof signal<UserProfile>>;
+  let hydrated: ReturnType<typeof signal<boolean>>;
 
   const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -24,10 +25,11 @@ describe('ArtistAdaptiveDashboardComponent', () => {
 
   beforeEach(() => {
     profile = signal(baseProfile());
+    hydrated = signal(true);
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        { provide: UserProfileService, useValue: { profile } },
+        { provide: UserProfileService, useValue: { profile, hydrated } },
       ],
     });
   });
@@ -79,6 +81,9 @@ describe('ArtistAdaptiveDashboardComponent', () => {
 
     expect(element.querySelector('.held-note')).toBeNull();
     expect(element.textContent).toContain('Country Profile');
+    const cta = element.querySelector('.action-cta') as HTMLAnchorElement | null;
+    expect(cta?.getAttribute('href')).toBe('/artist-development');
+    expect(cta?.textContent).toContain('Open Artist Development');
   });
 
   it('withholds the musical DNA when profile answers are private from AI', () => {
@@ -96,6 +101,55 @@ describe('ArtistAdaptiveDashboardComponent', () => {
     const element = render().nativeElement as HTMLElement;
 
     expect(element.textContent).toContain('Withheld');
+    expect(element.textContent).toContain('AI sharing is off');
     expect(element.querySelector('.dna-signature')).toBeNull();
+    const privacy = element.querySelector('.privacy-link') as HTMLAnchorElement | null;
+    expect(privacy?.getAttribute('href')).toBe('/settings');
+  });
+
+  it('shows a loading state until the stored profile is hydrated', () => {
+    hydrated.set(false);
+
+    const element = render().nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('Reading profile evidence');
+    expect(element.textContent).not.toContain('Declared Live Readiness');
+    expect(element.querySelector('.dna-signature')).toBeNull();
+  });
+
+  it('shows an honest empty state when no profile exists', () => {
+    profile.set(null as unknown as UserProfile);
+
+    const element = render().nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('No profile evidence yet');
+    const links = element.querySelectorAll('.state-link');
+    expect(Array.from(links).map((link) => link.getAttribute('href'))).toEqual([
+      '/profile',
+      '/settings',
+    ]);
+  });
+
+  it('names the missing evidence and links to the profile', () => {
+    const element = render().nativeElement as HTMLElement;
+    const items = Array.from(element.querySelectorAll('.missing-list li'));
+
+    expect(items.length).toBeGreaterThan(0);
+    expect(items[0].textContent?.trim()).toBeTruthy();
+    const link = element.querySelector('.missing-evidence a') as HTMLAnchorElement | null;
+    expect(link?.getAttribute('href')).toBe('/profile');
+    expect(
+      Array.from(element.querySelectorAll('.card-links a')).map((entry) =>
+        entry.getAttribute('href')
+      )
+    ).toEqual(['/profile', '/settings']);
+  });
+
+  it('turns the held next action into a profile CTA', () => {
+    const element = render().nativeElement as HTMLElement;
+    const cta = element.querySelector('.action-cta') as HTMLAnchorElement | null;
+
+    expect(cta?.getAttribute('href')).toBe('/profile');
+    expect(cta?.textContent).toContain('Finish the artist interview');
   });
 });
