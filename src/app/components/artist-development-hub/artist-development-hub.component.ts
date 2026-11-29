@@ -100,9 +100,9 @@ const historyTime = (entry: ArtistLifecycleHistoryEntry): number => {
         :host a[href] {
           min-height: 44px;
         }
-        /* Only controls that are icon-sized need a width floor. A blanket
-           width would push the 5-up stage chips past the card at 320px. */
-        :host button[aria-label],
+        /* The stage grid is 2-up on a phone, so a blanket width floor no
+           longer pushes those chips past the card. */
+        :host button,
         :host select {
           min-width: 44px;
         }

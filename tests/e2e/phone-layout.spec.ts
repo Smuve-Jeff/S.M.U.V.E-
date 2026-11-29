@@ -214,6 +214,128 @@ async function mockAppApi(page: Page) {
   });
 }
 
+/**
+ * A release with every production stage, so the pipeline's chip row — the
+ * tightest row in the hub — is actually rendered and can be measured.
+ */
+async function seedCatalogRelease(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'smuve_catalog',
+      JSON.stringify([
+        {
+          id: 'rel-phone',
+          name: 'Bayou City Night Drive',
+          type: 'Single',
+          status: 'Production',
+          description: '',
+          tracks: [
+            {
+              id: 'trk-phone',
+              title: 'Bayou City Night Drive',
+              status: 'In Progress',
+              stages: {
+                instrumental: 'Completed',
+                lyrics: 'In Progress',
+                vocals: 'Pending',
+                mixing: 'Pending',
+                mastering: 'Pending',
+              },
+            },
+          ],
+          credits: { artistName: 'Smuve Jeff', collaborators: [] },
+          createdAt: 1764000000000,
+          updatedAt: 1764000000000,
+        },
+      ])
+    );
+  });
+}
+
+/**
+ * A panel's own header, addressed by its card id.
+ *
+ * Matching by accessible name is ambiguous: the pathway contains an area also
+ * called "Money & Royalties", so a name match expands a pathway card instead
+ * of opening the panel the seeding needs.
+ */
+function panelHeader(page: Page, panel: string) {
+  return page.locator(`#dev-hub-panel-${panel} > button`).first();
+}
+
+async function openPanel(page: Page, panel: string) {
+  await panelHeader(page, panel).click();
+  await expect(panelHeader(page, panel)).toHaveAttribute(
+    'aria-expanded',
+    'true'
+  );
+}
+
+/**
+ * Creates the records whose Edit/Remove/Disconnect controls only exist once
+ * there is something to edit, remove or disconnect.
+ *
+ * The money record lives inside the artist profile (IndexedDB), not under a
+ * localStorage key, so it is seeded through the panel's own fields; everything
+ * else is a small record the hub itself can create.
+ */
+async function seedHubRecords(page: Page) {
+  await openPanel(page, 'money');
+  await page.getByLabel('Sustainable monthly budget').fill('400');
+  await page.getByLabel('Revenue month').fill('2026-01');
+  await page.getByLabel('Revenue amount').fill('120');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Remove 2026-01 revenue' })
+  ).toBeVisible();
+  await page.getByLabel('Payout provider').fill('DistroKid');
+  await page.getByLabel('Payout account name').fill('North Star Music');
+  await page.getByRole('button', { name: 'Add account' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Remove DistroKid payout account' })
+  ).toBeVisible();
+
+  // A registration is what gives the work row a PRO to file against.
+  await openPanel(page, 'pro');
+  await page.getByRole('button', { name: /Add PRO Registration/ }).click();
+  await page.getByPlaceholder('Member ID').fill('MEM-42');
+  await page.getByRole('button', { name: 'Save Registration' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Remove BMI registration' })
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: /Register Work/ }).click();
+  await page.getByPlaceholder('Work title').fill('Bayou Anthem');
+  await page.getByPlaceholder(/ISWC/).fill('T-123456789');
+  await page.getByRole('button', { name: 'Register', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Remove Bayou Anthem' })
+  ).toBeVisible();
+
+  await openPanel(page, 'social');
+  const social = page.locator('#dev-hub-panel-social');
+  await social.getByRole('button', { name: 'Link', exact: true }).first().click();
+  await social.getByPlaceholder('Your handle/username').fill('smuvejeff');
+  await social.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(
+    social.getByRole('button', { name: 'Edit Instagram' })
+  ).toBeVisible();
+  await expect(
+    social.getByRole('button', { name: 'Disconnect Instagram' })
+  ).toBeVisible();
+
+  // Open the seeded release so the five stage chips exist to be measured.
+  await openPanel(page, 'catalog');
+  await page
+    .locator('#dev-hub-panel-catalog button')
+    .filter({ hasText: 'Bayou City Night Drive' })
+    .first()
+    .click();
+  await expect(page.locator('#dev-hub-panel-release')).toContainText(
+    'Tracks (1)'
+  );
+}
+
 type OffscreenItem = {
   tag: string;
   text: string;
@@ -362,6 +484,248 @@ test.describe('Artist Development at 320px', () => {
         .map((element) => (element.textContent || '').trim())
     );
     expect(clipped).toEqual([]);
+  });
+
+  test('fits every hub panel and keeps each control on the touch floor', async ({
+    page,
+  }) => {
+    await seedCatalogRelease(page);
+
+    await page.goto('/artist-development');
+    await expect(page.locator('h1')).toContainText(
+      'Artist Development Hub',
+      { timeout: 30_000 }
+    );
+
+    // Record the money, PRO/work and social rows the buttons act on.
+    await seedHubRecords(page);
+
+    const pageOverflow = () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      );
+
+    // Every control the hub renders must be a fingertip target. The scoped
+    // CSS floor is 44px at phone widths; this is the assertion that it holds
+    // for real, rather than class-by-class.
+    const undersizedControls = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('.route-anim-host');
+        if (!root) return [{ text: 'missing route host', width: 0, height: 0 }];
+
+        return Array.from(
+          root.querySelectorAll('button, a[href], select, input')
+        )
+          .filter((element) => {
+            const rect = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden'
+            );
+          })
+          .map((element) => {
+            const rect = element.getBoundingClientRect();
+            return {
+              text: (
+                element.textContent ||
+                element.getAttribute('aria-label') ||
+                element.getAttribute('placeholder') ||
+                ''
+              )
+                .trim()
+                .replace(/\s+/g, ' ')
+                .slice(0, 48),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+            };
+          })
+          .filter(
+            (control) => control.width < 44 || control.height < 44
+          );
+      });
+
+    const expectFits = async (label: string) => {
+      expect(
+        await pageOverflow(),
+        `${label} pushes the page wider than the phone`
+      ).toBeLessThanOrEqual(1);
+      expect(
+        await undersizedControls(),
+        `${label} has a control under the 44px touch floor`
+      ).toEqual([]);
+    };
+
+    await openPanel(page, 'pathway');
+    await expectFits('The pathway');
+
+    // This CTA used to sit outside the padded shell and ran past the edge.
+    const cta = await page
+      .getByRole('button', { name: /Open Profile Editor/ })
+      .boundingBox();
+    expect(cta).not.toBeNull();
+    expect(cta!.x).toBeGreaterThanOrEqual(-0.5);
+    expect(cta!.x + cta!.width).toBeLessThanOrEqual(320.5);
+
+    for (const [panel, label] of [
+      ['fingerprint', 'Digital Fingerprint'],
+      ['pro', 'PRO Registry'],
+      ['dsp', 'DSP Analytics'],
+      ['money', 'Money & Royalties'],
+      ['social', 'Social Link Hub'],
+      ['catalog', 'Catalog Management'],
+    ] as const) {
+      await openPanel(page, panel);
+      await page.waitForTimeout(150);
+      await expectFits(label);
+    }
+
+    // Open the seeded release so the five stage chips exist to be measured.
+    await page
+      .locator('#dev-hub-panel-catalog button')
+      .filter({ hasText: 'Bayou City Night Drive' })
+      .first()
+      .click();
+    await expect(page.locator('#dev-hub-panel-release')).toContainText(
+      'Tracks (1)'
+    );
+    await expectFits('The release pipeline');
+  });
+
+  test('keeps the seeded Edit, Remove and Disconnect controls at the floor', async ({
+    page,
+  }) => {
+    await seedCatalogRelease(page);
+    await page.goto('/artist-development');
+    await expect(page.locator('h1')).toContainText(
+      'Artist Development Hub',
+      { timeout: 30_000 }
+    );
+    await seedHubRecords(page);
+
+    // Pin the exact controls the seeded records expose, so a regression that
+    // hides or shrinks one fails by name rather than as a generic count. Each
+    // control is measured with the panel that owns it open.
+    const named: [string, string][] = [
+      ['money', 'Remove 2026-01 revenue'],
+      ['money', 'Remove DistroKid payout account'],
+      ['pro', 'Remove BMI registration'],
+      ['pro', 'Remove Bayou Anthem'],
+      ['social', 'Edit Instagram'],
+      ['social', 'Disconnect Instagram'],
+    ];
+
+    let open = 'release';
+    for (const [panel, name] of named) {
+      if (panel !== open) {
+        await openPanel(page, panel);
+        open = panel;
+      }
+      const control = page.getByRole('button', { name, exact: true });
+      await expect(control).toHaveCount(1);
+      const box = await control.boundingBox();
+      expect(box, `${name} is not rendered`).not.toBeNull();
+      expect(
+        Math.round(box!.width),
+        `${name} is under the 44px width floor`
+      ).toBeGreaterThanOrEqual(44);
+      expect(
+        Math.round(box!.height),
+        `${name} is under the 44px height floor`
+      ).toBeGreaterThanOrEqual(44);
+    }
+
+    // And the record row itself stays inside the phone.
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe('Artist Development at 1440px', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('keeps the desktop layout inside the viewport and shows the records', async ({
+    page,
+  }) => {
+    await seedCatalogRelease(page);
+    await page.goto('/artist-development');
+    await expect(page.locator('h1')).toContainText(
+      'Artist Development Hub',
+      { timeout: 30_000 }
+    );
+
+    await seedHubRecords(page);
+
+    // The header's quick-jump chips only exist above the lg breakpoint; the
+    // Pipeline chip must open the release card rather than land nowhere.
+    await page
+      .locator('div.hidden.lg\\:flex > button')
+      .filter({ hasText: 'Pipeline' })
+      .click();
+    const releaseCard = page.locator('#dev-hub-panel-release');
+    await expect(releaseCard).toBeVisible();
+    await expect(releaseCard.getByRole('button').first()).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    await expect(releaseCard).toContainText('Tracks (1)');
+
+    for (const [panel, label] of [
+      ['fingerprint', 'Digital Fingerprint'],
+      ['pro', 'PRO Registry'],
+      ['dsp', 'DSP Analytics'],
+      ['money', 'Money & Royalties'],
+      ['social', 'Social Link Hub'],
+      ['catalog', 'Catalog Management'],
+      ['release', 'Release Pipeline'],
+    ] as const) {
+      await openPanel(page, panel);
+      await page.waitForTimeout(120);
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        ),
+        `${label} pushes the desktop page wider than the viewport`
+      ).toBeLessThanOrEqual(1);
+    }
+
+    // The seeded rows survive the panel tour and still offer their controls.
+    await openPanel(page, 'money');
+    await expect(
+      page.getByRole('button', { name: 'Remove 2026-01 revenue' })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Remove DistroKid payout account' })
+    ).toBeVisible();
+
+    await openPanel(page, 'pro');
+    await expect(
+      page.getByRole('button', { name: 'Remove Bayou Anthem' })
+    ).toBeVisible();
+
+    await openPanel(page, 'social');
+    await expect(
+      page.getByRole('button', { name: 'Edit Instagram', exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Disconnect Instagram', exact: true })
+    ).toBeVisible();
   });
 });
 
