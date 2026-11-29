@@ -1056,11 +1056,18 @@ export class AppComponent {
     // up to tablet width; desktop keeps it.
     if (this.isLabShellRoute() && window.innerWidth <= 1024) return false;
     // Settings is a dense form on phones; the fixed advisor button covered
-    // account and RTMP controls. The header still carries the advisor entry.
+    // account and RTMP controls. The Artist Intelligence reads are prose and
+    // score cards, and the FAB covered their middle rows while scrolling.
+    // The header still carries the advisor entry on both surfaces.
     if (
       window.innerWidth <= 480 &&
-      (this.activeRoutePath() === 'settings' ||
-        this.activeRoutePath() === 'settings/streaming')
+      [
+        'settings',
+        'settings/streaming',
+        'adaptive-profile',
+        'artist-coach',
+        'case-file',
+      ].includes(this.activeRoutePath())
     ) {
       return false;
     }

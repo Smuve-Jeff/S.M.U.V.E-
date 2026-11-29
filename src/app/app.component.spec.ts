@@ -939,6 +939,33 @@ describe('AppComponent', () => {
     });
   });
 
+  it.each(['/adaptive-profile', '/artist-coach', '/case-file'])(
+    'hides the advisor FAB on the phone %s reading surface',
+    async (route) => {
+      const originalWidth = window.innerWidth;
+
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: 390,
+      });
+      const { component } = await createComponent(route);
+      // The fixed FAB covered the middle of the evidence and coaching rows.
+      expect(component.showAdvisorFab()).toBe(false);
+
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: 1280,
+      });
+      component.onResize();
+      expect(component.showAdvisorFab()).toBe(true);
+
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: originalWidth,
+      });
+    }
+  );
+
   /**
    * The shell's root scroll surface.
    *
