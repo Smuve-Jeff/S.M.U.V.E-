@@ -1067,6 +1067,7 @@ export class AppComponent {
         'adaptive-profile',
         'artist-coach',
         'case-file',
+        'academy',
       ].includes(this.activeRoutePath())
     ) {
       return false;

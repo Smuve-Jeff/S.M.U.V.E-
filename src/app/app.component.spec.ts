@@ -939,7 +939,7 @@ describe('AppComponent', () => {
     });
   });
 
-  it.each(['/adaptive-profile', '/artist-coach', '/case-file'])(
+  it.each(['/adaptive-profile', '/artist-coach', '/case-file', '/academy'])(
     'hides the advisor FAB on the phone %s reading surface',
     async (route) => {
       const originalWidth = window.innerWidth;
