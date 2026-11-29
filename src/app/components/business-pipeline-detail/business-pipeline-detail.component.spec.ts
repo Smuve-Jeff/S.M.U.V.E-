@@ -317,6 +317,8 @@ describe('BusinessPipelineDetailComponent', () => {
     ).not.toBeNull();
   });
 
+  // No shipped plan attaches Design to a non-Merch pathway any more, but the
+  // action type alone must never be enough to open a merchandise tool.
   it('refuses to open the Merch Lab for another module\u2019s design step', () => {
     pipelines.set([designPipeline('Website')]);
     fixture.detectChanges();

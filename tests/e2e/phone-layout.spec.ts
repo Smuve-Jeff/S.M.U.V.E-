@@ -638,7 +638,7 @@ test.describe('Website design step at 320px', () => {
     await mockAppApi(page);
   });
 
-  test('explains the design tool is not connected instead of opening the Merch Lab', async ({
+  test('offers no design tool it cannot run on Layout Generation', async ({
     page,
   }) => {
     await deployModule(page, 'Website', 'Artist Site');
@@ -656,21 +656,18 @@ test.describe('Website design step at 320px', () => {
       { timeout: 10_000 }
     );
 
-    // "Layout Generation" shares the Design action with Merch's "AI Mockups",
-    // and used to open the merchandise lab for a website.
-    await page
-      .locator('.group', { hasText: 'Layout Generation' })
-      .getByRole('button', { name: 'Run Design' })
-      .click();
-
-    const dialog = page.locator('app-interaction-dialog [role="dialog"]');
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('Design module not connected');
-    await expect(dialog).toContainText('Website pathway');
+    // "Layout Generation" used to carry Merch's Design action and opened the
+    // merchandise lab; the step must now offer no tool at all.
+    const layout = page.locator('.group', { hasText: 'Layout Generation' });
+    await expect(layout).toBeVisible();
+    await expect(layout.getByRole('button', { name: /^Run / })).toHaveCount(0);
     await expect(page.locator('app-merch-design-lab')).toHaveCount(0);
 
-    await dialog.getByRole('button', { name: 'Got it' }).click();
-    await expect(page.locator('app-merch-design-lab')).toHaveCount(0);
+    // The step still records real work.
+    await layout.getByRole('button', { name: 'Mark Complete' }).click();
+    await expect(
+      layout.getByRole('button', { name: /Reopen/ })
+    ).toBeVisible({ timeout: 10_000 });
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   });
 });

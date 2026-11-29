@@ -234,6 +234,39 @@ describe('BusinessPipelineService', () => {
     }
   });
 
+  it('offers an attached tool only where that module has one', async () => {
+    load(profile());
+
+    const stepsFor = async (type: (typeof BUSINESS_PIPELINE_TYPES)[number]) => {
+      const id = await service.initializeModule(type, `Named ${type} pathway`);
+      return service
+        .activePipelines()
+        .find((candidate) => candidate.id === id)!
+        .stages.flatMap((stage) => stage.steps);
+    };
+
+    // The Merch Lab is the only design tool, and only merch work uses it.
+    const merch = await stepsFor('Merch');
+    expect(merch.find((step) => step.title === 'AI Mockups')?.actionType).toBe(
+      'Design'
+    );
+
+    // The Website plan has no site builder, so its layout step must not render
+    // a "Run Design" button that only explains it cannot run.
+    const website = await stepsFor('Website');
+    const layout = website.find((step) => step.title === 'Layout Generation')!;
+    expect(layout.actionType).toBeUndefined();
+    expect(website.some((step) => step.actionType === 'Design')).toBe(false);
+
+    // And a design action exists only on a pathway that can run it.
+    for (const type of BUSINESS_PIPELINE_TYPES) {
+      const designSteps = (await stepsFor(type)).filter(
+        (step) => step.actionType === 'Design'
+      );
+      if (designSteps.length) expect(type).toBe('Merch');
+    }
+  });
+
   it('gives two pathways created in the same millisecond different ids', async () => {
     load(profile());
     const now = jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);

@@ -608,11 +608,14 @@ export class BusinessPipelineService {
               {
                 id: 'step-3',
                 title: 'Layout Generation',
-                description: 'AI-assisted design for your home page.',
+                // No site builder is connected to this pathway, so the step
+                // must not offer a tool it cannot run. The merch lab is a
+                // merchandise tool and never belonged on a website.
+                description:
+                  'Lay out your home page in your own builder: hero, latest release, tour dates, and contact.',
                 status: 'Pending',
                 aiGuidance:
                   'Focus on your latest release. The hero section must convert visitors into fans.',
-                actionType: 'Design',
               },
               {
                 id: 'step-4',
