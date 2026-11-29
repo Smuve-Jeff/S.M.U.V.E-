@@ -3370,6 +3370,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.pruneClipRenderState();
       this.adoptStoredMedia(outcome.media);
       await this.restoreAudioBed(outcome.audioBed);
+      // The Film Maker's section records describe the timeline that produced
+      // them. Keeping them across an open would let the next manifest pair a
+      // closed project's timecodes and files with this project's edit.
+      this.clearExportQueueRecords();
       // The reopened project may have a different mode, duration, or bar
       // choice; re-plan the Maker instead of leaving stale selected indices.
       if (this.showFilmMaker()) this.selectAllExportRanges();
@@ -7558,6 +7562,13 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   clearExportRangeSelection(): void {
     this.selectedRangeIndexes.set(new Set());
+  }
+
+  /** Drop progress that belonged to a timeline that is no longer open. */
+  private clearExportQueueRecords(): void {
+    this.exportSections.set([]);
+    this.queueCompleted.set(0);
+    this.queueTotal.set(0);
   }
 
   /** Sections the operator can retry without re-rendering completed parts. */

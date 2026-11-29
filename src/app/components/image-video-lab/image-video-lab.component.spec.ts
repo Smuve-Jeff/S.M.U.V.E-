@@ -7817,6 +7817,29 @@ describe('ImageVideoLabComponent', () => {
       expect(component.director.plan()?.title).toBe('Night Drive');
     });
 
+    it('drops Film Maker progress when another project is opened', async () => {
+      const { component, videoEngine, cinemaProjects } = await createComponent();
+      videoEngine.duration.set(250);
+      jest.spyOn(component as any, 'runExportRange').mockResolvedValue(true);
+
+      await component.queueExportRanges();
+      const queued = component.exportSections().length;
+      expect(queued).toBeGreaterThan(0);
+      expect(component.queueCompleted()).toBe(queued);
+      expect(component.queueTotal()).toBe(queued);
+
+      cinemaProjects.open.mockResolvedValueOnce({
+        ok: true,
+        message: 'PROJECT OPENED: NIGHT DRIVE.',
+      });
+      await component.openProject('p1');
+
+      expect(component.exportSections()).toEqual([]);
+      expect(component.failedExportSections()).toEqual([]);
+      expect(component.queueCompleted()).toBe(0);
+      expect(component.queueTotal()).toBe(0);
+    });
+
     it('lists every planned shot with whether its card is on the lane', async () => {
       const { component, videoEngine: engine } = await createComponent();
       component.director.plan.set(stageablePlan());
