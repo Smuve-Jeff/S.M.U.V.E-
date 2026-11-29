@@ -17,6 +17,11 @@ export class ProfileStoreService {
     this.profile.set(p);
   }
 
+  /** Called by `loadProfile()` before its read so a reload cannot show stale hydration. */
+  beginHydration() {
+    this.hydrated.set(false);
+  }
+
   /** Called by `loadProfile()` only, once a real profile is installed. */
   markHydrated() {
     this.hydrated.set(true);

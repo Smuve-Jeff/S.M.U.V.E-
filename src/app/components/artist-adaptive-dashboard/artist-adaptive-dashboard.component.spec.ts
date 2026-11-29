@@ -20,6 +20,10 @@ describe('ArtistAdaptiveDashboardComponent', () => {
       ...seeded.settings.security,
       shareProfileAnswersWithAi: true,
     };
+    // An uncommitted profile can still carry declared evidence; only a bare
+    // seed has nothing for the dashboard to read.
+    seeded.musicalJourney.originStory = 'Test origin';
+    seeded.musicalJourney.signatureSound = 'Test signature';
     return seeded;
   };
 
@@ -89,6 +93,8 @@ describe('ArtistAdaptiveDashboardComponent', () => {
   it('withholds the musical DNA when profile answers are private from AI', () => {
     profile.update((current) => ({
       ...current,
+      // A committed profile can still choose to hide its answers from AI.
+      profileSetupCompleted: true,
       settings: {
         ...current.settings,
         security: {
@@ -122,12 +128,37 @@ describe('ArtistAdaptiveDashboardComponent', () => {
 
     const element = render().nativeElement as HTMLElement;
 
-    expect(element.textContent).toContain('No profile evidence yet');
+    expect(element.textContent).toContain('No committed profile yet');
     const links = element.querySelectorAll('.state-link');
     expect(Array.from(links).map((link) => link.getAttribute('href'))).toEqual([
       '/profile',
       '/settings',
     ]);
+  });
+
+  it('shows the empty state for a seeded profile with no committed evidence', () => {
+    const blank = clone(initialProfile);
+    blank.settings.security = {
+      ...blank.settings.security,
+      shareProfileAnswersWithAi: true,
+    };
+    profile.set(blank);
+
+    const element = render().nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('No committed profile yet');
+    expect(element.textContent).toContain('Build and commit the interview');
+    expect(element.querySelector('.dna-signature')).toBeNull();
+  });
+
+  it('keeps an uncommitted profile with evidence readable', () => {
+    // The dashboard must not hide declarations just because commitment is
+    // pending; this is the state the missing-evidence list is built for.
+    const element = render().nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('What This Adaptation Reads');
+    expect(element.textContent).toContain('Evidence still missing');
+    expect(element.querySelector('.state-card')).toBeNull();
   });
 
   it('names the missing evidence and links to the profile', () => {

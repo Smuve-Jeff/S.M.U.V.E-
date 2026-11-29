@@ -24,12 +24,13 @@ import { UserProfileService } from '../../services/user-profile.service';
             adaptation. These scores will stay blank until the profile is ready.
           </p>
         </div>
-      } @else if (!hasProfile()) {
+      } @else if (!hasProfileEvidence()) {
         <div class="state-card">
-          <h2>No profile evidence yet</h2>
+          <h2>No committed profile yet</h2>
           <p>
-            There is no artist profile to read. Build the interview answers and
-            S.M.U.V.E. will show the evidence, genre defaults and next move here.
+            There is no committed artist profile to read. Build and commit the
+            interview answers and S.M.U.V.E. will show the evidence, genre
+            defaults and next move here.
           </p>
           <div class="state-actions">
             <a routerLink="/profile" class="state-link primary">Build your profile</a>
@@ -285,9 +286,14 @@ export class ArtistAdaptiveDashboardComponent {
   );
   /** The profile store starts with a placeholder; do not call it evidence. */
   readonly loading = computed(() => this.profiles.hydrated?.() === false);
-  readonly hasProfile = computed(() => {
+  /** A seeded placeholder is not evidence until the artist commits or answers. */
+  readonly hasProfileEvidence = computed(() => {
     const profile = this.profiles.profile();
-    return profile !== null && profile !== undefined;
+    if (profile === null || profile === undefined) return false;
+    return (
+      profile.profileSetupCompleted === true ||
+      this.adaptation().knowledge.completeness > 0
+    );
   });
   readonly missingEvidence = computed(() =>
     this.adaptation().knowledge.missing.slice(0, 5)

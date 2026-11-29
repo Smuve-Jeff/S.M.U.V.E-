@@ -205,6 +205,7 @@ export class UserProfileService {
 
     try {
       const key = id || this.activeUserId();
+      this.store.beginHydration();
       const saved = await this.db.loadUserProfile(key);
       if (saved) {
         // Cloud records can outlive the schema that wrote them just like local

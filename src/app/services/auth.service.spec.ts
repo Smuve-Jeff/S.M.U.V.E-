@@ -279,6 +279,48 @@ describe('AuthService', () => {
       expect(tokenService.setToken).toHaveBeenCalledWith(null);
     });
 
+    it('boots without waiting for the stored profile request', async () => {
+      const storedUser = {
+        id: 'u1',
+        email: EMAIL,
+        artistName: 'TEST_ARTIST',
+        role: 'Artist',
+        permissions: ['STANDARD'],
+        createdAt: new Date('2026-01-01').toISOString(),
+        lastLogin: new Date('2026-01-01').toISOString(),
+        profileCompleteness: 0,
+        emailVerified: true,
+      };
+      const encoded = btoa(
+        String.fromCharCode(
+          ...new TextEncoder().encode(
+            JSON.stringify(storedUser) +
+              '|' +
+              APP_SECURITY_CONFIG.auth_salt
+          )
+        )
+      );
+      sessionStorage.setItem('smuve_auth_session', encoded);
+      const profiles = TestBed.inject(UserProfileService) as unknown as {
+        loadProfile: jest.Mock;
+      };
+      profiles.loadProfile.mockReturnValue(new Promise<void>(() => undefined));
+
+      const result = await Promise.race([
+        service.loadSession().then(() => 'booted'),
+        new Promise((resolve) => setTimeout(() => resolve('blocked'), 50)),
+      ]);
+
+      // Waiting here made the Adaptive Profile loading state unreachable on
+      // every reload; the shell must paint and let the profile surface say it
+      // is still reading.
+      expect(result).toBe('booted');
+      expect(userStore.setUser).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'u1' })
+      );
+      expect(profiles.loadProfile).toHaveBeenCalledWith('u1');
+    });
+
     it('logs out cleanly when the session store refuses removal', () => {
       blockStorage('removeItem');
 

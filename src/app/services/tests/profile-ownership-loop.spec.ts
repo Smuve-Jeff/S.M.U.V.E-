@@ -105,6 +105,26 @@ describe('profile ownership loop', () => {
     expect(backup?.artistName).toBe('Edited Artist');
   });
 
+  it('marks the profile unhydrated while a reload is in flight', async () => {
+    const first = profiles.loadProfile('u1');
+    http
+      .expectOne(`${database.apiUrl}/profile/u1`)
+      .flush(legacyRow(), { status: 200, statusText: 'OK' });
+    await first;
+    expect(profiles.hydrated()).toBe(true);
+
+    const reload = profiles.loadProfile('u1');
+    // The Adaptive Profile must be able to say it is reading again instead of
+    // showing the previous profile as if the reload had already completed.
+    expect(profiles.hydrated()).toBe(false);
+
+    http
+      .expectOne(`${database.apiUrl}/profile/u1`)
+      .flush(legacyRow(), { status: 200, statusText: 'OK' });
+    await reload;
+    expect(profiles.hydrated()).toBe(true);
+  });
+
   it('keeps a later edit working without another repair', async () => {
     const loading = profiles.loadProfile('u1');
     http

@@ -165,7 +165,10 @@ export class AuthService {
       user.permissions = ['STANDARD'];
 
       this.userStore.setUser(user);
-      await this.profileService.loadProfile(user.id);
+      // Session restore must not hold the shell behind the profile request.
+      // The loading state on the profile surfaces is the intended cover for
+      // this gap; awaiting it here made that state unreachable on every reload.
+      void this.profileService.loadProfile(user.id);
     } catch {
       try {
         sessionStorage.removeItem('smuve_auth_session');
@@ -177,8 +180,9 @@ export class AuthService {
       this.logger.error('AUTH_ERROR: NEURAL LINK SEVERED.');
     }
     // If a real API JWT is present, refresh the session from the API when
-    // possible (silently ignores API-down / expired tokens).
-    await this.refreshApiSessionUser();
+    // possible (silently ignores API-down / expired tokens). This is optional
+    // profile metadata, so it must not keep the first paint waiting either.
+    void this.refreshApiSessionUser();
   }
 
   /**
