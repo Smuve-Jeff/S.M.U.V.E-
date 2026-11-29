@@ -1,9 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { CgiScenePanelComponent } from './cgi-scene-panel.component';
 import {
+  MAX_CGI_MODEL_DATA_URL,
   MAX_CGI_OBJECTS,
   createCgiPrimitive,
   createDefaultCgiScene,
+  sanitizeCgiScene,
   setCgiKeyframe,
   type CgiSceneSettings,
 } from '../../../services/cgi-scene';
@@ -27,6 +29,54 @@ describe('CgiScenePanelComponent', () => {
   };
 
   afterEach(() => TestBed.resetTestingModule());
+
+  /**
+   * A byte-exact, self-contained GLB: one triangle, no textures, no external
+   * buffer. Built here so the import test carries a real model rather than a
+   * string that only looks like one.
+   */
+  const minimalGlb = (): Uint8Array => {
+    const bin = new Uint8Array(
+      new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer,
+    );
+    const json = new TextEncoder().encode(
+      JSON.stringify({
+        asset: { version: '2.0' },
+        scene: 0,
+        scenes: [{ nodes: [0] }],
+        nodes: [{ mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        accessors: [
+          {
+            bufferView: 0,
+            componentType: 5126,
+            count: 3,
+            type: 'VEC3',
+            min: [0, 0, 0],
+            max: [1, 1, 0],
+          },
+        ],
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bin.length }],
+        buffers: [{ byteLength: bin.length }],
+      }),
+    );
+    const jsonLength = json.length + ((4 - (json.length % 4)) % 4);
+    const total = 12 + 8 + jsonLength + 8 + bin.length;
+    const glb = new Uint8Array(total);
+    const view = new DataView(glb.buffer);
+    view.setUint32(0, 0x46546c67, true); // 'glTF'
+    view.setUint32(4, 2, true);
+    view.setUint32(8, total, true);
+    view.setUint32(12, jsonLength, true);
+    view.setUint32(16, 0x4e4f534a, true); // 'JSON'
+    glb.set(json, 20);
+    glb.fill(0x20, 20 + json.length, 20 + jsonLength);
+    const binStart = 20 + jsonLength;
+    view.setUint32(binStart, bin.length, true);
+    view.setUint32(binStart + 4, 0x004e4942, true); // 'BIN\0'
+    glb.set(bin, binStart + 8);
+    return glb;
+  };
 
   /** A stage already holding the maximum number of objects. */
   const fullScene = () => {
@@ -92,6 +142,105 @@ describe('CgiScenePanelComponent', () => {
 
     expect(emitted).toHaveLength(0);
     expect(component.sceneError()).toContain('cap');
+  });
+
+  it('imports a small GLB end to end and refuses an oversized or non-model file', async () => {
+    const { component, emitted } = create(createDefaultCgiScene());
+    const glb = minimalGlb();
+    expect(String.fromCharCode(glb[0], glb[1], glb[2], glb[3])).toBe('glTF');
+
+    const imported = new Promise<CgiSceneSettings>((resolve) => {
+      const subscription = component.sceneChange.subscribe((scene) => {
+        subscription.unsubscribe();
+        resolve(scene);
+      });
+      component.onModelFile({
+        target: {
+          files: [new File([glb], 'hero.glb', { type: 'model/gltf-binary' })],
+          value: '',
+        },
+      } as unknown as Event);
+    });
+
+    const scene = await imported;
+    const model = scene.objects[scene.objects.length - 1];
+    expect(model).toMatchObject({
+      kind: 'model',
+      name: 'hero.glb',
+      spin: 0.4,
+    });
+    expect(model.modelDataUrl).toMatch(/^data:model\/gltf-binary;base64,/);
+    // The embedded payload is the chosen file, byte for byte. A truncated or
+    // re-encoded model here is what reaches the master as an empty slot later.
+    const dataUrl = model.modelDataUrl ?? '';
+    const decoded = Uint8Array.from(
+      atob(dataUrl.slice(dataUrl.indexOf(',') + 1)),
+      (char) => char.charCodeAt(0),
+    );
+    expect(decoded).toEqual(glb);
+    // A saved project keeps the model rather than dropping it on reload.
+    const restored = sanitizeCgiScene(JSON.parse(JSON.stringify(scene)));
+    const restoredObjects = restored?.objects ?? [];
+    expect(restoredObjects[restoredObjects.length - 1]).toMatchObject({
+      kind: 'model',
+      modelDataUrl: model.modelDataUrl,
+    });
+    expect(component.sceneError()).toBeNull();
+
+    // An oversized model is refused before it is read, so a scene cannot carry
+    // a payload the sanitizer would silently drop on the next reload.
+    component.onModelFile({
+      target: {
+        files: [
+          new File(
+            [new Uint8Array(MAX_CGI_MODEL_DATA_URL * 0.75 + 1)],
+            'huge.glb',
+            { type: 'model/gltf-binary' },
+          ),
+        ],
+        value: '',
+      },
+    } as unknown as Event);
+    expect(component.sceneError()).toContain('too large');
+    expect(emitted).toHaveLength(1);
+
+    // A file that is not a model is refused with a reason, never embedded.
+    component.onModelFile({
+      target: {
+        files: [new File(['not a model'], 'hero.png', { type: 'image/png' })],
+        value: '',
+      },
+    } as unknown as Event);
+    expect(component.sceneError()).toContain('.glb');
+    expect(emitted).toHaveLength(1);
+  });
+
+  it('refuses a corrupt .glb instead of embedding a model that cannot render', async () => {
+    const { component, emitted } = create(createDefaultCgiScene());
+
+    component.onModelFile({
+      target: {
+        files: [
+          new File(['this is not a model'], 'hero.glb', {
+            type: 'model/gltf-binary',
+          }),
+        ],
+        value: '',
+      },
+    } as unknown as Event);
+
+    // The FileReader delivers the read asynchronously; wait for the refusal.
+    for (
+      let attempt = 0;
+      attempt < 50 && !component.sceneError();
+      attempt += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+
+    // The payload never reaches the scene, and the reason stays on screen.
+    expect(component.sceneError()).toContain('corrupt');
+    expect(emitted).toHaveLength(0);
   });
 
   it('drops an object\'s keyframe tracks when it is removed', () => {

@@ -26,6 +26,7 @@ import {
   clearCgiMaterialPreset,
   cgiChannelValueAt,
   createCgiPrimitive,
+  isCgiModelPayloadValid,
   removeCgiKeyframe,
   sanitizeCgiScene,
   setCgiKeyframe,
@@ -275,6 +276,14 @@ export class CgiScenePanelComponent {
       const modelDataUrl = String(reader.result ?? '');
       if (!modelDataUrl || modelDataUrl.length > MAX_CGI_MODEL_DATA_URL) {
         this.sceneError.set('That model is too large for an embedded CGI layer.');
+        return;
+      }
+      // A renamed or truncated file used to embed cleanly and only fail at
+      // render time, so refuse it here while the operator can still see why.
+      if (!isCgiModelPayloadValid(modelDataUrl)) {
+        this.sceneError.set(
+          'That model file is corrupt or not a valid GLB/GLTF model.',
+        );
         return;
       }
       this.sceneError.set(null);

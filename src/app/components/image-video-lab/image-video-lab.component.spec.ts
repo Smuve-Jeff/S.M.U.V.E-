@@ -32,7 +32,11 @@ import { InteractionDialogService } from '../../services/interaction-dialog.serv
 import { CinemaEngineService } from '../../services/cinema-engine.service';
 import { SpeechSynthesisService } from '../../services/speech-synthesis.service';
 import { SocialNetworkingService } from '../../services/social-networking.service';
-import { createDefaultCgiScene } from '../../services/cgi-scene';
+import {
+  createDefaultCgiScene,
+  type CgiObject,
+  type CgiSceneSettings,
+} from '../../services/cgi-scene';
 
 /** The real preflight panel, mounted with the component for DOM tests. */
 const LAB_PREVIEW_TEMPLATE = (() => {
@@ -3530,6 +3534,89 @@ describe('ImageVideoLabComponent', () => {
       expect(ctxStub.drawImage).toHaveBeenCalledWith(cgiCanvas, 0, 0);
       expect(ctxStub.createLinearGradient).not.toHaveBeenCalled();
       renderSpy.mockRestore();
+    });
+
+    it('preloads a CGI layer model before the first master frame of the export', async () => {
+      const { component, videoEngine, exportService } = await createComponent();
+      const model: CgiObject = {
+        id: 'hero',
+        name: 'hero.glb',
+        kind: 'model',
+        color: '#94a3b8',
+        position: [0, 0, 0],
+        scale: 1,
+        spin: 0.4,
+        modelDataUrl: 'data:model/gltf-binary;base64,Z2xURgAAAAAAAAA=',
+      };
+      const scene: CgiSceneSettings = {
+        ...createDefaultCgiScene(),
+        objects: [model],
+      };
+      const clip = createVideoClip({
+        id: 'cgi-model-1',
+        trackId: 't2',
+        type: 'overlay',
+        source: 'ai',
+        url: '',
+        duration: 5,
+        effects: { ...createVideoClip().effects, cgiScene: scene },
+      });
+      videoEngine.tracks.set([
+        {
+          id: 't2',
+          name: 'Overlays',
+          type: 'overlay',
+          muted: false,
+          locked: false,
+          clips: [clip],
+        },
+      ]);
+      videoEngine.getActiveClips.mockReturnValue([clip]);
+      component.exportCodec.set('webm');
+      exportService.startVideoExport.mockResolvedValue({
+        recorder: { stop: jest.fn() },
+        result: Promise.resolve(new Blob(['frame'], { type: 'video/webm' })),
+        mimeType: 'video/webm;codecs=vp9',
+      });
+
+      const renderer = (
+        component as unknown as {
+          cgiRenderer: {
+            preload: (scenes: readonly CgiSceneSettings[]) => Promise<void>;
+            render: (...args: unknown[]) => HTMLCanvasElement | null;
+          };
+        }
+      ).cgiRenderer;
+      const order: string[] = [];
+      const preload = jest
+        .spyOn(renderer, 'preload')
+        .mockImplementation(async () => {
+          order.push('preload');
+        });
+      const cgiCanvas = document.createElement('canvas');
+      const render = jest.spyOn(renderer, 'render').mockImplementation(() => {
+        order.push('render');
+        return cgiCanvas;
+      });
+      (ctxStub.drawImage as jest.Mock).mockClear();
+
+      const exported = await (
+        component as unknown as {
+          runExportRange: (start: number, seconds: number) => Promise<boolean>;
+        }
+      ).runExportRange(0, 0.5);
+
+      expect(exported).toBe(true);
+      // The scene is read off the timeline, so a model that is still parsing
+      // cannot be encoded as an empty CGI slot. `runExportRange` paints its
+      // pre-roll master frame before the recorder opens, so a skipped or
+      // delayed read shows up here as a missing call or a flipped order.
+      expect(preload).toHaveBeenCalledWith([scene]);
+      expect(order[0]).toBe('preload');
+      expect(order).toContain('render');
+      const { width, height } = component.exportDimensions();
+      expect(render).toHaveBeenCalledWith(scene, width, height, 0, 5);
+      expect(ctxStub.drawImage).toHaveBeenCalledWith(cgiCanvas, 0, 0);
     });
   });
 

@@ -12,6 +12,7 @@ import {
   cgiChannelValueAt,
   createCgiPrimitive,
   createDefaultCgiScene,
+  isCgiModelPayloadValid,
   removeCgiKeyframe,
   resolveCgiFrame,
   sanitizeCgiScene,
@@ -492,6 +493,24 @@ describe('CGI animation data', () => {
     });
 
     expect(scene?.objects.map((object) => object.id)).toEqual(['gltf']);
+  });
+
+  it('validates an embedded model payload before it is accepted', () => {
+    const gltf = (asset: unknown) =>
+      `data:model/gltf+json;base64,${btoa(JSON.stringify(asset))}`;
+
+    expect(isCgiModelPayloadValid(gltf({ asset: { version: '2.0' } }))).toBe(
+      true,
+    );
+    expect(isCgiModelPayloadValid(gltf({ asset: { version: '1.0' } }))).toBe(
+      false,
+    );
+    expect(isCgiModelPayloadValid(gltf({ scenes: [] }))).toBe(false);
+    // A file that is only named .glb, or is not a model at all, is not a model.
+    expect(
+      isCgiModelPayloadValid('data:model/gltf-binary;base64,bm90IGEgbW9kZWw='),
+    ).toBe(false);
+    expect(isCgiModelPayloadValid('data:image/png;base64,AAAA')).toBe(false);
   });
 
   it('gives duplicate key ids in one track unique identity', () => {

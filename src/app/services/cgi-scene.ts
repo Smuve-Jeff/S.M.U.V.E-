@@ -437,6 +437,97 @@ const isModelDataUrl = (value: unknown): value is string =>
     value,
   );
 
+/**
+ * Decode the payload of a model data URL. Returns bytes for a base64 payload
+ * and text for a percent-encoded one, or null when it cannot be decoded.
+ */
+function decodeCgiModelPayload(dataUrl: string): Uint8Array | string | null {
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) return null;
+  const meta = dataUrl.slice(0, comma);
+  const payload = dataUrl.slice(comma + 1);
+  try {
+    if (/;base64$/i.test(meta)) {
+      const binary = atob(payload);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) {
+        bytes[index] = binary.charCodeAt(index);
+      }
+      return bytes;
+    }
+    return decodeURIComponent(payload);
+  } catch {
+    return null;
+  }
+}
+
+const isGltfAsset = (value: unknown): boolean => {
+  if (!value || typeof value !== 'object') return false;
+  const asset = (value as { asset?: { version?: unknown } }).asset;
+  return (
+    !!asset &&
+    typeof asset.version === 'string' &&
+    /^2\./.test(asset.version)
+  );
+};
+
+/** A GLB must carry the binary header and a JSON chunk naming a 2.x asset. */
+const isGlbPayloadValid = (bytes: Uint8Array): boolean => {
+  if (bytes.byteLength < 20) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(4, true) !== 2) return false;
+  const totalLength = view.getUint32(8, true);
+  if (totalLength < 20 || totalLength > bytes.byteLength) return false;
+  const jsonLength = view.getUint32(12, true);
+  if (view.getUint32(16, true) !== 0x4e4f534a) return false; // 'JSON'
+  if (20 + jsonLength > totalLength) return false;
+  try {
+    return isGltfAsset(
+      JSON.parse(
+        new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)),
+      ),
+    );
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether an embedded payload is really a model, not just a file that was
+ * renamed or truncated on the way in.
+ *
+ * The file picker only sees a name and a size, so a text file saved as `.glb`
+ * used to be embedded and then fail at render time - after the project said it
+ * was saved. A GLB must carry the binary header and a JSON chunk naming a 2.x
+ * asset; a `.gltf` must parse as JSON with the same asset version.
+ */
+export function isCgiModelPayloadValid(value: unknown): boolean {
+  if (!isModelDataUrl(value)) return false;
+  const payload = decodeCgiModelPayload(value);
+  if (!payload) return false;
+
+  if (typeof payload !== 'string') {
+    // Sniff the bytes the way the renderer's reader does: a data URL's MIME
+    // type is not trustworthy, so the glTF magic decides whether this is a GLB.
+    const view = new DataView(
+      payload.buffer,
+      payload.byteOffset,
+      payload.byteLength,
+    );
+    if (payload.byteLength >= 4 && view.getUint32(0, true) === 0x46546c67) {
+      return isGlbPayloadValid(payload);
+    }
+  }
+
+  try {
+    const text =
+      typeof payload === 'string' ? payload : new TextDecoder().decode(payload);
+    return isGltfAsset(JSON.parse(text));
+  } catch {
+    return false;
+  }
+}
+
 const isCameraMove = (value: unknown): value is CgiCameraMove =>
   CGI_CAMERA_MOVES.some((move) => move.id === value);
 
