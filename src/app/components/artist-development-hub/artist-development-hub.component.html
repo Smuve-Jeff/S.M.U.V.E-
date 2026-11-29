@@ -9,10 +9,10 @@
     </p>
   }
   <!-- Header -->
-  <div class="flex items-center justify-between mb-8">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-8">
     <div>
       <h1
-        class="text-2xl font-black uppercase tracking-tight flex items-center gap-3"
+        class="text-xl md:text-2xl font-black uppercase tracking-tight flex items-center gap-3"
       >
         <span class="material-symbols-outlined text-violet-400 text-3xl"
           >monitoring</span
@@ -48,7 +48,7 @@
       <button
         (click)="scanNow()"
         [disabled]="isScanning()"
-        class="px-4 py-2 bg-violet-500/20 border border-violet-500/30 rounded-xl text-[9px] font-black uppercase tracking-widest text-violet-400 hover:bg-violet-500/30 transition-all disabled:opacity-40"
+        class="shrink-0 min-h-[44px] px-4 py-2 bg-violet-500/20 border border-violet-500/30 rounded-xl text-[9px] font-black uppercase tracking-widest text-violet-400 hover:bg-violet-500/30 transition-all disabled:opacity-40"
       >
         {{ isScanning() ? 'Scanning...' : '🔍 Scan Fingerprint' }}
       </button>
@@ -56,9 +56,9 @@
   </div>
 
   <!-- Score Overview Bar -->
-  <div class="grid grid-cols-4 gap-4 mb-8">
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-8">
     <div
-      class="bg-brand-surface/20 border border-white/5 rounded-2xl p-5 text-center"
+      class="bg-brand-surface/20 border border-white/5 rounded-2xl p-3 md:p-5 text-center"
     >
       <div class="text-3xl font-black" [style.color]="scoreColor()">
         {{ trustScore() }}%
@@ -70,7 +70,7 @@
       </div>
     </div>
     <div
-      class="bg-brand-surface/20 border border-white/5 rounded-2xl p-5 text-center"
+      class="bg-brand-surface/20 border border-white/5 rounded-2xl p-3 md:p-5 text-center"
     >
       <div class="text-3xl font-black text-brand-primary">
         {{ platformCount() }}/{{ SOCIAL_PLATFORMS.length }}
@@ -82,7 +82,7 @@
       </div>
     </div>
     <div
-      class="bg-brand-surface/20 border border-white/5 rounded-2xl p-5 text-center"
+      class="bg-brand-surface/20 border border-white/5 rounded-2xl p-3 md:p-5 text-center"
     >
       <div class="text-3xl font-black text-amber-400">
         {{ formatNumber(totalStreams()) }}
@@ -94,7 +94,7 @@
       </div>
     </div>
     <div
-      class="bg-brand-surface/20 border border-white/5 rounded-2xl p-5 text-center"
+      class="bg-brand-surface/20 border border-white/5 rounded-2xl p-3 md:p-5 text-center"
     >
       <div class="text-3xl font-black text-emerald-400">
         {{ proRegistrations().length }}
@@ -207,7 +207,7 @@
               </span>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+            <div class="grid grid-cols-1 min-[390px]:grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
               @for (phase of lifecycle().phases; track phase.id) {
                 <div
                   class="rounded-xl border px-3 py-2"

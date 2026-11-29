@@ -121,6 +121,11 @@ const FIXED_PHONE_ROUTES = [
     surfaces: ['h1'],
   },
   {
+    path: '/artist-development',
+    ready: 'h1',
+    surfaces: ['h1'],
+  },
+  {
     path: '/masterclass',
     ready: '.sg-shell',
     surfaces: ['.sg-header', '.sg-tabs'],
@@ -257,6 +262,43 @@ for (const width of [320, 360, 390] as const) {
     });
   });
 }
+
+test.describe('Artist Development at 320px', () => {
+  test.use({ viewport: { width: 320, height: 720 } });
+
+  test.beforeEach(async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await mockAppApi(page);
+  });
+
+  test('keeps the scan action and every phase label inside the phone', async ({
+    page,
+  }) => {
+    await page.goto('/artist-development');
+    await expect(page.locator('h1')).toContainText(
+      'Artist Development Hub',
+      { timeout: 30_000 }
+    );
+
+    // The header's flex row used to leave the scan button 15px past the edge.
+    const scan = page.getByRole('button', { name: /Scan Fingerprint/ });
+    const box = await scan.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320.5);
+
+    // Four score columns left ~16px for labels like "Total Streams".
+    const scoreCards = page.locator('.grid.grid-cols-2 > div.text-center');
+    expect(await scoreCards.count()).toBeGreaterThanOrEqual(4);
+
+    // Seven lifecycle phases used to truncate inside two 65px columns.
+    const clipped = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.route-anim-host .truncate'))
+        .filter((element) => element.scrollWidth - element.clientWidth > 2)
+        .map((element) => (element.textContent || '').trim())
+    );
+    expect(clipped).toEqual([]);
+  });
+});
 
 test.describe('Masterclass phone layout at 390px', () => {
   test.use({ viewport: { width: 390, height: 844 } });
