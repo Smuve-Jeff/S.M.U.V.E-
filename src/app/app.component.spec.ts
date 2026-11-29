@@ -828,6 +828,71 @@ describe('AppComponent', () => {
     expect(component.showAdvisorFab()).toBe(true);
   });
 
+  it('keeps the advisor FAB off the Lab timeline up to tablet width', async () => {
+    const originalWidth = window.innerWidth;
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 390,
+    });
+    const { component } = await createComponent('/image-video-lab');
+    // It covered DELETE on the timeline toolbar and the capture tabs.
+    expect(component.showAdvisorFab()).toBe(false);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 915,
+    });
+    component.onResize();
+    // It covered the transport timecode in a 412px-tall viewport.
+    expect(component.showAdvisorFab()).toBe(false);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 1440,
+    });
+    component.onResize();
+    // Desktop has room; the Advisor stays available there.
+    expect(component.showAdvisorFab()).toBe(true);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    });
+  });
+
+  it('treats the image editor alias like the Lab', async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 390,
+    });
+
+    const { component } = await createComponent('/image-editor');
+    expect(component.showAdvisorFab()).toBe(false);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    });
+  });
+
+  it('treats the video editor alias like the Lab', async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 390,
+    });
+
+    const { component } = await createComponent('/video-editor');
+    expect(component.showAdvisorFab()).toBe(false);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    });
+  });
+
   it('hides the advisor FAB on the phone Streaming settings form', async () => {
     const originalWidth = window.innerWidth;
 

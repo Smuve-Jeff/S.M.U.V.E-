@@ -1019,6 +1019,15 @@ export class AppComponent {
     return route === 'studio' || route === 'studio-classic';
   }
 
+  /** `/image-video-lab` and its two legacy editor aliases. */
+  private isLabShellRoute(): boolean {
+    return [
+      'image-video-lab',
+      'image-editor',
+      'video-editor',
+    ].includes(this.activeRoutePath());
+  }
+
   /**
    * Drum Machine and Performance put a Home pill in their own headers, so the
    * floating pill must not sit over grid steps or rack controls. Their headers
@@ -1040,6 +1049,12 @@ export class AppComponent {
    */
   showAdvisorFab(): boolean {
     if (this.isStudioShellRoute()) return false;
+    // The Lab's own controls live in the bottom-right corner: the timeline's
+    // DELETE button on a phone, the transport timecode in landscape, the
+    // capture tabs on a small deck. The floating Advisor sat on top of them.
+    // The Lab has its own Director console, so the global launcher steps aside
+    // up to tablet width; desktop keeps it.
+    if (this.isLabShellRoute() && window.innerWidth <= 1024) return false;
     // Settings is a dense form on phones; the fixed advisor button covered
     // account and RTMP controls. The header still carries the advisor entry.
     if (
