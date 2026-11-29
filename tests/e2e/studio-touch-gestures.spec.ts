@@ -5,7 +5,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * Real touch coverage for the two studio gestures that phones depend on and
@@ -90,9 +90,7 @@ async function centerOf(locator: Locator): Promise<Point> {
 
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await page.route('**/api/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
-  );
+  await mockAppApi(page);
 });
 
 test.describe('phone touch gestures', () => {

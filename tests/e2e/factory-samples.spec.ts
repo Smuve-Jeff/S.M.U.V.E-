@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { mockAppApi } from './helpers';
 
 /**
  * The factory bank is bundled, but nothing at the browser level proved the real
@@ -84,13 +85,7 @@ test('factory presets load and decode from the bundled sample bank when playback
 }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**/api/**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: '{}',
-    }),
-  );
+  await mockAppApi(page);
 
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -148,13 +143,7 @@ test('factory presets load and decode from the bundled sample bank when playback
 test('factory kick pad produces non-silent master output', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**/api/**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: '{}',
-    }),
-  );
+  await mockAppApi(page);
 
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

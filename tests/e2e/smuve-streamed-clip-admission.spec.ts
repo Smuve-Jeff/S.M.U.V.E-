@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * Synthetic Playwright E2E for the clip-admission side of the
@@ -44,9 +44,7 @@ test.describe('clip-streamer admission (synthetic long import)', () => {
     await page.addInitScript(() => {
       localStorage.setItem('smuve_music_map_seen', '1');
     });
-    await page.route('**/api/**', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
-    );
+    await mockAppApi(page);
   });
 
   test('a long import is added to the arrangement with the clip-streamer fields', async ({

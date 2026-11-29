@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 interface SeedSet {
   /** Logical project id (metadata.id). */
@@ -124,9 +124,7 @@ async function confirmReplaceIfShown(page: Page): Promise<void> {
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
   // Network-isolated fixture: never creates an account or writes real cloud data.
-  await page.route('**/api/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
-  );
+  await mockAppApi(page);
 });
 
 test('Sets browser opens a saved set and deletes another with durable results', async ({

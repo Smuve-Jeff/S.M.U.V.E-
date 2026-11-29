@@ -1,12 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
   // Network-isolated fixture: never creates an account or writes real cloud data.
-  await page.route('**/api/**', (route) => route.fulfill({
-    status: 200, contentType: 'application/json', body: '{}',
-  }));
+  await mockAppApi(page);
 });
 
 test('mixed project records render without anomalies and confirmed deletion survives reload', async ({ page }) => {

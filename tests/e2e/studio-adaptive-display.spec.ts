@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seedAuthenticatedSession } from "./helpers";
+import { mockAppApi, seedAuthenticatedSession } from "./helpers";
 
 /**
  * Coverage for src/studio-adaptive-display.css (Adaptive Display layer 4.0).
@@ -24,9 +24,7 @@ const STUDIO = "/studio-classic?view=arrangement";
 
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await page.route("**/api/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "{}" }),
-  );
+  await mockAppApi(page);
 });
 
 type Block = { condition: string; cssText: string };

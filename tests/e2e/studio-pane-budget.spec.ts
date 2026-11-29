@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seedAuthenticatedSession } from "./helpers";
+import { mockAppApi, seedAuthenticatedSession } from "./helpers";
 
 /**
  * Pane budget — how much of the window is actually a workstation.
@@ -26,9 +26,7 @@ const STATUS_PILLS = [
 
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await page.route("**/api/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "{}" }),
-  );
+  await mockAppApi(page);
 });
 
 async function openStudio(page: Page, view = "arrangement") {

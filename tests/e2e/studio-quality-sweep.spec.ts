@@ -1,5 +1,5 @@
 import { test, expect as baseExpect } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * The Studio defers its heavy workspaces (`@defer (on viewport)`), so on a cold
@@ -19,7 +19,7 @@ const views = [
 
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await page.route('**/api/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await mockAppApi(page);
 });
 
 for (const view of views) {

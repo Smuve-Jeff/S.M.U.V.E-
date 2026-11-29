@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * Voice access in the advisor widget used to be a single boolean: the mic
@@ -40,9 +40,7 @@ const DENIED_ENGINE = `
 
 async function openAdvisor(page: Page) {
   await seedAuthenticatedSession(page);
-  await page.route('**/api/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
-  );
+  await mockAppApi(page);
   await page.goto('/hub');
   await page.getByRole('button', { name: 'Toggle S.M.U.V.E advisor' }).click();
   await expect(page.locator('app-chatbot .chatbot-container')).toBeVisible();

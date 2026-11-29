@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seedAuthenticatedSession } from "./helpers";
+import { mockAppApi, seedAuthenticatedSession } from "./helpers";
 
 /**
  * Seed a real session and open the routed Masterclass, waiting out the route
@@ -14,13 +14,7 @@ async function openFullPageMasterclass(
   await page.addInitScript(() => {
     localStorage.setItem("smuve_music_map_seen", "1");
   });
-  await page.route("**/api/**", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: "{}",
-    }),
-  );
+  await mockAppApi(page);
 
   await page.goto("/masterclass");
   const shell = page.locator(".sg-shell.is-page");
@@ -63,13 +57,7 @@ test("signed-in artist finishes a First Loop lesson from a shared link and opens
     // Skip the one-time Music Map interruption.
     localStorage.setItem("smuve_music_map_seen", "1");
   });
-  await page.route("**/api/**", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: "{}",
-    }),
-  );
+  await mockAppApi(page);
 
   // 1. A shared lesson deep link opens the guide on the requested lesson.
   await page.goto("/studio?guide=first-loop&lesson=loop-sound");
@@ -139,13 +127,7 @@ test("celebration stays inside a phone viewport", async ({ page }) => {
     localStorage.removeItem("smuve.studio.guide.progress.v1");
     localStorage.setItem("smuve_music_map_seen", "1");
   });
-  await page.route("**/api/**", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: "{}",
-    }),
-  );
+  await mockAppApi(page);
 
   await page.goto("/studio?guide=first-loop&lesson=loop-groove");
   const guide = page.locator("app-studio-guide");

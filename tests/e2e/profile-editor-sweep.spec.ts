@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 async function expectActionInViewport(action: import('@playwright/test').Locator) {
   await expect(action).toBeInViewport({ ratio: 1 });
@@ -15,9 +15,7 @@ async function expectActionInViewport(action: import('@playwright/test').Locator
 
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await page.route('**/api/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
-  );
+  await mockAppApi(page);
 });
 
 test('profile editor loads with populated strategic intel and commits through the uplink', async ({

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seedAuthenticatedSession } from "./helpers";
+import { mockAppApi, seedAuthenticatedSession } from "./helpers";
 
 /**
  * The recorder is the one Studio surface whose whole job is a browser API, and
@@ -37,9 +37,7 @@ test.setTimeout(180_000);
 
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await page.route("**/api/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "{}" }),
-  );
+  await mockAppApi(page);
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 

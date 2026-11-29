@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seedAuthenticatedSession } from "./helpers";
+import { mockAppApi, seedAuthenticatedSession } from "./helpers";
 
 /**
  * Coverage for the "professional studio" pass:
@@ -17,9 +17,7 @@ const PHONE = { width: 390, height: 844 };
 
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await page.route("**/api/**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: "{}" }),
-  );
+  await mockAppApi(page);
 });
 
 /** Dispatch a synthetic one-finger horizontal swipe on the view canvas. */
