@@ -72,4 +72,19 @@ describe('ImageVideoLab device CSS', () => {
     expect(touch).toContain('font-size: 16px');
     expect(touch).toContain('.cinema-shell select');
   });
+
+  it('gives the Raster preset two cells on a touch phone', () => {
+    const touch = blockAt(
+      '@media (max-width: 767.98px) and (pointer: coarse) {\n  .export-raster',
+    );
+
+    expect(touch).toContain('grid-column: span 2');
+  });
+
+  it('gives the primary export a full-width phone row', () => {
+    const phone = blockAt('@media (max-width: 767.98px) {\n  .cinema-shell header');
+
+    expect(phone).toContain('.export-primary');
+    expect(phone).toContain('grid-column: 1 / -1');
+  });
 });

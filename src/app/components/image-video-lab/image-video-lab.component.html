@@ -105,7 +105,7 @@
       >
         FROM PLAYHEAD
       </button>
-      <label class="export-window">
+      <label class="export-window export-raster">
         <span class="export-window-label">Raster</span>
         <select
           class="export-window-select"
@@ -185,7 +185,7 @@
       <button
         (click)="exportVideo()"
         [disabled]="isExporting() || isQueueing()"
-        class="btn-pro btn-pro-primary text-[9px] md:text-[10px] font-black tracking-widest px-4 md:px-8 h-11 md:h-12 flex-grow md:flex-grow-0"
+        class="export-primary btn-pro btn-pro-primary text-[9px] md:text-[10px] font-black tracking-widest px-4 md:px-8 h-11 md:h-12 flex-grow md:flex-grow-0"
       >
         {{ isExporting() ? 'RENDERING ' + exportProgress() + '%' : 'EXPORT VIDEO' }}
       </button>

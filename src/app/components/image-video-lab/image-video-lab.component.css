@@ -3228,7 +3228,10 @@ canvas {
     justify-self: end;
   }
 
-  /* EXPORT: full-width primary target on its own row. */
+  /* EXPORT is the primary target and owns a full-width row; FILM MAKER
+     follows as the full-width secondary. Targeting the last button alone put
+     FILM MAKER on that row and left EXPORT in a third-width cell. */
+  .header-actions > .export-primary,
   .header-actions > button:last-of-type {
     grid-column: 1 / -1;
     width: 100%;
@@ -4330,6 +4333,19 @@ app-live-relay-strip {
   a 10px export select takes focus. Every coarse-pointer surface gets the floor;
   mouse and trackpad chrome stays compact.
 */
+/*
+  The 16px no-zoom floor makes "Auto - preset" wider than a third of a 360px
+  header, and the native select clipped it to "Auto - prese...". A coarse
+  pointer phone lets Raster take two cells; Rate keeps the third and Codec
+  wraps with ALPHA, so the preset name is never cut. Mouse phones stay on the
+  compact three-column grid because their 0.6rem select text already fits.
+*/
+@media (max-width: 767.98px) and (pointer: coarse) {
+  .export-raster {
+    grid-column: span 2;
+  }
+}
+
 @media (pointer: coarse) {
   .cinema-shell input[type='text'],
   .cinema-shell input[type='number'],
