@@ -424,15 +424,16 @@
               }
             </p>
           }
-          @if (failedExportSections().length) {
+          @if (blockingExportSections().length) {
             <button
               type="button"
               class="film-maker-secondary film-maker-retry"
-              (click)="retryFailedExportSections()"
+              (click)="retryBlockingExportSections()"
               [disabled]="isExporting() || isQueueing()"
+              title="Capture only failed, incomplete and skipped sections; rendered files are kept"
             >
-              RETRY {{ failedExportSections().length }}
-              {{ failedExportSections().length === 1 ? 'SECTION' : 'SECTIONS' }}
+              CAPTURE {{ blockingExportSections().length }} BLOCKING
+              {{ blockingExportSections().length === 1 ? 'SECTION' : 'SECTIONS' }}
             </button>
           }
         </section>

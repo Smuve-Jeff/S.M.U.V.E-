@@ -6514,12 +6514,15 @@ describe('ImageVideoLabComponent', () => {
       delete (navigator as unknown as { wakeLock?: unknown }).wakeLock;
     });
 
-    it('retries only failed sections and keeps the rendered ones', async () => {
+    it('captures failed and skipped sections while keeping the rendered ones', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(250);
       const run = jest
         .spyOn(component as any, 'runExportRange')
-        .mockResolvedValueOnce(true)
+        .mockImplementationOnce(async () => {
+          component.lastExportFileName.set('part-001.mp4');
+          return true;
+        })
         .mockResolvedValueOnce(false);
 
       await component.queueExportRanges();
@@ -6530,15 +6533,64 @@ describe('ImageVideoLabComponent', () => {
       ]);
 
       run.mockReset().mockResolvedValue(true);
-      await component.retryFailedExportSections();
+      await component.retryBlockingExportSections();
 
-      expect(run).toHaveBeenCalledTimes(1);
-      expect(run).toHaveBeenCalledWith(120, 120, expect.any(String));
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(run).toHaveBeenNthCalledWith(1, 120, 120, expect.any(String));
+      expect(run).toHaveBeenNthCalledWith(2, 240, 10, expect.any(String));
       expect(component.exportSections().map((section) => section.status)).toEqual([
         'rendered',
         'rendered',
-        'skipped',
+        'rendered',
       ]);
+      expect(component.exportSections()[0].fileName).toBe('part-001.mp4');
+    });
+
+    it('captures an interrupted section without re-rendering completed parts', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      component.exportSections.set([
+        {
+          index: 0,
+          start: 0,
+          seconds: 120,
+          end: 120,
+          fileName: 'part-001.mp4',
+          status: 'rendered',
+        },
+        {
+          index: 1,
+          start: 120,
+          seconds: 120,
+          end: 240,
+          fileName: null,
+          status: 'incomplete',
+        },
+        {
+          index: 2,
+          start: 240,
+          seconds: 10,
+          end: 250,
+          fileName: null,
+          status: 'skipped',
+        },
+      ]);
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementation(async (_start, _seconds, hint) => {
+          component.lastExportFileName.set(`${hint}.mp4`);
+          return true;
+        });
+
+      await component.retryBlockingExportSections();
+
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(component.exportSections().map((section) => section.status)).toEqual([
+        'rendered',
+        'rendered',
+        'rendered',
+      ]);
+      expect(component.exportSections()[0].fileName).toBe('part-001.mp4');
     });
 
     it('pauses the active export while the tab is hidden', async () => {
@@ -7932,7 +7984,7 @@ describe('ImageVideoLabComponent', () => {
       await component.openProject('p1');
 
       expect(component.exportSections()).toEqual([]);
-      expect(component.failedExportSections()).toEqual([]);
+      expect(component.blockingExportSections()).toEqual([]);
       expect(component.queueCompleted()).toBe(0);
       expect(component.queueTotal()).toBe(0);
     });

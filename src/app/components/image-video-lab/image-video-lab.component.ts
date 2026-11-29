@@ -7598,19 +7598,21 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.queueTotal.set(0);
   }
 
-  /** Sections the operator can retry without re-rendering completed parts. */
-  readonly failedExportSections = computed(() =>
+  /** Sections that stop a manifest: failed, interrupted, or never captured. */
+  readonly blockingExportSections = computed(() =>
     this.exportSections().filter(
       (section) =>
-        section.status === 'failed' || section.status === 'incomplete'
+        section.status === 'failed' ||
+        section.status === 'incomplete' ||
+        section.status === 'skipped'
     )
   );
 
-  /** Retry failed or interrupted sections, keeping every rendered part. */
-  async retryFailedExportSections(): Promise<void> {
-    const failed = this.failedExportSections();
-    if (!failed.length || this.isExporting() || this.isQueueing()) return;
-    await this.queueExportRanges(failed, true);
+  /** Capture only the blocking sections, keeping every rendered part. */
+  async retryBlockingExportSections(): Promise<void> {
+    const blocking = this.blockingExportSections();
+    if (!blocking.length || this.isExporting() || this.isQueueing()) return;
+    await this.queueExportRanges(blocking, true);
   }
 
   /** Queue only the checked sections, keeping the panel open for progress. */
