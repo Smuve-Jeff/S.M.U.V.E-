@@ -2458,3 +2458,31 @@
     inset: 0 -16px 0 -8px;
   }
 }
+
+/* Landscape phones (740x360, 844x390): showing automation added a 0 0 auto section to
+   the playlist scroller, which shrank the timeline to 65px — one lane — and still left
+   the 159px editor taller than the strip it had. The container scrolls as one column
+   instead: the lanes keep their natural height, the editor follows them, and either is
+   whole once you scroll to it. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .playlist-container {
+    overflow-y: auto;
+  }
+
+  .playlist-content {
+    flex: 0 0 auto;
+    overflow-y: visible;
+  }
+
+  .arrangement-lanes {
+    flex: 0 0 auto;
+  }
+
+  .arrangement-automation {
+    flex: 0 0 auto;
+  }
+
+  .automation-scroll {
+    max-height: 120px;
+  }
+}
