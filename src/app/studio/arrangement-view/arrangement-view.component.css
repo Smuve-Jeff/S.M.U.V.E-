@@ -1936,24 +1936,79 @@
    costs a single row at these sizes too; unlike the phone tier it keeps the
    global-transport status, which fits inside the row's height here. */
 @media (min-width: 933px) and (max-width: 1366px) and (orientation: landscape) and (max-height: 820px) {
+  /* Two deliberate rows instead of a sideways rail: a sideways rail hid AUTO,
+     the edit tools, SNAP ON / + TRACK / STEM SPLIT behind a horizontal scroll in
+     a mouse-only window, where nothing says they exist. Wrapping freely cost
+     three rows (175-240px); these orders pack the same commands into two:
+     row 1 modes + edit tools (550px), row 2 history + actions (574px at 1024). */
   .playlist-header {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding-block: 6px;
-    gap: 8px;
-    /* Unlike the touch tier this keeps its scrollbar: a 1024–1366px window is
-       usually a mouse, where a hidden rail reads as "these commands are gone". */
-    scrollbar-width: thin;
+    flex-wrap: wrap;
+    padding-block: 4px;
+    gap: 4px 8px;
+    align-items: center;
   }
 
   .playlist-header > * {
     flex-shrink: 0;
   }
 
+  /* The shell above already shows transport state; this copy is the one row
+     item that can go without removing a control. */
+  .playlist-header .module-transport {
+    display: none;
+  }
+
+  /* "ADD TEMPO CHANGE · 92 BPM" is a status, not a command, and it cost the
+     actions row its fit at 1024. */
+  .playlist-header .action-history-text {
+    display: none;
+  }
+
+  .arrangement-header-modes {
+    order: 1;
+    margin-inline: 0;
+  }
+
+  .tool-selector {
+    order: 2;
+  }
+
+  .view-tabs {
+    order: 3;
+    min-width: 0;
+  }
+
+  .header-actions {
+    order: 4;
+    margin-left: 0;
+    /* A touch tier sets `flex: 1 1 100%`, which would claim a whole row and
+       push the actions below the history row even when they fit beside it. */
+    flex: 0 0 auto;
+    /* Measured to fit its row at these sizes; the touch tier's scroller left a
+       reserved scrollbar strip under a row that has nothing to scroll. */
+    overflow: visible;
+    padding-bottom: 0;
+  }
+
+  .header-actions > * {
+    flex: 0 0 auto;
+  }
+
   .header-actions,
-  .edit-tools {
+  .edit-tools,
+  .tool-selector {
     flex-wrap: nowrap;
+  }
+}
+
+/* At 1024 the second row (badge + undo/redo + the five actions) is 610px in a
+   604px row, which pushes the actions onto a third row and costs the canvas 43px.
+   The badge is a presentation label, not a command (it carries
+   role="presentation"), and the project name is in the shell above, so it is the
+   one thing that gives way rather than a control. */
+@media (min-width: 933px) and (max-width: 1100px) and (orientation: landscape) and (max-height: 820px) {
+  .playlist-header .view-tabs .tab-btn {
+    display: none;
   }
 }
 
