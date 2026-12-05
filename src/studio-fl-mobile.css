@@ -1987,25 +1987,21 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
    A phone on its side is the tightest axis in the app (~390px). The generic
    `max-height: 500px` tier hid the tool row and left the transport 7px taller
    than its bar. This budget keeps every control: 20px status + 50px topbar +
-   38px tool row + 36px AI band ≈ 144px of chrome, ~246px of canvas (the
+   36px tool row + 34px AI band ≈ 140px of chrome, ~250px of canvas (the
    header toggle still folds the whole bar away for a max-canvas view).
    The tool chips and the AI band buttons both hold a 32px touch target: on
    this axis they are the only way to reach the band and the tool row, so
    shrinking them below the floor in exchange for a few canvas pixels is the
    wrong trade. */
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px) {
-  /* Save-status strip: 20px, same text contract as everywhere else.
-     flex: 0 0 auto on every chrome row — the shell is a flex column and was
-     squeezing the tool row to 13px once the budget tightened. */
+  /* Save-status strip: hidden. It measures ~33px with its durability chip and
+     repeats what SAVE's dirty badge already shows; on this axis those pixels
+     are the arrangement's lane canvas, where three tracks were pinned to the
+     32px floor and the canvas still overflowed by 1px. Coarse-pointer phones
+     already hide it below 560px (studio.component.css); this tier does the
+     same for every pointer type. Hiding it gives the lanes back 33px. */
   body .comp-shell .studio-project-status {
-    flex: 0 0 auto;
-    min-height: 20px;
-    padding: 0 10px;
-    gap: 4px;
-    font-size: 10px;
-  }
-  body .comp-shell .studio-project-status .material-symbols-outlined {
-    font-size: 12px;
+    display: none;
   }
 
   /* One 50px topbar whose transport strip actually fits its bar. */
@@ -2161,8 +2157,10 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     display: flex;
     flex: 0 0 auto;
     min-height: 0;
-    height: 38px;
-    padding: 3px 8px;
+    /* 36px holds the 32px chips with their 2px padding; the 2px saved here
+       goes to the arrangement's lane canvas, which needs it more. */
+    height: 36px;
+    padding: 2px 8px;
     gap: 5px;
     overflow-x: auto;
     overflow-y: hidden;
@@ -2191,8 +2189,11 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
      target (role detail drops to the title tooltip on this axis only). */
   body .comp-shell .ai-band {
     flex: 0 0 auto;
-    padding: 2px 8px;
-    margin: 0 8px 3px;
+    /* 1px padding and a 2px bottom margin: the 32px players set the strip's
+       height, so its frame keeps only what it needs — every pixel here is
+       lane canvas in the arrangement. */
+    padding: 1px 8px;
+    margin: 0 8px 2px;
     gap: 6px;
     border-radius: 9px;
   }
