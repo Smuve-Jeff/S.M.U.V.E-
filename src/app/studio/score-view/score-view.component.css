@@ -649,8 +649,7 @@ h1 {
    shell clipped 287px of itself. One 32px header row and a real flex column put
      the height back in the staff. */
   :host {
-    /* the shared touch floor resolves to 32 inside this panel for the tier */
-    --studio-tap-floor: 32px;
+
   }
 
   .score-shell {

@@ -1509,8 +1509,7 @@
    drop to the 32px the shell uses in this tier; the content keeps the rest. */
 @media (max-width: 932px) and (orientation: landscape) {
   :host {
-    /* the shared touch floor resolves to 32 inside this panel for the tier */
-    --studio-tap-floor: 32px;
+
   }
 
   .synth-header {
@@ -1677,8 +1676,40 @@
     height: auto;
   }
 
-  /* The pane is 63px at 740x360 after the header, patch rail and mobile tabs; a
-     lighter card padding and gap fit noticeably more of the selected section. */
+  /* Header and patch rail share one row: three 37px bands left the section pane
+     63px at 740x360. Nothing is hidden — the title and mode toggle sit beside the
+     scrolling patch rail, and the tab row and pane split what is left. */
+  .synth-container {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "header rail"
+      "tabs tabs"
+      "content content";
+  }
+
+  .synth-header {
+    grid-area: header;
+    min-width: 0;
+  }
+
+  .synth-patch-rail {
+    grid-area: rail;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .synth-mobile-tabs {
+    grid-area: tabs;
+  }
+
+  .synth-content {
+    grid-area: content;
+  }
+
+  /* The pane is what is left after the header/rail row and the tab row; a lighter
+     card padding and gap fit noticeably more of the selected section. */
   .synth-content {
     padding: 0.3rem;
     gap: 0.4rem;

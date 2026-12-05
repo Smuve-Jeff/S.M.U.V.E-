@@ -2475,9 +2475,7 @@ which parameter the step graph edits and needs a real thumb target. */
     height: 100%;
     min-height: 0;
     overflow: hidden;
-    /* 44px floors are what crushed this panel at 360px tall; the whole tier
-       runs at 32px. */
-    --studio-tap-floor: 32px;
+
   }
 
   .dm-shell {
@@ -2613,7 +2611,7 @@ which parameter the step graph edits and needs a real thumb target. */
 
   .dm-header {
     flex-wrap: nowrap;
-    padding: 3px 10px;
+    padding: 1px 10px;
     gap: 8px;
   }
 
@@ -2636,8 +2634,8 @@ which parameter the step graph edits and needs a real thumb target. */
 
   .dm-header-icons button {
     flex: 0 0 auto;
-    height: 30px;
-    min-height: 30px;
+    height: var(--studio-tap-floor, 32px);
+    min-height: var(--studio-tap-floor, 32px);
     padding-inline: 6px;
   }
 
@@ -2653,8 +2651,8 @@ which parameter the step graph edits and needs a real thumb target. */
 
   .dm-pattern-context .dm-context-btn,
   .dm-pattern-context .dm-metronome-toggle {
-    height: 26px;
-    min-height: 26px;
+    height: var(--studio-tap-floor, 32px);
+    min-height: var(--studio-tap-floor, 32px);
   }
 
   .dm-pattern-actions {
@@ -2667,7 +2665,8 @@ which parameter the step graph edits and needs a real thumb target. */
   .dm-pattern-context .dm-context-btn,
   .dm-pattern-context .dm-metronome-toggle {
     flex: 0 0 auto;
-    min-height: 26px;
+    height: var(--studio-tap-floor, 32px);
+    min-height: var(--studio-tap-floor, 32px);
     padding: 2px 6px;
   }
 
@@ -2696,7 +2695,7 @@ which parameter the step graph edits and needs a real thumb target. */
        8px of top padding, which a fixed 46px box clipped by that much. */
     height: auto;
     min-height: 42px;
-    padding-block: 2px;
+    padding-block: 0;
     align-items: center;
     overflow-x: auto;
   }

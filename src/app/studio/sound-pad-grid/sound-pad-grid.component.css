@@ -838,13 +838,18 @@
    grid 52px (740) / 96px (844) — two rows of thumb-sized cells did not fit. The
    header is one thin line, the grid takes the remaining height with 44px cells. */
 @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .spg-shell {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+
   .spg-shell > * {
     flex: 0 0 auto;
   }
 
   .spg-header {
     min-height: 0;
-    padding: 3px 8px;
+    padding: 2px 8px;
     flex-wrap: nowrap;
     gap: 8px;
   }
@@ -863,8 +868,8 @@
 
   .spg-header button,
   .spg-header .spg-kpi {
-    height: 26px;
-    min-height: 26px;
+    height: var(--studio-tap-floor, 32px);
+    min-height: var(--studio-tap-floor, 32px);
     padding-block: 0;
   }
 

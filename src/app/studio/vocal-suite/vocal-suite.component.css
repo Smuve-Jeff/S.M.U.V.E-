@@ -703,7 +703,7 @@ the four steps collapse to one row of tabs. */
    compact tiers use, so the workspace keeps ~100px and still scrolls. */
 @media (max-width: 932px) and (orientation: landscape) {
   :host {
-    --studio-tap-floor: 32px;
+    
   }
 
   .vs-hud-header {

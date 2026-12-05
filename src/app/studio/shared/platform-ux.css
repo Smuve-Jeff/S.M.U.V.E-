@@ -360,3 +360,18 @@
     min-height: var(--studio-tap-floor, 44px) !important;
   }
 }
+
+/* Phone-landscape tier: one touch floor for every surface that adopts this sheet.
+   Four panels had each declared their own `--studio-tap-floor: 32px` (drum machine,
+   vocal suite, score view, synthesizer) while the rest of the Studio kept 44, so the
+   same kind of button was a different size depending on the panel. The value now
+   comes from one place; panels read it as `var(--studio-tap-floor)`. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  :host {
+    --studio-tap-floor: 32px;
+  }
+
+  :where(button, input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']):not([type='file']), select, textarea) {
+    min-height: var(--studio-tap-floor, 32px);
+  }
+}
