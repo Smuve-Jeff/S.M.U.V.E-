@@ -201,6 +201,26 @@
   color: var(--teal-300, #a5f8ff);
 }
 
+/* Guest session: the players are account-only, so the strip states that up
+   front instead of leaving three buttons that look live and do nothing. */
+.ai-band-player.is-locked {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.ai-band-player.is-locked:hover {
+  border-color: var(--espresso-line, rgba(180, 200, 255, 0.16));
+  background: color-mix(in srgb, var(--ivory-deep, #06091a) 34%, transparent);
+}
+
+.ai-band-player.is-locked:active {
+  transform: none;
+}
+
+.ai-band-player.is-locked .ai-band-state {
+  border-color: color-mix(in srgb, var(--espresso-line, rgba(180, 200, 255, 0.3)) 80%, transparent);
+}
+
 /* ── Render readout ─────────────────────────────────────── */
 
 .ai-band-readout {

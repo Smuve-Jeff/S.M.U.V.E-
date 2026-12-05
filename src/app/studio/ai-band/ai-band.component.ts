@@ -1,4 +1,4 @@
-import { Component, inject } from "@angular/core";
+import { Component, computed, inject } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { AiService } from "../../services/ai.service";
 import { AiMusiciansService } from "../ai-musicians.service";
@@ -22,7 +22,16 @@ export class AiBandComponent {
   ai = inject(AiService);
   band = inject(AiMusiciansService);
 
+  /**
+   * Session players are model-backed, so a guest session can never engage one:
+   * AiService refuses the toggle and only a transient notice would say so. The
+   * strip renders that locked state instead of a button that looks live and
+   * does nothing.
+   */
+  readonly locked = computed(() => !this.ai.aiAccess());
+
   toggle(who: "drummer" | "bassist" | "keyboardist"): void {
+    if (this.locked()) return;
     this.ai.toggleAIMusician(who);
   }
 

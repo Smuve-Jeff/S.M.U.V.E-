@@ -34,6 +34,8 @@ describe("AiBandComponent", () => {
       aiBassistActive: signal(false),
       aiKeyboardistActive: signal(false),
       sessionMusicians: roster,
+      aiAccessSignal: signal(true),
+      aiAccess: () => aiMock.aiAccessSignal(),
       isMusicianActive: (who: "drummer" | "bassist" | "keyboardist") =>
         aiMock.musicianSignal(who)(),
       toggleAIMusician: jest.fn((who: "drummer" | "bassist" | "keyboardist") =>
@@ -141,5 +143,39 @@ describe("AiBandComponent", () => {
     const readout = fixture.nativeElement.querySelector(".ai-band-readout");
     expect(readout.textContent).toContain("STANDING BY");
     expect(readout.classList.contains("is-idle")).toBe(true);
+  });
+
+  it("engages a player when the session has AI access", () => {
+    expect(component.locked()).toBe(false);
+    buttons()[0].click();
+    fixture.detectChanges();
+
+    expect(aiMock.toggleAIMusician).toHaveBeenCalledWith("drummer");
+    expect(buttons()[0].hasAttribute("disabled")).toBe(false);
+  });
+
+  it("renders a guest session's lock instead of a dead toggle", () => {
+    aiMock.aiAccessSignal.set(false);
+    fixture.detectChanges();
+
+    expect(component.locked()).toBe(true);
+    for (const button of buttons()) {
+      expect(button.hasAttribute("disabled")).toBe(true);
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.classList.contains("is-locked")).toBe(true);
+      expect(button.getAttribute("title")).toContain("account-only");
+      expect(button.textContent).toContain("GUEST");
+    }
+    expect(fixture.nativeElement.textContent).not.toContain("LIVE");
+  });
+
+  it("does not reach the service when a guest taps a locked player", () => {
+    aiMock.aiAccessSignal.set(false);
+    fixture.detectChanges();
+
+    component.toggle("bassist");
+
+    expect(aiMock.toggleAIMusician).not.toHaveBeenCalled();
+    expect(aiMock.aiBassistActive()).toBe(false);
   });
 });

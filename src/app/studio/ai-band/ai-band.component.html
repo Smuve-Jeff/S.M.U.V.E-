@@ -15,19 +15,30 @@
       *ngFor="let musician of ai.sessionMusicians"
       class="ai-band-player"
       [class.is-engaged]="ai.isMusicianActive(musician.id)"
+      [class.is-locked]="locked()"
+      [disabled]="locked()"
       [attr.aria-pressed]="ai.isMusicianActive(musician.id)"
-      [attr.title]="musician.label + ' — ' + musician.detail"
+      [attr.aria-disabled]="locked() ? 'true' : null"
+      [attr.title]="
+        locked()
+          ? musician.label + ' — account-only: sign in to use AI session musicians'
+          : musician.label + ' — ' + musician.detail
+      "
       (click)="toggle(musician.id)"
     >
       <span class="material-symbols-outlined" aria-hidden="true">{{
-        ai.isMusicianActive(musician.id) ? 'music_note' : 'power_settings_new'
+        locked()
+          ? 'lock'
+          : ai.isMusicianActive(musician.id)
+            ? 'music_note'
+            : 'power_settings_new'
       }}</span>
       <span class="ai-band-player-text">
         <strong>{{ musician.label }}</strong>
         <small>{{ musician.detail }}</small>
       </span>
       <span class="ai-band-state">{{
-        ai.isMusicianActive(musician.id) ? 'LIVE' : 'OFF'
+        locked() ? 'GUEST' : ai.isMusicianActive(musician.id) ? 'LIVE' : 'OFF'
       }}</span>
     </button>
   </div>
