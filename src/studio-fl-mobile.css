@@ -1987,8 +1987,12 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
    A phone on its side is the tightest axis in the app (~390px). The generic
    `max-height: 500px` tier hid the tool row and left the transport 7px taller
    than its bar. This budget keeps every control: 20px status + 50px topbar +
-   36px tool row + 26px AI band ≈ 132px of chrome, ~258px of canvas (the
-   header toggle still folds the whole bar away for a max-canvas view). */
+   38px tool row + 36px AI band ≈ 144px of chrome, ~246px of canvas (the
+   header toggle still folds the whole bar away for a max-canvas view).
+   The tool chips and the AI band buttons both hold a 32px touch target: on
+   this axis they are the only way to reach the band and the tool row, so
+   shrinking them below the floor in exchange for a few canvas pixels is the
+   wrong trade. */
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px) {
   /* Save-status strip: 20px, same text contract as everywhere else.
      flex: 0 0 auto on every chrome row — the shell is a flex column and was
@@ -2168,8 +2172,10 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     display: none;
   }
   body .comp-shell .comp-tool-btn {
-    min-height: 30px !important;
-    height: 30px !important;
+    /* 32px, not 30: the 38px row holds a 32px chip with its 3px padding on
+       either side, so the touch floor costs nothing here. */
+    min-height: 32px !important;
+    height: 32px !important;
     padding: 3px 9px;
     flex: 0 0 auto;
   }
@@ -2181,8 +2187,8 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     font-size: 14px;
   }
 
-  /* AI band: compressed 26px strip — every musician toggle stays tappable
-     (role detail drops to the title tooltip on this axis only). */
+  /* AI band: compressed 36px strip — every musician toggle keeps a 32px
+     target (role detail drops to the title tooltip on this axis only). */
   body .comp-shell .ai-band {
     flex: 0 0 auto;
     padding: 2px 8px;
@@ -2196,7 +2202,7 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     letter-spacing: 0.12em;
   }
   body .comp-shell .ai-band-player {
-    min-height: 22px;
+    min-height: 32px;
     padding: 2px 8px;
     gap: 5px;
     border-radius: 7px;
