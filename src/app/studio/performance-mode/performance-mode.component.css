@@ -142,6 +142,17 @@
   }
 }
 
+/* Between 721 and 932px the label is still shown, but the icon-button width
+   (42px) was narrower than the label it has to hold, so "3D STAGE" clipped.
+   The toggle takes the width its own content needs. */
+@media (max-width: 932px) {
+  .perf-stage-toggle {
+    width: auto;
+    min-width: 44px;
+    padding: 0 10px;
+  }
+}
+
 /* ---------- SUSTAIN PEDAL LED (CC64) ---------- */
 .perf-sustain-led {
   display: inline-flex;

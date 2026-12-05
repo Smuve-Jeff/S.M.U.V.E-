@@ -1122,6 +1122,12 @@
   cursor: pointer;
   transition: all 0.15s ease;
 }
+@media (pointer: coarse), (max-width: 768px) {
+  .dm-takes-new-btn {
+    min-height: 32px;
+  }
+}
+
 .dm-takes-new-btn:hover {
   background: var(--teal-500, #0e7c7b);
   color: #fff;
@@ -1394,9 +1400,28 @@
     justify-content: center;
   }
 
+  /* The phone layout stacks pads, sequencer and inspector inside `.dm-body`,
+     which is meant to be the scroller. It never got a bounded height: the host
+     kept `min-height: 100%`, so the shell grew to its full 3000px and the host
+     clipped it — everything below the first two pad rows was unreachable. The
+     host owns the viewport height here, the shell fills it, and the body is the
+     one scroll container. */
+  :host {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .dm-shell {
+    height: 100%;
+    min-height: 0;
+  }
   .dm-body {
     display: block;
-    overflow: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
   }
 
   .dm-pads {
@@ -2439,37 +2464,96 @@ which parameter the step graph edits and needs a real thumb target. */
 }
 
 @media (max-width: 768px) and (orientation: landscape) {
-  .dm-body {
-    flex-direction: row;
+  /* The shell hands this view 190px on a 740x360 phone and clips the host, by
+     design: the panel scrolls its own body (see the `.comp-drum-view` rule in
+     the studio shell). That contract was broken here — the body had no bounded
+     height, the shell grew to its full 2600px, and the host clipped it, so
+     everything below the first two pad rows was unreachable. The header and the
+     pattern-context strip also kept 44px chips, which left the body a 39px
+     window. Both now sit at 32px and the body is the one scroller. */
+  :host {
+    height: 100%;
+    min-height: 0;
     overflow: hidden;
   }
 
-  .dm-pads {
-    flex: 0 0 30%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .dm-shell {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .dm-header,
+  .dm-pattern-context {
+    flex: 0 0 auto;
+  }
+
+  .dm-header {
+    min-height: 0;
+    padding: 2px 8px;
+    gap: 6px;
+  }
+  .dm-header h1 {
+    font-size: 12px;
+  }
+  .dm-header h1 small {
+    display: none;
+  }
+  /* !important: the coarse-pointer blocks pin every drum machine button at
+     44px with selectors that outrank a plain `.dm-header button`. */
+  .dm-header button,
+  .dm-header .btn-pro,
+  .dm-header .dm-ai-chip {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 8px;
+  }
+
+  .dm-pattern-context {
+    min-height: 0;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    gap: 6px;
+    padding: 2px 8px;
+  }
+  .dm-pattern-context button,
+  .dm-pattern-context .dm-context-btn,
+  .dm-pattern-context .dm-metronome-toggle {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 8px;
+  }
+
+  .dm-body {
+    display: block;
+    flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+
+  .dm-pads {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    min-height: 0;
+    overflow: visible;
   }
 
   .dm-pad {
     height: auto;
-    min-height: 44px;
+    min-height: 52px;
     aspect-ratio: auto;
   }
 
   .dm-step-grid {
     min-width: 0;
-    min-height: 0;
-    border-top: 0;
-    border-left: 1px solid var(--ivory-line);
+    border-top: 1px solid var(--ivory-line);
+    border-left: 0;
   }
 
   .dm-inspector {
-    flex: 0 0 190px;
-    width: 190px;
+    width: auto;
     min-width: 0;
-    overflow-y: auto;
-    border-top: 0;
-    border-left: 1px solid var(--ivory-line);
+    border-top: 1px solid var(--ivory-line);
+    border-left: 0;
   }
 }
