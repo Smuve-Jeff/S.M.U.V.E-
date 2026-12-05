@@ -1141,3 +1141,46 @@
       'tags tags meta';
   }
 }
+
+/* Landscape phones — the library's whole chrome has to share 176px.
+   The shell is a flex column and its bands were flex-shrinking: the factory
+   pack rail came out 22px tall while its chips keep the 44px touch floor, so
+   the chips were clipped to half height. Bands now hold their size and the
+   shell scrolls, and the header/category rails are tightened so the first
+   sample row starts as high as the floored rows allow.
+   Declared last so it wins on source order rather than !important. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .sl-shell {
+    padding: 6px 10px 10px;
+    gap: 6px;
+  }
+
+  .sl-shell > * {
+    flex: 0 0 auto;
+  }
+
+  .sl-header {
+    min-height: 0;
+    padding: 2px 10px;
+    gap: 10px;
+  }
+
+  .sl-title {
+    gap: 8px;
+  }
+
+  .sl-h2 {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .sl-cats,
+  .sl-packs {
+    padding: 4px;
+  }
+
+  .sl-pack-blurb {
+    margin: 0;
+    font-size: 10px;
+  }
+}
