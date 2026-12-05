@@ -29,6 +29,8 @@ export interface ScoreNote {
   beat: number;
   left: number;
   staffTop: number;
+  /** Written length in steps — the note owns this much horizontal space. */
+  length: number;
   velocity: number;
   /** 0.45 (quiet) → 1 (loud) — drives note-head shading. */
   velocityOpacity: number;
@@ -287,6 +289,7 @@ export class ScoreViewComponent {
       bar: position.bar,
       beat: position.beat,
       left: Math.max(0, note.step) * STEP_WIDTH,
+      length: Math.max(1, Math.round(note.length)),
       // The staff is a visual pitch guide; middle C sits in the center.
       staffTop: 50 - (midi - 60) * STAFF_TOP_BY_SEMITONE,
       velocity: Math.round((note.velocity ?? 0.8) * 127),
@@ -380,18 +383,62 @@ export class ScoreViewComponent {
     const y = (pointer.clientY - rect.top) / scale;
     const staff = this.staves().find((entry) => entry.id === trackId);
     if (!staff) return null;
+    // 120 is the staff origin every note's inline `left` is measured from.
     let bestId: string | null = null;
-    let bestDistance = Number.POSITIVE_INFINITY;
+    let bestTier = Number.POSITIVE_INFINITY;
+    let bestSpan = Number.POSITIVE_INFINITY;
+    let bestOnset = Number.POSITIVE_INFINITY;
     for (const note of staff.notes) {
-      const distance = Math.hypot(note.left + 120 - x, note.staffTop - y);
-      if (distance < bestDistance) {
-        bestDistance = distance;
+      const start = note.left + 120;
+      const written = start + note.length * STEP_WIDTH;
+      // The tail runs to the end of the written length, but stops where the
+      // same pitch sounds again: a whole note under a later repeat of its own
+      // pitch must not own the repeat's head.
+      const repeat = staff.notes.find(
+        (other) =>
+          other.id !== note.id && other.midi === note.midi && other.step > note.step,
+      );
+      const tail = repeat ? Math.min(written, repeat.left + 120) : written;
+      const overshoot = x < start ? start - x : x > tail ? x - tail : 0;
+      const span = Math.hypot(overshoot, note.staffTop - y);
+      // ~24 layout px (34 screen px at the phone tier's 1.4 zoom) keeps a tap
+      // on empty staff clearing the selection instead of grabbing a far note.
+      if (span > 24) continue;
+      const onset = Math.hypot(start - x, note.staffTop - y);
+      // A tap on a head always beats a tap on another note's tail, even where
+      // a whole note's span ends exactly on the next same-pitch head.
+      const tier = onset <= 10 ? 0 : 1;
+      // Otherwise span decides; the closer onset breaks ties inside it.
+      if (
+        tier < bestTier ||
+        (tier === bestTier &&
+          (span < bestSpan - 0.75 ||
+            (Math.abs(span - bestSpan) <= 0.75 && onset < bestOnset)))
+      ) {
+        bestTier = tier;
+        bestSpan = span;
+        bestOnset = onset;
         bestId = note.id;
       }
     }
-    // ~24 layout px (34 screen px at the phone tier's 1.4 zoom) keeps a tap on
-    // empty staff clearing the selection instead of grabbing a distant note.
-    return bestDistance <= 24 ? bestId : null;
+    return bestId;
+  }
+
+  /**
+   * Canvas clicks: the tails of long notes sit outside every note button's
+   * touch layer, so they never reach selectNote. Resolve the tap on the staff
+   * itself and clear when it lands on empty notation.
+   */
+  selectFromCanvas(trackId: string, event: Event) {
+    event.stopPropagation();
+    const noteId = this.noteAtPoint(trackId, event);
+    if (!noteId) {
+      this.clearSelection();
+      return;
+    }
+    const current = this.selection();
+    if (current?.trackId === trackId && current.noteId === noteId) return;
+    this.selection.set({ trackId, noteId });
   }
 
   selectNote(trackId: string, noteId: string, event?: Event) {

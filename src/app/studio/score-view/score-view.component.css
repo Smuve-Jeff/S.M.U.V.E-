@@ -1187,3 +1187,30 @@ h1 {
     min-height: 34px;
   }
 }
+
+/* Landscape phones — score header actions.
+   The base rule stacks the stats and the two exports in a column; at 360–390px
+   of height that column measured 112px against a 16px header, so it hung 45px
+   above the header and painted the MUSICXML / PRINT / PDF buttons over the
+   chrome rail. One row keeps them inside the header. Declared after the base
+   rule so the tier wins on source order rather than !important. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .score-actions {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-left: auto;
+    min-height: 0;
+  }
+}
+
+/* Landscape phones — keep the score header at its content height.
+   `min-height: 0` let the flex column squash the header to 5px whenever the
+   panel was short, which is what let a 112px actions stack hang above it. The
+   scroll surface is the only flexible row, so it absorbs the shrink instead. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .score-header {
+    flex: 0 0 auto;
+  }
+}

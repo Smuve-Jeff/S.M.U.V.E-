@@ -164,7 +164,7 @@
         <div
           class="score-staff-canvas"
           [style.width.px]="scoreWidth()"
-          (click)="clearSelection()"
+          (click)="selectFromCanvas(staff.id, $event)"
         >
           <div class="score-clef" aria-hidden="true">𝄞</div>
           <div class="score-staff-lines" aria-hidden="true">
