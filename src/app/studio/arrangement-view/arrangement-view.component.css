@@ -2482,7 +2482,26 @@
     flex: 0 0 auto;
   }
 
-  .automation-scroll {
-    max-height: 120px;
+  /* The tempo and meter windows clip the song: their track is the full 5120px timeline
+     inside a 694px window with overflow hidden, and the track does not follow the grid's
+     scroll offset, so nothing past the first bars was ever reachable. They scroll
+     sideways now, with the scrollbar hidden so the 92px track keeps its full height. */
+  .arrangement-tempo-window {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .arrangement-tempo-window::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* The automation editor's own controls live inside app-automation-curve-editor, out of
+     reach of this view's encapsulation — their 32px floor is in src/styles.css with the
+     other tier-wide touch rules. */
+
+  .arrangement-overview-track {
+    height: 32px;
+    min-height: 32px;
   }
 }

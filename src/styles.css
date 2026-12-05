@@ -3215,3 +3215,38 @@ input[type='range'] {
     min-height: 22px !important;
   }
 }
+
+/* Landscape phones (740x360, 844x390): the automation curve editor's toolbar and lane
+   controls are 23-24px — under this tier's 32px target — and they live inside
+   app-automation-curve-editor, whose encapsulation a view-level rule cannot reach. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  app-automation-curve-editor .automation-param-select,
+  app-automation-curve-editor .automation-add-btn,
+  app-automation-curve-editor .automation-lane-toggle,
+  app-automation-curve-editor .automation-interp,
+  app-automation-curve-editor .automation-lane-action {
+    min-height: 32px;
+  }
+
+  app-automation-curve-editor .automation-lane-head {
+    min-height: 40px;
+    align-items: center;
+  }
+
+  /* 108px keeps the whole editor (32px toolbar + 108px lane) inside the 166px playlist
+     container at 740x360 now that the lane head carries 32px touch targets. */
+  /* The editor's own 12px padding and gaps cost 26px of a 166px strip; trimming them
+     pays for the lane's full 115px (43px head + 72px curve) so the curve is never cut. */
+  app-automation-curve-editor .automation-editor {
+    padding: 2px 6px !important;
+    gap: 2px !important;
+  }
+
+  app-automation-curve-editor .automation-scroll {
+    max-height: 120px;
+  }
+
+  app-automation-curve-editor .automation-lane {
+    max-height: 120px;
+  }
+}
