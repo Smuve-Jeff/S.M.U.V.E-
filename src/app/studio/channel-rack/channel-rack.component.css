@@ -1645,3 +1645,110 @@ them. Desktop keeps the inline panel. */
     opacity: 0.65 !important;
   }
 }
+
+/* ============================================================
+   LANDSCAPE PHONE — THE STEPS HAVE TO BE ON SCREEN
+   ============================================================
+   On an 844x390 phone the shell hands the rack about 180px of height and the
+   channel list about 118px. A selected card was 313px tall (name row, meter
+   stack, actions, then a step lane that stacked its bar pager above the 16
+   pads, then a 216px LFO panel), so every step cell sat below the fold: the
+   rack looked empty and nothing could be painted.
+
+   Compact the card to two lines instead of four and put the pager beside the
+   pads: the first channel's 16 steps are then fully visible and tappable
+   without scrolling the list. The modulator is the only casualty — it cannot
+   share a 118px dock with the steps — and it stays available in portrait.
+   ============================================================ */
+@media (max-width: 932px) and (orientation: landscape) {
+  .channel-rack-header {
+    min-height: 34px;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+
+  .channel-rack-title {
+    font-size: 9px;
+  }
+
+  .channel-rack-list {
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .channel-rack-channel {
+    min-height: 0;
+    padding: 4px 8px;
+    gap: 2px 8px;
+    align-items: center;
+  }
+
+  .channel-rack-channel > .flex-1 {
+    flex: 1 1 120px;
+  }
+
+  .channel-rack-meter-stack {
+    width: 56px;
+    flex-basis: 56px;
+  }
+
+  .channel-rack-actions {
+    padding: 1px;
+    gap: 2px;
+  }
+
+  .channel-rack-actions button {
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    min-height: 30px;
+  }
+
+  /* Steps on their own line, with the bar pager beside them rather than above
+     them: one line instead of two, and the pads still get the full width. */
+  .channel-rack-step-lane {
+    order: 5;
+    flex: 1 1 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    padding-top: 0;
+  }
+
+  .channel-rack-bar-pager {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+    overflow: visible;
+  }
+
+  .channel-rack-bar-pager button {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+
+  .channel-rack-step-grid {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: max-content;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .channel-rack-step-pads {
+    gap: 4px;
+  }
+
+  .channel-rack-step-cell {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 28px;
+  }
+
+  .lfo-control-group,
+  .channel-rack-channel.selected .lfo-control-group {
+    display: none;
+  }
+}

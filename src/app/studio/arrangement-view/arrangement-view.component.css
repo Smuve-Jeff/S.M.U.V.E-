@@ -1846,6 +1846,46 @@
   }
 }
 
+/* Portrait phones: the wrapped desktop header spent 81 of 591px before the
+   timeline began, and the lane row then overflowed what was left (167px of
+   content for a 274px row). The header becomes the same single scrolling rail
+   the landscape phone already uses, and the lane row may shrink into the
+   space it has. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .playlist-header {
+    align-items: center;
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding: 4px 8px;
+  }
+
+  .playlist-header::-webkit-scrollbar {
+    display: none;
+  }
+
+  .view-tabs,
+  .history-controls,
+  .module-transport,
+  .tool-selector,
+  .header-actions,
+  .header-actions > *,
+  .edit-tools {
+    flex: 0 0 auto;
+  }
+
+  .header-actions,
+  .edit-tools {
+    flex-wrap: nowrap;
+  }
+
+  .arrangement-lanes {
+    min-height: 160px;
+  }
+}
+
 @media (max-width: 932px) and (orientation: landscape), (pointer: coarse) {
   .mini-btn,
   .tool-btn,
@@ -1926,6 +1966,16 @@
   background: rgba(255, 255, 255, 0.06);
   color: #fff;
   font-size: 10px;
+}
+
+/* The marker layer is as wide as the timeline and slides with it, so a tempo
+   or meter point sits on the same bar as the clips under it. Without this the
+   lane was a card the width of the phone, where "40% of the lane" had nothing
+   to do with bar 40% of the song. */
+.arrangement-tempo-window {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
 }
 
 .arrangement-tempo-track {

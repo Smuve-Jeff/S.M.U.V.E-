@@ -258,6 +258,19 @@ describe("ArrangementViewComponent", () => {
     fixture.detectChanges();
   });
 
+  it("mirrors the timeline's horizontal scroll into the automation lanes", () => {
+    const viewport = document.createElement("div");
+    viewport.className = "grid-viewport";
+    Object.defineProperty(viewport, "scrollLeft", { value: 240, writable: true });
+
+    component.onGridScroll({ target: viewport } as unknown as Event);
+    expect(component.gridScrollLeft()).toBe(240);
+
+    // Scroll events from anything else must not move the lanes.
+    component.onGridScroll({ target: document.createElement("div") } as unknown as Event);
+    expect(component.gridScrollLeft()).toBe(240);
+  });
+
   it("ends a clip drag on the window release of the pointer that owns it", () => {
     const internal = component as unknown as {
       activeClipGesture: { pointerId: number } | null;

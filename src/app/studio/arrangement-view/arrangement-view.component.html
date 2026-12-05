@@ -549,6 +549,7 @@
       (pointermove)="onGridPointerMove($event)"
       (pointerup)="onGridPointerUp($event)"
       (pointercancel)="onGridPointerUp($event)"
+      (scroll)="onGridScroll($event)"
       (wheel)="onGridWheel($event)"
       (dragover)="onAudioDragOver($event)"
       (drop)="onAudioDrop($event)"
@@ -609,8 +610,11 @@
           + AT PLAYHEAD
         </button>
       </div>
+      <div class="arrangement-tempo-window">
       <div
         class="arrangement-tempo-track"
+        [style.width.px]="gridWidth()"
+        [style.transform]="'translateX(-' + gridScrollLeft() + 'px)'"
         (pointerdown)="onTempoLanePointerDown($event)"
         aria-label="Tempo automation. Tap to add a point, drag a point to retime it, or type a BPM."
       >
@@ -690,6 +694,7 @@
           Tap the lane to add a tempo point.
         </p>
       </div>
+      </div>
       <div class="arrangement-tempo-scale" aria-hidden="true">
         <span>{{ tempoLaneMin() }}</span>
         <span>BPM</span>
@@ -712,8 +717,11 @@
           + AT PLAYHEAD
         </button>
       </div>
+      <div class="arrangement-tempo-window">
       <div
         class="arrangement-tempo-track arrangement-meter-track"
+        [style.width.px]="gridWidth()"
+        [style.transform]="'translateX(-' + gridScrollLeft() + 'px)'"
         (pointerdown)="onMeterLanePointerDown($event)"
         aria-label="Meter automation. Tap to add a meter change, drag a point to retime it, or choose a time signature."
       >
@@ -763,6 +771,7 @@
         <p class="arrangement-tempo-empty" *ngIf="meterMap.markers().length === 0">
           Tap the lane to add a meter change.
         </p>
+      </div>
       </div>
     </section>
 

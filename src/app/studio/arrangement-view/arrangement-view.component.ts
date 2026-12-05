@@ -347,6 +347,8 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
   laneHeight = signal(80);
   barWidth = signal(200);
+  /** Horizontal scroll of the timeline, mirrored by the automation lanes. */
+  readonly gridScrollLeft = signal(0);
   rulerHeight = 32;
 
   @ViewChild("gridViewport") gridViewport!: ElementRef<HTMLDivElement>;
@@ -451,6 +453,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit(): void {
     this.initWebGL();
+    this.fitPhoneBarWidth();
     this.stopVisualTask = this.visualScheduler.register(
       () => this.renderTimelineIfNeeded(),
       { fps: 30 },
@@ -713,6 +716,36 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       this.onClipPointerDown(e, hitTrack.id, hitClip, barX);
     } else {
       this.onLanePointerDownWorld(hitTrack, barX);
+    }
+  }
+
+  /**
+   * Keep the automation lanes on the timeline's columns. A phone shows barely
+   * one bar at the desktop 200px per bar, so the phone also starts zoomed to
+   * a few bars; pinch and wheel still zoom from there.
+   */
+  onGridScroll(event: Event): void {
+    const target = event.target as HTMLElement | null;
+    if (!target?.classList?.contains("grid-viewport")) return;
+    this.gridScrollLeft.set(target.scrollLeft);
+  }
+
+  private fitPhoneBarWidth(): void {
+    if (typeof window === "undefined" || window.innerWidth > 600) return;
+    const width = this.gridViewport?.nativeElement?.clientWidth ?? 0;
+    if (width > 0) {
+      this.barWidth.set(Math.max(24, Math.min(80, Math.round(width / 4))));
+    }
+    // Row height is chosen from the space the phone actually gives the
+    // timeline, so every track of a small session is on screen at once instead
+    // of the third one sitting below a 167px fold under 80px rows.
+    const available = this.playlistContent?.nativeElement?.clientHeight ?? 0;
+    const laneCount = Math.max(1, this.visibleTracks().length);
+    if (available > this.rulerHeight + 40) {
+      const fit = Math.floor((available - this.rulerHeight) / laneCount);
+      this.laneHeight.set(Math.max(40, Math.min(64, fit)));
+    } else if (window.innerHeight < 800) {
+      this.laneHeight.set(48);
     }
   }
 
