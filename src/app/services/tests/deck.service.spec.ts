@@ -90,11 +90,12 @@ describe('DeckService', () => {
     service.togglePlay('A');
 
     expect(service.deckA().progress).toBe(14);
-    expect(service.deckA().playbackRate).toBe(1.1);
+    // The engine's live rate is not the fader position: the pitch stays 1.
+    expect(service.deckA().playbackRate).toBe(1);
     expect(service.deckA().isPlaying).toBe(true);
   });
 
-  it('syncs playback rate and progress from the audio engine', () => {
+  it('syncs playhead state from the audio engine without touching the pitch', () => {
     mockEngine.getDeck.mockReturnValueOnce({ rate: 1.25 });
     mockEngine.getDeckProgress.mockReturnValueOnce({
       position: 32,
@@ -113,14 +114,39 @@ describe('DeckService', () => {
 
     service.syncProgress();
 
-    expect(service.deckA().playbackRate).toBe(1.25);
+    // The pitch stays the user's setting; only the playhead is engine state.
+    expect(service.deckA().playbackRate).toBe(1);
     expect(service.deckA().progress).toBe(32);
     expect(service.deckA().duration).toBe(180);
     expect(service.deckA().isPlaying).toBe(true);
-    expect(service.deckB().playbackRate).toBe(0.9);
+    expect(service.deckB().playbackRate).toBe(1);
     expect(service.deckB().progress).toBe(12);
     expect(service.deckB().duration).toBe(90);
     expect(service.deckB().isPlaying).toBe(false);
+  });
+
+  it('keeps the user pitch when the engine rate is a scratch or hold speed', () => {
+    service.setPlaybackRate('A', 1.12);
+    // A hand on the vinyl parks the engine at 0; the fader must not follow it.
+    mockEngine.getDeckProgress.mockReturnValueOnce({
+      position: 40,
+      duration: 120,
+      isPlaying: false,
+      slipPosition: 40,
+    });
+    mockEngine.getDeck.mockReturnValueOnce({ rate: 0 });
+    mockEngine.getDeckProgress.mockReturnValueOnce({
+      position: 0,
+      duration: 0,
+      isPlaying: false,
+      slipPosition: 0,
+    });
+    mockEngine.getDeck.mockReturnValueOnce({ rate: 1 });
+
+    service.syncProgress();
+
+    expect(service.deckA().playbackRate).toBe(1.12);
+    expect(service.deckA().progress).toBe(40);
   });
 
   it('updates deck progress after jumping to a hot cue', () => {

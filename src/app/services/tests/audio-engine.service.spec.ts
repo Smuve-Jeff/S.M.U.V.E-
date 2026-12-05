@@ -881,6 +881,30 @@ describe('AudioEngineService', () => {
     expect(src.stop).toHaveBeenCalled();
   });
 
+  it('takes a running transport out of the way when a hand grabs the vinyl', () => {
+    const deck = service.getDeck('A');
+    service.loadDeck('A', makeDeckBuffer());
+    // A transport that has been running for 3 s from 10 s in.
+    deck.pauseOffset = 10;
+    deck.isPlaying = true;
+    deck.startTime = mockAudioContext.currentTime - 3;
+    const handPos = service.getDeckProgress('A').position;
+    expect(handPos).toBeCloseTo(13, 3);
+    const tokenBefore = deck.playToken;
+
+    service.beginScratchMonitor('A');
+
+    // The monitor owns the groove now: the transport is frozen at the point
+    // the hand caught it, not left counting up on the wall clock.
+    expect(deck.isPlaying).toBe(false);
+    expect(deck.pauseOffset).toBeCloseTo(13, 3);
+    expect(deck.playToken).toBe(tokenBefore + 1);
+    expect(service.getDeckProgress('A').position).toBeCloseTo(13, 3);
+
+    const src = mockAudioContext.createBufferSource.mock.results.at(-1)?.value;
+    expect(src.start).toHaveBeenCalledWith(0, 13);
+  });
+
   it('gives an empty platter a velocity-gated scratch texture', () => {
     const deck = service.getDeck('A');
 

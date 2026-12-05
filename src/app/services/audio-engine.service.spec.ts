@@ -679,6 +679,60 @@ describe('AudioEngineService · Sprint A4 (Song Mode)', () => {
       expect(svc.auditionProgress()).toBe(0);
     });
 
+    it('stops immediately and a new preview survives the old source ending', () => {
+      svc = makeBareEngine();
+      const sources: any[] = [];
+      const makeSource = () => {
+        const sp = {
+          connect: jest.fn(),
+          disconnect: jest.fn(),
+          start: jest.fn(),
+          stop: jest.fn(),
+          onended: null as (() => void) | null,
+          buffer: null,
+        };
+        sources.push(sp);
+        return sp;
+      };
+      (svc as any).auditionSource = null;
+      (svc as any).auditionMonitorGain = {
+        connect: jest.fn(),
+        disconnect: jest.fn(),
+        gain: { value: 0 },
+      };
+      (svc as any).ctx = {
+        createBufferSource: jest.fn(() => makeSource()),
+        destination: {},
+        state: 'suspended',
+        resume: jest.fn(() => Promise.resolve()),
+        sampleRate: 44100,
+      };
+      const buf: any = {
+        duration: 4,
+        numberOfChannels: 2,
+        sampleRate: 44100,
+        length: 176400,
+        getChannelData: () => new Float32Array(176400),
+      };
+
+      const first = jest.fn();
+      const second = jest.fn();
+      svc.playAudition(buf, first);
+      svc.stopAudition();
+      expect(svc.auditionPlaying()).toBe(false);
+      expect(svc.auditionProgress()).toBe(0);
+
+      svc.playAudition(buf, second);
+      expect(svc.auditionPlaying()).toBe(true);
+
+      // The stopped preview's source reports `ended` after the new one began.
+      sources[0].onended!();
+      expect(first).toHaveBeenCalledWith(false);
+      expect(second).not.toHaveBeenCalled();
+      expect(svc.auditionPlaying()).toBe(true);
+      expect(svc.auditionProgress()).toBe(0);
+    });
+
     it('auditionPlayback is false at rest', () => {
       svc = makeBareEngine();
       expect(svc.auditionPlaying()).toBe(false);

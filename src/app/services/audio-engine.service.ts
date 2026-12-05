@@ -2842,6 +2842,16 @@ export class AudioEngineService {
     const deck = this.getDeck(id);
     if (!deck) return;
     void this.resume();
+    // The hand takes the record. A running transport is superseded here, so
+    // freeze the playhead where the audio actually is and invalidate the
+    // stopped sources' `ended` callbacks — otherwise the deck keeps drifting
+    // on the wall clock (a doubled anchor) and reports the end of the track
+    // while a hand is still on the vinyl.
+    if (deck.isPlaying) {
+      deck.pauseOffset = this.getDeckProgress(id).position;
+      deck.isPlaying = false;
+    }
+    deck.playToken++;
     deck.scratchMonitor = true;
     // The contact transient is the tactile part of touching a record. It also
     // gives an empty platter a voice; a loaded deck follows with the real
@@ -5453,13 +5463,15 @@ export class AudioEngineService {
       }
     };
     src.onended = () => {
-      if (this.auditionSource !== src) {
-        if (this.auditionStoppedSource === src) {
-          this.auditionStoppedSource = null;
-        }
+      const superseded = this.auditionSource !== src;
+      const stopped = this.auditionStoppedSource === src;
+      if (stopped) this.auditionStoppedSource = null;
+      if (superseded) {
+        // A newer preview replaced this one. Report the stop to the caller
+        // that asked for it, but never touch the playback that took over.
+        if (stopped) onEnd?.(false);
         return;
       }
-      const stopped = this.auditionStoppedSource === src;
       this.auditionStoppedSource = null;
       this.auditionSource = null;
       this.auditionPlaying.set(false);
@@ -5481,6 +5493,12 @@ export class AudioEngineService {
       return;
     }
     this.auditionStoppedSource = src;
+    // The stop is immediate for whoever pressed it: the preview signal must
+    // not stay "playing" until the asynchronous `ended` callback lands (it
+    // never does when the context is suspended). `onEnd(false)` still fires
+    // from that callback, which also protects any newer preview.
+    this.auditionPlaying.set(false);
+    this.auditionProgress.set(0);
     try {
       src.stop();
     } catch { /* already stopped */ }

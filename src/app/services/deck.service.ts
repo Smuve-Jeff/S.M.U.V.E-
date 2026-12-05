@@ -516,15 +516,18 @@ export class DeckService {
 
   private syncDeckState(deck: DeckId) {
     const progress = this.engine.getDeckProgress(deck);
-    const playbackRate = this.engine.getDeck(deck).rate;
     const target = deck === 'A' ? this.deckA : this.deckB;
 
+    // `playbackRate` is deliberately not copied from the engine: the live deck
+    // rate also carries transient speeds (0 while a hand holds the vinyl, the
+    // scratch velocity, brake decay). Copying it back wrote a stale 0 into the
+    // user's pitch and the effect pushed that 0 into the engine, so a deck
+    // stayed silent and frozen after every scratch.
     target.update((d) => ({
       ...d,
       progress: progress.position,
       duration: progress.duration || d.duration,
       isPlaying: progress.isPlaying,
-      playbackRate,
     }));
   }
 
