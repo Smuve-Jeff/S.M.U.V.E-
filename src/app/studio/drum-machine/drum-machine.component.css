@@ -2583,3 +2583,189 @@ which parameter the step graph edits and needs a real thumb target. */
     border-left: 0;
   }
 }
+
+/* Landscape phones (740x360, 844x390). Two real breaks showed up: at 844x390 the
+   desktop side-by-side body was crushed to 29px and the style bar's chips wrapped
+   into a 250px column inside a 16px box (clipped), while the header doubled to 74px
+   by wrapping its icon row. The phone body the app already uses below 768px (pads
+   stacked above the step grid, scrolling) now applies at both sizes, the header and
+   pattern context stay on one line, and the style bar scrolls sideways instead of
+   wrapping into its own fixed height. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .dm-shell {
+    gap: 4px;
+  }
+
+  /* Chrome bands keep their real height (the style bar was squeezed to 11px around
+     54px of chips at 844x390); the body is the band that gives, taking the rest of
+     the shell and scrolling its own content. */
+  .dm-shell > *:not(.dm-body) {
+    flex: 0 0 auto;
+  }
+
+  .dm-body {
+    flex: 1 1 auto;
+    /* The pads keep their 48px touch size; when the chrome above needs more than the
+       shell has, the shell overflows into the view scroller instead of crushing the
+       body to 6px. */
+    min-height: 96px;
+  }
+
+  .dm-header {
+    flex-wrap: nowrap;
+    padding: 4px 10px;
+    gap: 8px;
+  }
+
+  .dm-header h1 {
+    font-size: 12px;
+    line-height: 1.15;
+  }
+
+  .dm-header h1 small {
+    display: inline;
+    margin-left: 6px;
+    font-size: 8px;
+  }
+
+  .dm-header-icons {
+    width: auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .dm-header-icons button {
+    flex: 0 0 auto;
+    height: 30px;
+    min-height: 30px;
+    padding-inline: 6px;
+  }
+
+  .dm-pattern-context {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 8px;
+    padding: 3px 8px;
+    gap: 6px;
+    /* It carries a 44px min-height from the phone rules; the row only needs ~30. */
+    min-height: 0;
+  }
+
+  .dm-pattern-context .dm-context-btn,
+  .dm-pattern-context .dm-metronome-toggle {
+    height: 26px;
+    min-height: 26px;
+  }
+
+  .dm-pattern-actions {
+    width: auto;
+    margin-left: auto;
+  }
+
+  /* Qualified with the parent so the coarse-pointer floors (which the ≤768px rules
+     also raise) lose: the context row was 52px of 44px buttons at 844x390. */
+  .dm-pattern-context .dm-context-btn,
+  .dm-pattern-context .dm-metronome-toggle {
+    flex: 0 0 auto;
+    min-height: 26px;
+    padding: 2px 6px;
+  }
+
+  .dm-pattern-context-status {
+    font-size: 8px;
+    padding: 0;
+  }
+
+  .dm-pattern-context-readout {
+    padding: 1px 6px;
+    font-size: 9px;
+  }
+
+  .dm-style-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 8px;
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  /* The secondary style bar has its own layout rule; without this it stood 101px
+     tall at 844x390 and pushed the pads off the first screen. */
+  .dm-style-bar.dm-secondary {
+    /* Sized to its own content instead of a fixed height: one block inside it carries
+       8px of top padding, which a fixed 46px box clipped by that much. */
+    height: auto;
+    min-height: 42px;
+    align-items: center;
+    overflow-x: auto;
+  }
+
+  .dm-style-bar.dm-secondary > * {
+    flex: 0 0 auto;
+  }
+
+  /* 44px coarse-pointer chips in a 40px bar clipped 11px of their own row. */
+  .dm-style-bar.dm-secondary .dm-style-chip,
+  .dm-style-bar.dm-secondary .dm-groove-chip {
+    min-height: 34px;
+  }
+
+  .dm-style-bar.dm-secondary .dm-polymeter-block {
+    padding-top: 0;
+  }
+
+  /* The Apply button's 44px min-height was what actually set the bar's height (not
+     the chips), keeping it at 54px. */
+  .dm-style-bar.dm-secondary .dm-style-apply {
+    height: 34px;
+    min-height: 34px;
+    padding: 2px 8px;
+  }
+
+  .dm-style-chips,
+  .dm-groove-chips {
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+
+  .dm-style-chip,
+  .dm-groove-chip {
+    min-height: 32px;
+  }
+
+  .dm-body {
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 0 8px 6px;
+    gap: 6px;
+  }
+
+  .dm-pads {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    flex: 0 0 auto;
+    padding: 6px;
+    align-content: start;
+  }
+
+  .dm-pad {
+    min-height: 48px;
+  }
+
+  .dm-step-grid {
+    border-left: none;
+    border-top: 1px solid var(--ivory-line);
+  }
+
+  .dm-inspector {
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--ivory-line);
+    padding: 8px;
+  }
+
+  .dm-mobile-actions {
+    display: flex;
+    padding: 4px 8px;
+  }
+}
