@@ -709,7 +709,9 @@ the four steps collapse to one row of tabs. */
   .vs-hud-header {
     height: 44px;
     min-height: 44px;
-    padding-inline: 10px;
+    /* the base 6px block padding plus the 42px nav row overflowed the 44px
+       box by 4px; the row now sits flush inside it */
+    padding: 0 10px;
   }
 
   .vs-hud-header h1 {
@@ -719,6 +721,15 @@ the four steps collapse to one row of tabs. */
 
   .vs-hud-header button,
   .vs-hud-header nav button {
+    height: 32px;
+    min-height: 32px;
+    padding-block: 0;
+  }
+
+  /* The guidance toggle is a 50px pill that sat outside the 44px box once the
+     header was compacted (it only shows from 844 wide). */
+  .vs-hud-header .vs-hud-guidance,
+  .vs-hud-header .vs-hud-guidance > * {
     height: 32px;
     min-height: 32px;
     padding-block: 0;
