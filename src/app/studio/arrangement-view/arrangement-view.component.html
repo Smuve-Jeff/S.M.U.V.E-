@@ -632,7 +632,6 @@
       <div
         class="arrangement-tempo-track"
         [style.width.px]="gridWidth()"
-        [style.transform]="'translateX(-' + gridScrollLeft() + 'px)'"
         (pointerdown)="onTempoLanePointerDown($event)"
         aria-label="Tempo automation. Tap to add a point, drag a point to retime it, or type a BPM."
       >
@@ -743,7 +742,6 @@
       <div
         class="arrangement-tempo-track arrangement-meter-track"
         [style.width.px]="gridWidth()"
-        [style.transform]="'translateX(-' + gridScrollLeft() + 'px)'"
         (pointerdown)="onMeterLanePointerDown($event)"
         aria-label="Meter automation. Tap to add a meter change, drag a point to retime it, or choose a time signature."
       >

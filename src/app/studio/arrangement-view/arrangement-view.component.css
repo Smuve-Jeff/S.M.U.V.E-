@@ -8,7 +8,14 @@
 .playlist-container {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  /* `min-height: 100%` let the shell grow to its content instead of its row:
+     once "Show automation" adds the editor and both tempo lanes, the shell was
+     1012px tall inside a 499px stage on a 1440x900 desktop, and the tempo lane
+     and overview painted below the fixed footer with the page unable to scroll
+     (document height stayed at the viewport). A definite height hands the
+     extra to `.playlist-content`, which already owns vertical scrolling. */
+  height: 100%;
+  min-height: 0;
   background: var(--ivory-bg);
   overflow-y: auto; overflow-x: hidden;
 }
@@ -2149,11 +2156,21 @@
 /* The marker layer is as wide as the timeline and slides with it, so a tempo
    or meter point sits on the same bar as the clips under it. Without this the
    lane was a card the width of the phone, where "40% of the lane" had nothing
-   to do with bar 40% of the song. */
+   to do with bar 40% of the song. The window is the one horizontal scroller at
+   every size: setting its scrollLeft is how a grid scroll moves the lane (see
+   onGridScroll), and panning it moves the grid back, so there is no second
+   transform that could drift out of step. */
 .arrangement-tempo-window {
   position: relative;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
   border-radius: 6px;
+}
+
+.arrangement-tempo-window::-webkit-scrollbar {
+  display: none;
 }
 
 .arrangement-tempo-track {
@@ -2490,18 +2507,7 @@
      onTempoWindowScroll). The desktop transform that nudged the track along the grid's
      scroll must stand down here or the two offsets would cancel out. */
   .arrangement-tempo-window {
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
     overscroll-behavior-x: contain;
-  }
-
-  .arrangement-tempo-window::-webkit-scrollbar {
-    display: none;
-  }
-
-  .arrangement-tempo-track {
-    transform: none !important;
   }
 
   /* A tempo or meter point is six controls in one chip; at 20px they were a

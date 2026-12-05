@@ -277,6 +277,17 @@ const SAMPLES_PER_BAR = 16;
       .automation-scroll {
         overflow-x: auto;
         overflow-y: hidden;
+        overscroll-behavior-x: contain;
+      }
+      /* On a landscape phone the lane is panned by drag and the visible
+         scrollbar only ate height from the 72px curve. */
+      @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+        .automation-scroll {
+          scrollbar-width: none;
+        }
+        .automation-scroll::-webkit-scrollbar {
+          display: none;
+        }
       }
       .automation-lanes {
         display: flex;
