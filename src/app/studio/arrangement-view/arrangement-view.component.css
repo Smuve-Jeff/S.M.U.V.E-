@@ -1943,9 +1943,54 @@
      row 1 modes + edit tools (550px), row 2 history + actions (574px at 1024). */
   .playlist-header {
     flex-wrap: wrap;
-    padding-block: 4px;
-    gap: 4px 8px;
+    padding-block: 3px;
+    gap: 3px 8px;
     align-items: center;
+  }
+
+  /* Two rows cost this header 26px more than the sideways rail did. Tightening
+     the row rhythm to 30px controls with 3px gaps/padding buys that back
+     without shedding a single command. */
+  .arrangement-header-modes {
+    gap: 4px;
+  }
+
+  .arrangement-header-modes > button {
+    height: 30px;
+    min-height: 30px;
+    padding-block: 0;
+  }
+
+  /* The SONG pill is a 4px-padded wrapper around a 36px button, so it alone
+     held row 1 at 46px. */
+  .play-mode-pill {
+    padding-block: 1px;
+  }
+
+  .play-mode-pill .play-mode-toggle {
+    height: 30px;
+    min-height: 30px;
+  }
+
+  .tool-selector {
+    padding: 0;
+    min-height: 0;
+  }
+
+  .tool-selector .tool-btn {
+    height: 30px;
+    min-height: 30px;
+  }
+
+  .playlist-header .view-tabs .mini-btn {
+    height: 30px;
+    min-height: 30px;
+  }
+
+  .header-actions > * {
+    height: 30px;
+    min-height: 30px;
+    padding-block: 0;
   }
 
   .playlist-header > * {
