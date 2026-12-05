@@ -291,6 +291,66 @@ describe("ScoreViewComponent", () => {
     });
   });
 
+  describe("length-aware tap selection", () => {
+    // Notes are 5.5px apart per step and 4.5px per semitone, and the canvas
+    // measures every note from a 120px staff origin. jsdom reports a zero-size
+    // rect, so the component resolves the tap at the layout px given here.
+    const headX = (step: number) => step * 5.5 + 120;
+    const staffTop = (midi: number) => 50 - (midi - 60) * 4.5;
+
+    const tap = (clientX: number, clientY: number) => {
+      const canvas = fixture.nativeElement.querySelector(
+        ".score-staff-canvas",
+      ) as HTMLElement;
+      canvas.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, clientX, clientY }),
+      );
+    };
+
+    it("selects the note whose head was tapped", () => {
+      // E4 at step 16 — the second, higher note of the fixture.
+      tap(headX(16), staffTop(64));
+      expect(component.selection()).toEqual({
+        trackId: "piano-1",
+        noteId: "n-2",
+      });
+    });
+
+    it("selects the tail of a long note instead of a nearer onset", () => {
+      tracks.set([
+        {
+          id: "piano-1",
+          name: "Piano",
+          type: "instrument",
+          color: "#2ba09c",
+          notes: [
+            { id: "long", midi: 60, step: 0, length: 16, velocity: 0.8 },
+            { id: "near", midi: 61, step: 12, length: 1, velocity: 0.8 },
+          ],
+        },
+      ]);
+      fixture.detectChanges();
+
+      const x = headX(9);
+      // `near` sounds 16px later and a semitone up: its onset is the closest
+      // head, but the tap is 26px into `long`'s written length and belongs to it.
+      expect(headX(12) - x).toBeLessThan(x - headX(0));
+      tap(x, staffTop(60));
+      expect(component.selection()).toEqual({
+        trackId: "piano-1",
+        noteId: "long",
+      });
+    });
+
+    it("clears the selection on empty staff rather than grabbing a far note", () => {
+      component.selectNote("piano-1", "n-1");
+      expect(component.selection()).not.toBeNull();
+
+      tap(headX(90), staffTop(60));
+      expect(component.selection()).toBeNull();
+    });
+  });
+
   describe("MusicXML export", () => {
     it("writes the MIDI tracks as parts, skipping audio and empty staves", () => {
       const xml = component.buildExportXml();

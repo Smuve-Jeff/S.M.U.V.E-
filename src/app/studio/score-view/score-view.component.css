@@ -357,10 +357,6 @@ h1 {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .score-live-dot { animation: none; }
-}
-
 /* ============================================================
    STAGE 2.0 — SCORE SHEET GLOW
    Paper cards with light · glowing staffs · note pop
@@ -442,17 +438,6 @@ h1 {
 :host-context(.dark-mode) .score-stat {
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .score-staff-card,
-  .score-stat {
-    transition: none !important;
-  }
-  .score-staff-card:hover,
-  .score-stat:hover {
-    transform: none !important;
-  }
 }
 
 /* ============================================================
@@ -657,14 +642,12 @@ h1 {
   .score-scroll {
     height: calc(100% - 92px);
   }
-}
 
-/* Same 190px instrumentation band as the drum machine and the synthesizer: the
+  /* Same 190px instrumentation band as the drum machine and the synthesizer: the
    score header (title block stacked over the stats and the MUSICXML action) was
    measuring 142px of a 182px view, so the notation got a 74px window and the
    shell clipped 287px of itself. One 32px header row and a real flex column put
-   the height back in the staff. */
-@media (max-width: 932px) and (orientation: landscape) {
+     the height back in the staff. */
   :host {
     /* the shared touch floor resolves to 32 inside this panel for the tier */
     --studio-tap-floor: 32px;
@@ -769,15 +752,10 @@ h1 {
 
 }
 
-/* Short landscape windows (740x360): with the ruler gone and the heading at
-   14px the first staff line and the upper notes land inside the window, so the
-   score reads as notation before the first swipe. Taller landscape phones keep
-   the bar ruler. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
-  .score-ruler {
-    display: none;
-  }
-}
+/* Short landscape windows (740x360) keep the bar ruler. Hiding it only bought
+   the staff 26px and one note, and the bar numbers are what the notation gets
+   read against, so that trade is backwards: the room comes out of the toolbar
+   rail instead — see the compact-toolbar block at the end of this file. */
 
 @media (prefers-reduced-motion: reduce) {
   .score-staff-card,
@@ -785,6 +763,11 @@ h1 {
   .score-live-dot {
     transition: none;
     animation: none;
+  }
+
+  .score-staff-card:hover,
+  .score-stat:hover {
+    transform: none;
   }
 }
 
@@ -902,15 +885,9 @@ h1 {
   border-radius: 50%;
 }
 
-/* Landscape phones zoom the staff to 1.4 (see the tier above), which would
-   stretch the 44px hit layer to 62px — ten chord positions instead of seven.
-   Hold the layer at 44x42 so the extra room buys accuracy instead of a bigger
-   invisible box. */
-@media (max-width: 932px) and (orientation: landscape) {
-  .score-note-hit {
-    inset: -6px;
-  }
-}
+/* The zoomed staff keeps the 44px hit layer at 44x42 instead of stretching it
+   to 62px — that rule lives in the landscape block below, together with the
+   editor strip, the header actions and the header height. */
 
 .score-note.is-selected {
   z-index: 4;
@@ -1054,38 +1031,6 @@ h1 {
   background: rgba(220, 38, 38, 0.12);
 }
 
-@media (pointer: coarse) {
-  .score-stepper button,
-  .score-editor-delete {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
-
-@media (max-width: 720px) {
-  .score-editor {
-    padding: 8px 10px;
-    gap: 8px;
-  }
-
-  .score-editor-controls {
-    width: 100%;
-    gap: 6px;
-  }
-
-  .score-stepper {
-    flex: 1 1 auto;
-  }
-
-  .score-stepper button {
-    flex: 1 1 auto;
-  }
-
-  .score-toolbar-keys {
-    display: none;
-  }
-}
-
 /* ── Export action ───────────────────────────────────────────────────── */
 .score-actions {
   display: flex;
@@ -1125,6 +1070,28 @@ h1 {
 }
 
 @media (max-width: 720px) {
+  .score-editor {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .score-editor-controls {
+    width: 100%;
+    gap: 6px;
+  }
+
+  .score-stepper {
+    flex: 1 1 auto;
+  }
+
+  .score-stepper button {
+    flex: 1 1 auto;
+  }
+
+  .score-toolbar-keys {
+    display: none;
+  }
+
   .score-actions {
     align-items: flex-start;
     width: 100%;
@@ -1135,6 +1102,12 @@ h1 {
 }
 
 @media (pointer: coarse) {
+  .score-stepper button,
+  .score-editor-delete {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
   .score-export {
     min-height: 44px;
   }
@@ -1147,6 +1120,14 @@ h1 {
    sideways keeps the notation on screen while you edit. Declared after the
    base rules above so the tier wins on source order rather than !important. */
 @media (max-width: 932px) and (orientation: landscape) {
+  /* Landscape phones zoom the staff to 1.4 (see the tier above), which would
+     stretch the 44px hit layer to 62px — ten chord positions instead of seven.
+     Hold the layer at 44x42 so the extra room buys accuracy instead of a bigger
+     invisible box. */
+  .score-note-hit {
+    inset: -6px;
+  }
+
   .score-editor {
     flex: 0 0 auto;
     flex-wrap: nowrap;
@@ -1186,15 +1167,13 @@ h1 {
     min-width: 34px;
     min-height: 34px;
   }
-}
 
-/* Landscape phones — score header actions.
+  /* Landscape phones — score header actions.
    The base rule stacks the stats and the two exports in a column; at 360–390px
    of height that column measured 112px against a 16px header, so it hung 45px
    above the header and painted the MUSICXML / PRINT / PDF buttons over the
    chrome rail. One row keeps them inside the header. Declared after the base
    rule so the tier wins on source order rather than !important. */
-@media (max-width: 932px) and (orientation: landscape) {
   .score-actions {
     flex-direction: row;
     align-items: center;
@@ -1203,14 +1182,50 @@ h1 {
     margin-left: auto;
     min-height: 0;
   }
-}
 
-/* Landscape phones — keep the score header at its content height.
+  /* Landscape phones — keep the score header at its content height.
    `min-height: 0` let the flex column squash the header to 5px whenever the
    panel was short, which is what let a 112px actions stack hang above it. The
    scroll surface is the only flexible row, so it absorbs the shrink instead. */
-@media (max-width: 932px) and (orientation: landscape) {
   .score-header {
     flex: 0 0 auto;
+  }
+}
+
+/* Short landscape windows (740x360) — compact toolbar rail.
+   The notation needs its bar numbers, so the ruler is back; the room comes
+   from the toolbar instead of the staff. The rail used to be a 38px hint row
+   plus a 10px margin (48px); a one-line rail is 18px high plus a 2px margin,
+   which returns the 28px the ruler takes. Declared last so it wins over the
+   landscape tier on source order, with no !important. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
+  .score-toolbar {
+    gap: 8px;
+    min-height: 18px;
+    margin-bottom: 2px;
+    padding: 1px 6px;
+  }
+
+  .score-toolbar-status {
+    min-height: 16px;
+    padding: 2px 6px;
+    gap: 5px;
+    font-size: 8px;
+    letter-spacing: 0.08em;
+  }
+
+  .score-live-dot {
+    width: 5px;
+    height: 5px;
+    box-shadow: none;
+  }
+
+  .score-toolbar-hint {
+    font-size: 9px;
+    line-height: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
