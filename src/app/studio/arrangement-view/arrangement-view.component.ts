@@ -145,6 +145,12 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   private glRenderer!: WebGLRenderer;
   private timelineRenderer!: TimelineRenderer;
   private stopVisualTask: (() => void) | null = null;
+
+  /** A manual zoom wins over the device fit until the layout changes again. */
+  private userZoomed = false;
+  private phoneFitApplied = false;
+  private fitTimer: ReturnType<typeof setTimeout> | null = null;
+  private viewportObserver: ResizeObserver | null = null;
   private isGlInitialized = false;
   /** Human-readable setup failure; an empty string means WebGL is healthy. */
   readonly glError = signal("");
@@ -318,6 +324,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   setOverviewZoom(event: Event): void {
     const value = Number((event.target as HTMLInputElement).value);
     this.overviewZoom.set(Math.max(0.5, Math.min(2, value)));
+    this.userZoomed = true;
     this.barWidth.set(Math.round(200 * this.overviewZoom()));
     this.markDirty();
   }
@@ -453,7 +460,17 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit(): void {
     this.initWebGL();
-    this.fitPhoneBarWidth();
+    this.fitPhoneTimeline();
+    // Rotating the phone or resizing the window changes both the width the
+    // timeline gets and the height of its row, so the fit is not a one-off.
+    window.addEventListener("resize", this.onViewportChange, { passive: true });
+    window.addEventListener("orientationchange", this.onViewportChange, {
+      passive: true,
+    });
+    if (typeof ResizeObserver !== "undefined" && this.gridViewport?.nativeElement) {
+      this.viewportObserver = new ResizeObserver(() => this.scheduleTimelineFit());
+      this.viewportObserver.observe(this.gridViewport.nativeElement);
+    }
     this.stopVisualTask = this.visualScheduler.register(
       () => this.renderTimelineIfNeeded(),
       { fps: 30 },
@@ -461,6 +478,12 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    window.removeEventListener("resize", this.onViewportChange);
+    window.removeEventListener("orientationchange", this.onViewportChange);
+    this.viewportObserver?.disconnect();
+    this.viewportObserver = null;
+    if (this.fitTimer) clearTimeout(this.fitTimer);
+    this.fitTimer = null;
     this.stopStemAudition();
     this.stopVisualTask?.();
     this.stopVisualTask = null;
@@ -730,21 +753,52 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.gridScrollLeft.set(target.scrollLeft);
   }
 
-  private fitPhoneBarWidth(): void {
-    if (typeof window === "undefined" || window.innerWidth > 600) return;
+  private readonly onViewportChange = () => this.scheduleTimelineFit();
+
+  /**
+   * Coalesce the burst of resize events a rotation produces. The fit is
+   * idempotent, so a late second call with the same geometry changes nothing.
+   */
+  private scheduleTimelineFit(): void {
+    if (typeof window === "undefined") return;
+    if (this.fitTimer) clearTimeout(this.fitTimer);
+    this.fitTimer = setTimeout(() => {
+      this.fitTimer = null;
+      this.fitPhoneTimeline();
+    }, 120);
+  }
+
+  /**
+   * Choose the timeline's zoom and row height for the space it actually has.
+   * A phone in portrait or landscape shows barely one bar at the desktop 200px
+   * per bar, and 80px rows put a third of a three-track session below the fold,
+   * so both are derived from the measured viewport instead. Leaving phone
+   * territory restores the desktop values; a manual zoom is never overwritten.
+   */
+  private fitPhoneTimeline(): void {
+    if (typeof window === "undefined") return;
+    const phone = window.innerWidth <= 600 || window.innerHeight <= 500;
+    if (!phone) {
+      if (this.phoneFitApplied && !this.userZoomed) {
+        this.barWidth.set(200);
+        this.laneHeight.set(80);
+      }
+      this.phoneFitApplied = false;
+      return;
+    }
+
+    this.phoneFitApplied = true;
     const width = this.gridViewport?.nativeElement?.clientWidth ?? 0;
-    if (width > 0) {
+    if (width > 0 && !this.userZoomed) {
       this.barWidth.set(Math.max(24, Math.min(80, Math.round(width / 4))));
     }
-    // Row height is chosen from the space the phone actually gives the
-    // timeline, so every track of a small session is on screen at once instead
-    // of the third one sitting below a 167px fold under 80px rows.
+
     const available = this.playlistContent?.nativeElement?.clientHeight ?? 0;
     const laneCount = Math.max(1, this.visibleTracks().length);
     if (available > this.rulerHeight + 40) {
       const fit = Math.floor((available - this.rulerHeight) / laneCount);
       this.laneHeight.set(Math.max(40, Math.min(64, fit)));
-    } else if (window.innerHeight < 800) {
+    } else {
       this.laneHeight.set(48);
     }
   }
@@ -764,6 +818,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     e.preventDefault();
     // Zoom via barWidth adjustment
     const delta = e.deltaY > 0 ? -20 : 20;
+    this.userZoomed = true;
     this.barWidth.update((v) => Math.max(40, Math.min(600, v + delta)));
     this.markDirty();
   }
@@ -1318,6 +1373,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       const zoom = this.enhancedGestures.zoomLevel();
       const ratio = this.pinchZoomRef > 0 ? zoom / this.pinchZoomRef : 1;
       if (ratio !== 1) {
+        this.userZoomed = true;
         this.barWidth.update((v) =>
           Math.max(40, Math.min(600, Math.round(v * ratio))),
         );

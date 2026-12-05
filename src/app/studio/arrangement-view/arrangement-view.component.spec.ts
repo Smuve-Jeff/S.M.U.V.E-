@@ -258,6 +258,41 @@ describe("ArrangementViewComponent", () => {
     fixture.detectChanges();
   });
 
+  it("re-fits the timeline when the viewport changes size or rotates", () => {
+    const width = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const height = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const setSize = (w: number, h: number) => {
+      Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
+      Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
+    };
+    const fit = () => (component as unknown as { fitPhoneTimeline: () => void }).fitPhoneTimeline();
+
+    try {
+      setSize(390, 844);
+      fit();
+      expect(component.laneHeight()).toBe(48);
+
+      setSize(844, 390);
+      fit();
+      expect(component.laneHeight()).toBe(48);
+
+      // Leaving phone territory restores the desktop rows.
+      setSize(1440, 900);
+      fit();
+      expect(component.laneHeight()).toBe(80);
+      expect(component.barWidth()).toBe(200);
+
+      // A manual zoom survives later fits.
+      setSize(390, 844);
+      component.setOverviewZoom({ target: { value: "1.5" } } as unknown as Event);
+      fit();
+      expect(component.barWidth()).toBe(300);
+    } finally {
+      if (width) Object.defineProperty(window, "innerWidth", width);
+      if (height) Object.defineProperty(window, "innerHeight", height);
+    }
+  });
+
   it("mirrors the timeline's horizontal scroll into the automation lanes", () => {
     const viewport = document.createElement("div");
     viewport.className = "grid-viewport";
