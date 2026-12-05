@@ -275,12 +275,15 @@ describe("ArrangementViewComponent", () => {
       setSize(844, 390);
       fit();
       expect(component.laneHeight()).toBe(48);
+      // A landscape band is the tightest one, so the ruler gives back a few px.
+      expect(component.rulerHeight).toBe(20);
 
       // Leaving phone territory restores the desktop rows.
       setSize(1440, 900);
       fit();
       expect(component.laneHeight()).toBe(80);
       expect(component.barWidth()).toBe(200);
+      expect(component.rulerHeight).toBe(32);
 
       // A manual zoom survives later fits.
       setSize(390, 844);

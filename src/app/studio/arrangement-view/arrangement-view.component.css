@@ -1886,6 +1886,80 @@
   }
 }
 
+/* Fitted rows. The phone fit derives the row height from the space it has, so
+   a lane can be 33px in landscape or 64px in portrait. The header's desktop
+   stacking (name row over a 44px control row) is 80px, which would leave every
+   header taller than its lane and drifting out of line with the canvas, and the
+   coarse-pointer 44px floor would blow the row straight back up. `fitted-lanes`
+   follows the fitted height itself: tighter padding and 26px controls, so the
+   stacked header fits a 64px row. `compact-lanes` goes further at ~33px and
+   lays the header side-on — name truncating left, controls right. Both classes
+   out-specify the coarse-pointer floor, which only means to size standalone
+   buttons, not a row that is bounded by its lane. */
+.playlist-container.fitted-lanes .track-header {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.playlist-container.fitted-lanes .track-top {
+  min-height: 0;
+  padding-block: 0;
+}
+
+.playlist-container.fitted-lanes .track-name {
+  font-size: 8px;
+}
+
+.playlist-container.fitted-lanes .track-controls {
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.playlist-container.fitted-lanes .track-controls .mini-btn {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  font-size: 9px;
+}
+
+.playlist-container.compact-lanes .track-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
+.playlist-container.compact-lanes .track-top {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 0 0 5px;
+  gap: 3px;
+}
+
+.playlist-container.compact-lanes .track-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-container.compact-lanes .track-controls {
+  flex: 0 0 auto;
+  align-items: center;
+  height: 100%;
+  padding: 0 3px 0 0;
+  gap: 2px;
+}
+
+/* The row can be as short as 20px when a docked guide bar squeezes the band,
+   so the buttons follow the row instead of forcing it taller. */
+.playlist-container.compact-lanes .track-controls .mini-btn {
+  height: calc(100% - 4px);
+  min-height: 0;
+  max-height: 26px;
+}
+
 @media (max-width: 932px) and (orientation: landscape), (pointer: coarse) {
   .mini-btn,
   .tool-btn,

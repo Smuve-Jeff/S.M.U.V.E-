@@ -2,6 +2,8 @@
   class="playlist-container studio-workspace-surface arrangement-surface glass-v42 shadow-v42-xl"
   data-studio-module="arrangement"
   [style.--arr-ruler-height]="rulerHeight + 'px'"
+  [class.fitted-lanes]="laneHeight() < 80"
+  [class.compact-lanes]="laneHeight() < 60"
   [class.tool-blade]="activeTool() === 'blade'"
   [class.tool-glue]="activeTool() === 'glue'"
 >

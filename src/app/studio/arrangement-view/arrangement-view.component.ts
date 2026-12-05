@@ -150,7 +150,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   private userZoomed = false;
   private phoneFitApplied = false;
   private fitTimer: ReturnType<typeof setTimeout> | null = null;
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
   private viewportObserver: ResizeObserver | null = null;
+  private observedViewport: HTMLDivElement | null = null;
   private isGlInitialized = false;
   /** Human-readable setup failure; an empty string means WebGL is healthy. */
   readonly glError = signal("");
@@ -467,10 +469,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     window.addEventListener("orientationchange", this.onViewportChange, {
       passive: true,
     });
-    if (typeof ResizeObserver !== "undefined" && this.gridViewport?.nativeElement) {
-      this.viewportObserver = new ResizeObserver(() => this.scheduleTimelineFit());
-      this.viewportObserver.observe(this.gridViewport.nativeElement);
-    }
+    this.ensureViewportObserver();
     this.stopVisualTask = this.visualScheduler.register(
       () => this.renderTimelineIfNeeded(),
       { fps: 30 },
@@ -482,8 +481,11 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     window.removeEventListener("orientationchange", this.onViewportChange);
     this.viewportObserver?.disconnect();
     this.viewportObserver = null;
+    this.observedViewport = null;
     if (this.fitTimer) clearTimeout(this.fitTimer);
     this.fitTimer = null;
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = null;
     this.stopStemAudition();
     this.stopVisualTask?.();
     this.stopVisualTask = null;
@@ -765,7 +767,32 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.fitTimer = setTimeout(() => {
       this.fitTimer = null;
       this.fitPhoneTimeline();
+      // A rotation or a closing drawer settles its layout a beat after the
+      // event fires, so the first measurement can land on a half-built grid.
+      // One trailing pass picks up the settled geometry.
+      this.settleTimer = setTimeout(() => {
+        this.settleTimer = null;
+        this.fitPhoneTimeline();
+      }, 320);
     }, 120);
+  }
+
+  /**
+   * The grid sits behind an *ngIf that the studio gate toggles, so the element
+   * the fit reads can be replaced after ngAfterViewInit. Re-point the observer
+   * at whatever element the fit is currently measuring.
+   */
+  private ensureViewportObserver(): void {
+    if (typeof ResizeObserver === "undefined") return;
+    const element = this.gridViewport?.nativeElement;
+    if (!element) return;
+    if (!this.viewportObserver) {
+      this.viewportObserver = new ResizeObserver(() => this.scheduleTimelineFit());
+    }
+    if (this.observedViewport === element) return;
+    if (this.observedViewport) this.viewportObserver.unobserve(this.observedViewport);
+    this.viewportObserver.observe(element);
+    this.observedViewport = element;
   }
 
   /**
@@ -777,8 +804,10 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
    */
   private fitPhoneTimeline(): void {
     if (typeof window === "undefined") return;
+    this.ensureViewportObserver();
     const phone = window.innerWidth <= 600 || window.innerHeight <= 500;
     if (!phone) {
+      if (this.rulerHeight !== 32) this.rulerHeight = 32;
       if (this.phoneFitApplied && !this.userZoomed) {
         this.barWidth.set(200);
         this.laneHeight.set(80);
@@ -788,6 +817,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
 
     this.phoneFitApplied = true;
+    // Landscape keeps the smallest band (a docked guide bar leaves ~94px), so
+    // the ruler gives back a few pixels to the lanes there.
+    this.rulerHeight = window.innerHeight <= 500 ? 20 : 32;
     const width = this.gridViewport?.nativeElement?.clientWidth ?? 0;
     if (width > 0 && !this.userZoomed) {
       this.barWidth.set(Math.max(24, Math.min(80, Math.round(width / 4))));
@@ -795,9 +827,13 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
     const available = this.playlistContent?.nativeElement?.clientHeight ?? 0;
     const laneCount = Math.max(1, this.visibleTracks().length);
-    if (available > this.rulerHeight + 40) {
+    // A landscape phone leaves ~133px for the whole stack. Its header rows are
+    // laid out side-on (see the landscape CSS), so a lane can go down to 32px
+    // and every track still fits above the fold.
+    const minLane = window.innerHeight <= 500 ? 20 : 40;
+    if (available > this.rulerHeight + minLane) {
       const fit = Math.floor((available - this.rulerHeight) / laneCount);
-      this.laneHeight.set(Math.max(40, Math.min(64, fit)));
+      this.laneHeight.set(Math.max(minLane, Math.min(64, fit)));
     } else {
       this.laneHeight.set(48);
     }
