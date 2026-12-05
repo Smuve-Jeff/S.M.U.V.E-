@@ -1508,24 +1508,29 @@
    left `.synth-content` a 12px scroller over 365px of knobs. All three rows
    drop to the 32px the shell uses in this tier; the content keeps the rest. */
 @media (max-width: 932px) and (orientation: landscape) {
+  :host {
+    /* the shared touch floor resolves to 32 inside this panel for the tier */
+    --studio-tap-floor: 32px;
+  }
+
   .synth-header {
     min-height: 0;
     padding-block: 2px;
   }
 
   .synth-header button,
-  .synth-header-right > * {
-    height: 32px !important;
-    min-height: 32px !important;
+  .synth-header .synth-header-right > * {
+    height: 32px;
+    min-height: 32px;
   }
 
   .synth-patch-rail {
     padding-block: 2px;
   }
 
-  .synth-patch-btn {
-    height: 32px !important;
-    min-height: 32px !important;
+  .synth-patch-rail .synth-patch-btn {
+    height: 32px;
+    min-height: 32px;
     padding-block: 0;
   }
 
@@ -1534,9 +1539,9 @@
     padding-block: 2px;
   }
 
-  .synth-mtab {
-    height: 32px !important;
-    min-height: 32px !important;
+  .synth-mobile-tabs .synth-mtab {
+    height: 32px;
+    min-height: 32px;
     padding-block: 0;
   }
 }

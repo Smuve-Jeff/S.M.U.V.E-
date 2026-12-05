@@ -1446,6 +1446,18 @@
 }
 
 @media (max-width: 932px) and (orientation: landscape) {
+  /* The header was 61 of the 182px band (12px padding around a 36px title row)
+     and left the body a 119px window onto 669px; at 4px padding it is 44 and
+     the body keeps 136. */
+  .er-header {
+    padding: 4px 10px;
+    min-height: 44px;
+  }
+
+  .er-header-title h2 {
+    font-size: 12px;
+  }
+
   .effects-rack-wasm {
     padding: 8px 10px;
   }

@@ -275,7 +275,12 @@
    keeps specificity at zero; the declaration still carries !important because
    a component rule that sets its own min-height would otherwise outrank a
    zero-specificity selector, which left the first version of this block
-   inert for exactly the controls that declare one. */
+   inert for exactly the controls that declare one.
+
+   The floor is a custom property so a surface can lower it for its own
+   subtree without another !important: the compact landscape tiers set
+   `--studio-tap-floor: 32px` on the panel root, and every control inside
+   resolves to 32px there. */
 @media (pointer: coarse) {
   :where(
   /* arrangement */
@@ -333,7 +338,7 @@
   /* transport */
   .ctb-dropdown-action, .ctb-dropdown-close, .ctb-output-pill, .ctb-test-sound, .ctb-toggle
   ) {
-    min-height: 44px !important;
+    min-height: var(--studio-tap-floor, 44px) !important;
   }
 }
 
@@ -344,13 +349,14 @@
    because the hidden ones are authored at 1px on purpose, and so are
    checkboxes, radios and ranges: their box IS the control, so they need
    padding or a bigger thumb rather than a taller box. !important for the
-   reason recorded at the top of this file. */
+   reason recorded at the top of this file; the value comes from the same
+   `--studio-tap-floor` property. */
 @media (pointer: coarse) {
   :where(
     input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='hidden']):not([type='file']),
     select,
     textarea
   ) {
-    min-height: 44px !important;
+    min-height: var(--studio-tap-floor, 44px) !important;
   }
 }

@@ -696,3 +696,41 @@ the four steps collapse to one row of tabs. */
     display: none;
   }
 }
+
+/* Phone landscape (740x360): the 64px HUD header, the main pane's 24px inset
+   and the 40px status bar took 132 of the 182px band, leaving the workspace a
+   63px window onto 2350px. The chrome drops to the 32px rows the other
+   compact tiers use, so the workspace keeps ~100px and still scrolls. */
+@media (max-width: 932px) and (orientation: landscape) {
+  :host {
+    --studio-tap-floor: 32px;
+  }
+
+  .vs-hud-header {
+    height: 44px;
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+
+  .vs-hud-header h1 {
+    font-size: 14px;
+    line-height: 1.1;
+  }
+
+  .vs-hud-header button,
+  .vs-hud-header nav button {
+    height: 32px;
+    min-height: 32px;
+    padding-block: 0;
+  }
+
+  .vocal-suite-root > main {
+    padding: 8px;
+  }
+
+  .vs-status-bar {
+    height: 26px;
+    min-height: 26px;
+    padding-inline: 10px;
+  }
+}
