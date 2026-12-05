@@ -110,6 +110,8 @@ type KnobDrag = {
    * other deck would drag the knob too — the classic two-handed Android bug.
    */
   touchId: number | null;
+  /** Pointer that owns the sweep, so only its release ends the drag. */
+  pointerId: number | null;
 };
 
 @Component({
@@ -258,6 +260,11 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   private knobDrag: KnobDrag | null = null;
   /** Finger dragging the needle (null for a mouse). */
   private tonearmTouchId: number | null = null;
+  /** Pointer that started the current gesture in the booth. */
+  private activePointerId: number | null = null;
+
+  /** Pointer that started the current tonearm drag. */
+  private tonearmPointerId: number | null = null;
   private tonearmBounds: Record<
     "A" | "B",
     { left: number; width: number } | null
@@ -1362,6 +1369,56 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     }
   }
 
+  /**
+   * Every drag inside the booth captures its pointer, so the release always
+   * comes back to the surface that started the gesture — a tonearm drop or a
+   * knob sweep that ends outside the control must not keep following the
+   * cursor.
+   */
+  onBoothPointerDown(event: PointerEvent) {
+    this.onPlatterPointerDown(event);
+    this.activePointerId = typeof event?.pointerId === "number" ? event.pointerId : null;
+  }
+
+  /** End a knob sweep when the pointer that owns it is released. */
+  onKnobPointerUp(event: PointerEvent) {
+    this.releaseKnobIfOwner(event?.pointerId);
+  }
+
+  /** End a tonearm drop when the pointer that owns it is released. */
+  onTonearmPointerUp(event: PointerEvent) {
+    this.releaseTonearmIfOwner(event?.pointerId);
+  }
+
+  private releaseKnobIfOwner(pointerId: number | null | undefined) {
+    const drag = this.knobDrag;
+    if (!drag) return;
+    if (
+      drag.pointerId !== null &&
+      drag.pointerId !== undefined &&
+      pointerId !== undefined &&
+      pointerId !== null &&
+      drag.pointerId !== pointerId
+    ) {
+      return;
+    }
+    this.endKnobDrag(true);
+  }
+
+  private releaseTonearmIfOwner(pointerId: number | null | undefined) {
+    if (!this.tonearmDragging()) return;
+    if (
+      this.tonearmPointerId !== null &&
+      this.tonearmPointerId !== undefined &&
+      pointerId !== undefined &&
+      pointerId !== null &&
+      this.tonearmPointerId !== pointerId
+    ) {
+      return;
+    }
+    this.onTonearmUp();
+  }
+
   /** Release the platter gesture captured by the pointer events above. */
   onPlatterPointerRelease(deck: "A" | "B", event: PointerEvent) {
     const target = event?.target as Element | null;
@@ -1570,12 +1627,19 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
    * roll. No-op when nothing is held, so double-firing with the pad's own
    * handlers is harmless.
    */
-  @HostListener("window:mouseup")
-  @HostListener("window:touchend")
-  @HostListener("window:touchcancel")
-  onGlobalPointerRelease() {
+  /**
+   * Global release. This used to listen on `window:mouseup`, the same event as
+   * `onPlatterMouseUp` above: two host listeners for one event in one component
+   * and only one of them reached the window, so the platter, knob and tonearm
+   * releases silently never ran. It listens on `pointerup`, which also covers
+   * touch and pen.
+   */
+  @HostListener("window:pointerup", ["$event"])
+  onGlobalPointerRelease(event?: PointerEvent) {
     if (this.activeRollPadA() !== null) this.stopRoll("A");
     if (this.activeRollPadB() !== null) this.stopRoll("B");
+    this.releaseKnobIfOwner(event?.pointerId);
+    this.releaseTonearmIfOwner(event?.pointerId);
   }
 
   private processScratch(deck: "A" | "B", event: MouseEvent | TouchEvent) {
@@ -1722,6 +1786,7 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
       this.tonearmBounds[deck] = { left: box.left, width: box.width };
     }
     this.tonearmTouchId = this.primaryTouchId(event);
+    this.tonearmPointerId = this.activePointerId;
     this.tonearmDragging.set(deck);
     this.haptics.impact("light");
     this.seekFromTonearm(deck, event);
@@ -1738,6 +1803,7 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   onTonearmUp() {
     this.tonearmDragging.set(null);
     this.tonearmTouchId = null;
+    this.tonearmPointerId = null;
   }
 
   /**
@@ -1976,6 +2042,7 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
       startNormalized: this.knobNormalized(param, deck),
       fine: !!(event as MouseEvent).shiftKey,
       touchId,
+      pointerId: this.activePointerId,
     };
     this.activeKnob.set({ deck, param });
     this.haptics.preset("detent");

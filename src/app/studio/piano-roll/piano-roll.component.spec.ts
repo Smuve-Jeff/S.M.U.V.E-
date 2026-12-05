@@ -282,6 +282,17 @@ describe("PianoRollComponent", () => {
     mockAudioEngine.stepsPerBarAt.mockReturnValue(16);
   });
 
+  it("routes a window keydown to both the shortcut and selection handlers", () => {
+    const shortcuts = jest.spyOn(component, "onKey");
+    const selection = jest.spyOn(component, "onSelectionKeydown");
+    const event = new KeyboardEvent("keydown", { key: "d" });
+
+    component.onWindowKeydown(event);
+
+    expect(shortcuts).toHaveBeenCalledWith(event);
+    expect(selection).toHaveBeenCalledWith(event);
+  });
+
   it("offers a chord-type picker once the chord stamp is active", () => {
     component.setEditMode("chord");
     fixture.detectChanges();

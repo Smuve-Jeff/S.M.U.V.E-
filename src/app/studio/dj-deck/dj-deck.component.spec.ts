@@ -452,6 +452,47 @@ describe("DjDeckComponent", () => {
     expect(engine.playDeck).toHaveBeenCalledWith("A");
   });
 
+  it("ends a knob sweep only when the pointer that owns it is released", () => {
+    const target = document.createElement("div");
+    component.onBoothPointerDown({ target, pointerId: 5 } as unknown as PointerEvent);
+    component.onKnobDown("eqHigh", "A", {
+      preventDefault: jest.fn(),
+      clientX: 0,
+      clientY: 200,
+    } as unknown as MouseEvent);
+
+    const drag = (component as unknown as { knobDrag: { pointerId: number | null } }).knobDrag;
+    expect(drag).not.toBeNull();
+    expect(drag.pointerId).toBe(5);
+
+    // A second finger lifting elsewhere must not end the sweep.
+    component.onKnobPointerUp({ pointerId: 9 } as unknown as PointerEvent);
+    expect((component as unknown as { knobDrag: unknown }).knobDrag).not.toBeNull();
+
+    // The owning pointer ends it, even far away from the knob.
+    component.onKnobPointerUp({ pointerId: 5 } as unknown as PointerEvent);
+    expect((component as unknown as { knobDrag: unknown }).knobDrag).toBeNull();
+    expect(component.activeKnob()).toBeNull();
+  });
+
+  it("ends a tonearm drop that finishes away from the rail", () => {
+    const target = document.createElement("div");
+    component.onBoothPointerDown({ target, pointerId: 2 } as unknown as PointerEvent);
+    component.onTonearmDown("A", {
+      preventDefault: jest.fn(),
+      clientX: 60,
+      clientY: 10,
+      currentTarget: document.createElement("div"),
+    } as unknown as MouseEvent);
+    expect(component.tonearmDragging()).toBe("A");
+
+    component.onTonearmPointerUp({ pointerId: 8 } as unknown as PointerEvent);
+    expect(component.tonearmDragging()).toBe("A");
+
+    component.onTonearmPointerUp({ pointerId: 2 } as unknown as PointerEvent);
+    expect(component.tonearmDragging()).toBeNull();
+  });
+
   it("arms and clears sampler pads independently from hot cues", () => {
     component.performanceMode.set("sampler");
     mockDeckService.deckA.update((d: typeof initialDeckState) => ({

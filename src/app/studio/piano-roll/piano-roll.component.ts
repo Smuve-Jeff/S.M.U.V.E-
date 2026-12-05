@@ -2620,7 +2620,17 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     this.studioFocus.noteActivity("piano-roll");
   }
 
+  /**
+   * One window `keydown` listener for the whole view. Two `@HostListener`
+   * decorators for the same event in one component register a single listener,
+   * so the edit-mode shortcuts and the selection keys could never both work.
+   */
   @HostListener("window:keydown", ["$event"])
+  onWindowKeydown(ev: KeyboardEvent) {
+    this.onKey(ev);
+    this.onSelectionKeydown(ev);
+  }
+
   onKey(ev: KeyboardEvent) {
     if (
       ev.target instanceof HTMLInputElement ||
@@ -2788,7 +2798,6 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
    * separate listener from the tool-mode handler because that one owns
    * unmodified letters (d/s/e/c) and would swallow Ctrl+D.
    */
-  @HostListener("window:keydown", ["$event"])
   onSelectionKeydown(event: KeyboardEvent): void {
     if (event.defaultPrevented || event.repeat || event.isComposing) return;
     const target = event.target as HTMLElement | null;
