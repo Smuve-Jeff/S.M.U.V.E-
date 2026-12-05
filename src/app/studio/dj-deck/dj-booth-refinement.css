@@ -523,3 +523,24 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   13. TABLET MIXER — THREE 44px ROTARIES IN A 134px CHANNEL
+   --------------------------------------------------------------
+   At 1024px the console gives the mixer 280px, so a channel is ~134px
+   wide and three 44px lanes plus the level fader cannot share one row:
+   the third knob was squeezed to 41x44. Two lanes per row and the fader
+   on its own line keep every rotary a square 44px under a finger.
+   ══════════════════════════════════════════════════════════════ */
+@media (pointer: coarse) and (min-width: 1024px) and (max-width: 1279px) {
+  .dj-booth .mixer-channel {
+    grid-template-columns: auto repeat(2, minmax(44px, 1fr));
+  }
+  .dj-booth .mixer-channel .channel-fader {
+    grid-row: 3;
+  }
+  .dj-booth .mixer-channel .vknob {
+    width: 44px;
+    height: 44px;
+  }
+}
