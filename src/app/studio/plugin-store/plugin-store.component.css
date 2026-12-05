@@ -1171,11 +1171,49 @@
   }
 
   /* A card was 588px tall — the description flex-grew and the parameter stack ran
-     down the page — so the 80px shelf showed a slice of one card. Short whole-line
-     description plus two parameter columns per card brings a card to ~200px. */
+     down the page — so the shelf showed a slice of one card. The card is a wide,
+     short block now: icon/category/version, name, one-line description, kernel and
+     the toggle stack down the left, the parameters tile in three columns on the
+     right. ~107px, so a whole card sits in the 120px shelf at 740x360. */
   .ps-card {
-    gap: 4px;
-    padding: 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    grid-template-areas:
+      'top params'
+      'name params'
+      'desc params'
+      'kernel params'
+      'actions params';
+    align-items: start;
+    column-gap: 10px;
+    row-gap: 1px;
+    padding: 5px 8px;
+  }
+
+  .ps-card-top {
+    grid-area: top;
+  }
+
+  .ps-card-name {
+    grid-area: name;
+  }
+
+  .ps-card-desc {
+    grid-area: desc;
+  }
+
+  .ps-kernel-line {
+    grid-area: kernel;
+  }
+
+  .ps-params {
+    grid-area: params;
+    align-self: start;
+  }
+
+  .ps-card-actions {
+    grid-area: actions;
+    align-self: end;
   }
 
   .ps-card-icon {
@@ -1190,23 +1228,37 @@
   }
 
   .ps-card-desc {
-    flex: 0 0 auto;
     display: -webkit-box;
     font-size: 9px;
-    line-height: 1.25;
-    -webkit-line-clamp: 2;
+    line-height: 1.2;
+    -webkit-line-clamp: 1;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
 
+  /* The kernel line wrapped to three lines in the card's narrow left column and the
+     action row wrapped to two, which is what kept a card at 147px. */
   .ps-kernel-line {
-    font-size: 8px;
+    flex-wrap: nowrap;
     gap: 3px;
+    font-size: 8px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .ps-kernel-line .ps-author {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ps-card-actions {
+    flex-wrap: nowrap;
   }
 
   .ps-params {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 2px 8px;
     padding: 4px;
   }
@@ -1235,8 +1287,9 @@
 
   .ps-toggle,
   .ps-card-actions button {
-    min-height: 26px;
-    height: 26px;
+    min-height: 22px;
+    height: 22px;
+    padding: 0 6px;
     font-size: 9px;
   }
 }

@@ -943,3 +943,55 @@
   font-size: 15px;
   line-height: 1;
 }
+
+/* Landscape phones (740x360, 844x390): with the ≤500px layout the wizard still needed
+   334px of a 202px shell at 740 and its action footer sat at 368-429 — outside the
+   frame and outside the view's scroll box, so "continue" was unreachable. The shell is
+   its own scroller now and each band is trimmed to what it carries. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .wizard-shell {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    gap: 4px;
+  }
+
+  .wizard-hero {
+    padding: 0;
+    gap: 4px 8px;
+  }
+
+  .wizard-hero-title {
+    font-size: 0.95rem;
+    line-height: 1.1;
+  }
+
+  .wizard-starters {
+    padding: 0;
+    gap: 4px;
+  }
+
+  .wizard-starter {
+    min-height: 0;
+    padding: 4px 6px;
+    gap: 2px;
+  }
+
+  .wizard-path {
+    gap: 4px;
+  }
+
+  .wizard-footer {
+    margin: 4px -8px 0;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .wizard-footer-btn {
+    min-height: 34px;
+    height: 34px;
+    padding: 0 8px;
+    font-size: 9px;
+  }
+}
