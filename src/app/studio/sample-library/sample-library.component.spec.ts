@@ -97,6 +97,27 @@ describe("SampleLibraryComponent", () => {
     fixture.detectChanges();
   });
 
+  it("stops a sounding preview when the same sample is pressed again", async () => {
+    const stop = jest.fn();
+    (component as any).previewSource = { stop, disconnect: jest.fn() };
+    component.previewingId.set("kick-1");
+
+    await component.previewSample("kick-1");
+
+    expect(stop).toHaveBeenCalled();
+    expect(component.previewingId()).toBeNull();
+  });
+
+  it("replaces a sounding preview instead of stacking a second voice", async () => {
+    const stop = jest.fn();
+    (component as any).previewSource = { stop, disconnect: jest.fn() };
+    component.previewingId.set("kick-1");
+
+    await component.previewSample("snare-2");
+
+    expect(stop).toHaveBeenCalled();
+  });
+
   it("should create", () => {
     expect(component).toBeTruthy();
   });

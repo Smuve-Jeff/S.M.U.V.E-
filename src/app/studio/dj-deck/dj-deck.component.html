@@ -271,6 +271,9 @@
             <div
               class="vinyl-platter dj-platter"
               [class.is-scratching]="isScratchingA()"
+              (pointerdown)="onPlatterPointerDown($event)"
+              (pointerup)="onPlatterPointerRelease('A', $event)"
+              (pointercancel)="onPlatterPointerRelease('A', $event)"
               (mousedown)="onPlatterDown('A', $event)"
               (touchstart)="onPlatterDown('A', $event)"
               (keydown)="onPlatterKeydown('A', $event)"
@@ -680,6 +683,9 @@
             <div
               class="vinyl-platter dj-platter"
               [class.is-scratching]="isScratchingB()"
+              (pointerdown)="onPlatterPointerDown($event)"
+              (pointerup)="onPlatterPointerRelease('B', $event)"
+              (pointercancel)="onPlatterPointerRelease('B', $event)"
               (mousedown)="onPlatterDown('B', $event)"
               (touchstart)="onPlatterDown('B', $event)"
               (keydown)="onPlatterKeydown('B', $event)"

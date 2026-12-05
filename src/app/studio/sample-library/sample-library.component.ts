@@ -539,6 +539,8 @@ export class SampleLibraryComponent implements OnInit {
   });
 
   previewingId = signal<string | null>(null);
+  /** The preview that is sounding right now, so a new one can replace it. */
+  private previewSource: AudioBufferSourceNode | null = null;
   dragSampleId = signal<string | null>(null);
   private cardPreviewTimer: ReturnType<typeof setTimeout> | null = null;
   private longPressSampleId: string | null = null;
@@ -720,7 +722,14 @@ export class SampleLibraryComponent implements OnInit {
    */
   async previewSample(sampleId: string, event?: Event): Promise<void> {
     event?.stopPropagation?.();
-    if (this.previewingId() === sampleId) return;
+    // Pressing the sounding preview stops it; a different one replaces the
+    // audio instead of stacking a second voice on top of the first.
+    if (this.previewingId() === sampleId) {
+      this.stopSamplePreview();
+      this.previewingId.set(null);
+      return;
+    }
+    this.stopSamplePreview();
     this.previewingId.set(sampleId);
     this.haptic.light();
     const packEntry = this.packEntries().find((entry) => entry.id === sampleId);
@@ -897,17 +906,37 @@ export class SampleLibraryComponent implements OnInit {
       const source = ctx.createBufferSource();
       source.buffer = buffer;
       source.connect(this.audioEngine.masterGain ?? ctx.destination);
+      this.previewSource = source;
       source.onended = () => {
+        if (this.previewSource === source) this.previewSource = null;
         if (this.previewingId() === entry.id) this.previewingId.set(null);
       };
       source.start();
       setTimeout(() => {
+        if (this.previewSource === source) this.previewSource = null;
         if (this.previewingId() === entry.id) this.previewingId.set(null);
       }, Math.min(8000, (buffer.duration || 1) * 1000 + 250));
       this.snackbar.info(`Previewing ${entry.name}`);
     } catch {
       this.previewingId.set(null);
       this.snackbar.error(`Could not preview ${entry.name}.`);
+    }
+  }
+
+  /** Silence the current preview, if any. */
+  private stopSamplePreview(): void {
+    const source = this.previewSource;
+    this.previewSource = null;
+    if (!source) return;
+    try {
+      source.stop();
+    } catch {
+      /* already ended */
+    }
+    try {
+      source.disconnect();
+    } catch {
+      /* already detached */
     }
   }
 

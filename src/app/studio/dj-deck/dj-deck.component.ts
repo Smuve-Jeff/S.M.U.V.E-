@@ -1346,6 +1346,35 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     this.updateCrossfader(val);
   }
 
+  /**
+   * Pointer capture makes a platter gesture ours for its whole life: the
+   * release then lands on the platter even when the cursor or finger leaves
+   * it. Without it a drag that ended off the platter (or a lost `mouseup`)
+   * left the deck grabbed — monitor running, transport at 0, silent.
+   */
+  onPlatterPointerDown(event: PointerEvent) {
+    const target = event?.target as Element | null;
+    if (!target || typeof event.pointerId !== "number") return;
+    try {
+      target.setPointerCapture?.(event.pointerId);
+    } catch {
+      /* pointer already gone: the plain mouse/touch release still applies */
+    }
+  }
+
+  /** Release the platter gesture captured by the pointer events above. */
+  onPlatterPointerRelease(deck: "A" | "B", event: PointerEvent) {
+    const target = event?.target as Element | null;
+    if (target && typeof event.pointerId === "number") {
+      try {
+        target.releasePointerCapture?.(event.pointerId);
+      } catch {
+        /* capture already gone */
+      }
+    }
+    this.finishScratch(deck);
+  }
+
   onPlatterDown(deck: "A" | "B", event: MouseEvent | TouchEvent) {
     event.preventDefault();
     const isA = deck === "A";
@@ -1400,6 +1429,13 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     if (this.tonearmDragging()) this.handleTonearmMove(event);
     if (this.isScratchingA()) this.processScratch("A", event);
     if (this.isScratchingB()) this.processScratch("B", event);
+  }
+
+  /** Losing the window mid-grab must not strand a deck at 0 speed. */
+  @HostListener("window:blur")
+  @HostListener("document:visibilitychange")
+  onPlatterWindowLost() {
+    this.onPlatterUp();
   }
 
   @HostListener("window:mouseup", ["$event"])

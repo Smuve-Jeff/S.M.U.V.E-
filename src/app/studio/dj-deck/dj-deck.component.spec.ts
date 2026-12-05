@@ -402,6 +402,56 @@ describe("DjDeckComponent", () => {
     expect(engine.playDeck).toHaveBeenCalledWith("A");
   });
 
+  it("captures the pointer so the platter gesture always gets its release", () => {
+    const target = { setPointerCapture: jest.fn(), releasePointerCapture: jest.fn() };
+
+    component.onPlatterPointerDown({ target, pointerId: 7 } as unknown as PointerEvent);
+    expect(target.setPointerCapture).toHaveBeenCalledWith(7);
+
+    component.onPlatterPointerRelease("A", { target, pointerId: 7 } as unknown as PointerEvent);
+    expect(target.releasePointerCapture).toHaveBeenCalledWith(7);
+  });
+
+  it("releases a grabbed platter on the pointer release even away from it", () => {
+    const engine = TestBed.inject(AudioEngineService) as any;
+    mockDeckService.deckA.update((d: typeof initialDeckState) => ({
+      ...d,
+      isPlaying: true,
+      slip: false,
+    }));
+
+    component.onPlatterDown("A", { preventDefault: jest.fn() } as unknown as MouseEvent);
+    expect(component.isScratchingA()).toBe(true);
+
+    // A real drag used to strand the deck here: the window `mouseup` never
+    // reached the booth, so the monitor ran on and the transport stayed at 0.
+    component.onPlatterPointerRelease("A", {
+      target: document.createElement("div"),
+      pointerId: 3,
+    } as unknown as PointerEvent);
+
+    expect(component.isScratchingA()).toBe(false);
+    expect(engine.endScratchMonitor).toHaveBeenCalledWith("A");
+    expect(engine.playDeck).toHaveBeenCalledWith("A");
+  });
+
+  it("releases a grabbed platter when the window goes away mid-grab", () => {
+    const engine = TestBed.inject(AudioEngineService) as any;
+    mockDeckService.deckA.update((d: typeof initialDeckState) => ({
+      ...d,
+      isPlaying: true,
+    }));
+
+    component.onPlatterDown("A", { preventDefault: jest.fn() } as unknown as MouseEvent);
+    expect(component.isScratchingA()).toBe(true);
+
+    component.onPlatterWindowLost();
+
+    expect(component.isScratchingA()).toBe(false);
+    expect(engine.endScratchMonitor).toHaveBeenCalledWith("A");
+    expect(engine.playDeck).toHaveBeenCalledWith("A");
+  });
+
   it("arms and clears sampler pads independently from hot cues", () => {
     component.performanceMode.set("sampler");
     mockDeckService.deckA.update((d: typeof initialDeckState) => ({
