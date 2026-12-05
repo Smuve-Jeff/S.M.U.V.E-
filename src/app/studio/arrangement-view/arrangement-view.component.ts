@@ -783,18 +783,23 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     // Never shrink a row below the size its header controls need to stay
     // tappable; a band that cannot give that much is allowed to scroll instead.
     const minLane = landscape ? 32 : 40;
+    // 32px is the hard floor, not a target. A band that only affords 32px rows
+    // (a 740x360 phone lands there) reads as a squeezed strip, so landscape
+    // keeps rows at 36 and scrolls the lane canvas — the rows stay tappable and
+    // the third lane is a scroll away instead of a pixel-perfect squeeze.
+    const comfortLane = landscape ? 36 : minLane;
     // Landscape keeps the smallest band, so the ruler gives pixels back to the
-    // lanes there — and if even floor-height rows do not quite fit, it is the
+    // lanes there — and if even comfort-height rows do not quite fit, it is the
     // ruler that gives up the last few rather than the rows.
     let ruler = landscape ? 20 : 32;
     if (landscape) {
-      const spare = available - laneCount * minLane;
+      const spare = available - laneCount * comfortLane;
       if (spare > 0 && spare < ruler) ruler = Math.max(16, spare);
     }
     if (ruler !== this.rulerHeight) this.rulerHeight = ruler;
     if (available > this.rulerHeight + minLane) {
       const fit = Math.floor((available - this.rulerHeight) / laneCount);
-      this.laneHeight.set(Math.max(minLane, Math.min(64, fit)));
+      this.laneHeight.set(Math.max(comfortLane, Math.min(64, fit)));
     } else {
       this.laneHeight.set(48);
     }

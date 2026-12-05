@@ -945,11 +945,29 @@ button[disabled] {
     padding-bottom: 7px;
   }
 
-  /* The cell carries utility classes for its 20x28 box, so this needs two
-     classes to win. Height goes to 32; width stays dense because 16 steps have
-     to fit the 380px pads rail — a rail-wide swipe would paint steps instead of
-     scrolling, so scrolling a wider grid costs the pattern view. */
+  /* 16 steps cannot sit side by side at 32px inside the 380px pads rail
+     (16 x 32 + gaps), and the rail cannot scroll — the drag paints steps, so a
+     swipe would edit the pattern. Split the bar into two rows of eight: every
+     pad becomes a full 32px square, which is what stops a near miss from
+     painting the neighbouring step. The cells carry utility classes for their
+     20x28 box, so these need two classes to win. */
+  .channel-rack-step-grid {
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .channel-rack-step-pads {
+    display: grid;
+    grid-template-columns: repeat(8, 32px);
+    gap: 4px;
+    flex: 0 0 auto;
+    width: max-content;
+  }
+
   .channel-rack-step-pads .channel-rack-step-cell {
+    width: 32px;
+    min-width: 32px;
+    flex: 0 0 32px;
     height: 32px;
   }
 

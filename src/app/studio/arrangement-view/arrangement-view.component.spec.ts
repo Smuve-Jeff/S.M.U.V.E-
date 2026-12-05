@@ -281,14 +281,15 @@ describe("ArrangementViewComponent", () => {
       setSize(844, 390);
       anyComponent.gridViewport = { nativeElement: { clientWidth: 604 } };
 
-      // The tightest band the studio can give: three usable rows do not fit, so
-      // the floor holds and the lanes scroll rather than shrink to 24px.
+      // The tightest band the studio can give: three comfortable rows do not
+      // fit, so the comfort floor holds and the lanes scroll rather than
+      // squeezing every track into a 32px strip.
       anyComponent.playlistContent = { nativeElement: { clientHeight: 100 } };
       anyComponent.fitPhoneTimeline();
-      // The rows hold their floor and the ruler gives up what is left rather
-      // than the lanes dropping below a tappable size.
-      expect(component.rulerHeight).toBe(16);
-      expect(component.laneHeight()).toBe(32);
+      // The rows keep 36 and the ruler stays whole, because shrinking it could
+      // not make three 36px rows fit either.
+      expect(component.rulerHeight).toBe(20);
+      expect(component.laneHeight()).toBe(36);
 
       // A band with room grows the rows up to the 64px ceiling.
       anyComponent.playlistContent = { nativeElement: { clientHeight: 300 } };
