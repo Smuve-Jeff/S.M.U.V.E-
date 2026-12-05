@@ -949,20 +949,48 @@
 
 @media (max-width: 932px) and (orientation: landscape) {
   .plugin-store-surface {
-    padding: 8px 10px;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  /* The catalog, not the masthead, is the point at 740x360: the 139px header
+     left the scrollable shelf a 17px slit, so the plugins were technically
+     reachable but invisible. A 32px icon row, one line of description and
+     32px runtime chips give the shelf about 90px back. */
+  .ps-header {
+    min-height: 0;
+    padding: 6px 8px;
     gap: 8px;
   }
 
-  .ps-header {
-    min-height: 50px;
-    padding: 7px 10px;
+  .ps-header-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+
+  .ps-header-icon .material-symbols-outlined {
+    font-size: 18px;
+  }
+
+  .ps-title {
+    margin-bottom: 2px;
+    font-size: 14px;
   }
 
   .ps-sub {
     display: -webkit-box;
     overflow: hidden;
+    margin-bottom: 4px;
+    font-size: 11px;
+    line-height: 1.35;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 1;
+  }
+
+  .ps-runtime-badge,
+  .ps-import-btn {
+    min-height: 32px;
   }
 
   .ps-card {

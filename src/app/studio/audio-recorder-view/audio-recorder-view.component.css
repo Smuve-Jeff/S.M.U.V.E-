@@ -1820,6 +1820,11 @@
   .arv-waveform-canvas {
     height: 52px;
   }
+
+  /* The count-in toggle was a 13px checkbox on a 15px label row. */
+  .arv-backing-countin {
+    min-height: 32px;
+  }
 }
 
 @media (min-width: 1025px) and (orientation: landscape) and (max-height: 880px) {

@@ -701,11 +701,18 @@
    focus rings.
    ============================================================ */
 @media (max-width: 932px) and (orientation: landscape) {
-  .performance-grid {
-    grid-template-columns: repeat(4, 1fr);
+  /* Square pads in a four-column grid measured 174px tall inside a 95px grid
+     window, so only the top half of the first row of eight was visible. Eight
+     columns make each pad 85px: all eight fit in the window with no scrolling,
+     and the pad still clears the 32px floor twice over. */
+  .performance-shell .performance-pad-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 6px;
+    padding-bottom: 7px;
   }
   .performance-pad {
     min-height: 52px;
+    border-radius: 10px;
   }
 }
 @media (max-width: 768px) {

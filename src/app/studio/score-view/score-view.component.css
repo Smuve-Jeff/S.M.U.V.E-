@@ -717,6 +717,36 @@ h1 {
     height: auto;
     min-height: 0;
   }
+
+  /* A 740x360 window leaves the notation 90px, and at the desktop engraving
+     scale (a 20x16 notehead, chord neighbours 13.5px apart, beats 11px apart)
+     a finger covered three notes at once — the expanded 46x44 hit layer could
+     not pick one out, so taps landed on whichever note came last in the DOM.
+     The fix is a bigger staff, not a bigger invisible box: zooming the canvas
+     scales the whole coordinate system (heads, stems, rests, the inline
+     left/top the component computes), so the engraving grows 40% while the
+     notes keep their spacing. The hit layer is normalised back to ~44px so it
+     grows with the staff instead of swallowing the new room, and the heading
+     and viewport padding give the staff back the chrome they held. Cost: the
+     visible width drops from ~5 bars to ~3.6, which the score already scrolls. */
+  .score-staff-canvas {
+    zoom: 1.4;
+  }
+
+  .score-staff-heading {
+    min-height: 32px;
+    padding: 4px 10px;
+  }
+
+  /* One scroll surface, not two: the card viewport kept its own 49px scroller,
+     so a swipe over the staff moved the card instead of the score and the
+     notation below barely appeared. The tier has no fixed card height left to
+     clip, so the outer .score-scroll owns the gesture. */
+  .score-staff-viewport {
+    min-height: 0;
+    padding: 6px 0;
+    overflow: visible;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -840,6 +870,16 @@ h1 {
   position: absolute;
   inset: -13px;
   border-radius: 50%;
+}
+
+/* Landscape phones zoom the staff to 1.4 (see the tier above), which would
+   stretch the 44px hit layer to 62px — ten chord positions instead of seven.
+   Hold the layer at 44x42 so the extra room buys accuracy instead of a bigger
+   invisible box. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .score-note-hit {
+    inset: -6px;
+  }
 }
 
 .score-note.is-selected {
