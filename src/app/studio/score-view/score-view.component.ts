@@ -350,13 +350,58 @@ export class ScoreViewComponent {
     return selection?.trackId === trackId && selection.noteId === noteId;
   }
 
+  /**
+   * Note under a pointer event on a staff canvas, resolved by distance in the
+   * canvas' own layout pixels.
+   *
+   * The notes live 5.5px apart in time and 4.5px per semitone, so their 44px
+   * touch layers overlap heavily and the browser hands the click to whichever
+   * note paints last — a chord's lower note, or a later beat. Nearest-note
+   * resolution makes the tap land on the note under the finger instead.
+   * Returns null for keyboard activation (no pointer coordinates) and for taps
+   * on empty staff, where the selection should clear.
+   */
+  private noteAtPoint(trackId: string, event: Event): string | null {
+    const target = event.currentTarget as HTMLElement | null;
+    const canvas = target?.closest?.(".score-staff-canvas") as HTMLElement | null;
+    const pointer = event as MouseEvent;
+    if (
+      !canvas ||
+      typeof pointer.clientX !== "number" ||
+      typeof pointer.clientY !== "number" ||
+      (pointer.clientX === 0 && pointer.clientY === 0)
+    ) {
+      return null;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const scale =
+      rect.width > 0 && canvas.clientWidth > 0 ? rect.width / canvas.clientWidth : 1;
+    const x = (pointer.clientX - rect.left) / scale;
+    const y = (pointer.clientY - rect.top) / scale;
+    const staff = this.staves().find((entry) => entry.id === trackId);
+    if (!staff) return null;
+    let bestId: string | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const note of staff.notes) {
+      const distance = Math.hypot(note.left + 120 - x, note.staffTop - y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestId = note.id;
+      }
+    }
+    // ~24 layout px (34 screen px at the phone tier's 1.4 zoom) keeps a tap on
+    // empty staff clearing the selection instead of grabbing a distant note.
+    return bestDistance <= 24 ? bestId : null;
+  }
+
   selectNote(trackId: string, noteId: string, event?: Event) {
     // The staff child components are inside a scroll surface; selecting a
     // note must not also start a drag-scroll on the parent.
     event?.stopPropagation();
+    const resolved = (event && this.noteAtPoint(trackId, event)) || noteId;
     const current = this.selection();
-    if (current?.trackId === trackId && current.noteId === noteId) return;
-    this.selection.set({ trackId, noteId });
+    if (current?.trackId === trackId && current.noteId === resolved) return;
+    this.selection.set({ trackId, noteId: resolved });
   }
 
   clearSelection() {

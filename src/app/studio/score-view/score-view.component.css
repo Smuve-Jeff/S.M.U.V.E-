@@ -733,9 +733,28 @@ h1 {
     zoom: 1.4;
   }
 
+  /* The per-staff heading is a label, not a control: at 740x360 its 32px band
+     was part of the 60px of chrome that pushed the first staff line below the
+     scroll window. One 14px line keeps the name, range and note count. */
   .score-staff-heading {
-    min-height: 32px;
-    padding: 4px 10px;
+    min-height: 14px;
+    padding: 0 8px;
+    gap: 8px;
+  }
+
+  .score-staff-name {
+    gap: 6px;
+    font-size: 10px;
+  }
+
+  .score-staff-swatch {
+    width: 5px;
+    height: 10px;
+  }
+
+  .score-staff-range,
+  .score-staff-count {
+    font-size: 8px;
   }
 
   /* One scroll surface, not two: the card viewport kept its own 49px scroller,
@@ -744,8 +763,19 @@ h1 {
      clip, so the outer .score-scroll owns the gesture. */
   .score-staff-viewport {
     min-height: 0;
-    padding: 6px 0;
+    padding: 2px 0;
     overflow: visible;
+  }
+
+}
+
+/* Short landscape windows (740x360): with the ruler gone and the heading at
+   14px the first staff line and the upper notes land inside the window, so the
+   score reads as notation before the first swipe. Taller landscape phones keep
+   the bar ruler. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
+  .score-ruler {
+    display: none;
   }
 }
 
@@ -1107,5 +1137,53 @@ h1 {
 @media (pointer: coarse) {
   .score-export {
     min-height: 44px;
+  }
+}
+
+/* Landscape phones — notation editor strip.
+   Selecting a note opened the editor as a wrapped four-row block, about 175px
+   tall, which pushed the staff out of a 176px panel: the note you had just
+   tapped was the one thing you could no longer see. One 44px row that scrolls
+   sideways keeps the notation on screen while you edit. Declared after the
+   base rules above so the tier wins on source order rather than !important. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .score-editor {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 44px;
+    margin: 0 0 4px;
+    padding: 4px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .score-editor-identity {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+
+  .score-editor-track {
+    max-width: 84px;
+  }
+
+  .score-editor-pitch {
+    font-size: 13px;
+  }
+
+  .score-editor-meta {
+    font-size: 9px;
+  }
+
+  .score-editor-controls {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+
+  .score-stepper button {
+    min-width: 34px;
+    min-height: 34px;
   }
 }
