@@ -356,6 +356,10 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   barWidth = signal(200);
   /** Horizontal scroll of the timeline, mirrored by the automation lanes. */
   readonly gridScrollLeft = signal(0);
+  /** Trailing space that makes the lane window's scroll range match the grid's.
+   *  The lane window is wider than the timeline's scrollport, so without it the
+   *  last few bars of the song could never be scrolled into the lane. */
+  readonly tempoLaneTail = signal(0);
   rulerHeight = 32;
 
   @ViewChild("gridViewport") gridViewport!: ElementRef<HTMLDivElement>;
@@ -482,6 +486,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
         // off-phone is two reads.
         if (++fitTicks % 10 === 0) {
           this.fitPhoneTimeline();
+          this.syncLaneTail();
         }
       },
       { fps: 30 },
@@ -755,8 +760,29 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   onGridScroll(event: Event): void {
     const target = event.target as HTMLElement | null;
     if (!target?.classList?.contains("grid-viewport")) return;
+    this.syncLaneTail();
     this.gridScrollLeft.set(target.scrollLeft);
     this.mirrorLaneScroll(target.scrollLeft, null);
+  }
+
+  /**
+   * A lane window is wider than the timeline's scrollport (it has no track
+   * header column), so its maximum scrollLeft is smaller by exactly that
+   * difference. The window's right padding is that difference: it aligns the
+   * bars the lane shows with the grid's and extends the lane's scroll range to
+   * the grid's, so the last bars of the song stay reachable in both.
+   */
+  private syncLaneTail(): void {
+    const viewport = this.gridViewport?.nativeElement;
+    const lane = this.tempoWindows?.first?.nativeElement;
+    if (!viewport || !lane) return;
+    // Border-box width, not clientWidth: the padding this writes is part of
+    // clientWidth, so measuring that would feed back and grow every pass.
+    const tail = Math.max(
+      0,
+      Math.round(lane.getBoundingClientRect().width - viewport.clientWidth),
+    );
+    if (this.tempoLaneTail() !== tail) this.tempoLaneTail.set(tail);
   }
 
   /**
@@ -1179,6 +1205,11 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
   toggleAutomationView() {
     this.showAutomation.update((v) => !v);
+    // The lane windows only exist once the section renders, so measure their
+    // size difference from the grid after this change lands in the DOM.
+    if (this.showAutomation()) {
+      requestAnimationFrame(() => this.syncLaneTail());
+    }
   }
 
   createGroup() {

@@ -1929,6 +1929,34 @@
 
 }
 
+/* Mid-size landscape windows (1024x768 tablets, 1280x720 laptops): the wrapped
+   desktop header cost 175-240px of a 346-425px stage, leaving the timeline a
+   104-251px window — the automation editor and tempo lane were reachable only
+   by scrolling past a canvas barely one row tall. The phone's one-rail header
+   costs a single row at these sizes too; unlike the phone tier it keeps the
+   global-transport status, which fits inside the row's height here. */
+@media (min-width: 933px) and (max-width: 1366px) and (orientation: landscape) and (max-height: 820px) {
+  .playlist-header {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 6px;
+    gap: 8px;
+    /* Unlike the touch tier this keeps its scrollbar: a 1024–1366px window is
+       usually a mouse, where a hidden rail reads as "these commands are gone". */
+    scrollbar-width: thin;
+  }
+
+  .playlist-header > * {
+    flex-shrink: 0;
+  }
+
+  .header-actions,
+  .edit-tools {
+    flex-wrap: nowrap;
+  }
+}
+
 /* Fitted rows. The phone fit derives the row height from the space it has, so
    a lane can be 33px in landscape or 64px in portrait. The header's desktop
    stacking (name row over a 44px control row) is 80px, which would leave every
@@ -2172,6 +2200,11 @@
 .arrangement-tempo-window::-webkit-scrollbar {
   display: none;
 }
+
+/* The lane window's right padding is set inline to the width difference with
+   the timeline's scrollport (see syncLaneTail): it both aligns the bars the
+   lane shows with the ones the grid shows and extends the scroll range to the
+   grid's, so the last bars of the song can be reached. */
 
 .arrangement-tempo-track {
   position: relative;

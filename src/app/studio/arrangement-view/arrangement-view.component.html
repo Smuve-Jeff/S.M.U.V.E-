@@ -628,6 +628,7 @@
         class="arrangement-tempo-window"
         #tempoWindow
         (scroll)="onTempoWindowScroll($event)"
+        [style.padding-right.px]="tempoLaneTail()"
       >
       <div
         class="arrangement-tempo-track"
@@ -738,6 +739,7 @@
         class="arrangement-tempo-window"
         #tempoWindow
         (scroll)="onTempoWindowScroll($event)"
+        [style.padding-right.px]="tempoLaneTail()"
       >
       <div
         class="arrangement-tempo-track arrangement-meter-track"
