@@ -2679,3 +2679,30 @@ it. Desktop is untouched — `.pr-velocity-drawer` is `display: contents` there.
     padding: 6px 10px;
   }
 }
+
+/* Landscape phones: the CC record button and its output select sat at 24px,
+   under the 32px these rows can afford. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .pr-cc-rec {
+    min-height: 32px;
+  }
+
+  .pr-cc-out-select {
+    min-height: 32px;
+  }
+
+  /* The scale lock was a 13px checkbox in a 15px label — the smallest target
+     left on this surface. The label becomes the 32px target and the box grows
+     with it. */
+  .pr-scale-lock {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+  }
+
+  .pr-scale-lock input[type="checkbox"] {
+    width: 22px;
+    height: 22px;
+  }
+}

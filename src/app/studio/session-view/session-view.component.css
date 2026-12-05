@@ -573,3 +573,30 @@
     box-shadow: inset 3px 0 0 var(--teal-500, #2ba09c);
   }
 }
+
+/* Landscape phones: the tap targets around the clip grid were 26px (track
+   mute), 22px wide (scene menu) and 13px tall (the per-cell launch-quantization
+   chip, which was also the smallest thing on the screen). Each fits its row at
+   32px, so none of them needs the precise-aim tap the old sizes demanded. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .sv-track-mute {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+  }
+
+  .sv-scene-menu {
+    flex: 0 0 32px;
+    min-width: 32px;
+  }
+
+  .sv-cell-quant {
+    display: inline-flex;
+    align-items: center;
+    right: 4px;
+    bottom: 4px;
+    min-height: 32px;
+    padding: 0 8px;
+    z-index: 3;
+  }
+}

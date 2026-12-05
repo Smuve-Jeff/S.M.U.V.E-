@@ -945,8 +945,53 @@ button[disabled] {
     padding-bottom: 7px;
   }
 
-  .channel-rack-step-cell {
-    height: 30px;
+  /* The cell carries utility classes for its 20x28 box, so this needs two
+     classes to win. Height goes to 32; width stays dense because 16 steps have
+     to fit the 380px pads rail — a rail-wide swipe would paint steps instead of
+     scrolling, so scrolling a wider grid costs the pattern view. */
+  .channel-rack-step-pads .channel-rack-step-cell {
+    height: 32px;
+  }
+
+  .channel-rack-channel .channel-ms-btn {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+
+  /* Width/height, not min-*: the bar arrows and chips carry w-4/h-4 utilities,
+     which an explicit size wins over but a minimum does not. */
+  .channel-rack-bar-pager button {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  /* The clone/reorder icon buttons in the channel head come in at ~30px with no
+     size class of their own. */
+  .channel-rack-channel button[class*="text-[11px]"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  /* A 5px-tall fader is a 5px-tall touch target. The box grows to 32px and the
+     visual track becomes a centred 4px stripe, so it looks the same and is
+     grabbable. */
+  .channel-rack-channel .rack-fader-pro {
+    height: 32px;
+    background: transparent;
+    background-image: linear-gradient(
+      var(--ivory-deep),
+      var(--ivory-deep)
+    );
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 100% 4px;
   }
 }
 
