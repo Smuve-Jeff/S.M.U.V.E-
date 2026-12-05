@@ -104,6 +104,12 @@ type KnobDrag = {
   startY: number;
   startNormalized: number;
   fine: boolean;
+  /**
+   * Finger that owns the sweep (null for a mouse). Window-level `touchmove`
+   * reports every active finger in the booth, so without this a scratch on the
+   * other deck would drag the knob too — the classic two-handed Android bug.
+   */
+  touchId: number | null;
 };
 
 @Component({
@@ -159,6 +165,10 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   phantomPowerEnabled = signal(false);
   showSampleLibrary = signal(false);
   isMobile = signal(false);
+  /** Live viewport width so responsive tiers follow rotation and resizes. */
+  private viewportWidth = signal(
+    typeof window === "undefined" ? 1440 : window.innerWidth,
+  );
 
   stems = ["vocals", "drums", "bass", "instrumental"];
 
@@ -204,6 +214,8 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   });
 
   private recorder: MediaRecorder | null = null;
+  /** Set while the booth tears down so a stopped capture never saves a file. */
+  private suppressMixDownload = false;
   recording = signal(false);
   recordingElapsedMs = signal(0);
   recordingDurationLabel = computed(() =>
@@ -233,6 +245,8 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   private animFrame: number | null = null;
+  /** Decode in flight per deck — a double tap on LOAD must not load twice. */
+  private loading: Record<"A" | "B", boolean> = { A: false, B: false };
   private syncInterval: any = null;
   private recordingInterval: any = null;
   private activeTouchA: number | null = null;
@@ -242,6 +256,8 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   private lastFullPaintTimestamp = 0;
   private resizeHandle: ReturnType<typeof setTimeout> | null = null;
   private knobDrag: KnobDrag | null = null;
+  /** Finger dragging the needle (null for a mouse). */
+  private tonearmTouchId: number | null = null;
   private tonearmBounds: Record<
     "A" | "B",
     { left: number; width: number } | null
@@ -354,6 +370,13 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     this.configureSyncInterval();
   }
 
+  private checkMobile() {
+    if (typeof window === "undefined") return;
+    const width = window.innerWidth;
+    this.viewportWidth.set(width);
+    this.isMobile.set(width < 1024);
+  }
+
   ngAfterViewInit() {
     this.resizeCanvases();
     this.startAnimationLoop();
@@ -370,6 +393,26 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     this.clearSamplerReturnTimer("B");
     this.clearPlatterIdleTimer("A");
     this.clearPlatterIdleTimer("B");
+    // Leaving the booth mid-performance must not leave a monitor running, a
+    // deck stuck at scratch speed, or the microphone open on Android.
+    this.endKnobDrag(true);
+    this.tonearmDragging.set(null);
+    this.tonearmTouchId = null;
+    this.finishScratch("A");
+    this.finishScratch("B");
+    this.suppressMixDownload = true;
+    if (this.recorder) {
+      this.recorder.onerror = null;
+      if (this.recorder.state !== "inactive") {
+        try {
+          this.recorder.stop();
+        } catch {
+          /* already stopped */
+        }
+      }
+      this.recordingStatus.endRecording("dj-deck");
+      this.cleanupRecordingState();
+    }
   }
 
   /**
@@ -390,10 +433,13 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     }, 120);
   }
 
-  private checkMobile() {
-    if (typeof window !== "undefined") {
-      this.isMobile.set(window.innerWidth < 1024);
-    }
+  /**
+   * Android and Chrome fire `orientationchange` before the new viewport metrics
+   * settle, so it only schedules the same coalesced layout pass `resize` uses.
+   */
+  @HostListener("window:orientationchange")
+  onOrientationChange() {
+    this.onResize();
   }
 
   private configureSyncInterval() {
@@ -830,22 +876,44 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   async loadTrackFor(deckId: "A" | "B") {
-    const files = await this.fileLoader.pickLocalFiles(".mp3,.wav");
-    if (!files?.length) return;
-    const file = files[0];
-    const buffer = await this.fileLoader.decodeToAudioBuffer(
-      this.engine.getContext(),
-      file,
-    );
-    this.deckService.loadDeckBuffer(deckId, buffer, file.name);
-    // A new record: drop the cached peak strip and any stale loop marks, then
-    // repaint immediately instead of waiting for the idle tick.
-    this.waveformOverview[deckId] = null;
-    this.waveformOverviewSource[deckId] = null;
-    this.resetLoopMarkers(deckId);
-    this.deckService.syncProgress();
-    this.requestRepaint();
-    this.sessionNotice.set(`Deck ${deckId}: ${file.name} on the platter.`);
+    if (this.loading[deckId]) return;
+    // Claim the deck before the picker opens: two fast taps must not open two.
+    this.loading[deckId] = true;
+    try {
+      const files = await this.fileLoader.pickLocalFiles(
+        // Android stores most music as m4a/aac, and Chrome decodes ogg and
+        // flac natively, so accept every format the browser can decode.
+        ".mp3,.wav,.m4a,.aac,.ogg,.oga,.flac,.webm",
+      );
+      if (!files?.length) return;
+      const file = files[0];
+      this.sessionNotice.set(`Deck ${deckId}: decoding ${file.name}…`);
+      const buffer = await this.fileLoader.decodeToAudioBuffer(
+        this.engine.getContext(),
+        file,
+      );
+      if (!buffer || !buffer.duration) {
+        this.sessionNotice.set(
+          `Deck ${deckId}: ${file.name} could not be decoded.`,
+        );
+        return;
+      }
+      this.deckService.loadDeckBuffer(deckId, buffer, file.name);
+      // A new record: drop the cached peak strip and any stale loop marks, then
+      // repaint immediately instead of waiting for the idle tick.
+      this.waveformOverview[deckId] = null;
+      this.waveformOverviewSource[deckId] = null;
+      this.resetLoopMarkers(deckId);
+      this.deckService.syncProgress();
+      this.requestRepaint();
+      this.sessionNotice.set(`Deck ${deckId}: ${file.name} on the platter.`);
+    } catch {
+      this.sessionNotice.set(
+        `Deck ${deckId}: that file could not be loaded on this device.`,
+      );
+    } finally {
+      this.loading[deckId] = false;
+    }
   }
 
   tapBpm(deck: "A" | "B") {
@@ -1158,7 +1226,18 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
       return;
     }
 
-    const { recorder, result } = this.exportService.startLiveRecording();
+    let recorder: MediaRecorder;
+    let result: Promise<Blob>;
+    try {
+      const capture = this.exportService.startLiveRecording();
+      recorder = capture.recorder;
+      result = capture.result;
+    } catch {
+      this.sessionNotice.set(
+        "Recording is not available on this device — check microphone access.",
+      );
+      return;
+    }
     this.recorder = recorder;
     this.recording.set(true);
     this.startRecordingTimer();
@@ -1176,6 +1255,8 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
 
     result
       .then((blob) => {
+        // Leaving the booth stops the recorder; the partial tape stays unsaved.
+        if (this.suppressMixDownload) return;
         const extension = blob.type.includes("ogg")
           ? "ogg"
           : blob.type.includes("wav")
@@ -1256,8 +1337,9 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   setCrossfade(val: any) {
-    const cf = this.toFiniteNumber(val);
-    this.deckService.crossfade.set(this.clampCrossfade(cf));
+    // One path for every crossfader write: the deck service and the engine must
+    // never disagree about where the fader sits.
+    this.updateCrossfader(val);
   }
 
   onPlatterDown(deck: "A" | "B", event: MouseEvent | TouchEvent) {
@@ -1271,7 +1353,6 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
         (event as TouchEvent).touches[0];
       touchId = touch.identifier;
     }
-
     if (isA) {
       this.isScratchingA.set(true);
       this.activeTouchA = touchId;
@@ -1319,8 +1400,10 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
 
   @HostListener("window:mouseup", ["$event"])
   onPlatterMouseUp(_event: MouseEvent) {
+    // The mouse is a single pointer, so its release ends any mouse-owned
+    // gesture; a sweep held by a finger keeps running until that finger lifts.
     this.endKnobDrag();
-    this.tonearmDragging.set(null);
+    if (this.tonearmTouchId === null) this.tonearmDragging.set(null);
     // Mouse pointers carry no identifier: a `mouseup` releases every deck that
     // was grabbed with the mouse, and never a deck held by a finger.
     if (this.activeTouchA === null) this.finishScratch("A");
@@ -1330,12 +1413,27 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   @HostListener("window:touchend", ["$event"])
   @HostListener("window:touchcancel", ["$event"])
   onPlatterTouchEnd(event: TouchEvent) {
-    this.endKnobDrag();
-    this.tonearmDragging.set(null);
     const ended = new Set<number>();
     const changed = event?.changedTouches;
     if (changed) {
       for (const touch of Array.from(changed)) ended.add(touch.identifier);
+    }
+    // Same rule as the platters: only the finger that owns a gesture ends it.
+    if (
+      !this.knobDrag ||
+      this.knobDrag.touchId === null ||
+      !ended.size ||
+      ended.has(this.knobDrag.touchId)
+    ) {
+      this.endKnobDrag(true);
+    }
+    if (
+      this.tonearmTouchId === null ||
+      !ended.size ||
+      ended.has(this.tonearmTouchId)
+    ) {
+      this.tonearmDragging.set(null);
+      this.tonearmTouchId = null;
     }
     this.releaseTouchGrab("A", ended);
     this.releaseTouchGrab("B", ended);
@@ -1567,6 +1665,15 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     return this.formatTimecode(this.engine.getDeckProgress(deck).position);
   }
 
+  /** Slider bounds for the platter + tonearm, in whole seconds. */
+  deckDurationSeconds(deck: "A" | "B") {
+    return Math.round(this.deckDuration(deck));
+  }
+
+  deckPositionSeconds(deck: "A" | "B") {
+    return Math.round(this.engine.getDeckProgress(deck).position);
+  }
+
   onTonearmDown(deck: "A" | "B", event: MouseEvent | TouchEvent) {
     event.preventDefault();
     const target = event.currentTarget as HTMLElement | null;
@@ -1574,6 +1681,7 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     if (box && box.width) {
       this.tonearmBounds[deck] = { left: box.left, width: box.width };
     }
+    this.tonearmTouchId = this.primaryTouchId(event);
     this.tonearmDragging.set(deck);
     this.haptics.impact("light");
     this.seekFromTonearm(deck, event);
@@ -1581,11 +1689,57 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
 
   private handleTonearmMove(event: MouseEvent | TouchEvent) {
     const deck = this.tonearmDragging();
-    if (deck) this.seekFromTonearm(deck, event);
+    if (!deck) return;
+    // Another finger moving on the bench must not move the needle.
+    if (!this.ownsTouch(event, this.tonearmTouchId)) return;
+    this.seekFromTonearm(deck, event);
   }
 
   onTonearmUp() {
     this.tonearmDragging.set(null);
+    this.tonearmTouchId = null;
+  }
+
+  /**
+   * Keyboard needle drop: the rail is a focusable slider, so arrow keys walk the
+   * groove and Home/End snap to the lead-in and the run-out.
+   */
+  onTonearmKeydown(deck: "A" | "B", event: KeyboardEvent) {
+    const duration = this.deckDuration(deck);
+    if (!duration) return;
+    const position = this.engine.getDeckProgress(deck).position;
+    const step = event.shiftKey ? duration / 40 : duration / 400;
+    const page = duration / 10;
+    switch (event.key) {
+      case "ArrowLeft":
+      case "ArrowDown":
+        event.preventDefault();
+        this.seekTo(deck, position - step);
+        return;
+      case "ArrowRight":
+      case "ArrowUp":
+        event.preventDefault();
+        this.seekTo(deck, position + step);
+        return;
+      case "PageDown":
+        event.preventDefault();
+        this.seekTo(deck, position - page);
+        return;
+      case "PageUp":
+        event.preventDefault();
+        this.seekTo(deck, position + page);
+        return;
+      case "Home":
+        event.preventDefault();
+        this.seekTo(deck, 0);
+        return;
+      case "End":
+        event.preventDefault();
+        this.seekTo(deck, duration);
+        return;
+      default:
+        return;
+    }
   }
 
   /**
@@ -1604,7 +1758,7 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     }
     const duration = this.deckDuration(deck);
     if (!duration) return;
-    const point = this.pointerPoint(event);
+    const point = this.pointerPoint(event, this.tonearmTouchId);
     const ratio = this.clampRange((point.x - box.left) / box.width, 0, 1);
     const travel = this.clampRange(
       (ratio - TONEARM_TRAVEL_START) /
@@ -1617,13 +1771,51 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     this.requestRepaint();
   }
 
-  private pointerPoint(event: MouseEvent | TouchEvent) {
+  /**
+   * Client-space point of the pointer that owns a gesture.
+   *
+   * A `touchmove` on Android lists every finger that is down, so the owning
+   * identifier is resolved first; otherwise a rotary sweep or a needle drop
+   * would follow whichever finger happened to be listed first.
+   */
+  private pointerPoint(
+    event: MouseEvent | TouchEvent,
+    touchId: number | null = null,
+  ) {
     const touchEvent = event as TouchEvent;
+    const pool = [
+      ...Array.from(touchEvent.touches ?? []),
+      ...Array.from(touchEvent.changedTouches ?? []),
+    ];
     const touch =
-      touchEvent.touches?.[0] ?? touchEvent.changedTouches?.[0] ?? null;
+      touchId === null
+        ? pool[0]
+        : (pool.find((candidate) => candidate.identifier === touchId) ??
+          pool[0]);
     if (touch) return { x: touch.clientX, y: touch.clientY };
     const mouseEvent = event as MouseEvent;
     return { x: mouseEvent.clientX, y: mouseEvent.clientY };
+  }
+
+  /** Identifier of the finger that started a gesture (null for a mouse). */
+  private primaryTouchId(event: MouseEvent | TouchEvent): number | null {
+    const touchEvent = event as TouchEvent;
+    const touch = touchEvent.changedTouches?.[0] ?? touchEvent.touches?.[0];
+    return touch ? touch.identifier : null;
+  }
+
+  /**
+   * Whether a move/end event belongs to the finger that owns a gesture. Events
+   * that carry no touch list (mouse, synthetic test events) always pass.
+   */
+  private ownsTouch(
+    event: MouseEvent | TouchEvent,
+    touchId: number | null,
+  ): boolean {
+    if (touchId === null) return true;
+    const changed = (event as TouchEvent).changedTouches;
+    if (!changed) return true;
+    return Array.from(changed).some((touch) => touch.identifier === touchId);
   }
 
   /** Motor speed lever: 33 or 45 RPM, exactly like the hardware. */
@@ -1735,23 +1927,70 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     event: MouseEvent | TouchEvent,
   ) {
     event.preventDefault();
-    const point = this.pointerPoint(event);
+    const touchId = this.primaryTouchId(event);
+    const point = this.pointerPoint(event, touchId);
     this.knobDrag = {
       param,
       deck,
       startY: point.y,
       startNormalized: this.knobNormalized(param, deck),
       fine: !!(event as MouseEvent).shiftKey,
+      touchId,
     };
     this.activeKnob.set({ deck, param });
     this.haptics.preset("detent");
   }
 
+  /**
+   * Keyboard sweep for desktop Chrome: the rotary controls are buttons, so they
+   * must answer arrow keys, not only pointer drags. Fine steps with Shift.
+   */
+  onKnobKeydown(
+    param: DjKnobParam,
+    deck: "A" | "B",
+    event: KeyboardEvent,
+  ) {
+    const current = this.knobNormalized(param, deck);
+    const step = event.shiftKey ? 0.2 : 0.02;
+    switch (event.key) {
+      case "ArrowUp":
+      case "ArrowRight":
+        event.preventDefault();
+        this.applyKnobNormalized(param, deck, current + step);
+        return;
+      case "ArrowDown":
+      case "ArrowLeft":
+        event.preventDefault();
+        this.applyKnobNormalized(param, deck, current - step);
+        return;
+      case "PageUp":
+        event.preventDefault();
+        this.applyKnobNormalized(param, deck, current + 0.1);
+        return;
+      case "PageDown":
+        event.preventDefault();
+        this.applyKnobNormalized(param, deck, current - 0.1);
+        return;
+      case "Home":
+        event.preventDefault();
+        this.applyKnobNormalized(param, deck, 0);
+        return;
+      case "End":
+        event.preventDefault();
+        this.applyKnobNormalized(param, deck, 1);
+        return;
+      default:
+        return;
+    }
+  }
+
   private handleKnobMove(event: MouseEvent | TouchEvent) {
     const drag = this.knobDrag;
     if (!drag) return;
+    // A second finger must never take over a sweep already in progress.
+    if (!this.ownsTouch(event, drag.touchId)) return;
     event.preventDefault();
-    const point = this.pointerPoint(event);
+    const point = this.pointerPoint(event, drag.touchId);
     const range = drag.fine ? KNOB_FINE_DRAG_RANGE_PX : KNOB_DRAG_RANGE_PX;
     const next = this.clampRange(
       drag.startNormalized + (drag.startY - point.y) / range,
@@ -1761,8 +2000,10 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     this.applyKnobNormalized(drag.param, drag.deck, next);
   }
 
-  endKnobDrag() {
+  /** `force` releases a sweep even when a finger owns it (teardown). */
+  endKnobDrag(force = false) {
     if (!this.knobDrag) return;
+    if (!force && this.knobDrag.touchId !== null) return;
     this.knobDrag = null;
     this.activeKnob.set(null);
     this.haptics.preset("tick");
@@ -1937,7 +2178,7 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   applyScratchFx(deck: "A" | "B", type: "brake" | "spinback" | "transform") {
     if (type === "brake") this.engine.brakeDeck(deck);
     else if (type === "spinback") this.engine.spinbackDeck(deck);
-    else if (type === "transform") this.engine.transformDeck(deck);
+    else this.engine.transformDeck(deck);
   }
 
   async saveSessionSnapshot() {
@@ -2352,10 +2593,8 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /** Deck size mode – changes platter + panel density for ergonomics. */
   deckSize = computed<"compact" | "normal" | "xl">(() => {
-    if (typeof window === "undefined") return "normal";
-    const w = window.innerWidth;
+    const w = this.viewportWidth();
     if (w < 768) return "compact";
-    if (w < 1280) return "normal";
     if (w < 1600) return "normal";
     return "xl";
   });

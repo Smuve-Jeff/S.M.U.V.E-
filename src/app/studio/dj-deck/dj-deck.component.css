@@ -48,7 +48,8 @@
   /* ── Silkscreen ink ─────────────────────────────────────── */
   --vv-ink: #f3ead8;
   --vv-ink-dim: #b6a88e;
-  --vv-ink-faint: #7d7059;
+  /* 4.6:1 on the well (#0d0a07): captions and idle keys pass AA at 11px. */
+  --vv-ink-faint: #8d8068;
 
   /* ── Lamps ──────────────────────────────────────────────── */
   --vv-a: #f0a24a; /* side A — amber valve glow */
@@ -2779,7 +2780,7 @@ Loop length chips were 11×30 and the LPF/HPF switches 27×24 on a 390px phone
   font-weight: 700;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: rgba(232, 214, 178, 0.55);
+  color: rgba(232, 214, 178, 0.72);
 }
 .response-key {
   display: inline-flex;

@@ -24,30 +24,30 @@
       <span class="lamp lamp-rec" [class.is-lit]="recording()"><i></i><em>REC</em></span>
     </div>
 
-    <div class="booth-session-state" [class.is-recording]="recording()" aria-live="polite">
+    <div class="booth-session-state" [class.is-recording]="recording()">
       <span class="state-dot"></span>
-      <span class="state-copy">{{ recording() ? 'CAPTURING LIVE SET' : 'READY TO MIX' }}</span>
+      <span class="state-copy" aria-live="polite" aria-atomic="true">{{ recording() ? 'CAPTURING LIVE SET' : 'READY TO MIX' }}</span>
       <strong>{{ recording() ? recordingDurationLabel() : (deckATempo() | number:'1.0-0') + ' BPM' }}</strong>
     </div>
 
     <div class="booth-top-actions">
-      <button class="chrome-button load-button" type="button" [class.is-loaded]="trackLoaded('A')" (click)="loadTrackFor('A')" title="Load a record on side A">
-        <span class="material-symbols-outlined">album</span><span class="button-copy">LOAD A</span>
+      <button class="chrome-button load-button" type="button" [class.is-loaded]="trackLoaded('A')" (click)="loadTrackFor('A')" aria-label="Load a record on side A" title="Load a record on side A">
+        <span class="material-symbols-outlined" aria-hidden="true">album</span><span class="button-copy">LOAD A</span><span class="load-tag" aria-hidden="true">A</span>
       </button>
-      <button class="chrome-button load-button" type="button" [class.is-loaded]="trackLoaded('B')" (click)="loadTrackFor('B')" title="Load a record on side B">
-        <span class="material-symbols-outlined">album</span><span class="button-copy">LOAD B</span>
+      <button class="chrome-button load-button" type="button" [class.is-loaded]="trackLoaded('B')" (click)="loadTrackFor('B')" aria-label="Load a record on side B" title="Load a record on side B">
+        <span class="material-symbols-outlined" aria-hidden="true">album</span><span class="button-copy">LOAD B</span><span class="load-tag" aria-hidden="true">B</span>
       </button>
-      <button class="chrome-button record-button" type="button" [class.is-active]="recording()" (click)="toggleRecording()" title="Tape the live mix">
+      <button class="chrome-button record-button" type="button" [class.is-active]="recording()" (click)="toggleRecording()" [attr.aria-pressed]="recording()" [attr.aria-label]="recording() ? 'Stop recording the live mix' : 'Record the live mix'" title="Tape the live mix">
         <span class="record-dot"></span><span class="button-copy">REC</span>
       </button>
       <button class="chrome-button" type="button" (click)="saveSessionSnapshot()" title="Save the session to the vault">
-        <span class="material-symbols-outlined">save</span><span class="button-copy">SAVE</span>
+        <span class="material-symbols-outlined" aria-hidden="true">save</span><span class="button-copy">SAVE</span>
       </button>
       <button class="chrome-button" type="button" (click)="exportSessionSnapshot()" title="Export the session snapshot">
-        <span class="material-symbols-outlined">download</span><span class="button-copy">RIDER</span>
+        <span class="material-symbols-outlined" aria-hidden="true">download</span><span class="button-copy">RIDER</span>
       </button>
-      <button class="chrome-button" type="button" (click)="isFlatView.set(!isFlatView())" [attr.aria-label]="isFlatView() ? 'Enable the tilted booth view' : 'Enable the flat booth view'" [title]="isFlatView() ? 'Tilted booth view' : 'Flat booth view'">
-        <span class="material-symbols-outlined">{{ isFlatView() ? 'view_in_ar' : 'view_quilt' }}</span><span class="button-copy">VIEW</span>
+      <button class="chrome-button" type="button" (click)="isFlatView.set(!isFlatView())" [attr.aria-pressed]="isFlatView()" [attr.aria-label]="isFlatView() ? 'Enable the tilted booth view' : 'Enable the flat booth view'" [title]="isFlatView() ? 'Tilted booth view' : 'Flat booth view'">
+        <span class="material-symbols-outlined" aria-hidden="true">{{ isFlatView() ? 'view_in_ar' : 'view_quilt' }}</span><span class="button-copy">VIEW</span>
       </button>
     </div>
   </header>
@@ -120,7 +120,7 @@
     </div>
 
     <div class="waveform-rack">
-      <div class="waveform-lane dj-waveform-bar deck-a" aria-label="Deck A waveform">
+      <div class="waveform-lane dj-waveform-bar deck-a" role="img" aria-label="Deck A waveform">
         <div class="lane-head">
           <strong>A</strong>
           <span>{{ deckService.deckA().track?.name || 'Drop a record on side A' }}</span>
@@ -135,7 +135,7 @@
           <span>{{ deckService.deckA().loop ? 'LOOP LOCKED' : 'GROOVE FREE' }}</span>
         </div>
       </div>
-      <div class="waveform-lane dj-waveform-bar deck-b" aria-label="Deck B waveform">
+      <div class="waveform-lane dj-waveform-bar deck-b" role="img" aria-label="Deck B waveform">
         <div class="lane-head">
           <strong>B</strong>
           <span>{{ deckService.deckB().track?.name || 'Drop a record on side B' }}</span>
@@ -174,16 +174,16 @@
             </div>
           </div>
           <div class="deck-header-actions">
-            <button class="mini-status" type="button" [class.is-active]="deckService.deckA().keyLock" (click)="toggleKeyLock('A')" title="Key lock">
-              <span class="material-symbols-outlined">lock</span> KEY
+            <button class="mini-status" type="button" [class.is-active]="deckService.deckA().keyLock" (click)="toggleKeyLock('A')" [attr.aria-pressed]="deckService.deckA().keyLock" title="Key lock">
+              <span class="material-symbols-outlined" aria-hidden="true">lock</span> KEY
             </button>
-            <button class="mini-status" type="button" [class.is-active]="deckService.deckA().loop" (click)="toggleLoop('A')" title="Loop">
-              <span class="material-symbols-outlined">repeat</span> LOOP
+            <button class="mini-status" type="button" [class.is-active]="deckService.deckA().loop" (click)="toggleLoop('A')" [attr.aria-pressed]="deckService.deckA().loop" title="Loop">
+              <span class="material-symbols-outlined" aria-hidden="true">repeat</span> LOOP
             </button>
-            <button class="mini-status" type="button" [class.is-active]="deckService.deckA().slip" (click)="toggleSlip('A')" title="Slip mode">
-              <span class="material-symbols-outlined">flare</span> SLIP
+            <button class="mini-status" type="button" [class.is-active]="deckService.deckA().slip" (click)="toggleSlip('A')" [attr.aria-pressed]="deckService.deckA().slip" title="Slip mode">
+              <span class="material-symbols-outlined" aria-hidden="true">flare</span> SLIP
             </button>
-            <button class="mini-status rpm-switch" type="button" [class.is-active]="platterRpm().A === 45" (click)="togglePlatterRpm('A')" title="Motor speed">
+            <button class="mini-status rpm-switch" type="button" [class.is-active]="platterRpm().A === 45" (click)="togglePlatterRpm('A')" [attr.aria-pressed]="platterRpm().A === 45" title="Motor speed — 33⅓ or 45 RPM">
               {{ platterRpm().A }} RPM
             </button>
           </div>
@@ -202,9 +202,9 @@
             <span class="label">HIGH</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqHigh','A')"
               [style.--knob-angle]="knobRotation('eqHigh','A') + 'deg'"
-              (mousedown)="onKnobDown('eqHigh','A',$event)" (touchstart)="onKnobDown('eqHigh','A',$event)"
+              (mousedown)="onKnobDown('eqHigh','A',$event)" (touchstart)="onKnobDown('eqHigh','A',$event)" (keydown)="onKnobKeydown('eqHigh','A',$event)"
               (dblclick)="resetKnob('eqHigh','A')" [attr.aria-label]="'Deck A high EQ ' + knobReadout('eqHigh','A')">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
             <em>{{ knobReadout('eqHigh','A') }}</em>
           </div>
@@ -212,9 +212,9 @@
             <span class="label">MID</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqMid','A')"
               [style.--knob-angle]="knobRotation('eqMid','A') + 'deg'"
-              (mousedown)="onKnobDown('eqMid','A',$event)" (touchstart)="onKnobDown('eqMid','A',$event)"
+              (mousedown)="onKnobDown('eqMid','A',$event)" (touchstart)="onKnobDown('eqMid','A',$event)" (keydown)="onKnobKeydown('eqMid','A',$event)"
               (dblclick)="resetKnob('eqMid','A')" [attr.aria-label]="'Deck A mid EQ ' + knobReadout('eqMid','A')">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
             <em>{{ knobReadout('eqMid','A') }}</em>
           </div>
@@ -222,9 +222,9 @@
             <span class="label">LOW</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqLow','A')"
               [style.--knob-angle]="knobRotation('eqLow','A') + 'deg'"
-              (mousedown)="onKnobDown('eqLow','A',$event)" (touchstart)="onKnobDown('eqLow','A',$event)"
+              (mousedown)="onKnobDown('eqLow','A',$event)" (touchstart)="onKnobDown('eqLow','A',$event)" (keydown)="onKnobKeydown('eqLow','A',$event)"
               (dblclick)="resetKnob('eqLow','A')" [attr.aria-label]="'Deck A low EQ ' + knobReadout('eqLow','A')">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
             <em>{{ knobReadout('eqLow','A') }}</em>
           </div>
@@ -232,13 +232,13 @@
             <span class="label">FILTER</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('filter','A')"
               [style.--knob-angle]="knobRotation('filter','A') + 'deg'"
-              (mousedown)="onKnobDown('filter','A',$event)" (touchstart)="onKnobDown('filter','A',$event)"
+              (mousedown)="onKnobDown('filter','A',$event)" (touchstart)="onKnobDown('filter','A',$event)" (keydown)="onKnobKeydown('filter','A',$event)"
               (dblclick)="resetKnob('filter','A')" [attr.aria-label]="'Deck A filter ' + knobReadout('filter','A')">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
             <div class="filter-switch" role="group" aria-label="Deck A filter type">
-              <button type="button" [class.is-active]="filterMode().A === 'lowpass'" (click)="setFilterMode('A','lowpass')">LPF</button>
-              <button type="button" [class.is-active]="filterMode().A === 'highpass'" (click)="setFilterMode('A','highpass')">HPF</button>
+              <button type="button" [class.is-active]="filterMode().A === 'lowpass'" [attr.aria-pressed]="filterMode().A === 'lowpass'" (click)="setFilterMode('A','lowpass')">LPF</button>
+              <button type="button" [class.is-active]="filterMode().A === 'highpass'" [attr.aria-pressed]="filterMode().A === 'highpass'" (click)="setFilterMode('A','highpass')">HPF</button>
             </div>
             <em>{{ knobReadout('filter','A') }}</em>
           </div>
@@ -250,7 +250,7 @@
             <div
               class="tonearm-rail"
               (mousedown)="onTonearmDown('A',$event)"
-              (touchstart)="onTonearmDown('A',$event)"
+              (touchstart)="onTonearmDown('A',$event)" (keydown)="onTonearmKeydown('A',$event)"
               role="slider"
               tabindex="0"
               [attr.aria-valuemin]="0"
@@ -274,6 +274,10 @@
               role="slider"
               tabindex="0"
               aria-label="Turntable A jog wheel"
+              aria-valuemin="0"
+              [attr.aria-valuemax]="deckDurationSeconds('A') || null"
+              [attr.aria-valuenow]="deckDurationSeconds('A') ? deckPositionSeconds('A') : null"
+              [attr.aria-valuetext]="tonearmCueLabel('A')"
             >
               <div class="platter-rim"></div>
               <div class="platter-grooves"></div>
@@ -314,7 +318,7 @@
             [style.--cue-color]="'var(--cue-' + i + ')'"
             (click)="handlePadPress('A', i)"
             (contextmenu)="clearPad('A', i, $event)"
-            [attr.aria-label]="'Deck A hot cue ' + (i + 1)"
+            [attr.aria-label]="'Deck A hot cue ' + (i + 1) + (isCuePadSet('A', i) ? ', set' : ', empty')"
           >
             <small>CUE {{ i + 1 }}</small>
             <b>{{ isCuePadSet('A', i) ? '●' : '＋' }}</b>
@@ -375,14 +379,14 @@
 
         <div class="deck-transport">
           <button class="transport-button cue" type="button" [class.is-cueing]="deckService.deckA().isCueing" (click)="toggleCue('A')">
-            <span class="material-symbols-outlined">headphones</span>CUE
+            <span class="material-symbols-outlined" aria-hidden="true">headphones</span>CUE
           </button>
-          <button class="transport-button play deck-a" type="button" [class.is-playing]="deckService.deckA().isPlaying" (click)="deckService.togglePlay('A')">
-            <span class="material-symbols-outlined">{{ deckService.deckA().isPlaying ? 'pause' : 'play_arrow' }}</span>
+          <button class="transport-button play deck-a" type="button" [attr.aria-label]="deckService.deckA().isPlaying ? 'Pause deck A' : 'Play deck A'" [class.is-playing]="deckService.deckA().isPlaying" (click)="deckService.togglePlay('A')">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ deckService.deckA().isPlaying ? 'pause' : 'play_arrow' }}</span>
             <small>{{ deckService.deckA().isPlaying ? 'PAUSE' : 'PLAY' }}</small>
           </button>
           <button class="transport-button sync" type="button" (click)="syncDeck('A')">
-            <span class="material-symbols-outlined">sync</span>SYNC
+            <span class="material-symbols-outlined" aria-hidden="true">sync</span>SYNC
           </button>
         </div>
 
@@ -412,27 +416,27 @@
             <span class="label">HIGH</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqHigh','A')"
               [style.--knob-angle]="knobRotation('eqHigh','A') + 'deg'"
-              (mousedown)="onKnobDown('eqHigh','A',$event)" (touchstart)="onKnobDown('eqHigh','A',$event)"
+              (mousedown)="onKnobDown('eqHigh','A',$event)" (touchstart)="onKnobDown('eqHigh','A',$event)" (keydown)="onKnobKeydown('eqHigh','A',$event)"
               (dblclick)="resetKnob('eqHigh','A')" aria-label="Channel A high EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
           </div>
           <div class="knob-group">
             <span class="label">MID</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqMid','A')"
               [style.--knob-angle]="knobRotation('eqMid','A') + 'deg'"
-              (mousedown)="onKnobDown('eqMid','A',$event)" (touchstart)="onKnobDown('eqMid','A',$event)"
+              (mousedown)="onKnobDown('eqMid','A',$event)" (touchstart)="onKnobDown('eqMid','A',$event)" (keydown)="onKnobKeydown('eqMid','A',$event)"
               (dblclick)="resetKnob('eqMid','A')" aria-label="Channel A mid EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
           </div>
           <div class="knob-group">
             <span class="label">LOW</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqLow','A')"
               [style.--knob-angle]="knobRotation('eqLow','A') + 'deg'"
-              (mousedown)="onKnobDown('eqLow','A',$event)" (touchstart)="onKnobDown('eqLow','A',$event)"
+              (mousedown)="onKnobDown('eqLow','A',$event)" (touchstart)="onKnobDown('eqLow','A',$event)" (keydown)="onKnobKeydown('eqLow','A',$event)"
               (dblclick)="resetKnob('eqLow','A')" aria-label="Channel A low EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
           </div>
           <input
@@ -455,13 +459,13 @@
             <strong>{{ masterVolume() * 100 | number:'1.0-0' }}</strong>
           </div>
           <div class="meter-columns">
-            <div class="meter-cell"><canvas #meterA width="18" height="160"></canvas><em>A</em></div>
-            <div class="meter-cell"><canvas #meterB width="18" height="160"></canvas><em>B</em></div>
+            <div class="meter-cell"><canvas #meterA width="18" height="160" aria-hidden="true"></canvas><em>A</em></div>
+            <div class="meter-cell"><canvas #meterB width="18" height="160" aria-hidden="true"></canvas><em>B</em></div>
           </div>
           <div class="master-presets">
-            <button type="button" (click)="setMasterVolume(.6)">−</button>
-            <button type="button" (click)="setMasterVolume(.85)">0</button>
-            <button type="button" (click)="setMasterVolume(1)">＋</button>
+            <button type="button" (click)="setMasterVolume(.6)" aria-label="Master trim down">−</button>
+            <button type="button" (click)="setMasterVolume(.85)" aria-label="Master trim to unity">0</button>
+            <button type="button" (click)="setMasterVolume(1)" aria-label="Master trim up">＋</button>
           </div>
         </div>
 
@@ -472,27 +476,27 @@
             <span class="label">HIGH</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqHigh','B')"
               [style.--knob-angle]="knobRotation('eqHigh','B') + 'deg'"
-              (mousedown)="onKnobDown('eqHigh','B',$event)" (touchstart)="onKnobDown('eqHigh','B',$event)"
+              (mousedown)="onKnobDown('eqHigh','B',$event)" (touchstart)="onKnobDown('eqHigh','B',$event)" (keydown)="onKnobKeydown('eqHigh','B',$event)"
               (dblclick)="resetKnob('eqHigh','B')" aria-label="Channel B high EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
           </div>
           <div class="knob-group">
             <span class="label">MID</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqMid','B')"
               [style.--knob-angle]="knobRotation('eqMid','B') + 'deg'"
-              (mousedown)="onKnobDown('eqMid','B',$event)" (touchstart)="onKnobDown('eqMid','B',$event)"
+              (mousedown)="onKnobDown('eqMid','B',$event)" (touchstart)="onKnobDown('eqMid','B',$event)" (keydown)="onKnobKeydown('eqMid','B',$event)"
               (dblclick)="resetKnob('eqMid','B')" aria-label="Channel B mid EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
           </div>
           <div class="knob-group">
             <span class="label">LOW</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqLow','B')"
               [style.--knob-angle]="knobRotation('eqLow','B') + 'deg'"
-              (mousedown)="onKnobDown('eqLow','B',$event)" (touchstart)="onKnobDown('eqLow','B',$event)"
+              (mousedown)="onKnobDown('eqLow','B',$event)" (touchstart)="onKnobDown('eqLow','B',$event)" (keydown)="onKnobKeydown('eqLow','B',$event)"
               (dblclick)="resetKnob('eqLow','B')" aria-label="Channel B low EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
           </div>
           <input
@@ -511,9 +515,9 @@
 
       <div class="mixer-sync-panel">
         <button class="master-sync-button" type="button" (click)="syncDeck('B')">
-          <span class="material-symbols-outlined">bolt</span> MASTER SYNC
+          <span class="material-symbols-outlined" aria-hidden="true">bolt</span> MASTER SYNC
         </button>
-        <button class="automix-button" type="button" [class.is-active]="deckService.automixEnabled()" (click)="toggleAutomix()">
+        <button class="automix-button" type="button" [class.is-active]="deckService.automixEnabled()" [attr.aria-pressed]="deckService.automixEnabled()" (click)="toggleAutomix()">
           AUTOMIX <i></i>
         </button>
         <div class="delta-readout">{{ getCrossfaderStatus() }} <span>Δ {{ getSyncDelta() }}</span></div>
@@ -542,9 +546,9 @@
           <span class="label">DRIVE</span>
           <button type="button" class="vknob" [class.is-engaged]="isKnobActive('drive','A')"
             [style.--knob-angle]="knobRotation('drive','A') + 'deg'"
-            (mousedown)="onKnobDown('drive','A',$event)" (touchstart)="onKnobDown('drive','A',$event)"
+            (mousedown)="onKnobDown('drive','A',$event)" (touchstart)="onKnobDown('drive','A',$event)" (keydown)="onKnobKeydown('drive','A',$event)"
             (dblclick)="resetKnob('drive','A')" [attr.aria-label]="'Master drive ' + knobReadout('drive','A')">
-            <i class="vknob-pointer"></i>
+            <i class="vknob-pointer" aria-hidden="true"></i>
           </button>
           <em>{{ saturationPercent() }}%</em>
         </div>
@@ -552,9 +556,9 @@
           <span class="label">OUTPUT</span>
           <button type="button" class="vknob" [class.is-engaged]="isKnobActive('master','A')"
             [style.--knob-angle]="knobRotation('master','A') + 'deg'"
-            (mousedown)="onKnobDown('master','A',$event)" (touchstart)="onKnobDown('master','A',$event)"
+            (mousedown)="onKnobDown('master','A',$event)" (touchstart)="onKnobDown('master','A',$event)" (keydown)="onKnobKeydown('master','A',$event)"
             (dblclick)="resetKnob('master','A')" [attr.aria-label]="'Master output ' + knobReadout('master','A')">
-            <i class="vknob-pointer"></i>
+            <i class="vknob-pointer" aria-hidden="true"></i>
           </button>
           <em>{{ knobReadout('master','A') }}</em>
         </div>
@@ -578,16 +582,16 @@
             </div>
           </div>
           <div class="deck-header-actions">
-            <button class="mini-status" type="button" [class.is-active]="deckService.deckB().keyLock" (click)="toggleKeyLock('B')" title="Key lock">
-              <span class="material-symbols-outlined">lock</span> KEY
+            <button class="mini-status" type="button" [class.is-active]="deckService.deckB().keyLock" (click)="toggleKeyLock('B')" [attr.aria-pressed]="deckService.deckB().keyLock" title="Key lock">
+              <span class="material-symbols-outlined" aria-hidden="true">lock</span> KEY
             </button>
-            <button class="mini-status" type="button" [class.is-active]="deckService.deckB().loop" (click)="toggleLoop('B')" title="Loop">
-              <span class="material-symbols-outlined">repeat</span> LOOP
+            <button class="mini-status" type="button" [class.is-active]="deckService.deckB().loop" (click)="toggleLoop('B')" [attr.aria-pressed]="deckService.deckB().loop" title="Loop">
+              <span class="material-symbols-outlined" aria-hidden="true">repeat</span> LOOP
             </button>
-            <button class="mini-status" type="button" [class.is-active]="deckService.deckB().slip" (click)="toggleSlip('B')" title="Slip mode">
-              <span class="material-symbols-outlined">flare</span> SLIP
+            <button class="mini-status" type="button" [class.is-active]="deckService.deckB().slip" (click)="toggleSlip('B')" [attr.aria-pressed]="deckService.deckB().slip" title="Slip mode">
+              <span class="material-symbols-outlined" aria-hidden="true">flare</span> SLIP
             </button>
-            <button class="mini-status rpm-switch" type="button" [class.is-active]="platterRpm().B === 45" (click)="togglePlatterRpm('B')" title="Motor speed">
+            <button class="mini-status rpm-switch" type="button" [class.is-active]="platterRpm().B === 45" (click)="togglePlatterRpm('B')" [attr.aria-pressed]="platterRpm().B === 45" title="Motor speed — 33⅓ or 45 RPM">
               {{ platterRpm().B }} RPM
             </button>
           </div>
@@ -605,9 +609,9 @@
             <span class="label">HIGH</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqHigh','B')"
               [style.--knob-angle]="knobRotation('eqHigh','B') + 'deg'"
-              (mousedown)="onKnobDown('eqHigh','B',$event)" (touchstart)="onKnobDown('eqHigh','B',$event)"
+              (mousedown)="onKnobDown('eqHigh','B',$event)" (touchstart)="onKnobDown('eqHigh','B',$event)" (keydown)="onKnobKeydown('eqHigh','B',$event)"
               (dblclick)="resetKnob('eqHigh','B')" aria-label="Deck B high EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
             <em>{{ knobReadout('eqHigh','B') }}</em>
           </div>
@@ -615,9 +619,9 @@
             <span class="label">MID</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqMid','B')"
               [style.--knob-angle]="knobRotation('eqMid','B') + 'deg'"
-              (mousedown)="onKnobDown('eqMid','B',$event)" (touchstart)="onKnobDown('eqMid','B',$event)"
+              (mousedown)="onKnobDown('eqMid','B',$event)" (touchstart)="onKnobDown('eqMid','B',$event)" (keydown)="onKnobKeydown('eqMid','B',$event)"
               (dblclick)="resetKnob('eqMid','B')" aria-label="Deck B mid EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
             <em>{{ knobReadout('eqMid','B') }}</em>
           </div>
@@ -625,9 +629,9 @@
             <span class="label">LOW</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqLow','B')"
               [style.--knob-angle]="knobRotation('eqLow','B') + 'deg'"
-              (mousedown)="onKnobDown('eqLow','B',$event)" (touchstart)="onKnobDown('eqLow','B',$event)"
+              (mousedown)="onKnobDown('eqLow','B',$event)" (touchstart)="onKnobDown('eqLow','B',$event)" (keydown)="onKnobKeydown('eqLow','B',$event)"
               (dblclick)="resetKnob('eqLow','B')" aria-label="Deck B low EQ">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
             <em>{{ knobReadout('eqLow','B') }}</em>
           </div>
@@ -635,13 +639,13 @@
             <span class="label">FILTER</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('filter','B')"
               [style.--knob-angle]="knobRotation('filter','B') + 'deg'"
-              (mousedown)="onKnobDown('filter','B',$event)" (touchstart)="onKnobDown('filter','B',$event)"
+              (mousedown)="onKnobDown('filter','B',$event)" (touchstart)="onKnobDown('filter','B',$event)" (keydown)="onKnobKeydown('filter','B',$event)"
               (dblclick)="resetKnob('filter','B')" aria-label="Deck B filter">
-              <i class="vknob-pointer"></i>
+              <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
             <div class="filter-switch" role="group" aria-label="Deck B filter type">
-              <button type="button" [class.is-active]="filterMode().B === 'lowpass'" (click)="setFilterMode('B','lowpass')">LPF</button>
-              <button type="button" [class.is-active]="filterMode().B === 'highpass'" (click)="setFilterMode('B','highpass')">HPF</button>
+              <button type="button" [class.is-active]="filterMode().B === 'lowpass'" [attr.aria-pressed]="filterMode().B === 'lowpass'" (click)="setFilterMode('B','lowpass')">LPF</button>
+              <button type="button" [class.is-active]="filterMode().B === 'highpass'" [attr.aria-pressed]="filterMode().B === 'highpass'" (click)="setFilterMode('B','highpass')">HPF</button>
             </div>
             <em>{{ knobReadout('filter','B') }}</em>
           </div>
@@ -652,7 +656,7 @@
             <div
               class="tonearm-rail"
               (mousedown)="onTonearmDown('B',$event)"
-              (touchstart)="onTonearmDown('B',$event)"
+              (touchstart)="onTonearmDown('B',$event)" (keydown)="onTonearmKeydown('B',$event)"
               role="slider"
               tabindex="0"
               [attr.aria-valuemin]="0"
@@ -676,6 +680,10 @@
               role="slider"
               tabindex="0"
               aria-label="Turntable B jog wheel"
+              aria-valuemin="0"
+              [attr.aria-valuemax]="deckDurationSeconds('B') || null"
+              [attr.aria-valuenow]="deckDurationSeconds('B') ? deckPositionSeconds('B') : null"
+              [attr.aria-valuetext]="tonearmCueLabel('B')"
             >
               <div class="platter-rim"></div>
               <div class="platter-grooves"></div>
@@ -715,7 +723,7 @@
             [style.--cue-color]="'var(--cue-' + (i + 4) + ')'"
             (click)="handlePadPress('B', i)"
             (contextmenu)="clearPad('B', i, $event)"
-            [attr.aria-label]="'Deck B hot cue ' + (i + 1)"
+            [attr.aria-label]="'Deck B hot cue ' + (i + 1) + (isCuePadSet('B', i) ? ', set' : ', empty')"
           >
             <small>CUE {{ i + 1 }}</small>
             <b>{{ isCuePadSet('B', i) ? '●' : '＋' }}</b>
@@ -776,14 +784,14 @@
 
         <div class="deck-transport">
           <button class="transport-button cue" type="button" [class.is-cueing]="deckService.deckB().isCueing" (click)="toggleCue('B')">
-            <span class="material-symbols-outlined">headphones</span>CUE
+            <span class="material-symbols-outlined" aria-hidden="true">headphones</span>CUE
           </button>
-          <button class="transport-button play deck-b" type="button" [class.is-playing]="deckService.deckB().isPlaying" (click)="deckService.togglePlay('B')">
-            <span class="material-symbols-outlined">{{ deckService.deckB().isPlaying ? 'pause' : 'play_arrow' }}</span>
+          <button class="transport-button play deck-b" type="button" [attr.aria-label]="deckService.deckB().isPlaying ? 'Pause deck B' : 'Play deck B'" [class.is-playing]="deckService.deckB().isPlaying" (click)="deckService.togglePlay('B')">
+            <span class="material-symbols-outlined" aria-hidden="true">{{ deckService.deckB().isPlaying ? 'pause' : 'play_arrow' }}</span>
             <small>{{ deckService.deckB().isPlaying ? 'PAUSE' : 'PLAY' }}</small>
           </button>
           <button class="transport-button sync" type="button" (click)="syncDeck('B')">
-            <span class="material-symbols-outlined">sync</span>SYNC
+            <span class="material-symbols-outlined" aria-hidden="true">sync</span>SYNC
           </button>
         </div>
 
@@ -801,10 +809,10 @@
        ══════════════════════════════════════════════════════════════ -->
   <section class="performance-station" aria-label="Performance controls">
     <div class="performance-head">
-      <div class="performance-tabs" role="tablist">
-        <button type="button" [class.is-active]="performanceMode() === 'cue'" (click)="performanceMode.set('cue')">HOT CUES</button>
-        <button type="button" [class.is-active]="performanceMode() === 'roll'" (click)="performanceMode.set('roll')">BEAT ROLL</button>
-        <button type="button" [class.is-active]="performanceMode() === 'sampler'" (click)="performanceMode.set('sampler')">SAMPLER</button>
+      <div class="performance-tabs" role="group" aria-label="Performance pad mode">
+        <button type="button" [class.is-active]="performanceMode() === 'cue'" [attr.aria-pressed]="performanceMode() === 'cue'" (click)="performanceMode.set('cue')">HOT CUES</button>
+        <button type="button" [class.is-active]="performanceMode() === 'roll'" [attr.aria-pressed]="performanceMode() === 'roll'" (click)="performanceMode.set('roll')">BEAT ROLL</button>
+        <button type="button" [class.is-active]="performanceMode() === 'sampler'" [attr.aria-pressed]="performanceMode() === 'sampler'" (click)="performanceMode.set('sampler')">SAMPLER</button>
       </div>
       <div class="performance-selects" *ngIf="performanceMode() === 'sampler'">
         <label class="select-field">
@@ -842,6 +850,7 @@
             (touchend)="handlePadRelease('A',i)"
             (click)="handlePadPress('A',i)"
             (contextmenu)="clearPad('A',i,$event)"
+            [attr.aria-label]="'Deck A pad ' + (i + 1) + ' — ' + getPadLabel(i)"
           >
             <small>{{ i + 1 }}</small>
             <span>{{ getPadLabel(i) }}</span>
@@ -864,6 +873,7 @@
             (touchend)="handlePadRelease('B',i)"
             (click)="handlePadPress('B',i)"
             (contextmenu)="clearPad('B',i,$event)"
+            [attr.aria-label]="'Deck B pad ' + (i + 5) + ' — ' + getPadLabel(i)"
           >
             <small>{{ i + 5 }}</small>
             <span>{{ getPadLabel(i) }}</span>
@@ -875,7 +885,7 @@
     <div class="fx-console">
       <div class="fx-mode-list">
         <span class="eyebrow">FX BANK</span>
-        <button *ngFor="let fx of fxModes" type="button" [class.is-active]="fxMode() === fx.id" (click)="selectFxMode(fx.id)">
+        <button *ngFor="let fx of fxModes" type="button" [class.is-active]="fxMode() === fx.id" [attr.aria-pressed]="fxMode() === fx.id" (click)="selectFxMode(fx.id)">
           {{ fx.label }}
         </button>
       </div>
@@ -883,9 +893,9 @@
         <span>DECK A / {{ fxMode() | uppercase }}</span>
         <button type="button" class="vknob" [class.is-engaged]="isKnobActive('fxAmount','A')"
           [style.--knob-angle]="knobRotation('fxAmount','A') + 'deg'"
-          (mousedown)="onKnobDown('fxAmount','A',$event)" (touchstart)="onKnobDown('fxAmount','A',$event)"
+          (mousedown)="onKnobDown('fxAmount','A',$event)" (touchstart)="onKnobDown('fxAmount','A',$event)" (keydown)="onKnobKeydown('fxAmount','A',$event)"
           (dblclick)="resetKnob('fxAmount','A')" aria-label="Deck A effect depth">
-          <i class="vknob-pointer"></i>
+          <i class="vknob-pointer" aria-hidden="true"></i>
         </button>
         <em>{{ knobReadout('fxAmount','A') }}</em>
       </div>
@@ -893,9 +903,9 @@
         <span>DECK B / {{ fxMode() | uppercase }}</span>
         <button type="button" class="vknob" [class.is-engaged]="isKnobActive('fxAmount','B')"
           [style.--knob-angle]="knobRotation('fxAmount','B') + 'deg'"
-          (mousedown)="onKnobDown('fxAmount','B',$event)" (touchstart)="onKnobDown('fxAmount','B',$event)"
+          (mousedown)="onKnobDown('fxAmount','B',$event)" (touchstart)="onKnobDown('fxAmount','B',$event)" (keydown)="onKnobKeydown('fxAmount','B',$event)"
           (dblclick)="resetKnob('fxAmount','B')" aria-label="Deck B effect depth">
-          <i class="vknob-pointer"></i>
+          <i class="vknob-pointer" aria-hidden="true"></i>
         </button>
         <em>{{ knobReadout('fxAmount','B') }}</em>
       </div>

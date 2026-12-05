@@ -1,17 +1,17 @@
 /* ============================================================
    S.M.U.V.E. DJ BOOTH — REFINEMENT LAYER
    ------------------------------------------------------------
-   ADDITIVE ONLY. This sheet is registered *after*
-   dj-deck.component.css in the component's styleUrls, so it wins
-   styling ties: it therefore carries no layout, sizing, padding
-   or grid rules at all. It owns exactly three things:
+   LAST LOADED. This sheet is registered *after* dj-deck.component.css
+   in the component's styleUrls, so where both sheets set the same
+   property it wins. That is deliberate: the component sheet carries the
+   baseline layout, and this one carries the corrections that were only
+   found by measuring a rendered booth — mixer strip columns, coarse
+   pointer floors, landscape reflow, notch padding, the load-side tags
+   and the compact deck. Each block names the measurement behind it.
 
-     1. the shared token aliases other layers read
-        (--cue-N cue lamps, --dj-a/--dj-b deck accents),
-     2. hardware press physics + optical icon settings,
-     3. touch / focus / reduced-motion floors.
-
-   Anything structural belongs in dj-deck.component.css.
+   Keep one owner per breakpoint: a rule here beats an equal-specificity
+   rule there, so add corrections next to the block for their viewport
+   instead of at the end of the file.
    ============================================================ */
 
 :host {
@@ -62,8 +62,7 @@
 .dj-booth .transport-button,
 .dj-booth .performance-pad,
 .dj-booth .cue-button,
-.dj-booth .hotcue,
-.dj-booth .pad-cell {
+.dj-booth .hotcue {
   transition:
     background 140ms ease,
     border-color 140ms ease,
@@ -73,7 +72,6 @@
 }
 .dj-booth .performance-pad:active,
 .dj-booth .hotcue:active,
-.dj-booth .pad-cell:active,
 .dj-booth .cue-button:active {
   transform: scale(0.94);
   filter: brightness(1.18);
@@ -82,8 +80,6 @@
 /* The platter, the tonearm and every rotary knob own their gestures
    completely — the page must never scroll out from under a performance. */
 .dj-booth .vinyl-platter,
-.dj-booth .jog-wheel,
-.dj-booth .jog-canvas,
 .dj-booth .tonearm-rail,
 .dj-booth .vknob {
   touch-action: none;
@@ -189,12 +185,8 @@
     min-width: 44px;
     min-height: 44px;
   }
-  .dj-booth.mobile-mode .loop-presets,
-  .dj-booth.mobile-mode .filter-switch {
+  .dj-booth.mobile-mode .loop-presets {
     flex-wrap: wrap;
-  }
-  .dj-booth.mobile-mode .filter-switch {
-    justify-content: center;
   }
   .dj-booth .performance-pad:active {
     transform: scale(0.9);
@@ -219,5 +211,315 @@
   .dj-booth .cue-button,
   .dj-booth .hotcue {
     transition-duration: 0.001ms !important;
+  }
+}
+
+
+/* ══════════════════════════════════════════════════════════════
+   6. MIXER CHANNEL STRIP — GIVE THE KNOBS THEIR OWN COLUMNS
+   --------------------------------------------------------------
+   The channel was a five-column grid whose `auto` tracks collapsed
+   under the rotary labels: at 1440px each knob group measured 18px
+   wide while holding a 40px knob, so HIGH/MID/LOW overlapped and the
+   level fader squeezed to 56px. Three real 44px columns plus a
+   full-width fader underneath is both readable and mixable.
+   ══════════════════════════════════════════════════════════════ */
+.dj-booth .mixer-channel {
+  display: grid;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px 6px;
+}
+.dj-booth .mixer-channel .channel-id {
+  grid-column: 1;
+  grid-row: 1;
+}
+.dj-booth .mixer-channel .channel-fader {
+  grid-column: 2 / -1;
+  width: 100%;
+  min-width: 0;
+}
+.dj-booth .mixer-channel .knob-group {
+  min-width: 0;
+}
+.dj-booth .mixer-channel .knob-group .label {
+  letter-spacing: 0.06em;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   7. TOUCH FLOORS BEYOND THE PHONE BREAKPOINTS
+   --------------------------------------------------------------
+   The short-desktop / tablet blocks in dj-deck.component.css trim
+   chrome to 20–34px to buy vertical space, and they load *after* the
+   coarse-pointer floor — so on an Android tablet in landscape they won
+   the tie and left 20px filter keys and 26px status chips under a
+   finger. Re-assert the 44px floor here, in the layer that loads last,
+   and only at ≥1024px where there is room for it.
+   ══════════════════════════════════════════════════════════════ */
+@media (pointer: coarse) and (min-width: 1024px) {
+  .dj-booth .mini-status,
+  .dj-booth .tap-button,
+  .dj-booth .filter-switch button,
+  .dj-booth .loop-chip,
+  .dj-booth .btn-chrome,
+  .dj-booth .performance-tabs button,
+  .dj-booth .fx-mode-list button,
+  .dj-booth .chrome-button,
+  .dj-booth .response-key,
+  .dj-booth .transport-button,
+  .dj-booth .master-presets button,
+  .dj-booth .pitch-nudge {
+    min-height: 44px;
+  }
+  .dj-booth .chrome-button,
+  .dj-booth .mini-status,
+  .dj-booth .response-key,
+  .dj-booth .filter-switch button,
+  .dj-booth .pitch-nudge {
+    min-width: 44px;
+  }
+  .dj-booth input[type="range"],
+  .dj-booth .channel-fader {
+    min-height: 44px;
+  }
+  /* The loop preset row and the filter pair need room for real fingers. */
+  .dj-booth .loop-presets {
+    flex-wrap: wrap;
+  }
+  .dj-booth .filter-switch {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
+/* The VU bridge column is only 66px wide; the −/0/＋ trim keys spilled
+   14–32px over the channel strip at every touch width (measured at 360,
+   640, 800 and 844). Stack them full-width so they stay inside the meter. */
+@media (pointer: coarse) {
+  .dj-booth .master-presets {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+  }
+  .dj-booth .master-presets button {
+    width: 100%;
+    min-width: 0;
+  }
+}
+@media (pointer: coarse) and (max-width: 1023px) {
+  .dj-booth .master-presets button {
+    min-height: 44px;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   8. LANDSCAPE PHONES — NARROW DECK COLUMNS
+   --------------------------------------------------------------
+   Between 640px and 900px wide the three-column console leaves each
+   turntable 150–250px. Measured at 640×360 the pitch row pushed 118px
+   past its deck and the four-across tone stack clipped a knob. Reflow
+   those rows two-up instead of clipping live controls.
+   ══════════════════════════════════════════════════════════════ */
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 900px) {
+  .dj-booth .tone-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+  }
+  .dj-booth .hotcue-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dj-booth .deck-transport {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dj-booth .deck-transport .transport-button.sync {
+    grid-column: 1 / -1;
+  }
+  .dj-booth .deck-effects-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dj-booth .deck-effects-row .btn-chrome:last-child {
+    grid-column: 1 / -1;
+  }
+  /* The deck title was squeezed to ~60px beside four status chips. */
+  .dj-booth .deck-header {
+    flex-wrap: wrap;
+  }
+  .dj-booth .deck-title-block {
+    flex: 1 1 100%;
+  }
+  /* BPM / PITCH / TAP TEMPO needs 167px; the deck has 133–173px. */
+  .dj-booth .deck-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .dj-booth .deck-metrics .tap-button {
+    grid-column: 1 / -1;
+  }
+  /* The SCRATCH ·—· SLIP legend was 9px wider than the platter at 640. */
+  .dj-booth .jog-rail,
+  .dj-booth .jog-velocity {
+    width: 100%;
+    gap: 5px;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+  .dj-booth .mixer-channel {
+    padding: 6px;
+    gap: 4px;
+  }
+  /* Pitch: readout + two 44px nudges never fit one 150px row. */
+  .dj-booth .pitch-control {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .dj-booth .pitch-scale-label {
+    display: none;
+  }
+  .dj-booth .pitch-slider {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .dj-booth .pitch-nudge {
+    flex: 1 1 0;
+    width: auto;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   9. NOTCH & ROUNDED-CORNER SAFETY
+   index.html opts into viewport-fit=cover, so a landscape phone puts
+   its camera cut-out over the bench unless the inline padding yields.
+   ══════════════════════════════════════════════════════════════ */
+@supports (padding: max(0px)) {
+  @media (pointer: coarse) and (orientation: landscape) {
+    .dj-booth {
+      padding-left: max(8px, env(safe-area-inset-left));
+      padding-right: max(8px, env(safe-area-inset-right));
+    }
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   10. LOAD KEYS STAY LEGIBLE WHEN THE COPY IS HIDDEN
+   Below 1280 the LOAD A / LOAD B labels are dropped for space, which
+   left two identical album glyphs with no way to tell the sides apart.
+   Show the side letter in their place.
+   ══════════════════════════════════════════════════════════════ */
+.dj-booth .load-tag {
+  display: none;
+  font: 900 13px/1 var(--vv-display);
+  letter-spacing: 0;
+}
+@media (max-width: 1280px) {
+  .dj-booth .load-button .material-symbols-outlined {
+    display: none;
+  }
+  .dj-booth .load-tag {
+    display: inline;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   11. FILTER SWITCH + MIXER KNOBS IN NARROW DECKS
+   --------------------------------------------------------------
+   The LPF/HPF pair is two 44px keys; side by side that is 88px and
+   the phone tone-stack column is only 64–74px, so the pair was clipped
+   inside `overflow: clip` and the filter type could not be changed on
+   a phone. Stack them.
+   The mixer rotary is capped by its grid track instead of overlapping
+   the next knob when the channel strip gets narrow (landscape phones).
+   ══════════════════════════════════════════════════════════════ */
+@media (pointer: coarse) and (max-width: 1023px) {
+  .dj-booth .filter-switch {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 3px;
+    width: 100%;
+  }
+  .dj-booth .filter-switch button {
+    width: 100%;
+    min-width: 0;
+  }
+  /* The stacked switch is the tallest column: centre the other rotaries so the
+     plate reads as one row instead of three knobs floating above empty plate. */
+  .dj-booth .tone-stack .knob-group {
+    justify-content: center;
+  }
+}
+/* The channel's three rotary lanes are 41–46px wide depending on the
+   console width, so the knob follows its lane instead of overlapping the
+   next one — and stays round, which the fixed 44x44 declarations did not. */
+@media (pointer: coarse) {
+  .dj-booth .mixer-channel .vknob {
+    width: min(46px, 100%);
+    height: auto;
+    aspect-ratio: 1;
+    min-width: 40px;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   12. COMPACT DECK — LESS SCROLL BEFORE THE PLATTER
+   --------------------------------------------------------------
+   In mobile-mode a deck stacks header, metrics, tone stack, jog, eight
+   hot cues, loop presets, pitch, transport and three FX keys. Measured
+   at 844x390 that was 1313px of deck inside a 390px screen — three
+   screens before the transport — because five rows wrapped to two.
+   Each cluster below sits on one line instead (44px keys still clear
+   the finger floor), and the two readouts nobody cues from go:
+   PLAYER 01 is decoration, and ELAPSED is already announced by the
+   platter slider and the tonearm label.
+   ══════════════════════════════════════════════════════════════ */
+@media (pointer: coarse) and (max-width: 1023px) {
+  .dj-booth .deck-header .eyebrow {
+    display: none;
+  }
+  .dj-booth .deck-metrics > div:nth-child(3) {
+    display: none;
+  }
+  .dj-booth .deck-transport,
+  .dj-booth .deck-effects-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dj-booth .deck-transport .transport-button.sync,
+  .dj-booth .deck-effects-row .btn-chrome:last-child {
+    grid-column: auto;
+  }
+  .dj-booth .pitch-control {
+    flex-wrap: nowrap;
+  }
+  .dj-booth .pitch-slider {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .dj-booth .pitch-nudge {
+    flex: 0 0 44px;
+  }
+  .dj-booth .tone-stack {
+    gap: 4px 6px;
+  }
+  /* The narrow-deck blocks trim the rotary to 40px; the lanes here are 87px,
+     so restore the finger floor. */
+  .dj-booth .tone-stack .vknob {
+    width: 44px;
+    height: 44px;
+  }
+  /* Five loop lengths plus the two halve/double keys fit four across. */
+  .dj-booth .loop-presets {
+    gap: 4px;
+  }
+  .dj-booth .loop-chip {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+  }
+}
+
+/* A portrait phone leaves 329px of deck, so the hot cues fit four across. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 430px) {
+  .dj-booth .hotcue-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }

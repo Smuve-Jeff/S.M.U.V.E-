@@ -858,6 +858,101 @@ describe("DjDeckComponent", () => {
     component.onPlatterUp();
   });
 
+  it("sweeps a rotary knob from the keyboard (Chrome desktop)", () => {
+    mockDeckService.deckA.update((d: typeof initialDeckState) => ({
+      ...d,
+      gain: 1,
+    }));
+    const press = (key: string, shiftKey = false) =>
+      ({
+        key,
+        shiftKey,
+        preventDefault: jest.fn(),
+      }) as unknown as KeyboardEvent;
+
+    component.onKnobKeydown("gain", "A", press("ArrowUp"));
+    expect(mockDeckService.setDeckGain.mock.calls.at(-1)?.[1]).toBeCloseTo(
+      1.04,
+      5,
+    );
+
+    component.onKnobKeydown("gain", "A", press("ArrowDown", true));
+    expect(mockDeckService.setDeckGain.mock.calls.at(-1)?.[1]).toBeCloseTo(
+      0.64,
+      5,
+    );
+
+    component.onKnobKeydown("gain", "A", press("Home"));
+    expect(mockDeckService.setDeckGain).toHaveBeenLastCalledWith("A", 0);
+  });
+
+  it("keeps a second finger from taking over a rotary sweep (multi-touch)", () => {
+    mockDeckService.deckA.update((d: typeof initialDeckState) => ({
+      ...d,
+      gain: 1,
+    }));
+    const touch = (identifier: number, x: number, y: number) => ({
+      identifier,
+      clientX: x,
+      clientY: y,
+    });
+    const knobStart = {
+      preventDefault: jest.fn(),
+      changedTouches: [touch(3, 0, 300)],
+      touches: [touch(3, 0, 300)],
+    } as unknown as TouchEvent;
+
+    component.onKnobDown("gain", "A", knobStart);
+    expect(component.activeKnob()).toEqual({ deck: "A", param: "gain" });
+
+    // The other hand is scratching deck B: its move must not turn this knob.
+    component.onPlatterMove({
+      preventDefault: jest.fn(),
+      touches: [touch(3, 0, 300), touch(8, 40, 40)],
+      changedTouches: [touch(8, 40, 40)],
+    } as unknown as MouseEvent);
+    expect(mockDeckService.setDeckGain).not.toHaveBeenCalled();
+
+    // The owning finger still sweeps it normally.
+    component.onPlatterMove({
+      preventDefault: jest.fn(),
+      touches: [touch(3, 0, 215)],
+      changedTouches: [touch(3, 0, 215)],
+    } as unknown as MouseEvent);
+    expect(mockDeckService.setDeckGain).toHaveBeenLastCalledWith("A", 2);
+
+    // Lifting the other finger leaves the sweep engaged.
+    component.onPlatterTouchEnd(endTouches(8));
+    expect(component.activeKnob()).not.toBeNull();
+    component.onPlatterTouchEnd(endTouches(3));
+    expect(component.activeKnob()).toBeNull();
+  });
+
+  it("drops the needle from the keyboard on the tonearm rail", () => {
+    const engine = TestBed.inject(AudioEngineService) as any;
+    engine.getDeckProgress.mockReturnValue({
+      position: 10,
+      duration: 120,
+      isPlaying: false,
+      slipPosition: 10,
+    });
+    const press = (key: string, shiftKey = false) =>
+      ({
+        key,
+        shiftKey,
+        preventDefault: jest.fn(),
+      }) as unknown as KeyboardEvent;
+
+    component.onTonearmKeydown("A", press("ArrowRight"));
+    expect(engine.seekDeck).toHaveBeenLastCalledWith("A", 10.3);
+
+    component.onTonearmKeydown("A", press("End"));
+    expect(engine.seekDeck).toHaveBeenLastCalledWith("A", 120);
+
+    component.onTonearmKeydown("A", press("Home"));
+    expect(engine.seekDeck).toHaveBeenLastCalledWith("A", 0);
+  });
+
   it("drops the needle proportionally along the tonearm rail", () => {
     const engine = TestBed.inject(AudioEngineService) as any;
 
