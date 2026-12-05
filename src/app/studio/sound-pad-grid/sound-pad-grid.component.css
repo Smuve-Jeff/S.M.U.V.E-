@@ -839,7 +839,7 @@
    header is one thin line, the grid takes the remaining height with 44px cells. */
 @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
   .spg-shell {
-    padding: 4px 8px;
+    padding: 2px 8px;
     gap: 3px;
   }
 

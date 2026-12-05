@@ -1896,3 +1896,18 @@
   color: var(--espresso-muted);
   border-color: var(--espresso-line);
 }
+
+/* Landscape phones: the master strip is the last block of a squeezed column, so its
+   50px of content was clipped into a 32px box (padding 16px alone). It keeps its own
+   height and the slot list above it scrolls instead. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .er-body {
+    overflow-y: auto;
+  }
+
+  .er-master {
+    flex: 0 0 auto;
+    margin-top: 0;
+    padding: 4px 8px;
+  }
+}

@@ -1713,8 +1713,7 @@ them. Desktop keeps the inline panel. */
   }
 
   .channel-rack-list {
-    padding: 6px;
-    gap: 6px;
+    padding: 2px;
   }
 
   .channel-rack-channel {
@@ -1812,5 +1811,54 @@ them. Desktop keeps the inline panel. */
     width: 32px;
     min-width: 32px;
     height: 32px;
+  }
+}
+
+/* Landscape phones (740x360, 844x390): every channel card stood 189px (740) / 174px
+   (844) inside a 127px / 171px list, so no channel was ever wholly visible. The lane
+   is full width at this tier (706px), so sixteen 32px steps fit on one row and it
+   drops from 82px to ~40px; the header gives the list back the rest. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .channel-rack-header {
+    height: 28px;
+    min-height: 28px;
+    padding: 0 8px;
+    overflow: hidden;
+  }
+
+  .channel-rack-header .channel-pattern-trigger {
+    height: 28px;
+    min-height: 28px;
+    padding-block: 0;
+  }
+
+  .channel-rack-title {
+    font-size: 9px;
+  }
+
+  .channel-rack-step-pads {
+    grid-template-columns: repeat(16, 32px);
+  }
+
+  .channel-rack-step-lane {
+    padding-top: 0;
+  }
+
+  .channel-rack-channel {
+    padding: 0 8px;
+    gap: 0 8px;
+  }
+
+  .channel-rack-step-pads {
+    padding: 0;
+    gap: 2px;
+  }
+
+  /* The metering bar was the tallest thing on the card's first row; 44px still reads
+     as a level bar and is what lets a whole 129px card into the list at 740x360. */
+  .channel-rack-level {
+    height: 40px;
+    min-height: 0;
+    align-self: center;
   }
 }

@@ -861,3 +861,79 @@
     min-height: 44px;
   }
 }
+
+/* Landscape phones (740x360, 844x390): the three blocks (options 64, presets 62,
+   actions 98) plus 14px gaps made the shell 265px — taller than the 212px frame, so
+   the Export buttons sat entirely below the fold. Tighter fields, actions and gaps
+   fit the whole surface in the frame. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .export-surface-shell {
+    gap: 6px;
+    padding: 0;
+  }
+
+  .export-field {
+    gap: 2px;
+  }
+
+  .export-field label {
+    font-size: 9px;
+  }
+
+  .export-field select,
+  .export-field input {
+    min-height: var(--studio-tap-floor, 32px);
+  }
+
+  .export-options,
+  .export-presets,
+  .export-actions {
+    gap: 4px;
+  }
+
+  .export-presets {
+    min-height: 0;
+    padding: 0;
+  }
+
+  .export-presets > * {
+    min-height: 26px;
+    height: 26px;
+    font-size: 10px;
+  }
+
+  .export-actions {
+    grid-auto-rows: var(--studio-tap-floor, 32px);
+  }
+
+  /* Three presets and three actions were stacking into two rows each; one row of
+     compact chips with the rest scrolling sideways keeps them on screen. */
+  .export-presets {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .export-presets > * {
+    flex: 0 0 auto;
+  }
+
+  /* One row, whatever the button count: as a six-column auto-fit grid the actions
+     were stacking into two 32px rows and falling below the frame at 740x360. */
+  .export-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .export-actions button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .export-actions button {
+    min-height: var(--studio-tap-floor, 32px);
+    height: var(--studio-tap-floor, 32px);
+    font-size: 11px;
+    padding: 0 8px;
+  }
+}
