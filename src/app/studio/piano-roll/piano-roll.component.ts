@@ -2639,6 +2639,9 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     ) {
       return;
     }
+    // Tool letters are unmodified keys only; Ctrl/Cmd+D belongs to the
+    // selection handler, which duplicates and must not also switch tools.
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (ev.key === "d" || ev.key === "D") this.setEditMode("draw");
     if (ev.key === "s" || ev.key === "S") this.setEditMode("select");
     if (ev.key === "e" || ev.key === "E") this.setEditMode("erase");

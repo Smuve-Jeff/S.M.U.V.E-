@@ -1,6 +1,8 @@
 <div
   class="dj-booth"
   (pointerdown)="onBoothPointerDown($event)"
+  (pointerup)="onBoothPointerUp($event)"
+  (pointercancel)="onBoothPointerUp($event)"
   [class.flat-view]="isFlatView()"
   [class.is-recording]="recording()"
   [class.mobile-mode]="isMobile()"
@@ -206,7 +208,7 @@
             <span class="label">HIGH</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqHigh','A')"
               [style.--knob-angle]="knobRotation('eqHigh','A') + 'deg'"
-              (mousedown)="onKnobDown('eqHigh','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqHigh','A',$event)" (keydown)="onKnobKeydown('eqHigh','A',$event)"
+              (mousedown)="onKnobDown('eqHigh','A',$event)" (touchstart)="onKnobDown('eqHigh','A',$event)" (keydown)="onKnobKeydown('eqHigh','A',$event)"
               (dblclick)="resetKnob('eqHigh','A')" [attr.aria-label]="'Deck A high EQ ' + knobReadout('eqHigh','A')">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -216,7 +218,7 @@
             <span class="label">MID</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqMid','A')"
               [style.--knob-angle]="knobRotation('eqMid','A') + 'deg'"
-              (mousedown)="onKnobDown('eqMid','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqMid','A',$event)" (keydown)="onKnobKeydown('eqMid','A',$event)"
+              (mousedown)="onKnobDown('eqMid','A',$event)" (touchstart)="onKnobDown('eqMid','A',$event)" (keydown)="onKnobKeydown('eqMid','A',$event)"
               (dblclick)="resetKnob('eqMid','A')" [attr.aria-label]="'Deck A mid EQ ' + knobReadout('eqMid','A')">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -226,7 +228,7 @@
             <span class="label">LOW</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqLow','A')"
               [style.--knob-angle]="knobRotation('eqLow','A') + 'deg'"
-              (mousedown)="onKnobDown('eqLow','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqLow','A',$event)" (keydown)="onKnobKeydown('eqLow','A',$event)"
+              (mousedown)="onKnobDown('eqLow','A',$event)" (touchstart)="onKnobDown('eqLow','A',$event)" (keydown)="onKnobKeydown('eqLow','A',$event)"
               (dblclick)="resetKnob('eqLow','A')" [attr.aria-label]="'Deck A low EQ ' + knobReadout('eqLow','A')">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -236,7 +238,7 @@
             <span class="label">FILTER</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('filter','A')"
               [style.--knob-angle]="knobRotation('filter','A') + 'deg'"
-              (mousedown)="onKnobDown('filter','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('filter','A',$event)" (keydown)="onKnobKeydown('filter','A',$event)"
+              (mousedown)="onKnobDown('filter','A',$event)" (touchstart)="onKnobDown('filter','A',$event)" (keydown)="onKnobKeydown('filter','A',$event)"
               (dblclick)="resetKnob('filter','A')" [attr.aria-label]="'Deck A filter ' + knobReadout('filter','A')">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -253,7 +255,7 @@
           <div class="platter-stage">
             <div
               class="tonearm-rail"
-              (mousedown)="onTonearmDown('A',$event)" (pointerup)="onTonearmPointerUp($event)" (pointercancel)="onTonearmPointerUp($event)"
+              (mousedown)="onTonearmDown('A',$event)"
               (touchstart)="onTonearmDown('A',$event)" (keydown)="onTonearmKeydown('A',$event)"
               role="slider"
               tabindex="0"
@@ -423,7 +425,7 @@
             <span class="label">HIGH</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqHigh','A')"
               [style.--knob-angle]="knobRotation('eqHigh','A') + 'deg'"
-              (mousedown)="onKnobDown('eqHigh','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqHigh','A',$event)" (keydown)="onKnobKeydown('eqHigh','A',$event)"
+              (mousedown)="onKnobDown('eqHigh','A',$event)" (touchstart)="onKnobDown('eqHigh','A',$event)" (keydown)="onKnobKeydown('eqHigh','A',$event)"
               (dblclick)="resetKnob('eqHigh','A')" aria-label="Channel A high EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -432,7 +434,7 @@
             <span class="label">MID</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqMid','A')"
               [style.--knob-angle]="knobRotation('eqMid','A') + 'deg'"
-              (mousedown)="onKnobDown('eqMid','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqMid','A',$event)" (keydown)="onKnobKeydown('eqMid','A',$event)"
+              (mousedown)="onKnobDown('eqMid','A',$event)" (touchstart)="onKnobDown('eqMid','A',$event)" (keydown)="onKnobKeydown('eqMid','A',$event)"
               (dblclick)="resetKnob('eqMid','A')" aria-label="Channel A mid EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -441,7 +443,7 @@
             <span class="label">LOW</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqLow','A')"
               [style.--knob-angle]="knobRotation('eqLow','A') + 'deg'"
-              (mousedown)="onKnobDown('eqLow','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqLow','A',$event)" (keydown)="onKnobKeydown('eqLow','A',$event)"
+              (mousedown)="onKnobDown('eqLow','A',$event)" (touchstart)="onKnobDown('eqLow','A',$event)" (keydown)="onKnobKeydown('eqLow','A',$event)"
               (dblclick)="resetKnob('eqLow','A')" aria-label="Channel A low EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -483,7 +485,7 @@
             <span class="label">HIGH</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqHigh','B')"
               [style.--knob-angle]="knobRotation('eqHigh','B') + 'deg'"
-              (mousedown)="onKnobDown('eqHigh','B',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqHigh','B',$event)" (keydown)="onKnobKeydown('eqHigh','B',$event)"
+              (mousedown)="onKnobDown('eqHigh','B',$event)" (touchstart)="onKnobDown('eqHigh','B',$event)" (keydown)="onKnobKeydown('eqHigh','B',$event)"
               (dblclick)="resetKnob('eqHigh','B')" aria-label="Channel B high EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -492,7 +494,7 @@
             <span class="label">MID</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqMid','B')"
               [style.--knob-angle]="knobRotation('eqMid','B') + 'deg'"
-              (mousedown)="onKnobDown('eqMid','B',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqMid','B',$event)" (keydown)="onKnobKeydown('eqMid','B',$event)"
+              (mousedown)="onKnobDown('eqMid','B',$event)" (touchstart)="onKnobDown('eqMid','B',$event)" (keydown)="onKnobKeydown('eqMid','B',$event)"
               (dblclick)="resetKnob('eqMid','B')" aria-label="Channel B mid EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -501,7 +503,7 @@
             <span class="label">LOW</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqLow','B')"
               [style.--knob-angle]="knobRotation('eqLow','B') + 'deg'"
-              (mousedown)="onKnobDown('eqLow','B',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqLow','B',$event)" (keydown)="onKnobKeydown('eqLow','B',$event)"
+              (mousedown)="onKnobDown('eqLow','B',$event)" (touchstart)="onKnobDown('eqLow','B',$event)" (keydown)="onKnobKeydown('eqLow','B',$event)"
               (dblclick)="resetKnob('eqLow','B')" aria-label="Channel B low EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -553,7 +555,7 @@
           <span class="label">DRIVE</span>
           <button type="button" class="vknob" [class.is-engaged]="isKnobActive('drive','A')"
             [style.--knob-angle]="knobRotation('drive','A') + 'deg'"
-            (mousedown)="onKnobDown('drive','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('drive','A',$event)" (keydown)="onKnobKeydown('drive','A',$event)"
+            (mousedown)="onKnobDown('drive','A',$event)" (touchstart)="onKnobDown('drive','A',$event)" (keydown)="onKnobKeydown('drive','A',$event)"
             (dblclick)="resetKnob('drive','A')" [attr.aria-label]="'Master drive ' + knobReadout('drive','A')">
             <i class="vknob-pointer" aria-hidden="true"></i>
           </button>
@@ -563,7 +565,7 @@
           <span class="label">OUTPUT</span>
           <button type="button" class="vknob" [class.is-engaged]="isKnobActive('master','A')"
             [style.--knob-angle]="knobRotation('master','A') + 'deg'"
-            (mousedown)="onKnobDown('master','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('master','A',$event)" (keydown)="onKnobKeydown('master','A',$event)"
+            (mousedown)="onKnobDown('master','A',$event)" (touchstart)="onKnobDown('master','A',$event)" (keydown)="onKnobKeydown('master','A',$event)"
             (dblclick)="resetKnob('master','A')" [attr.aria-label]="'Master output ' + knobReadout('master','A')">
             <i class="vknob-pointer" aria-hidden="true"></i>
           </button>
@@ -619,7 +621,7 @@
             <span class="label">HIGH</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqHigh','B')"
               [style.--knob-angle]="knobRotation('eqHigh','B') + 'deg'"
-              (mousedown)="onKnobDown('eqHigh','B',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqHigh','B',$event)" (keydown)="onKnobKeydown('eqHigh','B',$event)"
+              (mousedown)="onKnobDown('eqHigh','B',$event)" (touchstart)="onKnobDown('eqHigh','B',$event)" (keydown)="onKnobKeydown('eqHigh','B',$event)"
               (dblclick)="resetKnob('eqHigh','B')" aria-label="Deck B high EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -629,7 +631,7 @@
             <span class="label">MID</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqMid','B')"
               [style.--knob-angle]="knobRotation('eqMid','B') + 'deg'"
-              (mousedown)="onKnobDown('eqMid','B',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqMid','B',$event)" (keydown)="onKnobKeydown('eqMid','B',$event)"
+              (mousedown)="onKnobDown('eqMid','B',$event)" (touchstart)="onKnobDown('eqMid','B',$event)" (keydown)="onKnobKeydown('eqMid','B',$event)"
               (dblclick)="resetKnob('eqMid','B')" aria-label="Deck B mid EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -639,7 +641,7 @@
             <span class="label">LOW</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('eqLow','B')"
               [style.--knob-angle]="knobRotation('eqLow','B') + 'deg'"
-              (mousedown)="onKnobDown('eqLow','B',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('eqLow','B',$event)" (keydown)="onKnobKeydown('eqLow','B',$event)"
+              (mousedown)="onKnobDown('eqLow','B',$event)" (touchstart)="onKnobDown('eqLow','B',$event)" (keydown)="onKnobKeydown('eqLow','B',$event)"
               (dblclick)="resetKnob('eqLow','B')" aria-label="Deck B low EQ">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -649,7 +651,7 @@
             <span class="label">FILTER</span>
             <button type="button" class="vknob" [class.is-engaged]="isKnobActive('filter','B')"
               [style.--knob-angle]="knobRotation('filter','B') + 'deg'"
-              (mousedown)="onKnobDown('filter','B',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('filter','B',$event)" (keydown)="onKnobKeydown('filter','B',$event)"
+              (mousedown)="onKnobDown('filter','B',$event)" (touchstart)="onKnobDown('filter','B',$event)" (keydown)="onKnobKeydown('filter','B',$event)"
               (dblclick)="resetKnob('filter','B')" aria-label="Deck B filter">
               <i class="vknob-pointer" aria-hidden="true"></i>
             </button>
@@ -665,7 +667,7 @@
           <div class="platter-stage">
             <div
               class="tonearm-rail"
-              (mousedown)="onTonearmDown('B',$event)" (pointerup)="onTonearmPointerUp($event)" (pointercancel)="onTonearmPointerUp($event)"
+              (mousedown)="onTonearmDown('B',$event)"
               (touchstart)="onTonearmDown('B',$event)" (keydown)="onTonearmKeydown('B',$event)"
               role="slider"
               tabindex="0"
@@ -906,7 +908,7 @@
         <span>DECK A / {{ fxMode() | uppercase }}</span>
         <button type="button" class="vknob" [class.is-engaged]="isKnobActive('fxAmount','A')"
           [style.--knob-angle]="knobRotation('fxAmount','A') + 'deg'"
-          (mousedown)="onKnobDown('fxAmount','A',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('fxAmount','A',$event)" (keydown)="onKnobKeydown('fxAmount','A',$event)"
+          (mousedown)="onKnobDown('fxAmount','A',$event)" (touchstart)="onKnobDown('fxAmount','A',$event)" (keydown)="onKnobKeydown('fxAmount','A',$event)"
           (dblclick)="resetKnob('fxAmount','A')" aria-label="Deck A effect depth">
           <i class="vknob-pointer" aria-hidden="true"></i>
         </button>
@@ -916,7 +918,7 @@
         <span>DECK B / {{ fxMode() | uppercase }}</span>
         <button type="button" class="vknob" [class.is-engaged]="isKnobActive('fxAmount','B')"
           [style.--knob-angle]="knobRotation('fxAmount','B') + 'deg'"
-          (mousedown)="onKnobDown('fxAmount','B',$event)" (pointerup)="onKnobPointerUp($event)" (pointercancel)="onKnobPointerUp($event)" (touchstart)="onKnobDown('fxAmount','B',$event)" (keydown)="onKnobKeydown('fxAmount','B',$event)"
+          (mousedown)="onKnobDown('fxAmount','B',$event)" (touchstart)="onKnobDown('fxAmount','B',$event)" (keydown)="onKnobKeydown('fxAmount','B',$event)"
           (dblclick)="resetKnob('fxAmount','B')" aria-label="Deck B effect depth">
           <i class="vknob-pointer" aria-hidden="true"></i>
         </button>

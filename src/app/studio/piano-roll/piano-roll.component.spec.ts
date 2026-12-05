@@ -293,6 +293,12 @@ describe("PianoRollComponent", () => {
     expect(selection).toHaveBeenCalledWith(event);
   });
 
+  it("keeps the tool when a letter arrives with a modifier", () => {
+    component.setEditMode("select");
+    component.onWindowKeydown(new KeyboardEvent("keydown", { key: "d", ctrlKey: true }));
+    expect(component.editMode()).toBe("select");
+  });
+
   it("offers a chord-type picker once the chord stamp is active", () => {
     component.setEditMode("chord");
     fixture.detectChanges();

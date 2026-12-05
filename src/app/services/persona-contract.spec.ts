@@ -92,7 +92,12 @@ describe('S.M.U.V.E. persona contract', () => {
   });
 
   it('promises profanity is only censored when explicitly disabled', () => {
-    service.speak('Shut the fuck up.', { allowVulgarLanguage: true });
+    // Pin a plain-textured voice: the dynamic archetype draw can land on the
+    // Creature, which prefixes its growl and would fail this line at random.
+    service.speak('Shut the fuck up.', {
+      allowVulgarLanguage: true,
+      forceArchetype: 'Baritone Authority (Male)',
+    });
     expect(spokenLine()).toBe('Shut the fuck up.');
 
     service.speak('Shut the fuck up.', { allowVulgarLanguage: false });

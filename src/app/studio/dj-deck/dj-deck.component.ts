@@ -1380,43 +1380,31 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     this.activePointerId = typeof event?.pointerId === "number" ? event.pointerId : null;
   }
 
-  /** End a knob sweep when the pointer that owns it is released. */
-  onKnobPointerUp(event: PointerEvent) {
-    this.releaseKnobIfOwner(event?.pointerId);
+  /** Release whatever this pointer owns when it lifts anywhere in the booth. */
+  onBoothPointerUp(event: PointerEvent) {
+    this.releasePointer(event?.pointerId);
   }
 
-  /** End a tonearm drop when the pointer that owns it is released. */
-  onTonearmPointerUp(event: PointerEvent) {
-    this.releaseTonearmIfOwner(event?.pointerId);
-  }
-
-  private releaseKnobIfOwner(pointerId: number | null | undefined) {
-    const drag = this.knobDrag;
-    if (!drag) return;
-    if (
-      drag.pointerId !== null &&
-      drag.pointerId !== undefined &&
-      pointerId !== undefined &&
-      pointerId !== null &&
-      drag.pointerId !== pointerId
-    ) {
-      return;
+  private releaseKnobIfOwner(pointerId?: number | null) {
+    if (this.knobDrag && this.ownsPointer(this.knobDrag.pointerId, pointerId)) {
+      this.endKnobDrag(true);
     }
-    this.endKnobDrag(true);
   }
 
-  private releaseTonearmIfOwner(pointerId: number | null | undefined) {
-    if (!this.tonearmDragging()) return;
-    if (
-      this.tonearmPointerId !== null &&
-      this.tonearmPointerId !== undefined &&
-      pointerId !== undefined &&
-      pointerId !== null &&
-      this.tonearmPointerId !== pointerId
-    ) {
-      return;
+  private releaseTonearmIfOwner(pointerId?: number | null) {
+    if (this.tonearmDragging() && this.ownsPointer(this.tonearmPointerId, pointerId)) {
+      this.onTonearmUp();
     }
-    this.onTonearmUp();
+  }
+
+  private releasePointer(pointerId?: number | null) {
+    this.releaseKnobIfOwner(pointerId);
+    this.releaseTonearmIfOwner(pointerId);
+  }
+
+  /** Unknown ids (keyboard, synthetic events) release; a different id does not. */
+  private ownsPointer(owner?: number | null, pointerId?: number | null): boolean {
+    return owner == null || pointerId == null || owner === pointerId;
   }
 
   /** Release the platter gesture captured by the pointer events above. */
@@ -1638,8 +1626,7 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   onGlobalPointerRelease(event?: PointerEvent) {
     if (this.activeRollPadA() !== null) this.stopRoll("A");
     if (this.activeRollPadB() !== null) this.stopRoll("B");
-    this.releaseKnobIfOwner(event?.pointerId);
-    this.releaseTonearmIfOwner(event?.pointerId);
+    this.releasePointer(event?.pointerId);
   }
 
   private processScratch(deck: "A" | "B", event: MouseEvent | TouchEvent) {

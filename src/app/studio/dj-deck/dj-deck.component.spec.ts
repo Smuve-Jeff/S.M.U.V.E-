@@ -466,11 +466,11 @@ describe("DjDeckComponent", () => {
     expect(drag.pointerId).toBe(5);
 
     // A second finger lifting elsewhere must not end the sweep.
-    component.onKnobPointerUp({ pointerId: 9 } as unknown as PointerEvent);
+    component.onBoothPointerUp({ pointerId: 9 } as unknown as PointerEvent);
     expect((component as unknown as { knobDrag: unknown }).knobDrag).not.toBeNull();
 
     // The owning pointer ends it, even far away from the knob.
-    component.onKnobPointerUp({ pointerId: 5 } as unknown as PointerEvent);
+    component.onBoothPointerUp({ pointerId: 5 } as unknown as PointerEvent);
     expect((component as unknown as { knobDrag: unknown }).knobDrag).toBeNull();
     expect(component.activeKnob()).toBeNull();
   });
@@ -486,10 +486,10 @@ describe("DjDeckComponent", () => {
     } as unknown as MouseEvent);
     expect(component.tonearmDragging()).toBe("A");
 
-    component.onTonearmPointerUp({ pointerId: 8 } as unknown as PointerEvent);
+    component.onBoothPointerUp({ pointerId: 8 } as unknown as PointerEvent);
     expect(component.tonearmDragging()).toBe("A");
 
-    component.onTonearmPointerUp({ pointerId: 2 } as unknown as PointerEvent);
+    component.onBoothPointerUp({ pointerId: 2 } as unknown as PointerEvent);
     expect(component.tonearmDragging()).toBeNull();
   });
 
