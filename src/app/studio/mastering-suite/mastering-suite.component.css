@@ -1441,3 +1441,19 @@
   .ms-spectral-bands { gap: 2px; }
   .ms-spectral-band-value { font-size: 7px; }
 }
+
+/* Landscape phones: the visualizer box is h-40 (124px) with overflow hidden,
+   while the <=768px rule sizes its canvas to 120px and the canvas' own box
+   came out 130px, so the visualizer's content (158px) was cut inside a 122px
+   clip box. The panel is decorative — let it take the canvas' height instead
+   of clipping it, and drop the canvas to the box the phone tier sized. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .mastering-visualizer {
+    height: auto !important;
+    min-height: 124px;
+  }
+
+  .mastering-visualizer canvas {
+    height: 118px !important;
+  }
+}

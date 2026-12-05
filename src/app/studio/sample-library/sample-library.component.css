@@ -1264,3 +1264,30 @@
     gap: 6px;
   }
 }
+
+/* Widened shells: the bands above the grid now keep their real heights (the
+   packs rail was being squeezed to 24px), which left the grid pane at 145px
+   against 166px cards — the first row scrolled instead of showing whole.
+   Tightening the column gap by 6px across the five gaps gives those 30px back
+   without touching any band. */
+@media (min-width: 933px) {
+  .sl-shell {
+    gap: 12px;
+    /* The studio gives this surface a fixed-height panel, so the 24/40px
+       breathing room around the shell is what the grid pane was paying for:
+       166px cards in a 127px pane. The panel edge is the padding now, and the
+       header keeps its title and search on one 64px row instead of stacking
+       them into a 104px banner — that 40px is what the card row needs. */
+    padding: 8px 20px;
+  }
+
+  .sl-header {
+    flex-wrap: nowrap;
+  }
+
+  .sl-search {
+    flex: 0 1 380px;
+    min-width: 200px;
+  }
+}
+
