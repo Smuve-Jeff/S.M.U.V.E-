@@ -1276,3 +1276,184 @@
     min-height: 44px;
   }
 }
+
+/* Landscape phones — the standing-up tier.
+   The Studio hands this surface 176px at 740x360 and 220px at 844x390. With the
+   base rules the header wrapped to 67px (title block over the two doors) and the
+   transport wrapped to 68px, so the channels card started at 294px and not one
+   of its three rows was fully on screen — the one thing this view exists for.
+   One 32px header row plus a 42px single-line transport hands the channels
+   back: the card's first row ends inside the window at both sizes. The same
+   trick as the score's short-landscape toolbar rail. Declared last so it wins on
+   source order rather than !important. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  /* The 44px touch floor stays: styles.css pins the tempo buttons and the
+     channel toggles at 44px with !important, and a finger still needs it.
+     The room comes from the chrome around those controls instead. */
+  .qs-shell {
+    gap: 4px;
+    padding: 2px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .qs-header {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .qs-eyebrow,
+  .qs-sub {
+    display: none;
+  }
+
+  .qs-title {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.1;
+  }
+
+  .qs-panel-doors {
+    width: auto;
+    flex: 0 0 auto;
+    margin-left: auto;
+    gap: 6px;
+  }
+
+  .qs-door {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 10px;
+  }
+
+  .qs-door .material-symbols-outlined {
+    font-size: 16px;
+  }
+
+  .qs-transport {
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-height: 42px;
+    padding: 2px 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .qs-transport-btn {
+    flex: 0 0 auto;
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 10px;
+  }
+
+  .qs-transport-btn .material-symbols-outlined {
+    font-size: 17px;
+  }
+
+  /* The tempo group's own 1px border and 2px padding were 4px of chrome
+     inside a rail where each pixel is a channel row. The readout and the two
+     steppers read as one group without them. */
+  .qs-tempo {
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+  }
+
+  .qs-tempo button {
+    width: 32px;
+    height: 44px;
+    font-size: 15px;
+  }
+
+  /* The readout stacked the number over "BPM", so the tempo group measured
+     45px and held the rail at 58px. Side by side on one line it is 36px. */
+  .qs-tempo-readout {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 3px;
+    min-width: 42px;
+  }
+
+  .qs-tempo-readout input {
+    width: 38px;
+    font-size: 15px;
+  }
+
+  .qs-tempo-readout span {
+    font-size: 8px;
+  }
+
+  .qs-transport-meta {
+    width: auto;
+    flex: 0 0 auto;
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  .qs-tag {
+    padding: 2px 6px;
+    font-size: 9px;
+  }
+
+  .qs-stop-all {
+    min-height: 30px;
+    padding: 0 8px;
+    font-size: 9px;
+  }
+
+  .qs-core {
+    gap: 6px;
+  }
+
+  .qs-card {
+    padding: 4px 8px;
+    border-radius: 12px;
+  }
+
+  .qs-card-head {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-height: 14px;
+    margin-bottom: 0;
+  }
+
+  .qs-card-head h2 {
+    font-size: 12px;
+  }
+
+  /* The hint stays (it names what the toggles do) but on one line. */
+  .qs-card-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 9px;
+  }
+
+  .qs-channel-list {
+    gap: 2px;
+  }
+
+  .qs-channel {
+    min-height: 46px;
+    padding: 4px 6px;
+  }
+
+  .qs-add-sounds {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+
+  .qs-side-stack {
+    gap: 6px;
+  }
+
+  .qs-recipe {
+    min-height: 62px;
+    padding: 8px;
+  }
+
+  .qs-scenes {
+    margin-bottom: 0;
+  }
+}
