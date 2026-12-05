@@ -1704,3 +1704,99 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
     min-height: 44px;
   }
 }
+
+/* The filter, category, pack and recent rails as one group. Desktop keeps the
+   header's column flow exactly as before; the phone-landscape tier below turns
+   it into a side pane. */
+.sb-rail {
+  display: contents;
+}
+
+/* Landscape phones: the header alone was 176px tall at 740x360 (title, search,
+   categories) and 488px at 844x390 (smart filters and packs too), so the sound
+   list — the whole point of the view — came out 18-22px tall and the shell
+   clipped 292px of it with overflow hidden at 844. Two panes now: title and
+   search on one row, the rail down a 140px column, the list scrolling beside
+   it. Declared last so it wins on source order. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .sb-shell {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 4px;
+    padding: 4px 10px 6px;
+    overflow: hidden;
+  }
+
+  .sb-header {
+    display: contents;
+  }
+
+  .sb-title {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .sb-title h1 {
+    font-size: 11px;
+    line-height: 1.15;
+  }
+
+  .sb-search {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .sb-search input {
+    min-height: 40px;
+  }
+
+  .sb-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+    scrollbar-width: thin;
+  }
+
+  .sb-rail > * {
+    flex: 0 0 auto;
+  }
+
+  .sb-smart-filters,
+  .sb-cats,
+  .sb-packs-section,
+  .sb-recent {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    overflow: visible;
+  }
+
+  .sb-filter-chips,
+  .sb-recent-chips {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .sb-cat,
+  .sb-pack-card,
+  .sb-recent-chip {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .sb-list {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
