@@ -264,6 +264,11 @@ const SAMPLES_PER_BAR = 16;
         border-color: var(--teal-500, #14b8a6);
         color: var(--teal-500, #14b8a6);
       }
+      /* The remove "×" had no label to widen it; keep it a full target. */
+      .automation-lane-remove {
+        min-width: 32px;
+        justify-content: center;
+      }
       .automation-empty {
         margin: 0;
         font-size: 11px;
@@ -289,12 +294,24 @@ const SAMPLES_PER_BAR = 16;
       .automation-lane-disabled {
         opacity: 0.55;
       }
+      /* The lane is as wide as the song (5120px on the arrangement grid), so a
+         head laid out across it put ON / interpolation / Curve / Clear / × at
+         the far end of the timeline — thousands of pixels of empty lane away
+         from the curve they act on. The head sticks to the scrollport's left
+         edge and hugs its controls instead. */
       .automation-lane-head {
+        position: sticky;
+        left: 0;
+        z-index: 2;
         display: flex;
         align-items: center;
         gap: 8px;
+        width: max-content;
+        max-width: 100%;
         padding: 5px 8px;
         border-bottom: 1px solid var(--espresso-line, rgba(120, 110, 95, 0.2));
+        background: inherit;
+        border-bottom-right-radius: 8px;
       }
       .automation-lane-name {
         font-size: 10px;

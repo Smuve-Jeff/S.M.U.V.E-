@@ -2200,7 +2200,7 @@
   border-radius: 7px;
   background: rgba(12, 18, 19, 0.94);
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
-  transform: translate(-8px, -50%);
+  transform: translate(0, -50%);
 }
 
 .arrangement-tempo-seek,
@@ -2483,17 +2483,62 @@
   }
 
   /* The tempo and meter windows clip the song: their track is the full 5120px timeline
-     inside a 694px window with overflow hidden, and the track does not follow the grid's
-     scroll offset, so nothing past the first bars was ever reachable. They scroll
-     sideways now, with the scrollbar hidden so the 92px track keeps its full height. */
+     inside a 694px window with overflow hidden, so nothing past the first bars was ever
+     reachable. They scroll sideways now, with the scrollbar hidden so the 92px track
+     keeps its full height — and the scroll offset is mirrored with the timeline both
+     ways, so the lane can never show a different bar than the clips (see
+     onTempoWindowScroll). The desktop transform that nudged the track along the grid's
+     scroll must stand down here or the two offsets would cancel out. */
   .arrangement-tempo-window {
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
+    overscroll-behavior-x: contain;
   }
 
   .arrangement-tempo-window::-webkit-scrollbar {
     display: none;
+  }
+
+  .arrangement-tempo-track {
+    transform: none !important;
+  }
+
+  /* A tempo or meter point is six controls in one chip; at 20px they were a
+     fingertip's third. Same 32px floor as the automation editor's controls. */
+  .arrangement-tempo-seek,
+  .arrangement-tempo-curve,
+  .arrangement-tempo-remove {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .arrangement-tempo-bpm,
+  .arrangement-meter-select {
+    height: 32px;
+    min-height: 32px;
+    font-size: 11px;
+  }
+
+  /* Header commands were 28–30px wide in a 32px band. The cross-file
+     studio-pro-surface.css rule keeps the worded header buttons at a 28px
+     minimum with higher specificity, so the two icon-only history buttons state
+     their box here instead. */
+  .playlist-header .mini-btn,
+  .playlist-header .tool-btn {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .playlist-header .history-controls .mini-btn {
+    width: 32px !important;
+    min-width: 32px !important;
+  }
+
+  .automation-smoothing input {
+    min-height: 32px;
   }
 
   /* The automation editor's own controls live inside app-automation-curve-editor, out of

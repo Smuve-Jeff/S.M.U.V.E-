@@ -624,7 +624,11 @@
           + AT PLAYHEAD
         </button>
       </div>
-      <div class="arrangement-tempo-window">
+      <div
+        class="arrangement-tempo-window"
+        #tempoWindow
+        (scroll)="onTempoWindowScroll($event)"
+      >
       <div
         class="arrangement-tempo-track"
         [style.width.px]="gridWidth()"
@@ -731,7 +735,11 @@
           + AT PLAYHEAD
         </button>
       </div>
-      <div class="arrangement-tempo-window">
+      <div
+        class="arrangement-tempo-window"
+        #tempoWindow
+        (scroll)="onTempoWindowScroll($event)"
+      >
       <div
         class="arrangement-tempo-track arrangement-meter-track"
         [style.width.px]="gridWidth()"

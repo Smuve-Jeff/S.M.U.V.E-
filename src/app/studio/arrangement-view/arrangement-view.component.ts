@@ -4,7 +4,9 @@ import {
   signal,
   computed,
   ElementRef,
+  QueryList,
   ViewChild,
+  ViewChildren,
   AfterViewInit,
   OnDestroy,
   Output,
@@ -357,6 +359,11 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   rulerHeight = 32;
 
   @ViewChild("gridViewport") gridViewport!: ElementRef<HTMLDivElement>;
+  /** Tempo and meter lane windows; they pan with the timeline, not on their own. */
+  @ViewChildren("tempoWindow") tempoWindows!: QueryList<ElementRef<HTMLDivElement>>;
+  /** Mirroring scrollLeft would fire the other surface's scroll handler back at
+   *  us, so the two panes sync inside this guard instead of fighting. */
+  private syncingLaneScroll = false;
   @ViewChild("playlistContent") playlistContent!: ElementRef<HTMLDivElement>;
   @ViewChild("glCanvas") glCanvas!: ElementRef<HTMLCanvasElement>;
 
@@ -749,6 +756,37 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     const target = event.target as HTMLElement | null;
     if (!target?.classList?.contains("grid-viewport")) return;
     this.gridScrollLeft.set(target.scrollLeft);
+    this.mirrorLaneScroll(target.scrollLeft, null);
+  }
+
+  /**
+   * A phone cannot show the whole song on the timeline, so the tempo and meter
+   * lanes are panes onto the same bars. Panning the timeline moves them; panning
+   * either lane moves the timeline (and the other lane) by the same amount, so a
+   * tempo point can never sit on a different bar than the clips below it.
+   */
+  onTempoWindowScroll(event: Event): void {
+    const lane = event.target as HTMLElement | null;
+    if (!lane?.classList?.contains("arrangement-tempo-window")) return;
+    if (this.syncingLaneScroll) return;
+    const left = lane.scrollLeft;
+    if (this.gridScrollLeft() !== left) this.gridScrollLeft.set(left);
+    const viewport = this.gridViewport?.nativeElement;
+    if (viewport && viewport.scrollLeft !== left) viewport.scrollLeft = left;
+    this.mirrorLaneScroll(left, lane);
+  }
+
+  private mirrorLaneScroll(left: number, source: HTMLElement | null): void {
+    if (!this.tempoWindows) return;
+    this.syncingLaneScroll = true;
+    try {
+      this.tempoWindows.forEach((ref) => {
+        const lane = ref.nativeElement;
+        if (lane !== source && lane.scrollLeft !== left) lane.scrollLeft = left;
+      });
+    } finally {
+      this.syncingLaneScroll = false;
+    }
   }
 
   /**
@@ -2153,7 +2191,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   tempoMarkerTop(bpm: number): number {
     const { min, max } = this.tempoLaneRange();
     const ratio = max <= min ? 0.5 : (bpm - min) / (max - min);
-    return Math.max(10, Math.min(90, 100 - ratio * 100));
+    // Keep the point's whole control cluster inside the 92px lane: at 10–90%
+    // the top and bottom markers were cut off by the window's overflow.
+    return Math.max(22, Math.min(78, 100 - ratio * 100));
   }
 
   tempoLaneMin(): number {
