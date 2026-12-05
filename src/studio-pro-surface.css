@@ -980,3 +980,63 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     display: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   SMALL LANDSCAPE BANDS (740x360, 844x390) — three lanes, no scroll
+   ---------------------------------------------------------------------------
+   With the ruler the lane canvas needs 3 x 36 + 20 = 128px. At 740x360 it had
+   94px, so the third lane sat behind a scroll, and every pixel it was missing
+   came from padding the chrome cannot afford on a 360px-tall screen:
+
+     arrangement header  69px  (6/8 padding around a 54px tool row)
+     tab bar             54px
+     AI band row         44px
+
+   The chips and players drop to the 32px the shell's tool row already uses,
+   which keeps every control above the touch floor. These rules target elements
+   declared in earlier sheets, so the doubled `.comp-shell` class keeps this
+   block last-wins without reaching for !important.
+   ---------------------------------------------------------------------------- */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 480px) {
+  body .comp-shell.comp-shell .playlist-header {
+    padding: 2px 8px;
+    gap: 4px;
+  }
+  body .comp-shell.comp-shell .playlist-header .tool-selector {
+    min-height: 0;
+    padding: 2px 6px;
+  }
+  /* !important because the arrangement component styles these chips at 44px
+     through attribute-scoped rules that outrank any global selector. */
+  body .comp-shell.comp-shell .playlist-header .tool-btn,
+  body .comp-shell.comp-shell .playlist-header .mini-btn,
+  body .comp-shell.comp-shell .playlist-header .tab-btn,
+  body .comp-shell.comp-shell .playlist-header .m-btn,
+  body .comp-shell.comp-shell .playlist-header .play-mode-toggle {
+    height: 32px !important;
+    min-height: 32px !important;
+  }
+  body .comp-shell.comp-shell .playlist-header .play-mode-pill {
+    padding: 0 4px;
+  }
+
+  body .comp-shell.comp-shell .comp-chrome-rail {
+    padding-bottom: 2px;
+  }
+  body .comp-shell.comp-shell .ai-band {
+    padding: 2px 6px;
+  }
+  body .comp-shell.comp-shell .ai-band-player {
+    height: 32px;
+    min-height: 32px;
+  }
+
+  body .comp-shell.comp-shell .comp-bottombar {
+    min-height: 0;
+    padding: 1px 6px max(env(safe-area-inset-bottom, 1px), 1px);
+  }
+  body .comp-shell.comp-shell .comp-bottombar .comp-tab {
+    min-height: 44px;
+    padding: 1px 2px;
+  }
+}

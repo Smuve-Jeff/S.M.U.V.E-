@@ -1393,6 +1393,7 @@
   .arrangement-overview-track { height: 12px; }
 }
 
+
 @media (prefers-reduced-motion: reduce) {
   .mini-btn,
   .m-btn,

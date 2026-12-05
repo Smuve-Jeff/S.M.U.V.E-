@@ -346,6 +346,23 @@ describe("ArrangementViewComponent", () => {
       fit();
       expect(component.laneHeight()).toBe(43);
 
+      // A band that cannot hold even one floor-height row keeps the comfort
+      // row and scrolls; it must not invent a size of its own.
+      band(40);
+      fit();
+      expect(component.laneHeight()).toBe(36);
+      expect(component.rulerHeight).toBe(20);
+
+      // Portrait has its own comfort floor (40) for the same branch.
+      setSize(390, 844);
+      band(60);
+      fit();
+      expect(component.laneHeight()).toBe(40);
+      expect(component.rulerHeight).toBe(32);
+      setSize(844, 390);
+      band(150);
+      fit();
+
       // Leaving phone territory restores the desktop rows.
       setSize(1440, 900);
       fit();
