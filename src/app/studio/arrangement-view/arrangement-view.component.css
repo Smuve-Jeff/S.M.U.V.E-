@@ -1929,18 +1929,14 @@
 
 }
 
-/* Mid-size landscape windows (1024x768 tablets, 1280x720 laptops): the wrapped
-   desktop header cost 175-240px of a 346-425px stage, leaving the timeline a
-   104-251px window — the automation editor and tempo lane were reachable only
-   by scrolling past a canvas barely one row tall. The phone's one-rail header
-   costs a single row at these sizes too; unlike the phone tier it keeps the
-   global-transport status, which fits inside the row's height here. */
-@media (min-width: 933px) and (max-width: 1366px) and (orientation: landscape) and (max-height: 820px) {
-  /* Two deliberate rows instead of a sideways rail: a sideways rail hid AUTO,
-     the edit tools, SNAP ON / + TRACK / STEM SPLIT behind a horizontal scroll in
-     a mouse-only window, where nothing says they exist. Wrapping freely cost
-     three rows (175-240px); these orders pack the same commands into two:
-     row 1 modes + edit tools (550px), row 2 history + actions (574px at 1024). */
+/* Desktop arrangement header, mid and wide windows. 1024x768 tablets and
+   1280x720 laptops lost 175-240px of a 346-425px stage to the wrapped header;
+   the same wrap returned on 5:4 monitors and 1440/1920 desktops, where it cost
+   151-159px in three ragged rows. Every width from 933px up now shares one 30px
+   row rhythm and one split: play modes + edit tools on the first row, project
+   badge/history + the five arrangement actions on the second. No command is
+   removed. */
+@media (min-width: 933px) {
   .playlist-header {
     flex-wrap: wrap;
     padding-block: 3px;
@@ -1951,6 +1947,10 @@
   /* Two rows cost this header 26px more than the sideways rail did. Tightening
      the row rhythm to 30px controls with 3px gaps/padding buys that back
      without shedding a single command. */
+  .playlist-header > * {
+    flex-shrink: 0;
+  }
+
   .arrangement-header-modes {
     gap: 4px;
   }
@@ -1991,20 +1991,61 @@
     height: 30px;
     min-height: 30px;
     padding-block: 0;
+    flex: 0 0 auto;
   }
 
-  .playlist-header > * {
-    flex-shrink: 0;
+  .header-actions {
+    flex: 0 0 auto;
+    overflow: visible;
+    padding-bottom: 0;
   }
 
   /* The shell above already shows transport state; this copy is the one row
-     item that can go without removing a control. */
+     item that can go without removing a control, and AUTO adds TOUCH/LATCH/
+     SMOOTH to the mode group, which needs the width. */
   .playlist-header .module-transport {
     display: none;
   }
 
-  /* "ADD TEMPO CHANGE · 92 BPM" is a status, not a command, and it cost the
-     actions row its fit at 1024. */
+  /* The tab strip shares a row with the five actions, whose 375px plus the 8px
+     gap is what it must leave room for, with 8px of slack against rounding.
+     Capping it lets a long last-action label truncate instead of pushing the
+     actions onto a third row. */
+  .playlist-header .view-tabs {
+    min-width: 0;
+    max-width: calc(100% - 391px);
+    flex-wrap: nowrap;
+  }
+
+  /* The badge keeps its measured 219px: letting it shrink under the cap above
+     wrapped "ELITE ARRANGEMENT PRO V5" onto three lines and grew the row. */
+  .playlist-header .view-tabs .tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .playlist-header .history-controls {
+    min-width: 0;
+  }
+
+  .playlist-header .action-history-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .header-actions,
+  .edit-tools,
+  .tool-selector {
+    flex-wrap: nowrap;
+  }
+}
+
+/* Mid-size packing: modes + edit tools, then history + the five actions. The
+   last-action text is a status rather than a command and is the row-2 item that
+   gives way before a control; it returns at 1500px, where it fits. */
+@media (min-width: 933px) and (max-width: 1366px) {
   .playlist-header .action-history-text {
     display: none;
   }
@@ -2018,31 +2059,13 @@
     order: 2;
   }
 
-  .view-tabs {
+  .playlist-header .view-tabs {
     order: 3;
-    min-width: 0;
   }
 
   .header-actions {
     order: 4;
     margin-left: 0;
-    /* A touch tier sets `flex: 1 1 100%`, which would claim a whole row and
-       push the actions below the history row even when they fit beside it. */
-    flex: 0 0 auto;
-    /* Measured to fit its row at these sizes; the touch tier's scroller left a
-       reserved scrollbar strip under a row that has nothing to scroll. */
-    overflow: visible;
-    padding-bottom: 0;
-  }
-
-  .header-actions > * {
-    flex: 0 0 auto;
-  }
-
-  .header-actions,
-  .edit-tools,
-  .tool-selector {
-    flex-wrap: nowrap;
   }
 }
 
@@ -2050,10 +2073,82 @@
    604px row, which pushes the actions onto a third row and costs the canvas 43px.
    The badge is a presentation label, not a command (it carries
    role="presentation"), and the project name is in the shell above, so it is the
-   one thing that gives way rather than a control. */
-@media (min-width: 933px) and (max-width: 1100px) and (orientation: landscape) and (max-height: 820px) {
+   one thing that gives way rather than a control. It returns at 1101px, where
+   badge + undo/redo + actions (686-692px) fit the 700px row. */
+@media (min-width: 933px) and (max-width: 1100px) {
   .playlist-header .view-tabs .tab-btn {
     display: none;
+  }
+}
+
+/* Wide desktop (1440x900, 1920x1080): the inspector leaves the header ~860px,
+   so the same split continues, with a zero-height full-width spacer forcing the
+   second row at every wide width. Without it flex pulls the badge onto row 1 as
+   soon as there is room (1920), leaving the five actions alone on row 2. */
+@media (min-width: 1367px) {
+  .arrangement-header-modes {
+    order: 1;
+    margin-inline: 0;
+  }
+
+  .tool-selector {
+    order: 2;
+  }
+
+  /* The global-transport readout fits beside modes + tools at these widths, but
+     not once AUTO adds TOUCH/LATCH/SMOOTH to the mode group, so the template
+     marks the header while automation write is armed. */
+  .playlist-header:not(.auto-armed) .module-transport {
+    display: flex;
+    order: 3;
+    margin-left: auto;
+    margin-right: 0;
+    height: 34px;
+    min-height: 34px;
+    padding-block: 0;
+  }
+
+  .playlist-header::after {
+    content: "";
+    order: 4;
+    flex: 0 0 100%;
+    height: 0;
+  }
+
+  .playlist-header .view-tabs {
+    order: 5;
+  }
+
+  .header-actions {
+    order: 6;
+    margin-left: auto;
+  }
+}
+
+/* With the default action label the second row is 843px, so below 1429px (a
+   849px header) it would not fit whole; a longer label still truncates under the
+   tab-strip cap from 1429px up. */
+@media (min-width: 1367px) and (max-width: 1428px) {
+  .playlist-header .action-history-text {
+    display: none;
+  }
+}
+
+/* Touch tablets at these widths previously kept the base header's 44px
+   controls; the 30px desktop rhythm would shrink them below a comfortable tap
+   target, so the coarse-pointer tier restores the floor. */
+@media (min-width: 933px) and (pointer: coarse) {
+  .playlist-header .arrangement-header-modes > button,
+  .playlist-header .header-actions > *,
+  .playlist-header .tool-selector .tool-btn,
+  .playlist-header .view-tabs .mini-btn {
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .playlist-header .play-mode-pill .play-mode-toggle {
+    height: 44px;
+    min-height: 44px;
   }
 }
 

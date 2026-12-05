@@ -7,7 +7,7 @@
   [class.tool-blade]="activeTool() === 'blade'"
   [class.tool-glue]="activeTool() === 'glue'"
 >
-  <div class="playlist-header wood-panel">
+  <div class="playlist-header wood-panel" [class.auto-armed]="isRecordingAutomation()">
     <div class="view-tabs flex items-center gap-4">
       <!-- Product badge, not a control. It used to be a <button class="active">
            that did nothing, so it read as a dead tab and stole a tab stop. -->
