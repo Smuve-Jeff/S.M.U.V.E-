@@ -4133,3 +4133,57 @@ disclosure. Record arm, monitor and phantom stay visible. */
     overflow-y: visible;
   }
 }
+
+/* Landscape phones: the header wrapped to 117px (brand rail over the layout
+   switcher) and the instrument rack took 166px, so at 740x360 nothing but those
+   two bands was on screen and the rack itself was pushed past the canvas. The
+   header keeps one line and its brand rail scrolls sideways instead of wrapping.
+   Bands are pinned so the metering deck cannot be squeezed, and the recording
+   waveform canvas fills its clip box (it was 141px of content in an 82px box). */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .performer-shell > * {
+    flex: 0 0 auto;
+  }
+
+  .perf-header {
+    flex-wrap: nowrap;
+    padding: 2px 8px;
+    gap: 6px;
+  }
+
+  .brand-row {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .brand-title h1 {
+    font-size: 12px;
+  }
+
+  .brand-title p {
+    font-size: 9px;
+    line-height: 1.1;
+  }
+
+  .layout-switcher button {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+
+  .perf-rack {
+    padding: 4px;
+    gap: 6px;
+  }
+
+  .perf-meter-deck {
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .rec-waveform-canvas {
+    height: 100%;
+  }
+}

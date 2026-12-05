@@ -1833,6 +1833,9 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
     flex: 1 1 140px;
     min-width: 0;
     line-height: 1.15;
+    /* The similar button is absolutely placed at the right edge (right:10,
+       bottom:10, 36px) and was sitting over the name/meta text. */
+    padding-right: 46px;
   }
 
   .sb-card .sb-card-similar {

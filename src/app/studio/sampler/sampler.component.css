@@ -1446,9 +1446,19 @@
     gap: 4px;
   }
 
+  /* The main pane is 73px here; the waveform box was 146px (its renderer's own
+     height), so only half the waveform was on screen. The box is a fixed short
+     band and the renderer fills it, leaving the keys and editor to scroll. */
   .sampler-waveform-container,
   .sampler-waveform-surface {
-    min-height: 96px;
+    min-height: 0;
+    height: 64px;
+    overflow: hidden;
+  }
+
+  .sampler-waveform-container app-waveform-renderer {
+    display: block;
+    height: 100%;
   }
 
   .sampler-editor {
