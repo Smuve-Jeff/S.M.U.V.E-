@@ -149,10 +149,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   /** A manual zoom wins over the device fit until the layout changes again. */
   private userZoomed = false;
   private phoneFitApplied = false;
-  private fitTimer: ReturnType<typeof setTimeout> | null = null;
-  private settleTimer: ReturnType<typeof setTimeout> | null = null;
-  private viewportObserver: ResizeObserver | null = null;
-  private observedViewport: HTMLDivElement | null = null;
   private isGlInitialized = false;
   /** Human-readable setup failure; an empty string means WebGL is healthy. */
   readonly glError = signal("");
@@ -463,21 +459,21 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   ngAfterViewInit(): void {
     this.initWebGL();
     this.fitPhoneTimeline();
-    // Rotating the phone or resizing the window changes both the width the
-    // timeline gets and the height of its row, so the fit is not a one-off.
-    window.addEventListener("resize", this.onViewportChange, { passive: true });
-    window.addEventListener("orientationchange", this.onViewportChange, {
-      passive: true,
-    });
-    this.ensureViewportObserver();
+    // One trigger: the render tick re-measures the fit. A resize listener, an
+    // orientationchange listener and a ResizeObserver all reported layout
+    // changes the fit could not yet measure (a rotation before the shell
+    // reflows, a replaced *ngIf grid), which is why they needed debounce and
+    // settle timers on top. Measuring from the tick every third of a second
+    // covers every case from one place: resize, rotation, chrome settling and
+    // a take lane opening, with no event wiring to keep in sync.
     let fitTicks = 0;
     this.stopVisualTask = this.visualScheduler.register(
       () => {
         this.renderTimelineIfNeeded();
-        // Layout also settles without a resize — a guide bar docking, a sheet
-        // closing — leaving a stale row height behind. Re-derive a few times a
-        // second on a phone; the fit is idempotent at the same geometry.
-        if (++fitTicks % 20 === 0 && this.phoneFitApplied) {
+        // Unconditional: the first phone-sized moment may arrive long after
+        // mount (a desktop window narrowing, a rotation), and the early return
+        // off-phone is two reads.
+        if (++fitTicks % 10 === 0) {
           this.fitPhoneTimeline();
         }
       },
@@ -486,15 +482,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    window.removeEventListener("resize", this.onViewportChange);
-    window.removeEventListener("orientationchange", this.onViewportChange);
-    this.viewportObserver?.disconnect();
-    this.viewportObserver = null;
-    this.observedViewport = null;
-    if (this.fitTimer) clearTimeout(this.fitTimer);
-    this.fitTimer = null;
-    if (this.settleTimer) clearTimeout(this.settleTimer);
-    this.settleTimer = null;
     this.stopStemAudition();
     this.stopVisualTask?.();
     this.stopVisualTask = null;
@@ -764,46 +751,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.gridScrollLeft.set(target.scrollLeft);
   }
 
-  private readonly onViewportChange = () => this.scheduleTimelineFit();
-
-  /**
-   * Coalesce the burst of resize events a rotation produces. The fit is
-   * idempotent, so a late second call with the same geometry changes nothing.
-   */
-  private scheduleTimelineFit(): void {
-    if (typeof window === "undefined") return;
-    if (this.fitTimer) clearTimeout(this.fitTimer);
-    this.fitTimer = setTimeout(() => {
-      this.fitTimer = null;
-      this.fitPhoneTimeline();
-      // A rotation or a closing drawer settles its layout a beat after the
-      // event fires, so the first measurement can land on a half-built grid.
-      // One trailing pass picks up the settled geometry.
-      this.settleTimer = setTimeout(() => {
-        this.settleTimer = null;
-        this.fitPhoneTimeline();
-      }, 320);
-    }, 120);
-  }
-
-  /**
-   * The grid sits behind an *ngIf that the studio gate toggles, so the element
-   * the fit reads can be replaced after ngAfterViewInit. Re-point the observer
-   * at whatever element the fit is currently measuring.
-   */
-  private ensureViewportObserver(): void {
-    if (typeof ResizeObserver === "undefined") return;
-    const element = this.gridViewport?.nativeElement;
-    if (!element) return;
-    if (!this.viewportObserver) {
-      this.viewportObserver = new ResizeObserver(() => this.scheduleTimelineFit());
-    }
-    if (this.observedViewport === element) return;
-    if (this.observedViewport) this.viewportObserver.unobserve(this.observedViewport);
-    this.viewportObserver.observe(element);
-    this.observedViewport = element;
-  }
-
   /**
    * Choose the timeline's zoom and row height for the space it actually has.
    * A phone in portrait or landscape shows barely one bar at the desktop 200px
@@ -813,7 +760,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
    */
   private fitPhoneTimeline(): void {
     if (typeof window === "undefined") return;
-    this.ensureViewportObserver();
     const phone = window.innerWidth <= 600 || window.innerHeight <= 500;
     if (!phone) {
       if (this.rulerHeight !== 32) this.rulerHeight = 32;
@@ -1327,9 +1273,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   toggleTakes(id: string, e: Event) {
     e.stopPropagation();
     this.musicManager.takesExpanded.update((v) => ({ ...v, [id]: !v[id] }));
-    // An open take lane makes its header taller, which takes that height from
-    // the lane band; re-fit so the rows match what is actually left.
-    this.scheduleTimelineFit();
   }
 
   /**

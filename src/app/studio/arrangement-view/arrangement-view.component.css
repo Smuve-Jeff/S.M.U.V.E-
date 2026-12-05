@@ -1974,13 +1974,15 @@
   grid-column: 1 / -1;
 }
 
-/* An open take lane is a second grid row, so the row has to grow past the
-   fitted lane height; otherwise it squeezes the 32px controls to a sliver and
-   covers the takes chip. The canvas rows stop lining up with the headers while
-   takes are open, which is how this already behaves outside phone layouts. */
-.playlist-container.compact-lanes .track-header:has(app-take-lane) {
+/* An open take lane is extra content inside the header, so the row has to grow
+   past the fitted lane height — in the side-on landscape row it would squeeze
+   the 32px controls to a sliver, and in the stacked portrait row it would push
+   the take lane over the takes chip. The canvas rows stop lining up with the
+   headers while takes are open, which is how this already behaves outside
+   phone layouts. */
+.playlist-container.fitted-lanes .track-header:has(app-take-lane) {
   height: auto !important;
-  min-height: 44px;
+  min-height: 0;
 }
 
 .playlist-container.compact-lanes .track-top {
