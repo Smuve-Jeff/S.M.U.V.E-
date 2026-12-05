@@ -111,6 +111,10 @@ export class FileLoaderService {
       input.accept = accept;
       input.multiple = true;
       input.onchange = () => resolve(Array.from(input.files || []));
+      // Dismissing the dialog fires `cancel`, not `change`. Without this the
+      // promise never settles and a caller that marks itself busy (the DJ
+      // booth's LOAD key) stays busy for the rest of the session.
+      input.oncancel = () => resolve([]);
       input.click();
     });
   }
