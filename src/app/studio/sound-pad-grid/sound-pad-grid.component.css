@@ -833,3 +833,66 @@
 @media (max-width: 560px) {
   .spg-repeat-toggle { min-height: 40px; }
 }
+
+/* Landscape phones (740x360, 844x390): the 63px header and 29px foot left the pad
+   grid 52px (740) / 96px (844) — two rows of thumb-sized cells did not fit. The
+   header is one thin line, the grid takes the remaining height with 44px cells. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .spg-shell > * {
+    flex: 0 0 auto;
+  }
+
+  .spg-header {
+    min-height: 0;
+    padding: 3px 8px;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .spg-header .spg-title h1,
+  .spg-header h1 {
+    font-size: 13px;
+    margin: 0;
+  }
+
+  /* The header keeps `overflow: hidden` for its shimmer overlay, which was clipping
+     8px of its own 46px of content. */
+  .spg-header {
+    overflow: visible;
+  }
+
+  .spg-header button,
+  .spg-header .spg-kpi {
+    height: 26px;
+    min-height: 26px;
+    padding-block: 0;
+  }
+
+  /* Square 4x4 cells made every row 171px, so the grid stood 716px. Two rows of
+     eight 46px pads fit the band instead, and the rest scroll inside the grid. */
+  .spg-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-auto-rows: minmax(46px, auto);
+    align-content: start;
+    overflow-y: auto;
+    padding: 5px;
+    gap: 5px;
+  }
+
+  .spg-cell {
+    min-height: 46px;
+    aspect-ratio: auto;
+  }
+
+  .spg-foot {
+    padding-top: 0;
+    font-size: 9px;
+    min-height: 0;
+  }
+
+  .spg-hint {
+    min-height: 0;
+  }
+}

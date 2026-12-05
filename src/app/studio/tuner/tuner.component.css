@@ -268,3 +268,41 @@
     font-size: 56px;
   }
 }
+
+/* Landscape phones (740x360, 844x390): the card was 249px inside a 212px / 242px
+   canvas — its 64px letter and 18px readout padding pushed the footer and the bottom
+   of the dial past the frame. The letter and paddings come down so the whole tuner
+   (head, dial, cents, footer) sits in the frame. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .tuner {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .tuner-head {
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tuner-title {
+    gap: 6px;
+  }
+
+  .tuner-title .material-symbols-outlined {
+    font-size: 16px;
+  }
+
+  .tuner-readout {
+    padding: 6px 8px;
+    gap: 3px;
+  }
+
+  .tuner-letter {
+    font-size: 40px;
+  }
+
+  .tuner-foot {
+    gap: 6px;
+    padding-top: 0;
+  }
+}
