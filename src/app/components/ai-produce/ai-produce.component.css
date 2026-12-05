@@ -1434,72 +1434,129 @@
   margin: 0 0 0.5rem;
 }
 
-/* Landscape phones: the hero alone was 351px — the whole 176px (740x360) or
-   220px (844x390) shell — so the prompt form that actually produces something
-   started at 488/523 and the form card itself was squeezed to 22px. The hero
-   keeps its chips, title, subtitle, progress and stage pills but at phone
-   scale, and its bands (and the form) stop shrinking. */
+/* Landscape phones: the hero was 267px tall inside a 176px (740x360) or 220px
+   (844x390) shell, so the prompt field sat below the fold. It is now a compact
+   banner on three thin rows — chips, then title beside the progress bar, then all
+   six stage pills in one row. The one thing it drops is the descriptive paragraph
+   ("I decide what your session becomes…"), so the idea input is on the first
+   screen. */
 @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
   .ai-produce-shell > * {
     flex: 0 0 auto;
   }
 
-  .hero {
-    padding: 0.5rem 0.75rem;
+  /* Qualified with the surface class so it wins over the shared phone rules
+     above that style .hero. The banner keeps the surface's own 10px/12px
+     padding; its height comes from the two rows it lays out. */
+  .ai-produce-surface .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 170px);
+    grid-template-areas:
+      "title progress"
+      "pills pills";
+    align-items: center;
+    gap: 1px 10px;
   }
 
+  /* Two rows, not three: the sprint chip is badge copy and the stage chip repeats
+     the progress readout next to it, and their row was the difference between the
+     prompt field being on the first screen and 30px below it. */
   .hero-meta {
-    margin-bottom: 0.3rem;
-    gap: 0.35rem;
+    display: none;
   }
 
   .chip {
-    font-size: 0.55rem;
-    padding: 0.15rem 0.5rem;
+    font-size: 0.48rem;
+    padding: 1px 6px;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
   }
 
   .hero-title {
-    font-size: 1rem;
-    margin-bottom: 0.2rem;
+    grid-area: title;
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .hero-sub {
-    font-size: 0.7rem;
-    line-height: 1.3;
-    margin-bottom: 0.4rem;
-    max-width: none;
+    display: none;
   }
 
   .progress {
-    margin-bottom: 0.4rem;
+    grid-area: progress;
+    margin: 0;
+    min-height: 0;
   }
 
-  /* Six stage pills were laying out as a 3-column grid (two 44px rows, ~100px
-     of the 269px hero). One row of six keeps every stage visible in ~24px. */
+  .progress-track {
+    height: 3px;
+    margin-bottom: 1px;
+  }
+
+  .progress-meta {
+    font-size: 0.45rem;
+    line-height: 1;
+  }
+
   .stage-pills {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-area: pills;
+    margin: 0;
+    /* Seven stages (idea → done) in six columns spilled onto a second 44px row;
+       one row of seven keeps them all and costs 22px. */
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 2px;
-    overflow: visible;
+    padding-bottom: 0;
   }
 
-  .stage-pill {
-    font-size: 0.5rem;
+  /* The surface rule pins every pill to the 44px touch floor; a banner row of
+     seven cannot carry that, and the pills are status, not tap targets. */
+  .ai-produce-surface .stage-pill {
+    min-height: 0;
+    height: 22px;
+    min-width: 0;
+    padding: 0 3px;
     gap: 2px;
-    padding: 0.1rem 0.25rem;
+    font-size: 0.45rem;
+    letter-spacing: 0.02em;
     white-space: nowrap;
     overflow: hidden;
   }
 
+  .stage-pill-index,
   .stage-pill-label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    text-transform: capitalize;
   }
 
   .form-card {
-    padding: 0.6rem 0.75rem;
+    padding: 4px 8px;
+  }
+
+  .form-header h2 {
+    margin: 0;
+    font-size: 0.62rem;
+    line-height: 1.2;
+  }
+
+  .form-header p {
+    margin: 0;
+    font-size: 0.55rem;
+    line-height: 1.25;
+  }
+
+  .form-grid {
+    gap: 4px 6px;
+    margin-top: 3px;
+  }
+
+  .field-label {
+    font-size: 0.5rem;
+    margin-bottom: 1px;
   }
 
   .stages {
