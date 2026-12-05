@@ -3197,3 +3197,14 @@ input[type='range'] {
     opacity: 1 !important;
   }
 }
+
+/* Landscape phones (740x360, 844x390): the plugin store's 44px slider floor above is
+   right for a standalone fader but wrong for a card parameter — five of them stacked to
+   175px and a card to 348px, so the catalog shelf showed a third of one card. A 12px
+   track keeps the thumb tappable and a card ~230px. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  app-studio .ps-param input[type='range'] {
+    height: 12px !important;
+    min-height: 12px !important;
+  }
+}
