@@ -258,6 +258,19 @@ describe("ArrangementViewComponent", () => {
     fixture.detectChanges();
   });
 
+  it("ends a clip drag on the window release of the pointer that owns it", () => {
+    const internal = component as unknown as {
+      activeClipGesture: { pointerId: number } | null;
+    };
+    internal.activeClipGesture = { pointerId: 7 };
+
+    component.onWindowPointerRelease({ pointerId: 9 } as PointerEvent);
+    expect(internal.activeClipGesture).not.toBeNull();
+
+    component.onWindowPointerRelease({ pointerId: 7 } as PointerEvent);
+    expect(internal.activeClipGesture).toBeNull();
+  });
+
   it("should create", () => {
     expect(component).toBeTruthy();
   });

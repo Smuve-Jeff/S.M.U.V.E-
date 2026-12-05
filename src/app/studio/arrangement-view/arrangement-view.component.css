@@ -533,6 +533,11 @@
   position: absolute;
   top: 0;
   left: 0;
+  /* The timeline owns its gestures: clip drags are tracked with pointer
+     events, and without this the browser claims a swipe for scrolling and
+     cancels the pointer after the first move. Panning is handled in
+     `onGridTouchMove`. */
+  touch-action: none;
 }
 
 /* A failed WebGL context must explain itself: the old catch logged a DOM

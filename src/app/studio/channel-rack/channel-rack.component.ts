@@ -1,5 +1,6 @@
 import {
   Component,
+  HostListener,
   computed,
   inject,
   signal,
@@ -578,6 +579,18 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
     } else if (this.stepPaintMode === "remove" && isLit) {
       this.toggleStepCell(track, cell);
     }
+  }
+
+  /**
+   * A swipe that ends outside the rack never reaches the row's own
+   * `pointerup`: toggling a step re-renders the row, the captured cell is
+   * replaced, and the release lands on whatever is under the finger. Without
+   * this the rack stayed in paint mode and the next tap on any step edited it.
+   */
+  @HostListener("window:pointerup")
+  @HostListener("window:pointercancel")
+  onWindowPointerRelease() {
+    this.endStepPaint();
   }
 
   endStepPaint() {

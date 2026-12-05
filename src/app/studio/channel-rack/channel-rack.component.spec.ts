@@ -186,6 +186,19 @@ describe("ChannelRackComponent step lane", () => {
     component.endStepPaint();
   });
 
+  it("leaves paint mode when the swipe ends outside the rack", () => {
+    const track = makeTrack({ notes: [] });
+    tracks.set([track]);
+
+    component.startStepPaint(track, 1);
+    component.onWindowPointerRelease();
+
+    // The window release is the only "end" a swipe that leaves the rack gets.
+    addNote.mockClear();
+    component.continueStepPaint(track, 3);
+    expect(addNote).not.toHaveBeenCalled();
+  });
+
   /** Minimal lane DOM: a grid tagged with its track id holding indexed cells. */
   const buildLane = (trackId: string, count: number) => {
     const lane = document.createElement("div");

@@ -174,10 +174,33 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     startX: number;
     startY: number;
     startTop: number;
+    startLeft: number;
     vertical: boolean;
   } | null = null;
 
   /** Horizontal drag state for a tempo point in the timeline lane. */
+  /**
+   * A clip, tempo or meter drag whose capture is lost — the dragged element is
+   * re-rendered, or a touch scroll drops the capture — never reaches the grid's
+   * own `pointerup`, so the clip kept following the pointer afterwards. The
+   * window sees the release wherever it happens; the pointer id keeps one
+   * finger's release from ending another's drag.
+   */
+  @HostListener("window:pointerup", ["$event"])
+  @HostListener("window:pointercancel", ["$event"])
+  onWindowPointerRelease(event: PointerEvent) {
+    const gesture = this.activeClipGesture;
+    if (gesture && gesture.pointerId === event.pointerId) {
+      this.activeClipGesture = null;
+    }
+    if (this.activeTempoDrag?.pointerId === event.pointerId) {
+      this.onTempoDragEnd(event);
+    }
+    if (this.activeMeterDrag?.pointerId === event.pointerId) {
+      this.onMeterDragEnd(event);
+    }
+  }
+
   private activeTempoDrag: {
     pointerId: number;
     markerId: string;
@@ -1202,6 +1225,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
             startX: touch.clientX,
             startY: touch.clientY,
             startTop: content.scrollTop,
+            startLeft: this.gridViewport?.nativeElement.scrollLeft ?? 0,
             vertical: false,
           }
         : null;
@@ -1230,7 +1254,21 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
         pan.vertical = true;
         this.activeClipGesture = null;
       }
-      if (!pan.vertical) return;
+      if (!pan.vertical) {
+        // The canvas owns its gestures (`touch-action: none`), otherwise the
+        // browser claims a horizontal swipe for the scroller and cancels the
+        // pointer, which killed a clip drag after its first move. With a clip
+        // gesture live the drag keeps the gesture; a bare swipe pans the
+        // timeline here instead.
+        if (!this.activeClipGesture && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+          const viewport = this.gridViewport?.nativeElement;
+          if (viewport) {
+            viewport.scrollLeft = Math.max(0, pan.startLeft - dx);
+            event.preventDefault();
+          }
+        }
+        return;
+      }
 
       content.scrollTop = pan.startTop + dy;
       event.preventDefault();
