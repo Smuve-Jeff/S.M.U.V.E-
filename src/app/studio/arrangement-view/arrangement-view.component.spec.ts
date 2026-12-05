@@ -258,6 +258,49 @@ describe("ArrangementViewComponent", () => {
     fixture.detectChanges();
   });
 
+  it("keeps a 32px lane floor in landscape instead of compressing rows", () => {
+    const width = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const height = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const setSize = (w: number, h: number) => {
+      Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
+      Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
+    };
+    const anyComponent = component as unknown as {
+      playlistContent: { nativeElement: { clientHeight: number } } | undefined;
+      gridViewport: { nativeElement: { clientWidth: number } } | undefined;
+      fitPhoneTimeline: () => void;
+    };
+    const savedContent = anyComponent.playlistContent;
+    const savedGrid = anyComponent.gridViewport;
+    const tracks = component.visibleTracks();
+    const threeTracks = jest
+      .spyOn(component, "visibleTracks")
+      .mockReturnValue([...tracks, ...tracks, ...tracks].slice(0, 3));
+
+    try {
+      setSize(844, 390);
+      anyComponent.gridViewport = { nativeElement: { clientWidth: 604 } };
+
+      // The tightest band the studio can give: three usable rows do not fit, so
+      // the floor holds and the lanes scroll rather than shrink to 24px.
+      anyComponent.playlistContent = { nativeElement: { clientHeight: 100 } };
+      anyComponent.fitPhoneTimeline();
+      expect(component.rulerHeight).toBe(20);
+      expect(component.laneHeight()).toBe(32);
+
+      // A band with room grows the rows up to the 64px ceiling.
+      anyComponent.playlistContent = { nativeElement: { clientHeight: 300 } };
+      anyComponent.fitPhoneTimeline();
+      expect(component.laneHeight()).toBe(64);
+    } finally {
+      threeTracks.mockRestore();
+      if (savedContent) anyComponent.playlistContent = savedContent;
+      if (savedGrid) anyComponent.gridViewport = savedGrid;
+      if (width) Object.defineProperty(window, "innerWidth", width);
+      if (height) Object.defineProperty(window, "innerHeight", height);
+    }
+  });
+
   it("re-fits the timeline when the viewport changes size or rotates", () => {
     const width = Object.getOwnPropertyDescriptor(window, "innerWidth");
     const height = Object.getOwnPropertyDescriptor(window, "innerHeight");

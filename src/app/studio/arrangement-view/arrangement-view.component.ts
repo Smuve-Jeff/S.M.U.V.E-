@@ -830,7 +830,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     // A landscape phone leaves ~133px for the whole stack. Its header rows are
     // laid out side-on (see the landscape CSS), so a lane can go down to 32px
     // and every track still fits above the fold.
-    const minLane = window.innerHeight <= 500 ? 20 : 40;
+    // Never shrink a row below the size its header controls need to stay
+    // tappable; a band that cannot give that much is allowed to scroll instead.
+    const minLane = window.innerHeight <= 500 ? 32 : 40;
     if (available > this.rulerHeight + minLane) {
       const fit = Math.floor((available - this.rulerHeight) / laneCount);
       this.laneHeight.set(Math.max(minLane, Math.min(64, fit)));

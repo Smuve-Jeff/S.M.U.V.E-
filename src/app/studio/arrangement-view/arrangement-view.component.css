@@ -1886,6 +1886,41 @@
   }
 }
 
+/* Landscape phones need every pixel of the stage for lanes. The header's
+   wrapping row of tabs, transport, tools and actions costs 74px (two rows); on
+   one horizontally scrolling rail it costs its tallest child plus padding, and
+   the lanes get the difference back instead of being squashed. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .playlist-header {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 4px;
+    gap: 6px;
+    scrollbar-width: none;
+  }
+
+  .playlist-header::-webkit-scrollbar {
+    display: none;
+  }
+
+  .playlist-header > * {
+    flex-shrink: 0;
+  }
+
+  /* The shell's top bar carries its own transport, so this header's copy is a
+     duplicate on landscape phones — and the row it sits in is exactly the
+     height the lanes need back. */
+  .playlist-header .module-transport {
+    display: none;
+  }
+
+  .playlist-header .tool-selector {
+    min-height: 36px;
+  }
+
+}
+
 /* Fitted rows. The phone fit derives the row height from the space it has, so
    a lane can be 33px in landscape or 64px in portrait. The header's desktop
    stacking (name row over a 44px control row) is 80px, which would leave every
@@ -1916,12 +1951,12 @@
 }
 
 .playlist-container.fitted-lanes .track-controls .mini-btn {
-  width: 26px;
-  min-width: 26px;
-  height: 26px;
-  min-height: 26px;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
   padding: 0;
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .playlist-container.compact-lanes .track-header {
@@ -1944,6 +1979,12 @@
   text-overflow: ellipsis;
 }
 
+/* The takes toggle is a secondary 8px-text control; keeping it would squeeze
+   the 32px lane controls or the track name out of a one-row header. */
+.playlist-container.compact-lanes .track-top .ml-auto {
+  display: none;
+}
+
 .playlist-container.compact-lanes .track-controls {
   flex: 0 0 auto;
   align-items: center;
@@ -1952,12 +1993,20 @@
   gap: 2px;
 }
 
+/* The fitted header is one row of name plus controls, so it needs room for
+   32px controls and a readable name; a later 150px rule would otherwise win. */
+.playlist-container.compact-lanes .track-headers {
+  width: 196px;
+}
+
 /* The row can be as short as 20px when a docked guide bar squeezes the band,
    so the buttons follow the row instead of forcing it taller. */
 .playlist-container.compact-lanes .track-controls .mini-btn {
+  width: 32px;
+  min-width: 32px;
   height: calc(100% - 4px);
   min-height: 0;
-  max-height: 26px;
+  max-height: 32px;
 }
 
 @media (max-width: 932px) and (orientation: landscape), (pointer: coarse) {

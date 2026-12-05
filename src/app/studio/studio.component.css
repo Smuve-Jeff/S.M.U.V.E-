@@ -5628,9 +5628,18 @@ button.comp-meta-state-pill:focus-visible {
     min-height: 0;
   }
 
+  /* This pill is a way back, not a workspace control, and every pixel it keeps
+     is a pixel the arrangement loses from its lanes. It stays a single compact
+     row rather than a 46px band above the timeline. */
   .comp-gate-return-btn {
-    min-height: 44px;
-    padding: 0 14px;
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 10px;
+    gap: 4px;
+  }
+
+  .comp-gate-return-btn .material-symbols-outlined {
+    font-size: 14px;
   }
 
   .comp-gate-return-copy {
