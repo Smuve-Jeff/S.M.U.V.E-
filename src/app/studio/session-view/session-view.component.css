@@ -600,3 +600,73 @@
     z-index: 3;
   }
 }
+
+/* Landscape phones (740x360, 844x390): the shell is min-height: 100%, so with a 67px
+   header, the 245px grid and the note line it stood 426px inside a 212px frame and the
+   clip grid began 92px above the fold. The header is one compact line, the warning
+   note is clamped to a line, and the grid takes the rest of the frame with its own
+   scroll. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .sv-shell {
+    height: 100%;
+    min-height: 0;
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .sv-header {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Eyebrow, title and counts stacked into 50px of a 176px frame and the actions row
+     into another 24; tighter type keeps both readable in ~34px. */
+  .sv-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+  }
+
+  .sv-header h1 {
+    font-size: 0.95rem;
+    line-height: 1.1;
+    margin: 0;
+  }
+
+  .sv-sub {
+    font-size: 9px;
+    line-height: 1.1;
+    margin: 0;
+  }
+
+  .sv-actions {
+    gap: 4px;
+  }
+
+  .sv-transport-state {
+    min-height: 22px;
+    font-size: 9px;
+    padding: 0 6px;
+  }
+
+  .sv-eyebrow {
+    font-size: 8px;
+  }
+
+  .sv-note {
+    flex: 0 0 auto;
+    font-size: 9px;
+    line-height: 1.2;
+    margin: 0;
+  }
+
+  .sv-grid-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px;
+  }
+}
