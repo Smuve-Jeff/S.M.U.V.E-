@@ -2492,10 +2492,9 @@ which parameter the step graph edits and needs a real thumb target. */
     padding: 2px 8px;
     gap: 6px;
   }
+  /* The title was overlapped by the header's own action cluster at this width.
+     The view is named by the tab bar, and the 13px it frees goes to the body. */
   .dm-header h1 {
-    font-size: 12px;
-  }
-  .dm-header h1 small {
     display: none;
   }
   /* !important: the coarse-pointer blocks pin every drum machine button at
