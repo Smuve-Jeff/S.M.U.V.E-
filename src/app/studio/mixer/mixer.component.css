@@ -3258,7 +3258,7 @@ the workspace. */
     align-items: center;
     gap: 4px;
     min-height: 0;
-    padding: 1px 4px 1px 6px;
+    padding: 0 4px 0 6px;
   }
 
   /* "CH-1" at 10px wrapped to two lines inside a 156px row, which is what
@@ -3283,14 +3283,22 @@ the workspace. */
     white-space: nowrap;
   }
 
+  /* 10px labels with a 15px line box made the nameplate 16px; a 1.1 line box
+     is 11px and gives that back to the fader. */
+  .mix-strip-num,
+  .mix-strip-name,
+  .mix-strip-type {
+    line-height: 1.1;
+  }
+
   .mix-meter {
     height: 4px;
   }
 
   .mix-strip-body {
     flex: 0 0 auto;
-    padding: 2px 6px 0;
-    gap: 2px;
+    padding: 1px 6px 0;
+    gap: 0;
   }
 
   .mix-fader-area {
@@ -3318,6 +3326,20 @@ the workspace. */
   .mix-mono {
     min-height: 0;
     padding: 2px 4px;
+  }
+
+  /* The master nameplate carries LUFS and peak readouts that the channel
+     nameplates don't, and stacked they made it 51px against the channels' 18 —
+     33px that pushed the master's MSR under the canvas. Side by side is one
+     19px line. */
+  .mix-master-stats {
+    flex-direction: row;
+    gap: 4px;
+  }
+
+  .mix-master-stats .mix-stat-row {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   .mix-strip-top {
@@ -3362,6 +3384,20 @@ the workspace. */
    rail, where a 64px fader would push every strip's MSR under the canvas. */
 @media (max-width: 932px) and (orientation: landscape) and (min-height: 381px) and (max-height: 430px) {
   .mix-fader-area {
-    min-height: 56px;
+    min-height: 64px;
+  }
+}
+
+/* The 360px window cannot hold both the master's LUFS readouts and its MSR
+   row: the two stat rows are 34px of readout in a strip that has 131px. The
+   readouts go, the master mute/solo stays, and the 7px they release go into
+   every fader's throw. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
+  .mix-master-stats {
+    display: none;
+  }
+
+  .mix-fader-area {
+    min-height: 48px;
   }
 }

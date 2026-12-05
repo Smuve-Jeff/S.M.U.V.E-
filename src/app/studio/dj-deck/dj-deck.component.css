@@ -2960,3 +2960,163 @@ Loop length chips were 11×30 and the LPF/HPF switches 27×24 on a 390px phone
     padding-inline: 6px;
   }
 }
+
+/* Landscape phones — the booth's standing-up tier.
+   At 740x360 the Studio gives the booth 176px. The fascia wrapped to 122px
+   (identity, lamps and session state over the six chrome buttons), the fader
+   response strip 57px, and the phone crossfader — the booth's primary gesture
+   — started at 326px, below a 306px canvas: the first screen was all badge
+   and no control. One 52px fascia row (the 44px chrome buttons keep their
+   floor) plus a 30px response strip puts the crossfader inside the window at
+   both sizes; the scope rail's heading and lanes follow underneath.
+   Declared last so it wins on source order rather than !important. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  /* The <=768px rule already puts the crossfader on the phone's first screen;
+     a landscape phone (844x390) is wider than that but its console copy sits
+     ~1400px down the page, so this tier carries the same swap upward. */
+  .dj-booth .booth-topbar {
+    order: -2;
+  }
+
+  .dj-booth .phone-crossfader {
+    display: block;
+    order: -1;
+  }
+
+  .dj-booth .central-mixer-console .crossfader-block {
+    display: none;
+  }
+
+  .dj-booth {
+    gap: 6px;
+    padding: 8px 16px 12px;
+  }
+
+  .booth-topbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 3px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .booth-identity {
+    min-width: 0;
+    gap: 7px;
+  }
+
+  .booth-mark {
+    width: 30px;
+    height: 30px;
+    font-size: 9px;
+  }
+
+  .booth-identity .eyebrow {
+    display: none;
+  }
+
+  .booth-identity h1 {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  /* Indicator lamps: decorative (aria-hidden), 27px of fascia. */
+  .booth-lamps {
+    display: none;
+  }
+
+  .booth-session-state {
+    flex: 0 0 auto;
+    gap: 5px;
+    padding: 2px 6px;
+  }
+
+  .booth-session-state .state-copy {
+    font-size: 9px;
+  }
+
+  .booth-session-state strong {
+    font-size: 11px;
+  }
+
+  .booth-top-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .booth-top-actions .chrome-button {
+    padding: 0 8px;
+  }
+
+  .booth-top-actions .button-copy {
+    font-size: 9px;
+  }
+
+  .booth-response {
+    margin-top: 0;
+    padding: 1px 8px;
+    gap: 6px;
+  }
+
+  .booth-response-label {
+    font-size: 9px;
+  }
+
+  .response-key {
+    min-height: 28px;
+    padding: 0 8px;
+    gap: 4px;
+    font-size: 10px;
+  }
+
+  .crossfader-block.phone-crossfader {
+    margin: 0;
+    padding: 3px 8px;
+  }
+
+  .crossfader-head {
+    margin-bottom: 1px;
+    font-size: 8px;
+  }
+
+  .phone-crossfader input[type='range'] {
+    height: 26px;
+    margin: 0;
+  }
+
+  .phone-crossfader .crossfader-track-labels {
+    margin-top: 0;
+    font-size: 8px;
+  }
+
+  .mix-overview {
+    padding: 6px 8px;
+  }
+
+  .overview-heading {
+    margin-bottom: 4px;
+  }
+
+  .overview-heading .eyebrow {
+    display: none;
+  }
+
+  .overview-heading h2 {
+    font-size: 11px;
+  }
+
+  .overview-readouts {
+    gap: 8px;
+    font-size: 9px;
+  }
+
+  .waveform-rack {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .waveform-lane {
+    height: 58px;
+  }
+}
