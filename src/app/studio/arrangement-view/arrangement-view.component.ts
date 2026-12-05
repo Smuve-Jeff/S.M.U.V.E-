@@ -470,8 +470,17 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       passive: true,
     });
     this.ensureViewportObserver();
+    let fitTicks = 0;
     this.stopVisualTask = this.visualScheduler.register(
-      () => this.renderTimelineIfNeeded(),
+      () => {
+        this.renderTimelineIfNeeded();
+        // Layout also settles without a resize — a guide bar docking, a sheet
+        // closing — leaving a stale row height behind. Re-derive a few times a
+        // second on a phone; the fit is idempotent at the same geometry.
+        if (++fitTicks % 20 === 0 && this.phoneFitApplied) {
+          this.fitPhoneTimeline();
+        }
+      },
       { fps: 30 },
     );
   }
@@ -817,9 +826,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
 
     this.phoneFitApplied = true;
-    // Landscape keeps the smallest band (a docked guide bar leaves ~94px), so
-    // the ruler gives back a few pixels to the lanes there.
-    this.rulerHeight = window.innerHeight <= 500 ? 20 : 32;
+    const landscape = window.innerHeight <= 500;
     const width = this.gridViewport?.nativeElement?.clientWidth ?? 0;
     if (width > 0 && !this.userZoomed) {
       this.barWidth.set(Math.max(24, Math.min(80, Math.round(width / 4))));
@@ -827,12 +834,18 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
     const available = this.playlistContent?.nativeElement?.clientHeight ?? 0;
     const laneCount = Math.max(1, this.visibleTracks().length);
-    // A landscape phone leaves ~133px for the whole stack. Its header rows are
-    // laid out side-on (see the landscape CSS), so a lane can go down to 32px
-    // and every track still fits above the fold.
     // Never shrink a row below the size its header controls need to stay
     // tappable; a band that cannot give that much is allowed to scroll instead.
-    const minLane = window.innerHeight <= 500 ? 32 : 40;
+    const minLane = landscape ? 32 : 40;
+    // Landscape keeps the smallest band, so the ruler gives pixels back to the
+    // lanes there — and if even floor-height rows do not quite fit, it is the
+    // ruler that gives up the last few rather than the rows.
+    let ruler = landscape ? 20 : 32;
+    if (landscape) {
+      const spare = available - laneCount * minLane;
+      if (spare > 0 && spare < ruler) ruler = Math.max(16, spare);
+    }
+    if (ruler !== this.rulerHeight) this.rulerHeight = ruler;
     if (available > this.rulerHeight + minLane) {
       const fit = Math.floor((available - this.rulerHeight) / laneCount);
       this.laneHeight.set(Math.max(minLane, Math.min(64, fit)));
@@ -1314,6 +1327,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   toggleTakes(id: string, e: Event) {
     e.stopPropagation();
     this.musicManager.takesExpanded.update((v) => ({ ...v, [id]: !v[id] }));
+    // An open take lane makes its header taller, which takes that height from
+    // the lane band; re-fit so the rows match what is actually left.
+    this.scheduleTimelineFit();
   }
 
   /**

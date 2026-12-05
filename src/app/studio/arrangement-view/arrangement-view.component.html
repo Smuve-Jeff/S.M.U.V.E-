@@ -486,15 +486,27 @@
           >
           <button
             type="button"
-            class="ml-auto text-[8px] opacity-60 hover:opacity-100"
+            class="ml-auto takes-toggle text-[8px] opacity-60 hover:opacity-100"
             (click)="toggleTakes(track.id, $event)"
             [attr.aria-expanded]="musicManager.takesExpanded()[track.id]"
-          >
-            {{
+            [attr.aria-label]="
               musicManager.takesExpanded()[track.id]
-                ? 'HIDE TAKES'
-                : 'SHOW TAKES'
-            }}
+                ? 'Hide takes for ' + track.name
+                : 'Show takes for ' + track.name
+            "
+          >
+            <!-- The compact label is what a fitted phone row can afford; a
+                 screen reader gets the full action from aria-label. -->
+            <span class="takes-toggle-full">
+              {{
+                musicManager.takesExpanded()[track.id]
+                  ? 'HIDE TAKES'
+                  : 'SHOW TAKES'
+              }}
+            </span>
+            <span class="takes-toggle-compact" aria-hidden="true">
+              {{ musicManager.takesExpanded()[track.id] ? 'HIDE' : 'TAKES' }}
+            </span>
           </button>
         </div>
         <div class="track-controls">

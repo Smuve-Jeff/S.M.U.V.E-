@@ -285,12 +285,15 @@ describe("ArrangementViewComponent", () => {
       // the floor holds and the lanes scroll rather than shrink to 24px.
       anyComponent.playlistContent = { nativeElement: { clientHeight: 100 } };
       anyComponent.fitPhoneTimeline();
-      expect(component.rulerHeight).toBe(20);
+      // The rows hold their floor and the ruler gives up what is left rather
+      // than the lanes dropping below a tappable size.
+      expect(component.rulerHeight).toBe(16);
       expect(component.laneHeight()).toBe(32);
 
       // A band with room grows the rows up to the 64px ceiling.
       anyComponent.playlistContent = { nativeElement: { clientHeight: 300 } };
       anyComponent.fitPhoneTimeline();
+      expect(component.rulerHeight).toBe(20);
       expect(component.laneHeight()).toBe(64);
     } finally {
       threeTracks.mockRestore();

@@ -1959,34 +1959,86 @@
   font-size: 10px;
 }
 
+/* A grid, not a wrapping flex row: the name column gets an explicit 1fr and
+   the 32px controls an explicit `auto`, so neither the takes chip nor the
+   controls can be handed a box smaller than their content and paint over each
+   other. */
 .playlist-container.compact-lanes .track-header {
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px;
+  column-gap: 4px;
+}
+
+.playlist-container.compact-lanes .track-header app-take-lane {
+  grid-column: 1 / -1;
+}
+
+/* An open take lane is a second grid row, so the row has to grow past the
+   fitted lane height; otherwise it squeezes the 32px controls to a sliver and
+   covers the takes chip. The canvas rows stop lining up with the headers while
+   takes are open, which is how this already behaves outside phone layouts. */
+.playlist-container.compact-lanes .track-header:has(app-take-lane) {
+  height: auto !important;
+  min-height: 44px;
 }
 
 .playlist-container.compact-lanes .track-top {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
   min-width: 0;
   padding: 0 0 0 5px;
-  gap: 3px;
+  gap: 5px;
 }
 
 .playlist-container.compact-lanes .track-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 9px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* The takes toggle is a secondary 8px-text control; keeping it would squeeze
-   the 32px lane controls or the track name out of a one-row header. */
-.playlist-container.compact-lanes .track-top .ml-auto {
+/* The takes toggle keeps its slot but cannot afford the full SHOW/HIDE TAKES
+   label beside a 32px control row. In a fitted row it reads TAKES / HIDE in a
+   40px chip of the same 32px height; the full label and the aria-label still
+   carry the action. */
+.playlist-container.compact-lanes .track-top .takes-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--teal-500, #0e7c7b) 35%, transparent);
+  background: color-mix(in srgb, var(--teal-500, #0e7c7b) 10%, transparent);
+  font-size: 8px;
+  line-height: 1;
+  opacity: 1;
+}
+
+.takes-toggle-compact {
   display: none;
+}
+
+.playlist-container.compact-lanes .takes-toggle-full {
+  display: none;
+}
+
+.playlist-container.compact-lanes .takes-toggle-compact {
+  display: inline;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
 }
 
 .playlist-container.compact-lanes .track-controls {
   flex: 0 0 auto;
+  justify-self: end;
   align-items: center;
   height: 100%;
   padding: 0 3px 0 0;
@@ -1996,7 +2048,7 @@
 /* The fitted header is one row of name plus controls, so it needs room for
    32px controls and a readable name; a later 150px rule would otherwise win. */
 .playlist-container.compact-lanes .track-headers {
-  width: 196px;
+  width: 284px;
 }
 
 /* The row can be as short as 20px when a docked guide bar squeezes the band,
