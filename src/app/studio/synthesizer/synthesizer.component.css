@@ -1503,6 +1503,44 @@
   }
 }
 
+/* Same 190px instrument band as the drum machine. Here the header (57px), the
+   patch rail (55px) and the section tabs (58px) were taking 170 of it, which
+   left `.synth-content` a 12px scroller over 365px of knobs. All three rows
+   drop to the 32px the shell uses in this tier; the content keeps the rest. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .synth-header {
+    min-height: 0;
+    padding-block: 2px;
+  }
+
+  .synth-header button,
+  .synth-header-right > * {
+    height: 32px !important;
+    min-height: 32px !important;
+  }
+
+  .synth-patch-rail {
+    padding-block: 2px;
+  }
+
+  .synth-patch-btn {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding-block: 0;
+  }
+
+  .synth-mobile-tabs {
+    min-height: 0;
+    padding-block: 2px;
+  }
+
+  .synth-mtab {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding-block: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .synth-patch-btn,
   .wave-btn,

@@ -5791,14 +5791,16 @@ button.comp-meta-state-pill:focus-visible {
     padding-block: 2px;
   }
 
+  /* The drum view has the least canvas of any workspace at this size, so its
+     own bar is the shortest: 40px with 36px tabs still clears the touch floor. */
   .comp-drum-view .comp-bottombar {
-    height: 46px;
-    min-height: 46px;
-    padding-block: 2px;
+    height: 40px;
+    min-height: 40px;
+    padding-block: 1px;
   }
 
   .comp-drum-view .comp-tab {
-    min-height: 40px;
+    min-height: 36px;
   }
 
   .comp-drum-view .comp-tab-label {

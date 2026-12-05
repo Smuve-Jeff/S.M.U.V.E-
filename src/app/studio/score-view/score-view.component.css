@@ -659,6 +659,61 @@ h1 {
   }
 }
 
+/* Same 190px instrumentation band as the drum machine and the synthesizer: the
+   score header (title block stacked over the stats and the MUSICXML action) was
+   measuring 142px of a 182px view, so the notation got a 74px window and the
+   shell clipped 287px of itself. One 32px header row and a real flex column put
+   the height back in the staff. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .score-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .score-header {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+    min-height: 0;
+    padding: 0 2px;
+  }
+
+  .score-eyebrow {
+    display: none;
+  }
+
+  .score-header h1 {
+    font-size: 16px;
+    line-height: 1.1;
+  }
+
+  .score-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .score-actions button,
+  .score-export,
+  .score-stat {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding-block: 0;
+  }
+
+  .score-toolbar {
+    flex: 0 0 auto;
+  }
+
+  .score-scroll {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .score-staff-card,
   .score-stat,

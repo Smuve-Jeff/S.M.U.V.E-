@@ -2487,14 +2487,28 @@ which parameter the step graph edits and needs a real thumb target. */
     flex: 0 0 auto;
   }
 
+  .dm-shell {
+    gap: 4px;
+    padding-bottom: 0;
+  }
   .dm-header {
     min-height: 0;
     padding: 2px 8px;
     gap: 6px;
   }
-  /* The title was overlapped by the header's own action cluster at this width.
-     The view is named by the tab bar, and the 13px it frees goes to the body. */
+  /* The header's action cluster was 44px tall (STYLE/Evolve/Randomize), which
+     made the header 49px on its own. */
+  .dm-header-icons > * {
+    height: 32px !important;
+    min-height: 32px !important;
+  }
+  /* The title is part of the instrument's identity; it keeps its line but not
+     the 45px the base line-height gave a 12px face. */
   .dm-header h1 {
+    font-size: 12px;
+    line-height: 1.15;
+  }
+  .dm-header h1 small {
     display: none;
   }
   /* !important: the coarse-pointer blocks pin every drum machine button at
@@ -2513,6 +2527,18 @@ which parameter the step graph edits and needs a real thumb target. */
     overflow-x: auto;
     gap: 6px;
     padding: 2px 8px;
+  }
+  .dm-pattern-context .dm-pattern-actions {
+    width: auto;
+    margin-left: auto;
+    flex-wrap: nowrap;
+  }
+  /* The channel readout (name + kit select) was 52px, the tallest thing in the
+     strip and the reason the context row measured 58px. */
+  .dm-pattern-context .dm-pattern-context-readout {
+    height: 32px !important;
+    min-height: 0 !important;
+    align-items: center;
   }
   .dm-pattern-context button,
   .dm-pattern-context .dm-context-btn,

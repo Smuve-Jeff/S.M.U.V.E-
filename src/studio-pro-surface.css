@@ -1040,14 +1040,6 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     padding: 1px 2px;
   }
 
-  /* The beginner hint repeated the view name ("Pick a Beat — Steps") over 24px
-     of a 190px drum-machine band. The tab bar still names the view, so the
-     instrument keeps that height. Global selector: the hint is rendered inside
-     a child component, out of reach of the studio's scoped styles. */
-  body .comp-shell.comp-shell.comp-drum-view .beginner-step-hint {
-    display: none;
-  }
-
   /* One-letter key chips measured 28-29px wide: below the tap floor even though
      they were 32px tall. The follow state pill was 28px tall. */
   body .comp-shell.comp-shell .comp-meta-chip {
