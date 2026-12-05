@@ -1434,9 +1434,27 @@
     gap: 2px;
   }
 
+  /* The 640px block stacks each channel on two lines so the fader gets the
+     full width. In landscape the extra line costs 46px of the 222px window
+     the panel has, which is the difference between the first channel being
+     fully visible and not, while 594px of row still leaves the name and fader
+     158px each. One line again, with the areas reset so the children fall
+     back to the six-column template. */
   .qs-channel {
+    grid-template-columns: 9px minmax(0, 1fr) auto auto minmax(54px, 1fr) 44px;
+    grid-template-areas: none;
+    row-gap: 0;
     min-height: 46px;
     padding: 4px 6px;
+  }
+
+  .qs-channel-dot,
+  .qs-channel-name,
+  .qs-channel-kind,
+  .qs-channel-toggles,
+  .qs-fader,
+  .qs-open-editor {
+    grid-area: auto;
   }
 
   .qs-add-sounds {
