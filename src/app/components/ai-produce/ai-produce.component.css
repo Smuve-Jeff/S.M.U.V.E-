@@ -1433,3 +1433,76 @@
   font-size: 0.8rem;
   margin: 0 0 0.5rem;
 }
+
+/* Landscape phones: the hero alone was 351px — the whole 176px (740x360) or
+   220px (844x390) shell — so the prompt form that actually produces something
+   started at 488/523 and the form card itself was squeezed to 22px. The hero
+   keeps its chips, title, subtitle, progress and stage pills but at phone
+   scale, and its bands (and the form) stop shrinking. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .ai-produce-shell > * {
+    flex: 0 0 auto;
+  }
+
+  .hero {
+    padding: 0.5rem 0.75rem;
+  }
+
+  .hero-meta {
+    margin-bottom: 0.3rem;
+    gap: 0.35rem;
+  }
+
+  .chip {
+    font-size: 0.55rem;
+    padding: 0.15rem 0.5rem;
+  }
+
+  .hero-title {
+    font-size: 1rem;
+    margin-bottom: 0.2rem;
+  }
+
+  .hero-sub {
+    font-size: 0.7rem;
+    line-height: 1.3;
+    margin-bottom: 0.4rem;
+    max-width: none;
+  }
+
+  .progress {
+    margin-bottom: 0.4rem;
+  }
+
+  /* Six stage pills were laying out as a 3-column grid (two 44px rows, ~100px
+     of the 269px hero). One row of six keeps every stage visible in ~24px. */
+  .stage-pills {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 2px;
+    overflow: visible;
+  }
+
+  .stage-pill {
+    font-size: 0.5rem;
+    gap: 2px;
+    padding: 0.1rem 0.25rem;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .stage-pill-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-transform: capitalize;
+  }
+
+  .form-card {
+    padding: 0.6rem 0.75rem;
+  }
+
+  .stages {
+    gap: 0.5rem;
+  }
+}

@@ -4138,8 +4138,7 @@ disclosure. Record arm, monitor and phantom stay visible. */
    switcher) and the instrument rack took 166px, so at 740x360 nothing but those
    two bands was on screen and the rack itself was pushed past the canvas. The
    header keeps one line and its brand rail scrolls sideways instead of wrapping.
-   Bands are pinned so the metering deck cannot be squeezed, and the recording
-   waveform canvas fills its clip box (it was 141px of content in an 82px box). */
+   Bands are pinned so the metering deck cannot be squeezed. */
 @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
   .performer-shell > * {
     flex: 0 0 auto;
@@ -4183,7 +4182,4 @@ disclosure. Record arm, monitor and phantom stay visible. */
     gap: 6px;
   }
 
-  .rec-waveform-canvas {
-    height: 100%;
-  }
 }

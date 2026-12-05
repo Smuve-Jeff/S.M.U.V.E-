@@ -165,8 +165,12 @@
 
 /* ── Live waveform ──────────────────────────────────────── */
 
+/* The renderer inside keeps its own height (its host sets min-height: 100% and
+   the canvas needs ~144px), so a fixed 84px box clipped the live waveform to
+   about half. The box takes the renderer's height instead of cutting it. */
 .rec-waveform-canvas {
-  height: 84px;
+  height: auto;
+  min-height: 84px;
   border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
   border-radius: var(--studio-radius-sm, 10px);
   background: var(--ivory-deep, #06091a);
@@ -323,7 +327,8 @@
   }
 
   .rec-waveform-canvas {
-    height: 72px;
+    height: auto;
+    min-height: 72px;
   }
 
   .rec-meter-row {
