@@ -2613,7 +2613,7 @@ which parameter the step graph edits and needs a real thumb target. */
 
   .dm-header {
     flex-wrap: nowrap;
-    padding: 4px 10px;
+    padding: 3px 10px;
     gap: 8px;
   }
 
@@ -2696,6 +2696,7 @@ which parameter the step graph edits and needs a real thumb target. */
        8px of top padding, which a fixed 46px box clipped by that much. */
     height: auto;
     min-height: 42px;
+    padding-block: 2px;
     align-items: center;
     overflow-x: auto;
   }
@@ -2704,13 +2705,19 @@ which parameter the step graph edits and needs a real thumb target. */
     flex: 0 0 auto;
   }
 
-  /* 44px coarse-pointer chips in a 40px bar clipped 11px of their own row. */
-  .dm-style-bar.dm-secondary .dm-style-chip,
-  .dm-style-bar.dm-secondary .dm-groove-chip {
+  /* Style chips shrink (nothing global pins them); groove chips are pinned to the
+     44px touch floor by `body .comp-shell .dm-groove-chip` in studio-fl-mobile.css,
+     which a component stylesheet cannot outrank — so that row keeps its height. */
+  .dm-style-bar.dm-secondary .dm-style-chip {
     min-height: 34px;
   }
 
+  /* What actually set the bar's height was neither the chips nor Apply: the groove
+     block wraps its label above its chips and stood 46px, making the row 56px. Both
+     blocks stay on one line now. */
+  .dm-style-bar.dm-secondary .dm-groove-block,
   .dm-style-bar.dm-secondary .dm-polymeter-block {
+    flex-wrap: nowrap;
     padding-top: 0;
   }
 

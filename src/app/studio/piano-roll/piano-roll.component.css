@@ -2706,3 +2706,37 @@ it. Desktop is untouched — `.pr-velocity-drawer` is `display: contents` there.
     height: 22px;
   }
 }
+
+/* Landscape phones (740x360, 844x390). The shell is min-height: 100% with a visible
+   overflow (so the header can stick against the view scroller), which left the first
+   canvas row free to size to its content: at 844x390 it stood 1717px — the whole note
+   grid — and pushed the CC lane and the inspector row past 2000px. The shell now fits
+   the view, the editor row takes the space that is left, the grid scrolls inside it,
+   and the key column is dropped exactly as the app already does below 768px (its
+   1716px of keys were clipped in a 215px box and could not follow the grid). */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  /* A fixed share of the view height, not `flex: 1`: the row is inside a shell that
+     scrolls, so a flexible row just takes its content height back (1717px) while a
+     zero basis crushed it to 1px at 740 under the ≤768px `min-height: 200px` grid. */
+  .pr-canvas-row {
+    flex: 0 0 auto;
+    height: 46vh;
+    min-height: 0;
+  }
+
+  .pr-canvas-row--inspector {
+    height: auto;
+  }
+
+  .pr-grid {
+    min-height: 0;
+  }
+
+  .pr-keys {
+    display: none;
+  }
+
+  .pr-header {
+    padding: 6px 10px;
+  }
+}
