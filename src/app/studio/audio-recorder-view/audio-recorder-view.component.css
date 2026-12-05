@@ -2205,3 +2205,67 @@
   font-family: var(--font-mono);
   font-size: 12px;
 }
+
+/* Landscape phones (740x360, 844x390): the panel is a ten-block form in a 176px /
+   220px view, so the record button sat at y=625 and the first screen held only the
+   title and the input picker. The header is one compact line, and the transport
+   (record button, take metadata, monitor controls) moves ahead of the input picker
+   and meters so it is on the first screen; everything keeps its place below and the
+   view still scrolls. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .arv-shell {
+    padding: 6px 8px;
+    gap: 8px;
+  }
+
+  .arv-shell > * {
+    flex: 0 0 auto;
+  }
+
+  .arv-header {
+    padding: 4px 8px;
+  }
+
+  .arv-h2 {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.2;
+  }
+
+  .arv-sub {
+    display: -webkit-box;
+    margin: 0;
+    font-size: 0.55rem;
+    line-height: 1.2;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .arv-kpis {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px;
+  }
+
+  .arv-transport {
+    order: 1;
+    padding: 8px;
+  }
+
+  .arv-input-bar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  /* Order is relative, not absolute: the blocks I did not name would otherwise
+     keep order 0 and sit ahead of the transport, which is what happened first
+     time. Header 0, transport 1, everything else 4 (input picker first of those). */
+  .arv-header {
+    order: 0;
+  }
+
+  .arv-shell > *:not(.arv-header):not(.arv-transport) {
+    order: 4;
+  }
+}

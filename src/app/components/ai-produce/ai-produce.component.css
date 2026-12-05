@@ -1450,12 +1450,13 @@
      padding; its height comes from the two rows it lays out. */
   .ai-produce-surface .hero {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(110px, 170px);
-    grid-template-areas:
-      "title progress"
-      "pills pills";
+    /* One row, not two: title, the seven stage pills and the progress bar share the
+       band, which returns a whole 24px row to the panel instead of shaving
+       paddings. */
+    grid-template-columns: auto minmax(0, 1fr) minmax(88px, 130px);
+    grid-template-areas: "title pills progress";
     align-items: center;
-    gap: 1px 10px;
+    gap: 0 10px;
   }
 
   /* Two rows, not three: the sprint chip is badge copy and the stage chip repeats
