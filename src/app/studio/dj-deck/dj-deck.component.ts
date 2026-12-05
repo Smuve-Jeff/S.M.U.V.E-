@@ -986,6 +986,10 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
     this.requestRepaint();
 
     if (mode === "cue") {
+      if (!this.trackLoaded(deck)) {
+        this.sessionNotice.set(`Load a record on deck ${deck} to set hot cues.`);
+        return;
+      }
       if (d.hotCues[index] === null) this.deckService.setHotCue(deck, index);
       else this.deckService.jumpToHotCue(deck, index);
       this.sessionNotice.set(
@@ -2122,7 +2126,7 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
       case " ":
       case "Enter":
         event.preventDefault();
-        this.deckService.togglePlay(deck);
+        this.toggleTransport(deck);
         return;
       default:
         return;
@@ -2503,7 +2507,25 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   syncDeck(deck: "A" | "B") {
+    // Tempo match needs a BPM from both platters; without them autoSync bails
+    // silently and the button looks broken.
+    if (!this.trackLoaded("A") || !this.trackLoaded("B")) {
+      this.sessionNotice.set("Load a record on both decks to sync.");
+      return;
+    }
     this.deckService.autoSync(deck);
+  }
+
+  /**
+   * Play/pause a deck. Without a record the engine has nothing to start, so
+   * say why instead of swallowing the press.
+   */
+  toggleTransport(deck: "A" | "B") {
+    if (!this.trackLoaded(deck)) {
+      this.sessionNotice.set(`Load a record on deck ${deck} to start it.`);
+      return;
+    }
+    this.deckService.togglePlay(deck);
   }
 
   // ───────────────────────────────────────────────────────────────

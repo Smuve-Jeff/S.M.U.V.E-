@@ -1136,6 +1136,30 @@ describe("DjDeckComponent", () => {
     expect(mockDeckService.togglePlay).toHaveBeenCalledWith("A");
   });
 
+  it("says why a platter with no record will not start", () => {
+    mockDeckService.deckA.update((d: typeof initialDeckState) => ({
+      ...d,
+      track: null,
+    }));
+
+    component.toggleTransport("A");
+
+    expect(mockDeckService.togglePlay).not.toHaveBeenCalled();
+    expect(component.sessionNotice()).toContain("Load a record on deck A");
+  });
+
+  it("refuses to sync until both platters hold a record", () => {
+    mockDeckService.deckB.update((d: typeof initialDeckState) => ({
+      ...d,
+      track: null,
+    }));
+
+    component.syncDeck("A");
+
+    expect(mockDeckService.autoSync).not.toHaveBeenCalled();
+    expect(component.sessionNotice()).toContain("both decks");
+  });
+
   it("clamps every seek into the loaded track", () => {
     const engine = TestBed.inject(AudioEngineService) as any;
 

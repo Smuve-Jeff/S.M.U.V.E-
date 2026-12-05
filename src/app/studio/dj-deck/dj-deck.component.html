@@ -381,7 +381,7 @@
           <button class="transport-button cue" type="button" [class.is-cueing]="deckService.deckA().isCueing" (click)="toggleCue('A')">
             <span class="material-symbols-outlined" aria-hidden="true">headphones</span>CUE
           </button>
-          <button class="transport-button play deck-a" type="button" [attr.aria-label]="deckService.deckA().isPlaying ? 'Pause deck A' : 'Play deck A'" [class.is-playing]="deckService.deckA().isPlaying" (click)="deckService.togglePlay('A')">
+          <button class="transport-button play deck-a" type="button" [attr.aria-label]="deckService.deckA().isPlaying ? 'Pause deck A' : 'Play deck A'" [class.is-playing]="deckService.deckA().isPlaying" (click)="toggleTransport('A')">
             <span class="material-symbols-outlined" aria-hidden="true">{{ deckService.deckA().isPlaying ? 'pause' : 'play_arrow' }}</span>
             <small>{{ deckService.deckA().isPlaying ? 'PAUSE' : 'PLAY' }}</small>
           </button>
@@ -786,7 +786,7 @@
           <button class="transport-button cue" type="button" [class.is-cueing]="deckService.deckB().isCueing" (click)="toggleCue('B')">
             <span class="material-symbols-outlined" aria-hidden="true">headphones</span>CUE
           </button>
-          <button class="transport-button play deck-b" type="button" [attr.aria-label]="deckService.deckB().isPlaying ? 'Pause deck B' : 'Play deck B'" [class.is-playing]="deckService.deckB().isPlaying" (click)="deckService.togglePlay('B')">
+          <button class="transport-button play deck-b" type="button" [attr.aria-label]="deckService.deckB().isPlaying ? 'Pause deck B' : 'Play deck B'" [class.is-playing]="deckService.deckB().isPlaying" (click)="toggleTransport('B')">
             <span class="material-symbols-outlined" aria-hidden="true">{{ deckService.deckB().isPlaying ? 'pause' : 'play_arrow' }}</span>
             <small>{{ deckService.deckB().isPlaying ? 'PAUSE' : 'PLAY' }}</small>
           </button>
