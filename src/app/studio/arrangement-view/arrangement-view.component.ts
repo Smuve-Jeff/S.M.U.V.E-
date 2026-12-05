@@ -779,6 +779,10 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
 
     const available = this.playlistContent?.nativeElement?.clientHeight ?? 0;
+    // Before the lane scroller is laid out (first frame, or while the view is
+    // hidden) there is nothing to measure: keep the last real fit instead of
+    // writing the 48px fallback over it.
+    if (available <= 0) return;
     const laneCount = Math.max(1, this.visibleTracks().length);
     // Never shrink a row below the size its header controls need to stay
     // tappable; a band that cannot give that much is allowed to scroll instead.
@@ -801,7 +805,10 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       const fit = Math.floor((available - this.rulerHeight) / laneCount);
       this.laneHeight.set(Math.max(comfortLane, Math.min(64, fit)));
     } else {
-      this.laneHeight.set(48);
+      // Even one floor-height row does not fit: hold the comfort size and let
+      // the canvas scroll. A fixed fallback would either squeeze the rows or
+      // pick a size that has nothing to do with the measured band.
+      this.laneHeight.set(comfortLane);
     }
   }
 

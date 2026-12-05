@@ -2230,6 +2230,18 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     letter-spacing: 0.08em;
   }
 
+  /* The tab bar was 62px of a 360px-tall screen: 5px padding over a 50px tab
+     plus a 8px safe-area pad. At this height that dock is the difference
+     between one visible lane and two, so the bar keeps its 44px targets and
+     gives the rest to the timeline. */
+  body .comp-shell .comp-bottombar {
+    min-height: 0;
+    padding: 2px 6px max(env(safe-area-inset-bottom, 2px), 2px);
+  }
+  body .comp-shell .comp-bottombar .comp-tab {
+    min-height: 44px;
+  }
+
   /* The AI FAB clears the compressed strip and never covers the transport. */
   body .comp-shell .comp-fab {
     width: 44px;

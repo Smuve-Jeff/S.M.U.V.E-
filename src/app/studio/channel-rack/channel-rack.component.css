@@ -945,31 +945,9 @@ button[disabled] {
     padding-bottom: 7px;
   }
 
-  /* 16 steps cannot sit side by side at 32px inside the 380px pads rail
-     (16 x 32 + gaps), and the rail cannot scroll — the drag paints steps, so a
-     swipe would edit the pattern. Split the bar into two rows of eight: every
-     pad becomes a full 32px square, which is what stops a near miss from
-     painting the neighbouring step. The cells carry utility classes for their
-     20x28 box, so these need two classes to win. */
-  .channel-rack-step-grid {
-    padding: 4px;
-    gap: 4px;
-  }
-
-  .channel-rack-step-pads {
-    display: grid;
-    grid-template-columns: repeat(8, 32px);
-    gap: 4px;
-    flex: 0 0 auto;
-    width: max-content;
-  }
-
-  .channel-rack-step-pads .channel-rack-step-cell {
-    width: 32px;
-    min-width: 32px;
-    flex: 0 0 32px;
-    height: 32px;
-  }
+  /* Step-pad sizing lives in one place: "STEP PAD GRID — landscape phones"
+     at the end of this file. Do not set pad width/height or grid columns
+     anywhere else in this media query. */
 
   .channel-rack-channel .channel-ms-btn {
     width: 32px;
@@ -1792,6 +1770,27 @@ them. Desktop keeps the inline panel. */
     font-size: 10px;
   }
 
+  .lfo-control-group,
+  .channel-rack-channel.selected .lfo-control-group {
+    display: none;
+  }
+}
+
+/* ════════════════════════════════════════════════════════════
+   STEP PAD GRID — landscape phones (single source of truth)
+   Sixteen steps cannot sit side by side at a tappable size in the 380px pads
+   rail (16 x 32 + gaps), and the rail cannot scroll: the drag paints steps, so
+   a swipe would edit the pattern. The bar is split into two rows of eight, 32px
+   squares, which is what stops a near miss from painting the neighbouring pad.
+
+   Cascade notes, so nobody re-adds a competing rule:
+   - the pads carry `w-2.5 h-7` utilities (20x28) and the base
+     `.channel-rack-step-cell` rule, hence the two-class selector here;
+   - `@media (pointer: coarse)` raises cells to 44px tall for thumb reach —
+     correct on its own, overridden here by the two-class selector;
+   - this block is last in the file, so it also wins ties on equal specificity.
+   ════════════════════════════════════════════════════════════ */
+@media (max-width: 932px) and (orientation: landscape) {
   .channel-rack-step-grid {
     flex: 0 1 auto;
     width: auto;
@@ -1801,17 +1800,17 @@ them. Desktop keeps the inline panel. */
   }
 
   .channel-rack-step-pads {
+    display: grid;
+    grid-template-columns: repeat(8, 32px);
     gap: 4px;
+    flex: 0 0 auto;
+    width: max-content;
   }
 
-  .channel-rack-step-cell {
-    flex: 0 0 20px;
-    width: 20px;
-    height: 28px;
-  }
-
-  .lfo-control-group,
-  .channel-rack-channel.selected .lfo-control-group {
-    display: none;
+  .channel-rack-step-pads .channel-rack-step-cell {
+    flex: 0 0 32px;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
   }
 }

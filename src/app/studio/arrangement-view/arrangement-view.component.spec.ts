@@ -312,18 +312,39 @@ describe("ArrangementViewComponent", () => {
       Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
       Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
     };
-    const fit = () => (component as unknown as { fitPhoneTimeline: () => void }).fitPhoneTimeline();
+    const anyComponent = component as unknown as {
+      playlistContent: { nativeElement: { clientHeight: number } } | undefined;
+      fitPhoneTimeline: () => void;
+    };
+    const savedContent = anyComponent.playlistContent;
+    const fit = () => anyComponent.fitPhoneTimeline();
+    const band = (clientHeight: number) => {
+      anyComponent.playlistContent = { nativeElement: { clientHeight } };
+    };
+    // The fit only needs the lane count from this list.
+    const threeTracks = jest
+      .spyOn(component, "visibleTracks")
+      .mockReturnValue([{}, {}, {}] as never);
 
     try {
+      // A portrait phone with a tall band fits comfortable rows, capped at 64.
       setSize(390, 844);
+      band(600);
       fit();
-      expect(component.laneHeight()).toBe(48);
+      expect(component.laneHeight()).toBe(64);
+      expect(component.rulerHeight).toBe(32);
 
+      // Landscape gets the tight band: rows come from what is measured.
       setSize(844, 390);
+      band(150);
       fit();
-      expect(component.laneHeight()).toBe(48);
-      // A landscape band is the tightest one, so the ruler gives back a few px.
+      expect(component.laneHeight()).toBe(43);
       expect(component.rulerHeight).toBe(20);
+
+      // An unmeasured scroller keeps the last real fit instead of falling back.
+      anyComponent.playlistContent = { nativeElement: { clientHeight: 0 } };
+      fit();
+      expect(component.laneHeight()).toBe(43);
 
       // Leaving phone territory restores the desktop rows.
       setSize(1440, 900);
@@ -334,10 +355,13 @@ describe("ArrangementViewComponent", () => {
 
       // A manual zoom survives later fits.
       setSize(390, 844);
+      band(600);
       component.setOverviewZoom({ target: { value: "1.5" } } as unknown as Event);
       fit();
       expect(component.barWidth()).toBe(300);
     } finally {
+      threeTracks.mockRestore();
+      if (savedContent) anyComponent.playlistContent = savedContent;
       if (width) Object.defineProperty(window, "innerWidth", width);
       if (height) Object.defineProperty(window, "innerHeight", height);
     }
