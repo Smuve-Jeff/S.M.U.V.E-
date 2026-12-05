@@ -1798,5 +1798,44 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
     grid-row: 2;
     min-height: 0;
     overflow-y: auto;
+    /* The tracks were collapsing to 18px while the row-laid cards grew to 54,
+       so the rows overlapped; each track takes its card's content height. */
+    grid-auto-rows: min-content;
+    padding: 6px 8px;
+  }
+
+  /* The pane is 110px here and a stacked card (thumbnail over meta over the
+     similar button) is 132px, so the first row was always sliced. On a phone
+     card the same three parts read better as one row: 44px thumbnail, name and
+     meta beside it, button at the end. */
+  .sb-card {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    /* The card carries a min-height of 78px and stretches to its grid track;
+       with the row layout its content is shorter than the track, so it sizes
+       from its own content instead. */
+    min-height: 0;
+    align-self: start;
+    padding: 4px 6px;
+    column-gap: 8px;
+    row-gap: 4px;
+  }
+
+  .sb-card .sb-card-thumb {
+    flex: 0 0 72px;
+    width: 72px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .sb-card-meta {
+    flex: 1 1 140px;
+    min-width: 0;
+    line-height: 1.15;
+  }
+
+  .sb-card .sb-card-similar {
+    flex: 0 0 auto;
   }
 }

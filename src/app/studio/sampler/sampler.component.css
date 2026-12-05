@@ -1398,3 +1398,60 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* Landscape phones: the top bar wrapped to 103px, the drop zone took 58px more,
+   and .sampler-main — a flex child of a min-height:100% column — collapsed to
+   10px while its waveform panel and editor (246px + 180px) overflowed it. The
+   shell is a fixed-height frame here, the bar and drop zone keep one line each,
+   and the main column takes the rest and scrolls, so the waveform is on the
+   first screen instead of past it. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .sampler-shell {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .sampler-topbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 3px 10px;
+    min-height: 0;
+  }
+
+  .sampler-title {
+    font-size: 12px;
+  }
+
+  .sampler-controls {
+    gap: 4px;
+  }
+
+  .sampler-dropzone {
+    min-height: 44px;
+    margin: 2px 10px;
+    padding: 2px 10px;
+  }
+
+  .sampler-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 10px 6px;
+    gap: 6px;
+    overflow-y: auto;
+  }
+
+  .sampler-waveform-panel {
+    flex: 0 0 auto;
+    gap: 4px;
+  }
+
+  .sampler-waveform-container,
+  .sampler-waveform-surface {
+    min-height: 96px;
+  }
+
+  .sampler-editor {
+    flex: 0 0 auto;
+  }
+}
