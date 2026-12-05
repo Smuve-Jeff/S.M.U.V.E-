@@ -1142,26 +1142,48 @@
   }
 }
 
-/* Landscape phones — the library's whole chrome has to share 176px.
-   The shell is a flex column and its bands were flex-shrinking: the factory
-   pack rail came out 22px tall while its chips keep the 44px touch floor, so
-   the chips were clipped to half height. Bands now hold their size and the
-   shell scrolls, and the header/category rails are tightened so the first
-   sample row starts as high as the floored rows allow.
-   Declared last so it wins on source order rather than !important. */
+/* The category and pack rails as one group. Desktop keeps the shell's column
+   flow exactly as before; the phone-landscape tier below turns it into a pane. */
+.sl-nav {
+  display: contents;
+}
+
+/* The shell is a fixed-height flex column, so its bands were flex-shrinking:
+   the factory pack rail rendered 24px tall around 44px chips on desktop and
+   22px in portrait, clipping the chips. Bands keep their size and the host
+   scrolls. (`display: contents` above means these are the shell's flex items
+   too, hence both selectors.) */
+/* Pinned to the bands only: the grid is the one child that should keep its
+   own scroll rather than grow the page. */
+.sl-header,
+.sl-cats,
+.sl-packs,
+.sl-pack-blurb,
+.sl-pack-tools {
+  flex: 0 0 auto;
+}
+
+/* Landscape phones — two panes.
+   176px (740x360) and 220px (844x390) are less than the header plus four
+   44px-floored bands, so one column showed no sample at all: the grid began at
+   416/439. The shell is a two-row grid now — header across the top, the
+   category/pack rail down the left, the sample grid on the right, each pane
+   scrolling on its own. Declared last so it wins on source order. */
 @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
   .sl-shell {
-    padding: 6px 10px 10px;
-    gap: 6px;
-  }
-
-  .sl-shell > * {
-    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: 156px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 4px;
+    padding: 4px 10px 6px;
+    overflow: hidden;
   }
 
   .sl-header {
+    grid-column: 1 / -1;
+    grid-row: 1;
     min-height: 0;
-    padding: 2px 10px;
+    padding: 1px 10px;
     gap: 10px;
   }
 
@@ -1174,13 +1196,71 @@
     line-height: 1.2;
   }
 
+  .sl-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+    scrollbar-width: thin;
+  }
+
   .sl-cats,
   .sl-packs {
-    padding: 4px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 2px;
+    overflow: visible;
+  }
+
+  .sl-cat,
+  .sl-pack {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .sl-cat-label,
+  .sl-pack-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .sl-pack-blurb {
     margin: 0;
+    flex-wrap: wrap;
+    gap: 6px;
     font-size: 10px;
+  }
+
+  .sl-pack-tools {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0;
+  }
+
+  .sl-pack-tools .sl-fav-filter {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .sl-grid {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  /* A 114px card in a 102px pane showed 100 of its 114px; the tinted card is
+     the library's primary unit, so its own padding buys back the difference. */
+  .sl-card {
+    padding: 4px 10px;
+    gap: 6px;
   }
 }

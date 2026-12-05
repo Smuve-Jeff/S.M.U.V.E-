@@ -26,114 +26,117 @@
   </header>
 
   <!-- CATEGORY CHIPS -->
-  <nav
-    class="sl-cats studio-horizontal-rail"
-    aria-label="Sample categories"
-  >
-    <button
-      *ngFor="let cat of categories()"
-      type="button"
-      class="sl-cat"
-      [class.sl-cat-active]="selectedCategory() === cat.id"
-      (click)="selectedCategory.set(cat.id)"
-      [attr.aria-pressed]="selectedCategory() === cat.id"
+  <div class="sl-nav" aria-label="Library navigation and packs">
+    <nav
+      class="sl-cats studio-horizontal-rail"
+      aria-label="Sample categories"
     >
-      <span class="material-symbols-outlined" aria-hidden="true">{{
-        cat.icon
-      }}</span>
-      <span class="sl-cat-label">{{ cat.label }}</span>
-      <span class="sl-cat-count">{{ cat.count }}</span>
-    </button>
-  </nav>
+      <button
+        *ngFor="let cat of categories()"
+        type="button"
+        class="sl-cat"
+        [class.sl-cat-active]="selectedCategory() === cat.id"
+        (click)="selectedCategory.set(cat.id)"
+        [attr.aria-pressed]="selectedCategory() === cat.id"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">{{
+          cat.icon
+        }}</span>
+        <span class="sl-cat-label">{{ cat.label }}</span>
+        <span class="sl-cat-count">{{ cat.count }}</span>
+      </button>
+    </nav>
 
-  <!-- FACTORY PACKS -->
-  <nav class="sl-packs studio-horizontal-rail" aria-label="Factory sample packs">
-    <button
-      *ngFor="let pack of packs()"
-      type="button"
-      class="sl-pack"
-      [class.sl-pack-active]="selectedPack() === pack.id"
-      (click)="selectPack(pack.id)"
-      [attr.aria-pressed]="selectedPack() === pack.id"
-    >
-      <span class="sl-pack-label">{{ pack.label }}</span>
-      <span class="sl-pack-count">{{ pack.count }}</span>
-    </button>
-  </nav>
-  <p class="sl-pack-blurb">
-    {{ selectedPackBlurb() }}
-    <button
-      type="button"
-      class="sl-fav-filter"
-      [class.is-active]="favoritesOnly()"
-      (click)="toggleFavoritesOnly()"
-      [attr.aria-pressed]="favoritesOnly()"
-    >
-      <span class="material-symbols-outlined" aria-hidden="true">{{
-        favoritesOnly() ? 'star' : 'star_border'
-      }}</span>
-      Favorites {{ favorites().size }}
-    </button>
-  </p>
+    <!-- FACTORY PACKS -->
+    <nav class="sl-packs studio-horizontal-rail" aria-label="Factory sample packs">
+      <button
+        *ngFor="let pack of packs()"
+        type="button"
+        class="sl-pack"
+        [class.sl-pack-active]="selectedPack() === pack.id"
+        (click)="selectPack(pack.id)"
+        [attr.aria-pressed]="selectedPack() === pack.id"
+      >
+        <span class="sl-pack-label">{{ pack.label }}</span>
+        <span class="sl-pack-count">{{ pack.count }}</span>
+      </button>
+    </nav>
+    <p class="sl-pack-blurb">
+      {{ selectedPackBlurb() }}
+      <button
+        type="button"
+        class="sl-fav-filter"
+        [class.is-active]="favoritesOnly()"
+        (click)="toggleFavoritesOnly()"
+        [attr.aria-pressed]="favoritesOnly()"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">{{
+          favoritesOnly() ? 'star' : 'star_border'
+        }}</span>
+        Favorites {{ favorites().size }}
+      </button>
+    </p>
 
-  <!-- COMMUNITY PACKS -->
-  <div class="sl-pack-tools">
-    <button
-      type="button"
-      class="sl-fav-filter"
-      (click)="packFileInput.click()"
-      aria-label="Install a community sample pack"
-      title="Install a .smuvepack.json manifest plus its audio files"
-    >
-      <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
-      Install pack
-    </button>
-    <input
-      #packFileInput
-      type="file"
-      multiple
-      accept=".smuvepack.json,.wav,.mp3,.ogg,audio/wav,audio/mpeg,audio/ogg"
-      (change)="installPackFiles($event)"
-      hidden
-      aria-label="Pick a pack manifest and its audio files"
-    />
-    <ng-container *ngFor="let factory of factoryPackState()">
-      <button
-        *ngIf="!factory.installed"
-        type="button"
-        class="sl-fav-filter"
-        (click)="installFactoryPack(factory.id)"
-        [disabled]="factory.installing"
-        [attr.aria-label]="'Install the ' + factory.label + ' factory pack'"
-        [title]="'Install the ' + factory.label + ' factory pack'"
-      >
-        <span class="material-symbols-outlined" aria-hidden="true">download</span>
-        {{ factory.installing ? "Installing…" : factory.label }}
-      </button>
-    </ng-container>
-    <ng-container *ngIf="selectedCommunityPack() as community">
+    <!-- COMMUNITY PACKS -->
+    <div class="sl-pack-tools">
       <button
         type="button"
         class="sl-fav-filter"
-        (click)="exportSelectedPack()"
-        [attr.aria-label]="'Share ' + community.name"
-        title="Download the manifest plus its audio to share"
+        (click)="packFileInput.click()"
+        aria-label="Install a community sample pack"
+        title="Install a .smuvepack.json manifest plus its audio files"
       >
-        <span class="material-symbols-outlined" aria-hidden="true">share</span>
-        Share
+        <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+        Install pack
       </button>
-      <button
-        type="button"
-        class="sl-fav-filter"
-        (click)="uninstallSelectedPack()"
-        [attr.aria-label]="'Uninstall ' + community.name"
-        title="Remove the pack and its stored audio"
-      >
-        <span class="material-symbols-outlined" aria-hidden="true">delete</span>
-        Uninstall
-      </button>
-    </ng-container>
+      <input
+        #packFileInput
+        type="file"
+        multiple
+        accept=".smuvepack.json,.wav,.mp3,.ogg,audio/wav,audio/mpeg,audio/ogg"
+        (change)="installPackFiles($event)"
+        hidden
+        aria-label="Pick a pack manifest and its audio files"
+      />
+      <ng-container *ngFor="let factory of factoryPackState()">
+        <button
+          *ngIf="!factory.installed"
+          type="button"
+          class="sl-fav-filter"
+          (click)="installFactoryPack(factory.id)"
+          [disabled]="factory.installing"
+          [attr.aria-label]="'Install the ' + factory.label + ' factory pack'"
+          [title]="'Install the ' + factory.label + ' factory pack'"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">download</span>
+          {{ factory.installing ? "Installing…" : factory.label }}
+        </button>
+      </ng-container>
+      <ng-container *ngIf="selectedCommunityPack() as community">
+        <button
+          type="button"
+          class="sl-fav-filter"
+          (click)="exportSelectedPack()"
+          [attr.aria-label]="'Share ' + community.name"
+          title="Download the manifest plus its audio to share"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">share</span>
+          Share
+        </button>
+        <button
+          type="button"
+          class="sl-fav-filter"
+          (click)="uninstallSelectedPack()"
+          [attr.aria-label]="'Uninstall ' + community.name"
+          title="Remove the pack and its stored audio"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+          Uninstall
+        </button>
+      </ng-container>
+    </div>
   </div>
+
 
   <!-- GRID -->
   <div class="sl-grid studio-module-scroll" role="list">
