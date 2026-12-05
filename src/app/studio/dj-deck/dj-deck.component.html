@@ -186,6 +186,9 @@
             <button class="mini-status rpm-switch" type="button" [class.is-active]="platterRpm().A === 45" (click)="togglePlatterRpm('A')" [attr.aria-pressed]="platterRpm().A === 45" title="Motor speed — 33⅓ or 45 RPM">
               {{ platterRpm().A }} RPM
             </button>
+            <button class="mini-status eject" type="button" (click)="ejectDeck('A')" [disabled]="!trackLoaded('A')" title="Eject the record from deck A" aria-label="Eject the record from deck A">
+              <span class="material-symbols-outlined" aria-hidden="true">eject</span> EJECT
+            </button>
           </div>
         </div>
 
@@ -593,6 +596,9 @@
             </button>
             <button class="mini-status rpm-switch" type="button" [class.is-active]="platterRpm().B === 45" (click)="togglePlatterRpm('B')" [attr.aria-pressed]="platterRpm().B === 45" title="Motor speed — 33⅓ or 45 RPM">
               {{ platterRpm().B }} RPM
+            </button>
+            <button class="mini-status eject" type="button" (click)="ejectDeck('B')" [disabled]="!trackLoaded('B')" title="Eject the record from deck B" aria-label="Eject the record from deck B">
+              <span class="material-symbols-outlined" aria-hidden="true">eject</span> EJECT
             </button>
           </div>
         </div>

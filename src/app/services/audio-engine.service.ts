@@ -268,6 +268,9 @@ interface DeckChannel {
    *  distinct from transport playback so `isPlaying` stays honest. */
   scratchMonitor: boolean;
   startTime: number;
+  /** Bumped on every playback start so a stopped source's `ended` callback
+   *  cannot tear down the playback that replaced it. */
+  playToken: number;
   pauseOffset: number;
   rate: number;
   /** Key-lock: preserve pitch while changing speed (source detune comp). */
@@ -2448,6 +2451,7 @@ export class AudioEngineService {
       isPlaying: false,
       scratchMonitor: false,
       startTime: 0,
+      playToken: 0,
       pauseOffset: 0,
       rate: 1.0,
       keyLock: false,
@@ -2629,8 +2633,12 @@ export class AudioEngineService {
       Math.min(deck.pauseOffset, Math.max(0, buffer.duration - 0.001))
     );
     const now = this.ctx.currentTime;
-    deck.startTime = now - pos / Math.max(0.001, Math.abs(safeRate) || 1);
+    // `getDeckProgress` is pauseOffset + elapsed, so the anchor is "now": an
+    // offset startTime here counted the seek twice and reported 2x position.
+    deck.pauseOffset = pos;
+    deck.startTime = now;
     deck.isPlaying = true;
+    const playToken = ++deck.playToken;
 
     const stems = deck.stems;
     const hasStems = !!(
@@ -2665,6 +2673,9 @@ export class AudioEngineService {
       // isPlaying = false first, so this only fires on real track ends.
       if (index === stemsToPlay.length - 1) {
         src.onended = () => {
+          // A seek or cue jump stops this source on purpose; that `ended` must
+          // not report the deck as finished once new playback has started.
+          if (playToken !== deck.playToken) return;
           if (!deck.isPlaying) return;
           if (deck.loopEnabled) return;
           deck.isPlaying = false;
@@ -2778,6 +2789,13 @@ export class AudioEngineService {
     const safeRate = Number.isFinite(rate)
       ? Math.max(-2, Math.min(2, rate))
       : 1;
+    // Re-anchor first: getDeckProgress scales elapsed time by the live rate, so
+    // changing pitch without re-anchoring would jump the playhead.
+    if (deck.isPlaying && deck.buffer) {
+      const progress = this.getDeckProgress(id).position;
+      deck.pauseOffset = progress;
+      deck.startTime = this.ctx.currentTime;
+    }
     deck.rate = safeRate;
     // The engine treats `sync` as key-lock: preserve pitch by compensating
     // the source detune (classic tape-speed + pitch-correction model).
@@ -3104,6 +3122,31 @@ export class AudioEngineService {
     deck.channelGain.gain.setTargetAtTime(1, this.ctx.currentTime, 0.01);
     deck.gain.gain.setTargetAtTime(1, this.ctx.currentTime, 0.01);
     deck.cueGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01);
+  }
+
+  /**
+   * Eject the record: stop every source and drop the buffer so nothing can
+   * replay it. The channel strip (EQ, filter, fader) is left where the DJ set
+   * it, exactly like pulling a record off a live channel.
+   */
+  unloadDeck(id: DeckId) {
+    const deck = this.getDeck(id);
+    if (!deck) return;
+    this.stopDeck(id);
+    this.stopScratchTexture(id);
+    deck.scratchMonitor = false;
+    deck.buffer = null;
+    deck.peaks = new Float32Array(0);
+    deck.pauseOffset = 0;
+    deck.rate = 1;
+    deck.isPlaying = false;
+    deck.isCueing = false;
+    deck.loopEnabled = false;
+    deck.loopStart = 0;
+    deck.loopEnd = 0;
+    deck.hotCues = new Array(8).fill(null);
+    deck.slipEnabled = false;
+    deck.slipActive = false;
   }
 
   setHotCue(id: DeckId, slot: number) {

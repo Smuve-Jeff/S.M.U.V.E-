@@ -2299,3 +2299,93 @@ describe('getTrackCorrelation', () => {
     expect((svc as any).ctx.createAnalyser).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('deck transport anchor', () => {
+  function makeTransportEngine() {
+    const svc = Object.create(AudioEngineService.prototype) as AudioEngineService;
+    const start = jest.fn();
+    const sources: any[] = [];
+    (svc as any).ctx = {
+      currentTime: 100,
+      sampleRate: 44100,
+      createBufferSource: () => {
+        const src: any = {
+          playbackRate: { value: 1 },
+          detune: { value: 0 },
+          connect: jest.fn(),
+          start,
+          stop: jest.fn(),
+          buffer: null,
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          onended: null,
+        };
+        sources.push(src);
+        return src;
+      },
+    };
+    (svc as any).stopScratchTexture = jest.fn();
+    (svc as any).stopDeck = jest.fn();
+    (svc as any).resume = jest.fn();
+    (svc as any).deckA = {
+      buffer: { duration: 200 },
+      stems: null,
+      pauseOffset: 0,
+      rate: 1,
+      keyLock: false,
+      isPlaying: false,
+      sources: {},
+      gains: { other: { gain: { value: 1 }, connect: jest.fn() } },
+      loopEnabled: false,
+      loopStart: 0,
+      loopEnd: 200,
+      scratchMonitor: false,
+      slipActive: false,
+      slipStartTime: 0,
+      slipStartOffset: 0,
+    };
+    (svc as any).deckB = null;
+    return { svc, start, sources };
+  }
+
+  it('reports the seeked position after starting from it, not double', () => {
+    const { svc, start } = makeTransportEngine();
+    svc.seekDeck('A', 40);
+    svc.playDeck('A');
+    expect(start).toHaveBeenCalledWith(100, 40);
+
+    (svc as any).ctx.currentTime = 101.5;
+    expect(svc.getDeckProgress('A').position).toBeCloseTo(41.5, 3);
+  });
+
+  it('ignores the ended callback of a source that a seek replaced', () => {
+    const { svc, sources } = makeTransportEngine();
+    svc.seekDeck('A', 10);
+    svc.playDeck('A');
+    const replaced = sources[0];
+
+    svc.seekDeck('A', 50);
+    svc.playDeck('A');
+    (svc as any).ctx.currentTime = 100.5;
+
+    replaced.onended?.(); // the deliberately stopped source reports "ended"
+
+    expect(svc.getDeckProgress('A').isPlaying).toBe(true);
+    expect(svc.getDeckProgress('A').position).toBeCloseTo(50.5, 3);
+  });
+
+  it('keeps the playhead continuous when the pitch changes mid-play', () => {
+    const { svc } = makeTransportEngine();
+    svc.seekDeck('A', 20);
+    svc.playDeck('A');
+    (svc as any).ctx.currentTime = 102; // 2 s at 1x -> 22 s
+    expect(svc.getDeckProgress('A').position).toBeCloseTo(22, 3);
+
+    svc.setDeckRate('A', 1.5);
+    expect(svc.getDeckProgress('A').position).toBeCloseTo(22, 3);
+
+    (svc as any).ctx.currentTime = 104; // 2 s at 1.5x -> +3 s
+    expect(svc.getDeckProgress('A').position).toBeCloseTo(25, 3);
+  });
+});

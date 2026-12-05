@@ -303,6 +303,35 @@ export class DeckService {
     });
   }
 
+  /**
+   * Eject the record from a deck. Per-track state goes with it (cue points,
+   * sampler pads, loop, rate); the channel strip stays as the DJ left it.
+   */
+  clearDeck(deck: DeckId) {
+    this.engine.unloadDeck(deck);
+    const target = deck === 'A' ? this.deckA : this.deckB;
+    target.update((d) => ({
+      ...d,
+      track: null,
+      bpm: initialDeckState.bpm,
+      detectedBpm: 0,
+      duration: 0,
+      progress: 0,
+      isPlaying: false,
+      isCueing: false,
+      loop: false,
+      slip: false,
+      playbackRate: 1,
+      hotCues: new Array(8).fill(null),
+      samplerPads: {
+        drums: new Array(8).fill(null),
+        fx: new Array(8).fill(null),
+        vocals: new Array(8).fill(null),
+      },
+      vinylImageUrl: '',
+    }));
+  }
+
   setPlaybackRate(deck: DeckId, rate: number) {
     const next = this.clamp(rate, 0.5, 2);
     const target = deck === 'A' ? this.deckA : this.deckB;

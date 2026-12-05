@@ -74,6 +74,17 @@ describe("DjDeckComponent", () => {
       ),
       toggleSlip: jest.fn(),
       togglePlay: jest.fn(),
+      clearDeck: jest.fn((id: "A" | "B") => {
+        const target = mockDeckService[id === "A" ? "deckA" : "deckB"];
+        target.update((d: typeof initialDeckState) => ({
+          ...d,
+          track: null,
+          duration: 0,
+          loop: false,
+          isPlaying: false,
+          hotCues: new Array(8).fill(null),
+        }));
+      }),
       setDeckEq: jest.fn().mockImplementation((id, high, mid, low) => {
         const target = mockDeckService[id === "A" ? "deckA" : "deckB"];
         target.update((d: typeof initialDeckState) => ({
@@ -1158,6 +1169,46 @@ describe("DjDeckComponent", () => {
 
     expect(mockDeckService.autoSync).not.toHaveBeenCalled();
     expect(component.sessionNotice()).toContain("both decks");
+  });
+
+  it("releases the LOAD key when the file dialog is dismissed", async () => {
+    const fileLoader = TestBed.inject(FileLoaderService) as any;
+    fileLoader.pickLocalFiles.mockResolvedValue([]);
+
+    await component.loadTrackFor("A");
+    await component.loadTrackFor("A");
+
+    // A pending picker would have been treated as "still loading" and the
+    // second tap would never reach the dialog again.
+    expect(fileLoader.pickLocalFiles).toHaveBeenCalledTimes(2);
+    expect(fileLoader.decodeToAudioBuffer).not.toHaveBeenCalled();
+  });
+
+  it("ejects the record and clears what belonged to it", () => {
+    mockDeckService.deckA.update((d: typeof initialDeckState) => ({
+      ...d,
+      hotCues: [3, null, null, null, null, null, null, null],
+      loop: true,
+    }));
+
+    component.ejectDeck("A");
+
+    expect(mockDeckService.clearDeck).toHaveBeenCalledWith("A");
+    expect(mockDeckService.deckA().track).toBeNull();
+    expect(mockDeckService.deckA().hotCues[0]).toBeNull();
+    expect(component.sessionNotice()).toContain("Deck A ejected");
+  });
+
+  it("does not eject a platter that is already empty", () => {
+    mockDeckService.deckA.update((d: typeof initialDeckState) => ({
+      ...d,
+      track: null,
+    }));
+
+    component.ejectDeck("A");
+
+    expect(mockDeckService.clearDeck).not.toHaveBeenCalled();
+    expect(component.sessionNotice()).toContain("already empty");
   });
 
   it("clamps every seek into the loaded track", () => {

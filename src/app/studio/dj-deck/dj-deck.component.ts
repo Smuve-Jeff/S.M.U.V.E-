@@ -2520,6 +2520,20 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
    * Play/pause a deck. Without a record the engine has nothing to start, so
    * say why instead of swallowing the press.
    */
+  /** Take the record off the platter and clear everything tied to it. */
+  ejectDeck(deck: "A" | "B") {
+    if (!this.trackLoaded(deck)) {
+      this.sessionNotice.set(`Deck ${deck} is already empty.`);
+      return;
+    }
+    this.deckService.clearDeck(deck);
+    this.waveformOverview[deck] = null;
+    this.waveformOverviewSource[deck] = null;
+    this.resetLoopMarkers(deck);
+    this.sessionNotice.set(`Deck ${deck} ejected.`);
+    this.requestRepaint();
+  }
+
   toggleTransport(deck: "A" | "B") {
     if (!this.trackLoaded(deck)) {
       this.sessionNotice.set(`Load a record on deck ${deck} to start it.`);
