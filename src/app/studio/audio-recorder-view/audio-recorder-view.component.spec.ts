@@ -234,6 +234,64 @@ describe("AudioRecorderViewComponent", () => {
     expect(component.recordings()[0].durationSec).toBe(42);
   });
 
+  it("lists a transport take with the length stored at the top level", async () => {
+    // Transport takes (including one whose clip placement was refused) are
+    // written to the same bank but keep their duration outside `settings`.
+    mockRecorder.getOfflineRecordings.mockResolvedValue([
+      {
+        id: "studio_rec_1",
+        blob: new Blob(["audio"]),
+        name: "Studio Session 10:00:00",
+        timestamp: 9,
+        duration: 31,
+      },
+    ]);
+    component.ngOnInit();
+    await fixture.whenStable();
+
+    expect(component.recordings()).toHaveLength(1);
+    expect(component.recordings()[0].durationSec).toBe(31);
+    expect(component.recordings()[0].savedOffline).toBe(true);
+  });
+
+  it("adds a recovered transport take from the bank to the arrangement", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    });
+    const originalFetch = (globalThis as any).fetch;
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    (globalThis as any).fetch = fetchMock;
+    (mockAudioEngine.ctx as any).decodeAudioData = jest
+      .fn()
+      .mockResolvedValue({ duration: 2 });
+    try {
+      component.recordings.set([
+        rec({
+          id: "studio_rec_1",
+          name: "Studio Session 10:00:00",
+          url: "blob:studio_rec_1",
+        }),
+      ]);
+
+      await component.exportToArrangement(component.recordings()[0]);
+
+      expect(fetchMock).toHaveBeenCalledWith("blob:studio_rec_1");
+      expect(mockMusicManager.addAudioTrack).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Studio Session 10:00:00",
+          offset: 0,
+        }),
+      );
+      expect(mockSnackbar.success).toHaveBeenCalledWith(
+        '"Studio Session 10:00:00" added to arrangement',
+      );
+    } finally {
+      (globalThis as any).fetch = originalFetch;
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
   it("re-reads offline takes when the app regains focus", async () => {
     mockRecorder.getOfflineRecordings.mockResolvedValue([
       {

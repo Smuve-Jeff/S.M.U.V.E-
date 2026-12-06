@@ -21,6 +21,11 @@ export interface RecordingItem {
   name: string;
   timestamp: number;
   settings: RecordingSettings;
+  /**
+   * Length in seconds. Transport takes written by the Studio recording engine
+   * store it here, while recorder takes keep it in `settings.durationSec`.
+   */
+  duration?: number;
 }
 
 @Injectable({

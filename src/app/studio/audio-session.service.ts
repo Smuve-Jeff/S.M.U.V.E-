@@ -52,6 +52,13 @@ export class TakeSaveError extends Error {
   }
 }
 
+/**
+ * A finished transport take is persisted to the recorder's bank before its
+ * clip is placed, so a refused placement is recoverable by hand.
+ */
+const TAKE_RECOVERY_HINT =
+  "Find it in Quick Recorder → Recording Bank to add it to the arrangement.";
+
 @Injectable({
   providedIn: "root",
 })
@@ -622,7 +629,8 @@ export class AudioSessionService {
       pass.ownerToken !== this.currentTakeOwner()
     ) {
       const message =
-        "The take finished saving after another set opened — it was not placed on the arrangement.";
+        "The take finished saving after another set opened — it was not placed. " +
+        TAKE_RECOVERY_HINT;
       this.logger.warn("AudioSession: " + message);
       this.snackbar.error(message);
       throw new TakeSaveError("project-changed", message);
@@ -680,7 +688,8 @@ export class AudioSessionService {
       });
       if (!placement) {
         const message =
-          "The take was recorded, but its destination track is gone — it was not placed.";
+          "The take was recorded, but its destination track is gone — it was not placed. " +
+          TAKE_RECOVERY_HINT;
         this.logger.warn("AudioSession: " + message);
         this.snackbar.error(message);
         throw new TakeSaveError("placement", message);
@@ -696,7 +705,8 @@ export class AudioSessionService {
     } catch (error) {
       if (error instanceof TakeSaveError) throw error;
       const message =
-        "The take was recorded but could not be placed on its track.";
+        "The take was recorded but could not be placed on its track. " +
+        TAKE_RECOVERY_HINT;
       this.logger.warn("AudioSession: " + message, error);
       this.snackbar.error(message);
       throw new TakeSaveError("placement", message);

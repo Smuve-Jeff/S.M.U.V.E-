@@ -436,8 +436,11 @@ describe("AudioSessionService", () => {
         reason: "project-changed",
       });
       expect(musicManagerMock.placeRecordedTake).not.toHaveBeenCalled();
+      // The refused take is still in the recorder bank; the error must say so.
       expect(snackbarMock.error).toHaveBeenCalledWith(
-        expect.stringContaining("another set"),
+        expect.stringMatching(
+          /another set[\s\S]*Quick Recorder → Recording Bank/,
+        ),
       );
       expect(service.hasPendingTakeSave()).toBe(false);
     });
@@ -505,7 +508,9 @@ describe("AudioSessionService", () => {
         reason: "placement",
       });
       expect(snackbarMock.error).toHaveBeenCalledWith(
-        expect.stringContaining("destination track is gone"),
+        expect.stringMatching(
+          /destination track is gone[\s\S]*Quick Recorder → Recording Bank/,
+        ),
       );
       expect(service.hasPendingTakeSave()).toBe(false);
     });

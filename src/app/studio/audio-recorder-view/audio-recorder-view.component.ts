@@ -1611,7 +1611,11 @@ export class AudioRecorderViewComponent
         id: item.id,
         name: item.name || "Recording",
         timestamp: item.timestamp || Date.now(),
-        durationSec: Number(item.settings?.durationSec ?? 0) || 0,
+        // Transport takes (including a take whose clip was refused) persist
+        // their length at the top level; without this fallback the recovery
+        // row shows 0:00 and looks empty.
+        durationSec:
+          Number(item.settings?.durationSec ?? item.duration ?? 0) || 0,
         url: previousUrls.get(item.id) || this.createRecordingUrl(item.blob),
         savedOffline: true,
       }));
