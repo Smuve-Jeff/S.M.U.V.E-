@@ -1767,17 +1767,36 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
     // ── Live performance stage presence ──
     // Relayed to the rest of the room only. The server owns room membership,
     // so a client cannot publish into a room it has not joined.
-    socket.on("stage_room_presence", (data: unknown = {}) => {
-      const roomId = userRooms.get(userId);
-      if (!roomId) return;
-      if (isRateLimited(userId, "stage_room_presence")) return;
-      const payload = normalizeStagePresence(data);
-      if (!payload) return;
-      const roster = stageRooms.get(roomId) ?? new Map();
-      stageRooms.set(roomId, roster);
-      roster.set(userId, payload);
-      socket.to(roomId).emit("stage_room_presence", { ...payload, userId });
-    });
+    socket.on(
+      "stage_room_presence",
+      (
+        data: unknown = {},
+        ack?: (result: { deliverable: boolean; reason?: string }) => void,
+      ) => {
+        const roomId = userRooms.get(userId);
+        if (!roomId) {
+          // A stray leave clears membership while the client still believes it
+          // is in the room. Answer, so the client can re-join instead of
+          // heartbeating into a void and being erased from every peer roster.
+          ack?.({ deliverable: false, reason: "not-in-room" });
+          return;
+        }
+        if (isRateLimited(userId, "stage_room_presence")) {
+          ack?.({ deliverable: false, reason: "rate-limited" });
+          return;
+        }
+        const payload = normalizeStagePresence(data);
+        if (!payload) {
+          ack?.({ deliverable: false, reason: "invalid" });
+          return;
+        }
+        const roster = stageRooms.get(roomId) ?? new Map();
+        stageRooms.set(roomId, roster);
+        roster.set(userId, payload);
+        socket.to(roomId).emit("stage_room_presence", { ...payload, userId });
+        ack?.({ deliverable: true });
+      },
+    );
 
     // Positions are a separate, faster relay so identity heartbeats stay cheap.
     // Only an artist's latest sequence is kept; reordered or replayed packets

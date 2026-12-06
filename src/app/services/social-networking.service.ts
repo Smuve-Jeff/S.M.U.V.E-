@@ -523,6 +523,10 @@ export class SocialNetworkingService {
   private readonly relayStageRoomPose = (event: StagePose): void => {
     for (const handler of [...this.stagePoseHandlers]) handler(event);
   };
+  /** Consumers of the server's answer to a stage presence packet. */
+  private readonly stagePresenceResultHandlers = new Set<
+    (delivered: boolean, reason?: string) => void
+  >();
   /** Token the server rejected — prevents an immediate rebuild hot-loop. */
   private lastRejectedToken: string | null | undefined;
   private wakeHooksInstalled = false;
@@ -1115,13 +1119,32 @@ export class SocialNetworkingService {
     };
   }
 
+  /**
+   * Listen for the server's answer to a stage presence packet. A packet can be
+   * dropped when a stray leave cleared the sender's room membership, and the
+   * stage needs to know so it can re-join instead of heartbeating into a void.
+   */
+  subscribeStagePresenceResult(
+    handler: (delivered: boolean, reason?: string) => void,
+  ): () => void {
+    this.stagePresenceResultHandlers.add(handler);
+    return () => {
+      this.stagePresenceResultHandlers.delete(handler);
+    };
+  }
+
   /** Publish this artist's on-stage identity to everyone else in the room. */
   sendStageRoomPresence(data: StageRoomPresence) {
     if (!this.currentRoomId) return;
-    this.socket?.emit('stage_room_presence', {
-      ...data,
-      roomId: this.currentRoomId,
-    });
+    this.socket?.emit(
+      'stage_room_presence',
+      { ...data, roomId: this.currentRoomId },
+      (result?: { deliverable?: boolean; reason?: string }) => {
+        for (const handler of this.stagePresenceResultHandlers) {
+          handler(result?.deliverable === true, result?.reason);
+        }
+      },
+    );
   }
 
   /** Publish this artist's current position on the stage floor. */

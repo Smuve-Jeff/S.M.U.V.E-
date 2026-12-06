@@ -82,6 +82,9 @@ export class StageRoomService implements OnDestroy {
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private unsubscribe: (() => void) | null = null;
   private unsubscribePose: (() => void) | null = null;
+  private unsubscribePresenceResult: (() => void) | null = null;
+  /** Guards the re-join retry so one stray leave cannot loop publishes. */
+  private reasserting = false;
   /** Latest local pose; the component drives it every frame. */
   private localPose: StagePose = {
     x: 0,
@@ -118,6 +121,12 @@ export class StageRoomService implements OnDestroy {
     this.unsubscribePose = this.social.subscribeStageRoomPose((event) =>
       this.receivePose(event),
     );
+    // The server answers every presence packet. A "not-in-room" answer means a
+    // stray leave cleared this artist's membership while the tab still thought
+    // it was in the room.
+    this.unsubscribePresenceResult = this.social.subscribeStagePresenceResult(
+      (delivered, reason) => this.receivePublishResult(delivered, reason),
+    );
     // A hidden tab's heartbeat is throttled; publish again the moment the
     // artist comes back so peers restore them without waiting for a tick.
     if (typeof document !== "undefined") {
@@ -145,6 +154,7 @@ export class StageRoomService implements OnDestroy {
     this.joined.set(true);
     this.status.set(`IN LIVE ROOM ${roomId.toUpperCase()}`);
     this.resetLocalPose();
+    this.reasserting = false;
     this.publish();
     this.publishPose(true);
     this.startHeartbeat();
@@ -165,6 +175,7 @@ export class StageRoomService implements OnDestroy {
     this.artists.set([]);
     this.roomId.set("");
     this.resetLocalPose();
+    this.reasserting = false;
     this.status.set("LEFT THE LIVE ROOM");
   }
 
@@ -253,9 +264,32 @@ export class StageRoomService implements OnDestroy {
     this.unsubscribe = null;
     this.unsubscribePose?.();
     this.unsubscribePose = null;
+    this.unsubscribePresenceResult?.();
+    this.unsubscribePresenceResult = null;
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisible);
     }
+  }
+
+  /**
+   * A presence packet that never landed. `not-in-room` is the stray-leave
+   * case: the tab still shows the artist in the room, but the server dropped
+   * their membership, so every heartbeat (and the pose with it) is discarded
+   * and peers never see the performer again. Re-join once and republish.
+   */
+  private receivePublishResult(delivered: boolean, reason?: string): void {
+    if (delivered) {
+      this.reasserting = false;
+      return;
+    }
+    if (reason !== "not-in-room" || this.reasserting || !this.joined()) return;
+    const roomId = this.roomId();
+    if (!roomId) return;
+    this.reasserting = true;
+    this.social.joinRoom(roomId);
+    void this.social.loadRoomHistory(roomId);
+    this.publish();
+    this.publishPose(true);
   }
 
   private startHeartbeat(): void {

@@ -12,6 +12,8 @@ describe("StageRoomService", () => {
   const roomMessages = signal<any[]>([]);
   let presenceHandler: (event: StageRoomPresence) => void = () => undefined;
   let poseHandler: (event: StagePose) => void = () => undefined;
+  let presenceResultHandler: (delivered: boolean, reason?: string) => void =
+    () => undefined;
   const social = {
     roomMessages,
     joinRoom: jest.fn(),
@@ -29,6 +31,12 @@ describe("StageRoomService", () => {
     subscribeStageRoomPose: jest.fn(
       (handler: (event: StagePose) => void) => {
         poseHandler = handler;
+        return () => undefined;
+      },
+    ),
+    subscribeStagePresenceResult: jest.fn(
+      (handler: (delivered: boolean, reason?: string) => void) => {
+        presenceResultHandler = handler;
         return () => undefined;
       },
     ),
@@ -188,6 +196,36 @@ describe("StageRoomService", () => {
     expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
       expect.objectContaining({ artistName: "ARTIST" }),
     );
+  });
+
+  it("rejoins and restores the pose when a stray leave dropped its membership", () => {
+    service.join("neon-lab");
+    service.setLocalPose({ x: 1.5, z: -2, heading: 0.3, speed: 0 }, true);
+    social.joinRoom.mockClear();
+    social.sendStageRoomPresence.mockClear();
+    social.sendStageRoomPose.mockClear();
+
+    // The server answered that the presence packet never landed because a
+    // stray leave erased this artist's room membership. The tab still believes
+    // it is in the room, so it has to re-join before republishing.
+    presenceResultHandler(false, "not-in-room");
+
+    expect(social.joinRoom).toHaveBeenCalledWith("neon-lab");
+    expect(social.sendStageRoomPresence).toHaveBeenCalledTimes(1);
+    expect(social.sendStageRoomPose).toHaveBeenCalledWith(
+      expect.objectContaining({ x: 1.5, z: -2, heading: expect.closeTo(0.3, 5) }),
+    );
+  });
+
+  it("does not re-join for a packet the server only rate limited", () => {
+    service.join("neon-lab");
+    social.joinRoom.mockClear();
+    social.sendStageRoomPresence.mockClear();
+
+    presenceResultHandler(false, "rate-limited");
+
+    expect(social.joinRoom).not.toHaveBeenCalled();
+    expect(social.sendStageRoomPresence).not.toHaveBeenCalled();
   });
 
   it("restores identity and pose when a hidden tab comes back", () => {
