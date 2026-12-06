@@ -33,8 +33,9 @@ describe("StageRoomService", () => {
       },
     ),
   };
+  let me = { id: "me", artistName: "NOVA" };
   const profile = {
-    profile: () => ({ id: "me", artistName: "NOVA" }),
+    profile: () => me,
   };
   const avatars = {
     design: signal(DEFAULT_AVATAR_DESIGN),
@@ -59,6 +60,7 @@ describe("StageRoomService", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    me = { id: "me", artistName: "NOVA" };
     TestBed.configureTestingModule({
       providers: [
         StageRoomService,
@@ -147,6 +149,45 @@ describe("StageRoomService", () => {
 
     jest.advanceTimersByTime(90_000);
     expect(service.artists()).toEqual([]);
+  });
+
+  it("republishes the standing pose on the heartbeat so a stranded peer returns in place", () => {
+    service.join("neon-lab");
+    service.setLocalPose({ x: 2.5, z: -1.25, heading: 0.8, speed: 0 }, true);
+    social.sendStageRoomPresence.mockClear();
+    social.sendStageRoomPose.mockClear();
+
+    // A peer that lost this artist to a stray leave rebuilds the roster row
+    // from the next presence packet. The pose must ride along on the same beat
+    // or the performer reappears at the default spot until the artist moves.
+    jest.advanceTimersByTime(4_000);
+    expect(social.sendStageRoomPresence).toHaveBeenCalledTimes(1);
+    expect(social.sendStageRoomPose).toHaveBeenCalledWith(
+      expect.objectContaining({ x: 2.5, z: -1.25, heading: 0.8 }),
+    );
+
+    // And the peer side keeps that position once its identity is back (the
+    // server stamps the sender id on the relayed packet).
+    presenceHandler(peer());
+    poseHandler({ ...social.sendStageRoomPose.mock.calls[0][0], userId: "peer-1" });
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 2.5, z: -1.25 }),
+    );
+  });
+
+  it("never shows a blank artist name in the roster", () => {
+    service.join("neon-lab");
+
+    presenceHandler(peer({ artistName: "   " }));
+    expect(service.artists()[0].artistName).toBe("ARTIST");
+    presenceHandler(peer({ userId: "peer-2", artistName: "" }));
+    expect(service.artists()[1].artistName).toBe("ARTIST");
+
+    me = { id: "me", artistName: " " };
+    service.publish();
+    expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
+      expect.objectContaining({ artistName: "ARTIST" }),
+    );
   });
 
   it("broadcasts gestures, hosting state and trimmed chat", () => {

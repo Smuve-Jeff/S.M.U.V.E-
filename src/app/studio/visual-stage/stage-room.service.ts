@@ -41,6 +41,15 @@ const ROOM_CODE = /^[a-z0-9][a-z0-9_-]{2,31}$/;
 const MAX_CHAT = 280;
 
 /**
+ * The name peers see. A blank or whitespace-only name becomes ARTIST rather
+ * than an empty row in the roster, on the way out and on the way in.
+ */
+const stageArtistName = (value: unknown): string => {
+  const name = typeof value === "string" ? value.trim() : "";
+  return (name || "ARTIST").slice(0, 40);
+};
+
+/**
  * The live-room layer behind the 3D stage.
  *
  * Joining a room is the existing socket room, so chat and history already
@@ -223,7 +232,7 @@ export class StageRoomService implements OnDestroy {
     const user = this.profile.profile();
     const tempo = Math.round(this.music.engine.tempo());
     this.social.sendStageRoomPresence({
-      artistName: (user.artistName || "ARTIST").slice(0, 40),
+      artistName: stageArtistName(user.artistName),
       avatar: this.avatars.serialize(),
       gesture: this.gesture(),
       gestureSeq: this.gestureSeq,
@@ -253,6 +262,11 @@ export class StageRoomService implements OnDestroy {
         artists.filter((artist) => now - artist.lastSeen < STALE_MS),
       );
       this.publish();
+      // Re-publish where the artist is standing, not just who they are. A peer
+      // that lost this artist to a stray leave rebuilds the roster row from the
+      // presence packet; without the pose the performer reappears at the
+      // default spot until the artist happens to move again.
+      this.publishPose(true);
     }, HEARTBEAT_MS);
   }
 
@@ -278,7 +292,7 @@ export class StageRoomService implements OnDestroy {
     const previous = this.artists().find((peer) => peer.userId === userId);
     const artist: StageRemoteArtist = {
       userId,
-      artistName: String(event.artistName ?? "ARTIST").slice(0, 40),
+      artistName: stageArtistName(event.artistName),
       design: normalizeAvatarDesign(event.avatar),
       gesture: STAGE_MOVE_IDS.includes(event.gesture) ? event.gesture : "wave",
       gestureSeq: Number.isFinite(event.gestureSeq)
