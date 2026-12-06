@@ -451,6 +451,45 @@ describe("AudioSessionService", () => {
       expect(service.hasPendingTakeSave()).toBe(false);
     });
 
+    it("waits for two in-flight take saves before clearing the gate", async () => {
+      let releaseFirst!: () => void;
+      let releaseSecond!: () => void;
+      const firstSave = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const secondSave = new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+      });
+      musicManagerMock.stopRecording
+        .mockReturnValueOnce(firstSave)
+        .mockReturnValueOnce(secondSave);
+
+      await service.toggleRecord();
+      service.stop();
+      await service.toggleRecord();
+      service.stop();
+
+      expect(musicManagerMock.stopRecording).toHaveBeenCalledTimes(2);
+      expect(service.hasPendingTakeSave()).toBe(true);
+
+      let allSaved = false;
+      const pending = service.whenTakesSaved().then(() => {
+        allSaved = true;
+      });
+      await Promise.resolve();
+      expect(allSaved).toBe(false);
+
+      releaseFirst();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(allSaved).toBe(false);
+      expect(service.hasPendingTakeSave()).toBe(true);
+
+      releaseSecond();
+      await pending;
+      expect(allSaved).toBe(true);
+      expect(service.hasPendingTakeSave()).toBe(false);
+    });
+
     it("does not ask to save a pass that captured nothing", async () => {
       // Transport says 'recording' but the capture graph never started (input
       // unavailable → MIDI-only pass). There is no audio to persist, so the
