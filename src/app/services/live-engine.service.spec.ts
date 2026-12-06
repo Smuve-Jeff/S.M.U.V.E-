@@ -177,6 +177,137 @@ describe('LiveEngineService', () => {
     expect(sampler.triggerAttack).not.toHaveBeenCalled();
   });
 
+  it('defers a sampled MPE member-channel note until its voice sampler loads', async () => {
+    await service.initialize();
+    await service.setInstrument('solo-violin-elite');
+
+    let onLoad: (() => void) | undefined;
+    const sampler: any = {
+      loaded: false,
+      triggerAttack: jest.fn(),
+      triggerRelease: jest.fn(),
+      set: jest.fn(),
+      connect: jest.fn(),
+      dispose: jest.fn(),
+      detune: { value: 0, rampTo: jest.fn() },
+    };
+    (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+      onLoad = options.onload;
+      return sampler;
+    });
+    const events: any[] = [];
+    const sub = service.noteEvents$.subscribe((events_) => events.push(events_));
+
+    try {
+      expect(() => service.triggerNoteStart(60, 0.8, 1)).not.toThrow();
+      expect(sampler.triggerAttack).not.toHaveBeenCalled();
+      expect(events.filter((event) => event.type === 'on')).toHaveLength(0);
+
+      sampler.loaded = true;
+      onLoad?.();
+
+      expect(sampler.triggerAttack).toHaveBeenCalledWith(
+        'C4',
+        expect.anything(),
+        0.8,
+      );
+      expect(
+        events.filter((event) => event.type === 'on' && event.channel === 1),
+      ).toHaveLength(1);
+
+      service.triggerNoteEnd(60, 1);
+      expect(sampler.triggerRelease).toHaveBeenCalledTimes(1);
+    } finally {
+      sub.unsubscribe();
+    }
+  });
+
+  it('falls back to a synth when an MPE sample voice fails to load', async () => {
+    await service.initialize();
+    await service.setInstrument('solo-violin-elite');
+
+    let onError: ((error: Error) => void) | undefined;
+    const sampler: any = {
+      loaded: false,
+      triggerAttack: jest.fn(),
+      triggerRelease: jest.fn(),
+      set: jest.fn(),
+      connect: jest.fn(),
+      dispose: jest.fn(),
+      detune: { value: 0, rampTo: jest.fn() },
+    };
+    (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+      onError = options.onerror;
+      return sampler;
+    });
+    const events: any[] = [];
+    const sub = service.noteEvents$.subscribe((events_) => events.push(events_));
+
+    try {
+      service.triggerNoteStart(60, 0.8, 1);
+      expect(sampler.triggerAttack).not.toHaveBeenCalled();
+      expect(events.filter((event) => event.type === 'on')).toHaveLength(0);
+
+      onError?.(new Error('sample unavailable'));
+
+      const voice = (service as any).mpeVoices.get('1:60');
+      expect(voice).toBeTruthy();
+      expect(voice.node).not.toBe(sampler);
+      expect(voice.started).toBe(true);
+      expect(voice.node.connect).toHaveBeenCalledWith(voice.gain);
+      expect(voice.node.triggerAttack).toHaveBeenCalledWith(
+        'C4',
+        expect.anything(),
+        0.8,
+      );
+      expect(
+        events.filter((event) => event.type === 'on' && event.channel === 1),
+      ).toHaveLength(1);
+
+      service.triggerNoteEnd(60, 1);
+      expect(voice.node.triggerRelease).toHaveBeenCalled();
+      expect(sampler.dispose).toHaveBeenCalled();
+    } finally {
+      sub.unsubscribe();
+    }
+  });
+
+  it('falls back to a modeled voice when a sampled preset fails to load', async () => {
+    await service.initialize();
+
+    let onError: ((error: Error) => void) | undefined;
+    const sampler: any = {
+      loaded: false,
+      triggerAttack: jest.fn(),
+      triggerRelease: jest.fn(),
+      set: jest.fn(),
+      connect: jest.fn(),
+      dispose: jest.fn(),
+    };
+    (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+      onError = options.onerror;
+      return sampler;
+    });
+
+    await service.setInstrument('solo-violin-elite');
+    expect(service.sampleLoading()).toBe(true);
+    const filterBefore = (service as any).filterNode;
+    service.triggerNoteStart(60, 0.8);
+
+    onError?.(new Error('sample unavailable'));
+
+    const fallback: any = (service as any).currentInstrumentNode;
+    expect(service.sampleLoading()).toBe(false);
+    expect(fallback).not.toBe(sampler);
+    expect((service as any).filterNode).toBe(filterBefore);
+    expect(fallback.connect).toHaveBeenCalledWith(filterBefore);
+    expect(fallback.triggerAttack).toHaveBeenCalledWith(
+      'C4',
+      expect.anything(),
+      0.8,
+    );
+  });
+
   it('assigns sample zones at their recorded pitches for melodic and hybrid presets', async () => {
     // The factory samples are midi-js-soundfonts files, whose names carry the
     // note in lower case (`...-g3.mp3`). What matters is that the zone is keyed

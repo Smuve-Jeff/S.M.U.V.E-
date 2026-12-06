@@ -2,7 +2,12 @@ import { Injectable, signal, inject } from '@angular/core';
 import { Subject } from 'rxjs';
 import * as Tone from 'tone';
 import { LoggingService } from './logging.service';
-import { InstrumentsService, InstrumentPreset, sampleZoneRoot } from './instruments.service';
+import {
+  InstrumentsService,
+  InstrumentPreset,
+  sampleZoneRoot,
+  synthParamsForPreset,
+} from './instruments.service';
 import { AudioEngineService } from './audio-engine.service';
 import { HardwareService } from './hardware.service';
 
@@ -103,6 +108,7 @@ interface MpeVoice {
   gain: Tone.Gain;
   release: number;
   disposed: boolean;
+  started: boolean;
 }
 
 interface PendingNoteStart {
@@ -139,6 +145,8 @@ export class LiveEngineService {
   private outputTarget: AudioNode | null = null;
 
   activeInstrument = signal<LiveInstrumentType>('grand-piano');
+  /** True while a sampled preset is fetching buffers; drives the rack cue. */
+  sampleLoading = signal(false);
   isInitialized = signal(false);
   midiEnabled = signal(false);
   availableMidiInputs = signal<string[]>([]);
@@ -153,8 +161,6 @@ export class LiveEngineService {
   private mpeBendRange = 48;
   /** Sample map used to build a fresh MPE sampler per note. */
   private sampleMap: Record<string, string> | null = null;
-  /** True while the main Sampler is still fetching its buffers. */
-  private sampleLoadPending = false;
   /** Invalidates callbacks from a preset the player has already left. */
   private sampleLoadVersion = 0;
   /** Keys pressed during the load; a key-up removes its pending start. */
@@ -596,7 +602,7 @@ export class LiveEngineService {
     // in that window used to reach Tone with no buffer and throw. Queue those
     // starts instead; switching again invalidates the old preset's callback.
     this.sampleLoadVersion++;
-    this.sampleLoadPending = false;
+    this.sampleLoading.set(false);
     this.pendingNoteStarts.clear();
 
     this.activeInstrument.set(presetId);
@@ -637,7 +643,7 @@ export class LiveEngineService {
       this.sampleMap = sampleMap;
       this.applyPatchValues(2000, 1, 0.01, 1);
       const loadVersion = this.sampleLoadVersion;
-      this.sampleLoadPending = true;
+      this.sampleLoading.set(true);
       let sampler: Tone.Sampler | null = null;
       sampler = new Tone.Sampler({
         urls: sampleMap,
@@ -659,8 +665,8 @@ export class LiveEngineService {
   ): void {
     if (loadVersion !== this.sampleLoadVersion) return;
     if (sampler && sampler !== this.currentInstrumentNode) return;
-    if (!this.sampleLoadPending) return;
-    this.sampleLoadPending = false;
+    if (!this.sampleLoading()) return;
+    this.sampleLoading.set(false);
     const pending = [...this.pendingNoteStarts.values()];
     this.pendingNoteStarts.clear();
     pending.forEach((note) =>
@@ -668,6 +674,11 @@ export class LiveEngineService {
     );
   }
 
+  /**
+   * Keep the channel playable when its sample pack fails. A silent, unloaded
+   * Sampler would otherwise leave every later note throwing; a modeled voice
+   * with the preset's own articulation is the safe musical fallback.
+   */
   private failSampleLoad(
     loadVersion: number,
     sampler: Tone.Sampler | null,
@@ -675,9 +686,95 @@ export class LiveEngineService {
   ): void {
     if (loadVersion !== this.sampleLoadVersion) return;
     if (sampler && sampler !== this.currentInstrumentNode) return;
-    this.sampleLoadPending = false;
+    if (!this.sampleLoading()) return;
+
+    this.sampleLoading.set(false);
+    this.sampleMap = null;
+    this.logger.warn('LiveEngine: sample preset failed to load; using synth fallback', error);
+
+    const preset = this.activePreset;
+    const config = this.synthFallbackConfig(preset);
+    const pending = [...this.pendingNoteStarts.values()];
     this.pendingNoteStarts.clear();
-    this.logger.warn('LiveEngine: sample preset failed to load', error);
+
+    try {
+      sampler?.dispose();
+    } catch {
+      /* the failed sampler may already be disposed */
+    }
+    // The filter/pan chain is shared with MPE voices that may already be
+    // loading through it. Replace only the failed instrument node so those
+    // voices keep a live path to the output.
+    const fallbackPreset: InstrumentPreset | null = preset
+      ? {
+          ...preset,
+          type: 'synth',
+          synth: {
+            type: config.type,
+            attack: config.attack,
+            decay: config.decay,
+            sustain: config.sustain,
+            release: config.release,
+            cutoff: config.cutoff,
+            q: config.q,
+          },
+        }
+      : null;
+    this.activePreset = fallbackPreset;
+    this.applyPatchValues(
+      config.cutoff,
+      config.q,
+      config.attack,
+      config.release,
+    );
+    this.currentInstrumentNode = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: config.type as any },
+      envelope: {
+        attack: config.attack,
+        decay: config.decay,
+        sustain: config.sustain,
+        release: config.release,
+      },
+    });
+    this.applyPortamento(this.currentInstrumentNode);
+    if (this.filterNode) {
+      this.currentInstrumentNode.connect(this.filterNode);
+    } else {
+      this.connectToFilter(this.currentInstrumentNode, config.cutoff);
+    }
+
+    // A key held through the failure should still sound on the fallback.
+    pending.forEach((note) =>
+      this.triggerNoteStart(note.midi, note.velocity),
+    );
+  }
+
+  private synthFallbackConfig(
+    preset: InstrumentPreset | null,
+  ): ReturnType<typeof synthParamsForPreset> {
+    if (preset?.synth) {
+      return {
+        oscillator: preset.synth.type,
+        type: preset.synth.type,
+        attack: preset.synth.attack,
+        decay: preset.synth.decay,
+        sustain: preset.synth.sustain,
+        release: preset.synth.release,
+        cutoff: preset.synth.cutoff,
+        q: preset.synth.q,
+      };
+    }
+    if (preset) return synthParamsForPreset(preset);
+    return {
+      oscillator: 'sine',
+      type: 'sine',
+      attack: 0.01,
+      decay: 0.3,
+      sustain: 0.6,
+      release: 0.5,
+      cutoff: 2000,
+      q: 1,
+    };
   }
 
   triggerNoteStart(midi: number, velocity: number = 0.8, channel = 0) {
@@ -688,11 +785,10 @@ export class LiveEngineService {
     // (and the MPE master channel), so keyboard and non-MPE MIDI are unchanged.
     if (channel > 0) {
       this.startMpeVoice(midi, velocity, channel);
-      this.publishNote('on', this.midiToNote(midi), velocity, 'key', channel);
       return;
     }
 
-    if (channel === 0 && this.sampleLoadPending) {
+    if (channel === 0 && this.sampleLoading()) {
       this.pendingNoteStarts.set(key, { midi, velocity });
       return;
     }
@@ -836,6 +932,29 @@ export class LiveEngineService {
     }
 
     const preset = this.activePreset;
+    let sampledVoice = false;
+    let voice: MpeVoice | null = null;
+    let started = false;
+    const startVoice = () => {
+      if (
+        started ||
+        !voice ||
+        voice.disposed ||
+        voice.started ||
+        this.mpeVoices.get(key) !== voice
+      ) {
+        return;
+      }
+      started = true;
+      voice.started = true;
+      try {
+        voice.node.triggerAttack(this.midiToNote(midi), Tone.now(), velocity);
+        this.publishNote('on', this.midiToNote(midi), velocity, 'key', channel);
+      } catch (error) {
+        this.logger.warn('LiveEngine: MPE voice failed to start', error);
+      }
+    };
+
     let node: Tone.Synth | Tone.Sampler;
     if (preset?.type === 'synth' && preset.synth) {
       const config = preset.synth;
@@ -850,7 +969,14 @@ export class LiveEngineService {
         },
       });
     } else if (this.sampleMap) {
-      node = new Tone.Sampler({ urls: this.sampleMap, release: 1 });
+      sampledVoice = true;
+      node = new Tone.Sampler({
+        urls: this.sampleMap,
+        release: 1,
+        onload: () => startVoice(),
+        onerror: (error: Error) =>
+          this.fallbackMpeVoice(key, voice, midi, velocity, error),
+      });
     } else {
       node = new Tone.Synth({
         oscillator: { type: 'sine' },
@@ -861,9 +987,8 @@ export class LiveEngineService {
     const gain = new Tone.Gain(1);
     node.connect(gain);
     gain.connect(this.filterNode);
-    node.triggerAttack(this.midiToNote(midi), Tone.now(), velocity);
 
-    const voice: MpeVoice = {
+    voice = {
       key,
       channel,
       midi,
@@ -871,6 +996,7 @@ export class LiveEngineService {
       gain,
       release: preset?.synth?.release ?? 1,
       disposed: false,
+      started: false,
     };
     this.mpeVoices.set(key, voice);
     this.applyVoicePitch(voice);
@@ -878,14 +1004,69 @@ export class LiveEngineService {
       voice,
       this.channelPressures.get(channel) ?? 0,
     );
+    // Synths start now; a Sampler starts from its onload callback. Cached
+    // buffers are ready before the constructor returns, so start those now.
+    if (!sampledVoice || (node as any).loaded !== false) startVoice();
+  }
+
+  /**
+   * A failed per-note MPE sample gets a modeled voice on the same gain/filter
+   * path, so a member-channel note is not silently lost to an empty sampler.
+   */
+  private fallbackMpeVoice(
+    key: string,
+    voice: MpeVoice | null,
+    midi: number,
+    velocity: number,
+    error: Error,
+  ): void {
+    if (!voice || voice.disposed || this.mpeVoices.get(key) !== voice) return;
+    this.logger.warn('LiveEngine: MPE sample voice failed; using synth fallback', error);
+
+    const config = this.synthFallbackConfig(this.activePreset);
+    try {
+      voice.node.dispose();
+    } catch {
+      /* the failed sampler may already be disposed */
+    }
+    const synth = new Tone.Synth({
+      portamento: this.portamento(),
+      oscillator: { type: config.type as any },
+      envelope: {
+        attack: config.attack,
+        decay: config.decay,
+        sustain: config.sustain,
+        release: config.release,
+      },
+    });
+    synth.connect(voice.gain);
+    voice.node = synth;
+    voice.release = config.release;
+    this.applyVoicePitch(voice);
+    this.applyVoicePressure(
+      voice,
+      this.channelPressures.get(voice.channel) ?? 0,
+    );
+
+    if (!voice.started) {
+      voice.started = true;
+      try {
+        synth.triggerAttack(this.midiToNote(midi), Tone.now(), velocity);
+        this.publishNote('on', this.midiToNote(midi), velocity, 'key', voice.channel);
+      } catch (fallbackError) {
+        this.logger.warn('LiveEngine: MPE fallback voice failed to start', fallbackError);
+      }
+    }
   }
 
   private releaseMpeVoice(voice: MpeVoice): void {
     if (voice.disposed) return;
-    try {
-      voice.node.triggerRelease(Tone.now());
-    } catch {
-      /* already released or the host disposed the context */
+    if (voice.started) {
+      try {
+        voice.node.triggerRelease(Tone.now());
+      } catch {
+        /* already released or the host disposed the context */
+      }
     }
     const delay = Math.max(30, voice.release * 1000 + 50);
     const timer = setTimeout(() => this.disposeVoice(voice), delay);

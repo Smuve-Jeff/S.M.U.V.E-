@@ -409,9 +409,11 @@
   >
     <div class="rack-cell rack-instrument">
       <label class="rack-label">Instrument</label>
-      <span class="perf-rack-cue" role="note"
-        >↓ Scroll for craft · modes · Repeat</span
-      >
+      @if (!liveEngine.sampleLoading()) {
+        <span class="perf-rack-cue" role="note"
+          >↓ Scroll for craft · modes · Repeat</span
+        >
+      }
       <select
         class="rack-select"
         [ngModel]="activeInstrumentId()"
@@ -422,6 +424,12 @@
           {{ inst.name }}
         </option>
       </select>
+      @if (liveEngine.sampleLoading()) {
+        <span class="rack-sample-loading" role="status" aria-live="polite">
+          <span class="material-symbols-outlined" aria-hidden="true">sync</span>
+          Loading samples
+        </span>
+      }
       <div class="rack-track-tag" title="Active track">
         <span class="tag-pip"></span>
         {{ track.name }}

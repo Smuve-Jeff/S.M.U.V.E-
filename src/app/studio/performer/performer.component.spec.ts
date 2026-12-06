@@ -32,6 +32,7 @@ describe("PerformerComponent", () => {
   beforeEach(async () => {
     mockLiveEngine = {
       activeInstrument: signal("grand-piano-v2"),
+      sampleLoading: signal(false),
       smartChords: signal(false),
       arpeggiatorEnabled: signal(false),
       arpeggiatorRate: signal('8n'),
@@ -300,6 +301,27 @@ describe("PerformerComponent", () => {
   it("should set instrument", async () => {
     await component.setInstrument("analog-warmth");
     expect(mockLiveEngine.setInstrument).toHaveBeenCalledWith("analog-warmth");
+  });
+
+  it("shows a loading cue while a sampled preset is loading", () => {
+    const manager = TestBed.inject(MusicManagerService) as any;
+    manager.tracks.set([
+      {
+        id: "track-1",
+        name: "Velvet Rhodes",
+        instrumentId: "grand-piano",
+        gain: 0.8,
+        pan: 0,
+      },
+    ]);
+    manager.selectedTrackId.set("track-1");
+    mockLiveEngine.sampleLoading.set(true);
+
+    fixture.detectChanges();
+
+    const cue = fixture.nativeElement.querySelector(".rack-sample-loading");
+    expect(cue?.textContent).toContain("Loading samples");
+    expect(cue?.getAttribute("role")).toBe("status");
   });
 
   it("routes channel trims through the manager so undo and automation agree", () => {

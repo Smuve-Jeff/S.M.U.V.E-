@@ -278,6 +278,39 @@
   min-height: 28px;
 }
 
+.rack-sample-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(0, 229, 255, 0.38);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: rgba(0, 229, 255, 0.1);
+  color: #00e5ff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.rack-sample-loading .material-symbols-outlined {
+  font-size: 14px;
+  animation: rack-sample-spin 0.9s linear infinite;
+}
+
+@keyframes rack-sample-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rack-sample-loading .material-symbols-outlined {
+    animation: none;
+  }
+}
+
 .rack-track-tag {
   display: inline-flex;
   align-items: center;
@@ -4579,6 +4612,27 @@ disclosure. Record arm, monitor and phantom stay visible. */
 @media (max-width: 360px) {
   .performer-rack {
     max-height: 84px;
+  }
+
+  /* The rack is height-capped here, so the loading cue sits in the blank half
+     of the instrument label row instead of wrapping below the picker. */
+  .performer-rack .rack-instrument {
+    position: relative;
+  }
+
+  .performer-rack .rack-sample-loading {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    z-index: 4;
+    padding: 2px 6px;
+    font-size: 9px;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+  }
+
+  .performer-rack .rack-sample-loading .material-symbols-outlined {
+    font-size: 12px;
   }
 
   .perf-tools-open .performer-rack .rack-craft,
