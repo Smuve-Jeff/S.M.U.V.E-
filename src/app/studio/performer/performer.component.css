@@ -4261,6 +4261,50 @@ disclosure. Record arm, monitor and phantom stay visible. */
     display: none;
   }
 
+  /* With a selected instrument the full rack wraps to 186px in landscape and
+     leaves 51px for the keys. Keep the picker on one compact row; knobs and
+     repeat stay on portrait/desktop, not in front of the instrument. */
+  .performer-rack {
+    flex-wrap: nowrap;
+    min-height: 0;
+    max-height: 56px;
+    padding: 4px 8px;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .performer-rack .rack-cell {
+    min-height: 0;
+    height: 46px;
+    padding: 3px 8px;
+  }
+
+  .performer-rack .rack-knobs,
+  .performer-rack .rack-craft,
+  .performer-rack .rack-modes,
+  .performer-rack .rack-repeat {
+    display: none;
+  }
+
+  .performer-rack .rack-instrument {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+  }
+
+  .performer-rack .rack-instrument .rack-select {
+    min-width: 0;
+    min-height: 40px;
+  }
+
+  /* The suggestion bars are secondary to the instrument when the rack and
+     meters share a 390px-tall canvas. */
+  .performer-keyboard-view .kb-suggestion,
+  .performer-pads-view .pads-suggestion {
+    display: none;
+  }
+
   .performer-meter-deck {
     flex-wrap: nowrap;
     min-height: 0;
@@ -4296,7 +4340,7 @@ disclosure. Record arm, monitor and phantom stay visible. */
   }
 
   .perf-tools-open .performer-meter-deck .perf-rec-waveform {
-    display: block;
+    display: none;
   }
 
   .performer-shell > .performer-viewport {
@@ -4335,10 +4379,57 @@ disclosure. Record arm, monitor and phantom stay visible. */
     font-size: 9px;
   }
 
+  /* Put the macro destination rail beside the XY pad instead of above it, so
+     the pad is on the first paint at 844x390 while the chips stay tappable. */
+  .performer-macros-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 150px;
+    grid-template-rows: auto auto;
+    align-content: start;
+    align-items: start;
+    gap: 6px 8px;
+    padding: 6px 8px;
+    overflow: hidden;
+  }
+
+  .performer-macros-view .performer-macro-rail {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .performer-macros-view .macro-scope-row {
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    justify-content: flex-start;
+  }
+
+  .performer-macros-view .performer-xy-surface {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+    width: 150px;
+    height: 150px;
+    min-height: 150px;
+    max-height: 150px;
+  }
+
+  .performer-macros-view .macro-hint {
+    display: none;
+  }
+
   .performer-takes {
     max-height: 132px;
     padding-block: 6px;
     overflow-y: auto;
+  }
+
+  /* Level checks and capture feedback are a temporary inspection state; hide
+     the take rail while they are open so the keyboard keeps a playable height. */
+  .perf-tools-open .performer-takes {
+    display: none;
   }
 
   .performer-takes .tc-help {
@@ -4386,9 +4477,82 @@ disclosure. Record arm, monitor and phantom stay visible. */
   color: #ffffff;
 }
 
+/* Portrait phones: the Repeat cell alone adds two to three rows under the
+   instrument picker (261px at 320px wide). Keep the picker visible; Repeat and
+   the other rack details stay inside the Rack & levels disclosure. The open
+   state also drops the capture waveform and take rail so the keys remain on
+   screen while checking levels. */
+@media (max-width: 768px) {
+  .performer-rack .rack-repeat {
+    display: none;
+  }
+
+  .perf-tools-open .performer-rack .rack-repeat {
+    display: flex;
+  }
+
+  .performer-shell.perf-tools-open .performer-rack {
+    max-height: 96px;
+  }
+
+  .perf-tools-open .performer-meter-deck {
+    flex-wrap: wrap;
+    max-height: 140px;
+    overflow-y: auto;
+  }
+
+  .perf-tools-open .performer-meter-deck .meter-strip {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .perf-tools-open .performer-meter-deck .perf-rec-waveform {
+    display: none;
+  }
+
+  .perf-tools-open .performer-takes {
+    display: none;
+  }
+}
+
 /* At 320px the contract's wrapping transport turns into three rows and pushes
    the keyboard down. Keep arm/monitor/phantom on one scrollable rail. */
 @media (max-width: 360px) {
+  .performer-rack {
+    max-height: 84px;
+  }
+
+  /* Four 67px-square pads overflowed the 246px instrument viewport. Flatten
+     them to 50px touch rows so all sixteen fit without scrolling. */
+  .performer-pads-view .pads-suggestion {
+    display: none;
+  }
+
+  .performer-pad-grid {
+    padding: 8px;
+    gap: 5px;
+  }
+
+  .performer-pad-surface {
+    aspect-ratio: auto;
+    min-height: 50px;
+    padding: 4px;
+  }
+
+  .performer-pad-surface .pad-label {
+    font-size: 10px;
+  }
+
+  .performer-takes .tc-help,
+  .performer-take-empty {
+    display: none;
+  }
+
+  .performer-take-rail {
+    min-height: 0;
+    padding-bottom: 0;
+  }
+
   .performer-meter-deck {
     flex-wrap: nowrap;
     padding: 4px 8px;
