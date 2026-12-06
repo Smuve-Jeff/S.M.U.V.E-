@@ -94,16 +94,17 @@ export class AudioSessionService {
   /** Every finalized take whose encode/persist promise is still unsettled. */
   private readonly takeSavesInFlight = new Set<Promise<unknown>>();
   /**
-   * Reads the set the Studio shell currently has open. The AudioSession is a
-   * root service that outlives the shell, so the shell binds this instead of
-   * the service injecting the whole project-workspace persistence graph.
+   * Reads the work session the Studio shell currently has open. The
+   * AudioSession is a root service that outlives the shell, so the shell binds
+   * this instead of the service injecting the project-workspace graph.
    */
   private takeOwnerSource: (() => string | null) | null = null;
 
   /**
-   * Bind finalized takes to the project the shell has open. The reader runs
+   * Bind finalized takes to the shell's open work session. The reader runs
    * when REC is armed, so a replacement between arm and placement is exactly
-   * what the ownership check in finalizeTransportTake catches.
+   * what the ownership check in finalizeTransportTake catches. Saving the same
+   * session keeps the token; opening another set changes it.
    */
   bindTakeOwner(source: () => string | null): void {
     this.takeOwnerSource = source;
@@ -136,11 +137,12 @@ export class AudioSessionService {
    */
   private pendingTransportTake: {
     /**
-     * The set this pass was recorded in. `null` is a real identity: an unsaved
-     * session. Only `undefined` means no shell bound an owner source at all,
-     * so the ownership check is skipped (hosts without a project workspace).
+     * The work session this pass was recorded in. Saving that session keeps
+     * the token, so its take still lands; opening another set changes it.
+     * `undefined` means no shell bound an owner source at all, so the
+     * ownership check is skipped (hosts without a project workspace).
      */
-    projectId: string | null | undefined;
+    ownerToken: string | null | undefined;
     destinations: RecordDestination[];
     /** Fractional transport position when REC was armed (may be pre-roll). */
     punchStep: number;
@@ -513,7 +515,7 @@ export class AudioSessionService {
       // first captured block is aligned against this pair later.
       const punchTime = this.engine.ctx.currentTime;
       this.pendingTransportTake = {
-        projectId: this.takeOwnerSource
+        ownerToken: this.takeOwnerSource
           ? this.currentTakeOwner()
           : undefined,
         destinations,
@@ -611,13 +613,13 @@ export class AudioSessionService {
     }
     if (!primary) return null;
 
-    // The flush can outlive a project replacement. A track id can exist in
-    // both sets, so checking only the track would let the old take land in the
-    // new one. Compare the set the pass was armed in instead — including the
-    // unsaved session (`null`), whose first set must not adopt a late take.
+    // The flush can outlive a replacement. A track id can exist in both sets,
+    // so checking only the track would let the old take land in the new one.
+    // Compare the work-session identity captured when REC was armed: saving
+    // that same session keeps it, while opening another set changes it.
     if (
-      pass.projectId !== undefined &&
-      pass.projectId !== this.currentTakeOwner()
+      pass.ownerToken !== undefined &&
+      pass.ownerToken !== this.currentTakeOwner()
     ) {
       const message =
         "The take finished saving after another set opened — it was not placed on the arrangement.";

@@ -535,6 +535,14 @@ export class ProjectWorkspaceService {
   /** Current project metadata */
   metadata = signal<ProjectMetadata | null>(null);
   /**
+   * Identifies the work session rather than the stored record. The first save
+   * of an unsaved session mints a project id without changing it, while
+   * opening another set or starting fresh does. Late take saves compare it, so
+   * a clip still lands in the session it was recorded in but never in a
+   * different set.
+   */
+  readonly sessionToken = signal(0);
+  /**
    * Bridge to the Director service without a circular injection: Director
    * registers these on construction so snapshots and restores can carry
    * Director evidence inside the bundle itself.
@@ -1254,6 +1262,9 @@ export class ProjectWorkspaceService {
 
   startFreshProject(seed: Partial<ProjectMetadata> = {}): ProjectMetadata {
     const meta = this.createNewMetadata(seed);
+    // A fresh session is a new identity, even when it replaces the one that
+    // was just deleted.
+    this.sessionToken.update((token) => token + 1);
     this.acquireProjectLease(meta.id);
     this.lastSavedSignature = "";
     this.lastAutoSave.set(0);
@@ -2667,10 +2678,16 @@ export class ProjectWorkspaceService {
     this.automationService.lanes.set(JSON.parse(JSON.stringify(bundle.automation?.lanes ?? [])));
     this.automationService.macros.set(JSON.parse(JSON.stringify(bundle.automation?.macros ?? [])));
     this.automationService.modulationSources.set(JSON.parse(JSON.stringify(bundle.automation?.modulationSources ?? [])));
-    this.metadata.set({
+    const nextMetadata = {
       ...bundle.metadata,
       lastOpenedAt: Date.now(),
-    });
+    };
+    // Only a different set is a new session. Re-opening the same set (or
+    // restoring its snapshot) must not invalidate a take that is still saving.
+    if ((this.metadata()?.id ?? null) !== nextMetadata.id) {
+      this.sessionToken.update((token) => token + 1);
+    }
+    this.metadata.set(nextMetadata);
     this.acquireProjectLease(bundle.metadata.id);
     this.applyPersistedSyncWarning();
     if (bundle.tracks) {

@@ -131,6 +131,7 @@ describe("StudioComponent", () => {
     canRepairAudio: signal(false),
     inspectCurrentAudioIntegrity: jest.fn().mockReturnValue({ ok: true }),
     metadata: signal<any>(null),
+    sessionToken: signal(0),
     lastAutoSave: signal(0),
     lastPersistedAt: signal(0),
     lastRecoveredAt: signal(null),
@@ -311,6 +312,7 @@ describe("StudioComponent", () => {
     mockProjectWorkspace.restoreLatestProjectState.mockResolvedValue(false);
     mockProjectWorkspace.isDirty.set(false);
     mockProjectWorkspace.metadata.set(null);
+    mockProjectWorkspace.sessionToken.set(0);
     mockProjectWorkspace.currentSyncStatus.set(null);
     mockProjectWorkspace.leaseConflict.set(null);
     mockProjectWorkspace.autoSaveEnabled.set(true);
@@ -2260,15 +2262,23 @@ describe("StudioComponent", () => {
     expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
   });
 
-  it("binds finished takes to the set the shell has open", () => {
+  it("keeps a take in its session when an unsaved session is first saved", () => {
     const bind = mockAudioSession.bindTakeOwner as jest.Mock;
     expect(bind).toHaveBeenCalled();
     const readOwner = bind.mock.calls.at(-1)[0] as () => string | null;
 
-    mockProjectWorkspace.metadata.set({ id: "proj_live" });
-    expect(readOwner()).toBe("proj_live");
-    mockProjectWorkspace.metadata.set({ id: "proj_next" });
-    expect(readOwner()).toBe("proj_next");
+    mockProjectWorkspace.metadata.set(null);
+    const session = mockProjectWorkspace.sessionToken();
+    expect(readOwner()).toBe(String(session));
+
+    // The first save mints a stored id for this same session. The take must
+    // still belong to it instead of being refused as "another set".
+    mockProjectWorkspace.metadata.set({ id: "proj_saved_mid_take" });
+    expect(readOwner()).toBe(String(session));
+
+    // Opening a different set starts a new session and moves the owner.
+    mockProjectWorkspace.sessionToken.set(session + 1);
+    expect(readOwner()).not.toBe(String(session));
   });
 
   it("waits for the take to be saved before leaving a recording pass", async () => {

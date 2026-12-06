@@ -2229,11 +2229,14 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
 
   async ngOnInit() {
     this.studioTelemetry.beginSession({ entryView: this.activeView() });
-    // Bind every finalized take to the set that was open when REC was armed.
-    // The AudioSession outlives this shell, so it gets a live reader rather
-    // than a snapshot that would go stale on the first replacement.
+    // Bind every finalized take to the work session that was open when REC
+    // was armed. Saving that session mid-take keeps the take; opening another
+    // set refuses it. The AudioSession outlives this shell, so it gets a live
+    // reader rather than a snapshot that would go stale on replacement.
     const workspace = this.projectWorkspace;
-    this.audioSession.bindTakeOwner(() => workspace.metadata()?.id ?? null);
+    this.audioSession.bindTakeOwner(() =>
+      String(workspace.sessionToken()),
+    );
     // Back navigation: the browser/WebView history handler is always live
     // (desktop back button, Alt+Left, and Android WebView history-back); the
     // native Android back gesture is bridged separately when on device.

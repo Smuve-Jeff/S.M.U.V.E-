@@ -449,6 +449,30 @@ describe("ProjectWorkspaceService", () => {
     expect(tempoSet).toHaveBeenCalledWith(124);
   });
 
+  it("keeps the session token when an unsaved session is first saved", () => {
+    service.metadata.set(null);
+    const token = service.sessionToken();
+
+    // Building the first save mints a project id for the same session.
+    const snapshot = service.createSnapshot();
+
+    expect(service.metadata()?.id).toBe(snapshot.metadata.id);
+    expect(service.metadata()?.id).toBeTruthy();
+    expect(service.sessionToken()).toBe(token);
+  });
+
+  it("changes the session token when a different set opens, not the same one", () => {
+    const token = service.sessionToken();
+
+    service.restoreFromSnapshot(makeBundle());
+    const opened = service.sessionToken();
+    expect(opened).not.toBe(token);
+
+    // Re-opening the set it was recorded in must keep a pending take valid.
+    service.restoreFromSnapshot(makeBundle());
+    expect(service.sessionToken()).toBe(opened);
+  });
+
   it("round-trips the saved drum channel cycle length", () => {
     tracks.set([{ id: 'drums', type: 'drum', drumPatternLength: 7, notes: [], clips: [] }] as any);
     const snapshot = JSON.parse(JSON.stringify(service.createSnapshot()));
