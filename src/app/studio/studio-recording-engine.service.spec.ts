@@ -361,6 +361,67 @@ describe("StudioRecordingEngineService", () => {
     );
   });
 
+  describe("take placement anchor", () => {
+    const placement = {
+      trackId: "track-1",
+      trackName: "Lead",
+      punchStep: 32,
+      punchTime: 10,
+      captureStartedAt: 10.04,
+      tempo: 120,
+      stepsPerBeat: 4,
+      inputLatencySeconds: 0,
+      startedAt: 1,
+    };
+
+    it("stores the punch and tempo anchor on the persisted take", async () => {
+      const storage = TestBed.inject(LocalStorageService) as any;
+      const take = {
+        id: "studio_rec_1",
+        blob: new Blob(["audio"]),
+        name: "Studio Session",
+      };
+      storage.getItem.mockResolvedValue(take);
+      storage.saveItem.mockResolvedValue(undefined);
+
+      await service.storeTakePlacement("studio_rec_1", placement);
+
+      expect(storage.saveItem).toHaveBeenCalledWith("audio_blobs", {
+        ...take,
+        placement,
+      });
+    });
+
+    it("does not invent a bank record for a take that was not persisted", async () => {
+      const storage = TestBed.inject(LocalStorageService) as any;
+      storage.getItem.mockResolvedValue(null);
+      storage.saveItem.mockClear();
+
+      await service.storeTakePlacement("studio_rec_missing", placement);
+
+      expect(storage.saveItem).not.toHaveBeenCalled();
+    });
+
+    it("exposes the finished take id for the transport to annotate", async () => {
+      const port = { postMessage: jest.fn(), onmessage: null as any };
+      (service as any).isRecording.set(true);
+      (service as any).workletNode = { port, disconnect: jest.fn() };
+      port.postMessage.mockImplementation((message: any) => {
+        if (message?.command === "FLUSH") {
+          queueMicrotask(() =>
+            (service as any).handleWorkletMessage({
+              data: { command: "FLUSHED" },
+            }),
+          );
+        }
+      });
+
+      await service.stopRecording();
+
+      expect(service.lastTakeId()).toMatch(/^studio_rec_/);
+    });
+  });
+
   it("should clean up on destroy", () => {
     // Set some internal state to verify cleanup
     (service as any).isInitialized.set(true);

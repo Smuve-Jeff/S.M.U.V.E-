@@ -59,6 +59,8 @@ describe("AudioRecorderViewComponent", () => {
     ensureTrack: jest.fn(),
     addAudioTrack: jest.fn(),
     selectedTrackId: signal<string | null>(null),
+    tracks: signal<any[]>([]),
+    placeRecordedTake: jest.fn(),
     setInstrument: jest.fn(),
     importAudio: jest.fn(),
   };
@@ -107,6 +109,7 @@ describe("AudioRecorderViewComponent", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     latencyCompensation.set(0);
+    mockMusicManager.tracks.set([]);
     await TestBed.configureTestingModule({
       imports: [AudioRecorderViewComponent],
       providers: [
@@ -290,6 +293,78 @@ describe("AudioRecorderViewComponent", () => {
       (globalThis as any).fetch = originalFetch;
       (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
     }
+  });
+
+  it("places a refused transport take on the chosen track at its stored punch", async () => {
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    (mockAudioEngine.ctx as any).decodeAudioData = jest
+      .fn()
+      .mockResolvedValue({ duration: 2 });
+    mockMusicManager.tracks.set([{ id: "track-2", name: "Bass" }]);
+    mockMusicManager.placeRecordedTake.mockReturnValue({
+      trackId: "track-2",
+      trackName: "Bass",
+      clipId: "clip_recovered",
+      startBar: 0,
+      lengthBars: 1,
+    });
+    try {
+      const take = rec({
+        id: "studio_rec_refused",
+        name: "Studio Session 10:00:00",
+        blob: new Blob(["audio"]),
+        // Punched just before bar 1 and captured 4 ms late: re-running the
+        // anchor trims the pre-roll instead of trusting the current playhead.
+        placement: {
+          trackId: "track-gone",
+          trackName: "Lead",
+          punchStep: -0.36,
+          punchTime: 10,
+          captureStartedAt: 10.004,
+          tempo: 120,
+          stepsPerBeat: 4,
+          inputLatencySeconds: 0,
+          startedAt: 1,
+        },
+      });
+      component.recordings.set([take]);
+      component.startPlacingTake(take);
+
+      expect(component.placingTakeId()).toBe("studio_rec_refused");
+
+      await component.placeTakeOnTrack(take, {
+        id: "track-2",
+        name: "Bass",
+      });
+
+      expect(mockMusicManager.placeRecordedTake).toHaveBeenCalledWith(
+        expect.objectContaining({
+          trackId: "track-2",
+          name: "Studio Session 10:00:00",
+          startStep: 0,
+          trimSeconds: expect.closeTo(0.041, 6),
+          tempo: 120,
+        }),
+      );
+      expect(mockSnackbar.success).toHaveBeenCalledWith(
+        "Take placed on Bass at bar 1",
+      );
+      expect(component.placingTakeId()).toBeNull();
+    } finally {
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
+  it("keeps takes without a stored punch on the add-to-arrangement path", () => {
+    const take = rec();
+
+    expect(component.canPlaceTake(take)).toBe(false);
+    component.startPlacingTake(take);
+
+    expect(component.placingTakeId()).toBeNull();
+    expect(mockSnackbar.info).toHaveBeenCalledWith(
+      expect.stringContaining("Add to arrangement"),
+    );
   });
 
   it("re-reads offline takes when the app regains focus", async () => {

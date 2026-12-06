@@ -8,6 +8,7 @@ import { RecordingLimiterService } from "./recording-limiter.service";
 import { RecordingCaptureBuffer } from "./recording-capture-buffer";
 import { IdbRecordingSpillStore } from "./recording-spill.store";
 import { preferredConnectedInputDeviceId } from "./input-device-prefs";
+import type { StoredTakePlacement } from "./recorded-take-placement.util";
 import { Subject } from "rxjs";
 
 export interface RecordingMetadata {
@@ -38,6 +39,12 @@ export class StudioRecordingEngineService implements OnDestroy {
   /** Pending animation frame for the live input meter, so teardown cancels it. */
   private monitorRaf: number | null = null;
   recordedBlob = signal<Blob | null>(null);
+  /**
+   * Id of the take produced by the last finished pass. The bank record is
+   * keyed by it, so the transport can attach the punch/tempo anchor after the
+   * encode has completed (alignment is computed by the caller).
+   */
+  lastTakeId = signal<string | null>(null);
   /**
    * Per-channel peak of the take in dBFS, measured during the streaming encode
    * (so the comp lane does not have to decode or re-scan the audio for it).
@@ -232,6 +239,7 @@ export class StudioRecordingEngineService implements OnDestroy {
     this.recordedBlob.set(null);
     this.recordedPeaks.set(null);
     this.captureStartedAt.set(null);
+    this.lastTakeId.set(null);
 
     this.workletNode = new AudioWorkletNode(ctx, "recording-processor");
     this.workletNode.port.onmessage = (event) =>
@@ -329,6 +337,7 @@ export class StudioRecordingEngineService implements OnDestroy {
     this.recordedBlob.set(wavBlob);
 
     const id = `studio_rec_${Date.now()}`;
+    this.lastTakeId.set(id);
     const metadata: RecordingMetadata = {
       id,
       name: `Studio Session ${new Date().toLocaleTimeString()}`,
@@ -441,6 +450,30 @@ export class StudioRecordingEngineService implements OnDestroy {
    */
   getRecordedFrameCount(): number {
     return this.capture.frames;
+  }
+
+  /**
+   * Write the pass's punch/tempo anchor onto its stored take. The transport
+   * calls this after the encode, before it attempts placement, so a refused
+   * clip can still be recovered from the bank with its original alignment.
+   * A take that could not be persisted has no record to update: that is logged
+   * and left alone rather than inventing a row that the bank cannot play.
+   */
+  async storeTakePlacement(
+    takeId: string | null,
+    placement: StoredTakePlacement,
+  ): Promise<void> {
+    if (!takeId) return;
+    try {
+      const item = await this.localStorage.getItem("audio_blobs", takeId);
+      if (!item) return;
+      await this.localStorage.saveItem("audio_blobs", { ...item, placement });
+    } catch (error) {
+      this.logger.warn(
+        "StudioRecordingEngine: could not store the take's placement.",
+        error,
+      );
+    }
   }
 
   /**

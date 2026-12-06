@@ -4,6 +4,7 @@ import { LocalStorageService } from "../services/local-storage.service";
 import { LoggingService } from "../services/logging.service";
 import { NativeCaptureService } from "../services/native-capture.service";
 import { TakeLevel } from "./audio-recorder-view/take-level";
+import type { StoredTakePlacement } from "./recorded-take-placement.util";
 
 export interface RecordingSettings {
   gain?: number;
@@ -26,6 +27,11 @@ export interface RecordingItem {
    * store it here, while recorder takes keep it in `settings.durationSec`.
    */
   duration?: number;
+  /**
+   * Punch/tempo anchor of a transport take. Present on takes recorded after
+   * placement metadata was introduced, including takes whose clip was refused.
+   */
+  placement?: StoredTakePlacement;
 }
 
 @Injectable({

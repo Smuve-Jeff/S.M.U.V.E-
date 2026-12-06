@@ -16,6 +16,32 @@ export interface TakePlacement {
   lengthBars: number;
 }
 
+/**
+ * The punch, capture-start and tempo anchor of a transport take, stored in the
+ * recorder bank alongside its audio. A take whose clip was refused (the session
+ * changed, or its destination track disappeared) can then be placed on a
+ * chosen track later with the same alignment the live path used.
+ */
+export interface StoredTakePlacement {
+  /** Track the take was armed for; it may no longer exist. */
+  trackId: string;
+  trackName: string;
+  /** Fractional transport position when REC was armed (may be pre-roll). */
+  punchStep: number;
+  /** AudioContext time of that punch position. */
+  punchTime: number;
+  /** AudioContext time of the first captured quantum, if known. */
+  captureStartedAt: number | null;
+  /** Tempo the pass was played at. */
+  tempo: number;
+  /** 16th notes per beat used when the pass was aligned. */
+  stepsPerBeat: number;
+  /** Applied input round-trip latency inside the captured signal. */
+  inputLatencySeconds: number;
+  /** Wall-clock start of the pass. */
+  startedAt: number;
+}
+
 export function takePlacementFor(options: {
   /** Step where capture actually began (16th-note steps). */
   startStep: number;

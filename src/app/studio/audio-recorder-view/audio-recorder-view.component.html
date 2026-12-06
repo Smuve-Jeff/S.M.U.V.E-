@@ -604,6 +604,19 @@
               [attr.title]="takeLevelLabel(rec.id)"
             >{{ badge }}</span>
             {{ formatRecordedAt(rec.timestamp) }} · {{ formatTime(rec.durationSec) }} · {{ rec.savedOffline === false ? 'session only' : 'saved on device' }}
+            <button
+              *ngIf="canPlaceTake(rec)"
+              type="button"
+              class="arv-row-place"
+              (click)="startPlacingTake(rec)"
+              [attr.aria-label]="'Place ' + rec.name + ' on a track'"
+              title="Place on track — keeps its recorded punch and tempo"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true"
+                >playlist_add</span
+              >
+              Place on track
+            </button>
           </div>
         </div>
         <audio
@@ -658,6 +671,53 @@
         >
           <span class="material-symbols-outlined">delete</span>
         </button>
+
+        <!-- Recovering a refused transport take: choose its destination. -->
+        <div
+          *ngIf="placingTakeId() === rec.id"
+          class="arv-place-picker"
+          role="group"
+          [attr.aria-label]="'Place ' + rec.name + ' on a track'"
+        >
+          <div class="arv-place-picker-head">
+            <span>{{ placementDetail(rec) }}</span>
+            <button
+              type="button"
+              class="arv-place-cancel"
+              (click)="cancelPlacingTake()"
+              aria-label="Cancel placing this take"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true"
+                >close</span
+              >
+            </button>
+          </div>
+          <div
+            class="arv-place-picker-tracks"
+            *ngIf="tracks().length; else noPlaceTracks"
+          >
+            <button
+              *ngFor="let track of tracks()"
+              type="button"
+              class="arv-place-track"
+              [disabled]="placingTake()"
+              (click)="placeTakeOnTrack(rec, track)"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true"
+                >queue_music</span
+              >
+              {{ track.name }}
+              <small *ngIf="track.id === rec.placement?.trackId"
+                >original</small
+              >
+            </button>
+          </div>
+          <ng-template #noPlaceTracks>
+            <p class="arv-place-empty">
+              No tracks yet — add one in the arrangement first.
+            </p>
+          </ng-template>
+        </div>
       </li>
     </ul>
 

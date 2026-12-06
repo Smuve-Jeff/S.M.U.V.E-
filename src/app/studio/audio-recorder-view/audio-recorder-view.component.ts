@@ -66,9 +66,15 @@ interface RecordingListEntry {
   durationSec: number;
   url: string;
   savedOffline?: boolean;
+  /** The stored WAV, so a recovered take can be placed without a fetch. */
+  blob?: Blob;
+  /** Punch and tempo anchor stored with a transport take. */
+  placement?: StoredTakePlacement;
 }
 
 import { transcribeMonophonic } from "../audio-to-midi.util";
+import { alignRecordingStart } from "../recording-start-alignment.util";
+import type { StoredTakePlacement } from "../recorded-take-placement.util";
 
 @Component({
   selector: "app-audio-recorder-view",
@@ -102,6 +108,10 @@ export class AudioRecorderViewComponent
   waveformCanvasRef!: ElementRef<HTMLCanvasElement>;
 
   recordings = signal<RecordingListEntry[]>([]);
+  /** Take whose destination picker is open in the Recording Bank. */
+  placingTakeId = signal<string | null>(null);
+  /** True while a recovered take is being decoded and placed. */
+  placingTake = signal(false);
 
   /**
    * Latency is the one setting that decides whether a take lands on the beat.
@@ -615,6 +625,90 @@ export class AudioRecorderViewComponent
     }
   }
 
+  /** Only transport takes carry the punch/tempo anchor needed to place them. */
+  canPlaceTake(rec: RecordingListEntry): boolean {
+    return !!rec.placement && !!rec.blob;
+  }
+
+  /** "Recorded punch · 120 BPM" for the picker's heading. */
+  placementDetail(rec: RecordingListEntry): string {
+    const placement = rec.placement;
+    return placement
+      ? `Recorded punch · ${Math.round(placement.tempo)} BPM`
+      : "Recorded punch";
+  }
+
+  startPlacingTake(rec: RecordingListEntry): void {
+    if (!this.canPlaceTake(rec)) {
+      this.snackbar.info(
+        "This take has no saved punch position — use Add to arrangement instead.",
+      );
+      return;
+    }
+    this.haptic.light();
+    this.placingTakeId.set(rec.id);
+  }
+
+  cancelPlacingTake(): void {
+    this.placingTakeId.set(null);
+  }
+
+  /**
+   * Put a recovered transport take back on a chosen track at its recorded
+   * punch. Re-running the stored anchor through the same alignment the live
+   * path used preserves capture-start latency and pre-roll trim, so the take
+   * lands where it was performed rather than at the current playhead.
+   */
+  async placeTakeOnTrack(
+    rec: RecordingListEntry,
+    track: { id: string; name: string },
+  ): Promise<void> {
+    const placement = rec.placement;
+    if (!placement || !rec.blob || this.placingTake()) return;
+    this.placingTake.set(true);
+    try {
+      const buffer = await this.audioEngine.ctx.decodeAudioData(
+        await rec.blob.arrayBuffer(),
+      );
+      const alignment = alignRecordingStart({
+        punchStep: placement.punchStep,
+        punchTime: placement.punchTime,
+        captureStartTime: placement.captureStartedAt,
+        tempo: placement.tempo,
+        stepsPerBeat: placement.stepsPerBeat,
+        inputLatencySeconds: placement.inputLatencySeconds,
+      });
+      const placed = this.musicManager.placeRecordedTake({
+        trackId: track.id,
+        name: rec.name,
+        buffer,
+        startStep: alignment.startStep,
+        trimSeconds: alignment.trimSeconds,
+        tempo: placement.tempo,
+      });
+      if (!placed) {
+        this.snackbar.error(
+          "That track no longer exists — choose another for this take.",
+        );
+        return;
+      }
+      this.placingTakeId.set(null);
+      this.haptic.medium();
+      this.snackbar.success(
+        `Take placed on ${placed.trackName} at bar ${
+          Math.floor(placed.startBar) + 1
+        }`,
+      );
+    } catch (error) {
+      this.logger.error("Could not place the take on a track", error);
+      this.snackbar.error(
+        "Could not place this take — the saved audio may be unreadable.",
+      );
+    } finally {
+      this.placingTake.set(false);
+    }
+  }
+
   /**
    * Measured level per take. Absent means "not measured" (an older take, or a
    * decode that failed) — never an implied verdict.
@@ -677,6 +771,8 @@ export class AudioRecorderViewComponent
   private audioEngine = inject(AudioEngineService);
   private musicManager = inject(MusicManagerService);
   private smartRecording = inject(SmartRecordingService);
+  /** Tracks a recovered take can be placed onto. */
+  readonly tracks = this.musicManager.tracks;
 
   ngOnInit(): void {
     void this.loadOfflineRecordings();
@@ -828,6 +924,7 @@ export class AudioRecorderViewComponent
       timestamp: Date.now(),
       durationSec: Math.max(0, Math.round(event.durationSec ?? this.elapsedSec())),
       url: event.url,
+      blob: event.blob,
       savedOffline: event.persisted !== false,
     };
     this.loadRecordingsRequest++;
@@ -1617,6 +1714,8 @@ export class AudioRecorderViewComponent
         durationSec:
           Number(item.settings?.durationSec ?? item.duration ?? 0) || 0,
         url: previousUrls.get(item.id) || this.createRecordingUrl(item.blob),
+        blob: item.blob,
+        placement: item.placement,
         savedOffline: true,
       }));
       // Takes that only live in this session (offline persistence failed) must

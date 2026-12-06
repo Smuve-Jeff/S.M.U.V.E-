@@ -620,22 +620,6 @@ export class AudioSessionService {
     }
     if (!primary) return null;
 
-    // The flush can outlive a replacement. A track id can exist in both sets,
-    // so checking only the track would let the old take land in the new one.
-    // Compare the work-session identity captured when REC was armed: saving
-    // that same session keeps it, while opening another set changes it.
-    if (
-      pass.ownerToken !== undefined &&
-      pass.ownerToken !== this.currentTakeOwner()
-    ) {
-      const message =
-        "The take finished saving after another set opened — it was not placed. " +
-        TAKE_RECOVERY_HINT;
-      this.logger.warn("AudioSession: " + message);
-      this.snackbar.error(message);
-      throw new TakeSaveError("project-changed", message);
-    }
-
     try {
       const blob = this.recordingEngine.recordedBlob();
       const frames = this.recordingEngine.getRecordedFrameCount();
@@ -650,22 +634,22 @@ export class AudioSessionService {
         return null;
       }
 
-      const buffer = await this.engine.ctx.decodeAudioData(
-        await blob.arrayBuffer(),
-      );
+      const stepsPerBeat = this.engine.stepsPerBeat?.() ?? 4;
+      const captureStartedAt =
+        this.recordingEngine.getCaptureStartedAt?.() ?? null;
+      const inputLatencySeconds =
+        this.recordingEngine.getInputLatencySeconds?.() ?? 0;
       // The worklet timestamps its first render quantum; align that to the
       // transport instead of assuming capture began on the punch step.
       const alignment = alignRecordingStart({
         punchStep: pass.punchStep,
         punchTime: pass.punchTime,
-        captureStartTime:
-          this.recordingEngine.getCaptureStartedAt?.() ?? null,
+        captureStartTime: captureStartedAt,
         tempo: pass.tempo,
-        stepsPerBeat: this.engine.stepsPerBeat?.() ?? 4,
+        stepsPerBeat,
         // The interface latency is inside the captured signal; aligning it
         // without this would place every performance that late.
-        inputLatencySeconds:
-          this.recordingEngine.getInputLatencySeconds?.() ?? 0,
+        inputLatencySeconds,
       });
       if (alignment.startLatencySeconds > 0) {
         this.logger.info(
@@ -674,6 +658,44 @@ export class AudioSessionService {
           )} ms of capture start latency.`,
         );
       }
+
+      // Store the anchor with the take before any refusal can throw. The bank
+      // can then re-run this exact alignment when the artist places the take on
+      // a chosen track, even after the session changed or its track vanished.
+      await this.recordingEngine.storeTakePlacement?.(
+        this.recordingEngine.lastTakeId?.() ?? null,
+        {
+          trackId: primary.trackId,
+          trackName: primary.trackName,
+          punchStep: pass.punchStep,
+          punchTime: pass.punchTime,
+          captureStartedAt,
+          tempo: pass.tempo,
+          stepsPerBeat,
+          inputLatencySeconds,
+          startedAt: pass.startedAt,
+        },
+      );
+
+      // The flush can outlive a replacement. A track id can exist in both sets,
+      // so checking only the track would let the old take land in the new one.
+      // Compare the work-session identity captured when REC was armed: saving
+      // that same session keeps it, while opening another set changes it.
+      if (
+        pass.ownerToken !== undefined &&
+        pass.ownerToken !== this.currentTakeOwner()
+      ) {
+        const message =
+          "The take finished saving after another set opened — it was not placed. " +
+          TAKE_RECOVERY_HINT;
+        this.logger.warn("AudioSession: " + message);
+        this.snackbar.error(message);
+        throw new TakeSaveError("project-changed", message);
+      }
+
+      const buffer = await this.engine.ctx.decodeAudioData(
+        await blob.arrayBuffer(),
+      );
       const placement = this.musicManager.placeRecordedTake({
         trackId: primary.trackId,
         name: `Take ${new Date(pass.startedAt).toLocaleTimeString([], {

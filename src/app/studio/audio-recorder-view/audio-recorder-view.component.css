@@ -2269,3 +2269,119 @@
     order: 4;
   }
 }
+
+/* ── Recovering a refused transport take onto a chosen track ── */
+.arv-row-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--teal-500) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal-500) 10%, transparent);
+  color: var(--teal-500);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.arv-row-place .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.arv-row-place:hover,
+.arv-row-place:focus-visible {
+  border-color: var(--teal-400, #2ba09c);
+  background: color-mix(in srgb, var(--teal-500) 18%, transparent);
+}
+
+.arv-place-picker {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  margin-top: 2px;
+  border: 1px solid color-mix(in srgb, var(--teal-500) 45%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--teal-500) 8%, var(--ivory-bg));
+}
+
+.arv-place-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--teal-500);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.arv-place-cancel {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.arv-place-cancel:hover,
+.arv-place-cancel:focus-visible {
+  background: color-mix(in srgb, var(--teal-500) 14%, transparent);
+}
+
+.arv-place-picker-tracks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.arv-place-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--ivory-line);
+  border-radius: 8px;
+  background: var(--ivory-paper);
+  color: var(--espresso-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.arv-place-track .material-symbols-outlined {
+  font-size: 17px;
+  color: var(--teal-500);
+}
+
+.arv-place-track small {
+  color: var(--teal-500);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.arv-place-track:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.arv-place-empty {
+  margin: 0;
+  color: var(--espresso-muted);
+  font-size: 11px;
+}

@@ -42,6 +42,8 @@ describe("AudioSessionService", () => {
     getRecordedFrameCount: jest.fn(() => 0),
     getCaptureStartedAt: jest.fn(() => null as number | null),
     getInputLatencySeconds: jest.fn(() => 0),
+    lastTakeId: signal<string | null>(null),
+    storeTakePlacement: jest.fn(() => Promise.resolve()),
   };
 
   const wakeLockMock = {
@@ -161,6 +163,8 @@ describe("AudioSessionService", () => {
     recordingEngineMock.getRecordedFrameCount.mockReturnValue(0);
     recordingEngineMock.getCaptureStartedAt.mockReturnValue(null);
     recordingEngineMock.getInputLatencySeconds.mockReturnValue(0);
+    recordingEngineMock.lastTakeId.set(null);
+    recordingEngineMock.storeTakePlacement.mockClear();
     engineMock.ctx.currentTime = 10;
     engineMock.visualStep.set(32);
     engineMock.transportStepAt.mockReset();
@@ -384,6 +388,7 @@ describe("AudioSessionService", () => {
     it("places a take in the set it was recorded in", async () => {
       service.bindTakeOwner(() => "proj_original");
       await armAudioTake();
+      recordingEngineMock.lastTakeId.set("studio_rec_ok");
       musicManagerMock.placeRecordedTake.mockReturnValue({
         trackId: "track-1",
         trackName: "Lead",
@@ -400,12 +405,25 @@ describe("AudioSessionService", () => {
       expect(musicManagerMock.placeRecordedTake).toHaveBeenCalledWith(
         expect.objectContaining({ trackId: "track-1" }),
       );
+      // The punch/tempo anchor travels with the stored take.
+      expect(recordingEngineMock.storeTakePlacement).toHaveBeenCalledWith(
+        "studio_rec_ok",
+        expect.objectContaining({
+          trackId: "track-1",
+          trackName: "Lead",
+          punchStep: 32,
+          punchTime: 10,
+          tempo: 120,
+          stepsPerBeat: 4,
+        }),
+      );
     });
 
     it("refuses to place a late take after another set opens", async () => {
       let owner = "proj_original";
       service.bindTakeOwner(() => owner);
       await armAudioTake();
+      recordingEngineMock.lastTakeId.set("studio_rec_refused");
 
       let releaseFlush!: () => void;
       musicManagerMock.stopRecording.mockReturnValueOnce(
@@ -436,6 +454,15 @@ describe("AudioSessionService", () => {
         reason: "project-changed",
       });
       expect(musicManagerMock.placeRecordedTake).not.toHaveBeenCalled();
+      // The anchor is stored before the refusal, so the bank can place it.
+      expect(recordingEngineMock.storeTakePlacement).toHaveBeenCalledWith(
+        "studio_rec_refused",
+        expect.objectContaining({
+          trackId: "track-1",
+          punchStep: 32,
+          tempo: 120,
+        }),
+      );
       // The refused take is still in the recorder bank; the error must say so.
       expect(snackbarMock.error).toHaveBeenCalledWith(
         expect.stringMatching(
@@ -499,6 +526,7 @@ describe("AudioSessionService", () => {
 
     it("rejects when the destination track is gone instead of dropping the take", async () => {
       await armAudioTake();
+      recordingEngineMock.lastTakeId.set("studio_rec_orphan");
       musicManagerMock.placeRecordedTake.mockReturnValue(null);
 
       service.stop();
@@ -511,6 +539,17 @@ describe("AudioSessionService", () => {
         expect.stringMatching(
           /destination track is gone[\s\S]*Quick Recorder → Recording Bank/,
         ),
+      );
+      // The take keeps its punch and tempo even without a destination.
+      expect(recordingEngineMock.storeTakePlacement).toHaveBeenCalledWith(
+        "studio_rec_orphan",
+        expect.objectContaining({
+          trackId: "track-1",
+          punchStep: 32,
+          captureStartedAt: null,
+          tempo: 120,
+          stepsPerBeat: 4,
+        }),
       );
       expect(service.hasPendingTakeSave()).toBe(false);
     });
