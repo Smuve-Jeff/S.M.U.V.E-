@@ -312,6 +312,73 @@ describe('LiveEngineService', () => {
     }
   });
 
+  it('times out a stalled sample load and offers a retry', async () => {
+    await service.initialize();
+    jest.useFakeTimers();
+
+    try {
+      let onLoad: (() => void) | undefined;
+      const sampler: any = {
+        loaded: false,
+        triggerAttack: jest.fn(),
+        triggerRelease: jest.fn(),
+        set: jest.fn(),
+        connect: jest.fn(),
+        dispose: jest.fn(),
+      };
+      (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+        onLoad = options.onload;
+        return sampler;
+      });
+
+      await service.setInstrument('solo-violin-elite');
+      expect(service.sampleLoading()).toBe(true);
+      service.triggerNoteStart(60, 0.8);
+
+      jest.advanceTimersByTime(LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS);
+
+      expect(service.sampleLoading()).toBe(false);
+      expect(service.sampleLoadFailed()).toBe(true);
+      expect(sampler.dispose).toHaveBeenCalled();
+      expect((service as any).currentInstrumentNode).not.toBe(sampler);
+
+      // A late callback from the abandoned sampler must not revive it.
+      sampler.loaded = true;
+      onLoad?.();
+      expect(sampler.triggerAttack).not.toHaveBeenCalled();
+
+      let retryOnLoad: (() => void) | undefined;
+      const retrySampler: any = {
+        loaded: false,
+        triggerAttack: jest.fn(),
+        triggerRelease: jest.fn(),
+        set: jest.fn(),
+        connect: jest.fn(),
+        dispose: jest.fn(),
+      };
+      (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+        retryOnLoad = options.onload;
+        return retrySampler;
+      });
+
+      await service.retrySampleLoad();
+      expect(service.sampleLoading()).toBe(true);
+      expect(service.sampleLoadFailed()).toBe(false);
+
+      retrySampler.loaded = true;
+      retryOnLoad?.();
+      expect(service.sampleLoading()).toBe(false);
+      expect(service.sampleLoadFailed()).toBe(false);
+      expect((service as any).currentInstrumentNode).toBe(retrySampler);
+
+      // A successful retry must not be failed by its now-cleared watchdog.
+      jest.advanceTimersByTime(LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS);
+      expect(service.sampleLoadFailed()).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('falls back to a modeled voice when a sampled preset fails to load', async () => {
     await service.initialize();
 

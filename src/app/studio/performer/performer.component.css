@@ -311,6 +311,34 @@
   }
 }
 
+.rack-sample-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(255, 193, 7, 0.5);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: rgba(255, 193, 7, 0.12);
+  color: #ffd166;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.rack-sample-retry .material-symbols-outlined {
+  font-size: 14px;
+}
+
+.rack-sample-retry:hover,
+.rack-sample-retry:focus-visible {
+  border-color: #ffd166;
+  background: rgba(255, 193, 7, 0.2);
+}
+
 .rack-track-tag {
   display: inline-flex;
   align-items: center;
@@ -4620,7 +4648,8 @@ disclosure. Record arm, monitor and phantom stay visible. */
     position: relative;
   }
 
-  .performer-rack .rack-sample-loading {
+  .performer-rack .rack-sample-loading,
+  .performer-rack .rack-sample-retry {
     position: absolute;
     top: 4px;
     right: 6px;
@@ -4628,10 +4657,18 @@ disclosure. Record arm, monitor and phantom stay visible. */
     padding: 2px 6px;
     font-size: 9px;
     letter-spacing: 0.04em;
+  }
+
+  .performer-rack .rack-sample-loading {
     pointer-events: none;
   }
 
-  .performer-rack .rack-sample-loading .material-symbols-outlined {
+  .performer-rack .rack-sample-retry {
+    pointer-events: auto;
+  }
+
+  .performer-rack .rack-sample-loading .material-symbols-outlined,
+  .performer-rack .rack-sample-retry .material-symbols-outlined {
     font-size: 12px;
   }
 

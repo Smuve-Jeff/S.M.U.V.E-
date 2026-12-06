@@ -33,6 +33,8 @@ describe("PerformerComponent", () => {
     mockLiveEngine = {
       activeInstrument: signal("grand-piano-v2"),
       sampleLoading: signal(false),
+      sampleLoadFailed: signal(false),
+      retrySampleLoad: jest.fn().mockResolvedValue(undefined),
       smartChords: signal(false),
       arpeggiatorEnabled: signal(false),
       arpeggiatorRate: signal('8n'),
@@ -322,6 +324,28 @@ describe("PerformerComponent", () => {
     const cue = fixture.nativeElement.querySelector(".rack-sample-loading");
     expect(cue?.textContent).toContain("Loading samples");
     expect(cue?.getAttribute("role")).toBe("status");
+  });
+
+  it("offers a retry after a sample load fails", () => {
+    const manager = TestBed.inject(MusicManagerService) as any;
+    manager.tracks.set([
+      {
+        id: "track-1",
+        name: "Velvet Rhodes",
+        instrumentId: "grand-piano",
+        gain: 0.8,
+        pan: 0,
+      },
+    ]);
+    manager.selectedTrackId.set("track-1");
+    mockLiveEngine.sampleLoadFailed.set(true);
+
+    fixture.detectChanges();
+
+    const retry = fixture.nativeElement.querySelector(".rack-sample-retry");
+    expect(retry?.textContent).toContain("Retry samples");
+    retry.click();
+    expect(mockLiveEngine.retrySampleLoad).toHaveBeenCalled();
   });
 
   it("routes channel trims through the manager so undo and automation agree", () => {

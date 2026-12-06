@@ -409,7 +409,7 @@
   >
     <div class="rack-cell rack-instrument">
       <label class="rack-label">Instrument</label>
-      @if (!liveEngine.sampleLoading()) {
+      @if (!liveEngine.sampleLoading() && !liveEngine.sampleLoadFailed()) {
         <span class="perf-rack-cue" role="note"
           >↓ Scroll for craft · modes · Repeat</span
         >
@@ -429,6 +429,17 @@
           <span class="material-symbols-outlined" aria-hidden="true">sync</span>
           Loading samples
         </span>
+      }
+      @if (liveEngine.sampleLoadFailed() && !liveEngine.sampleLoading()) {
+        <button
+          type="button"
+          class="rack-sample-retry"
+          (click)="liveEngine.retrySampleLoad()"
+          aria-label="Retry loading samples"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+          Retry samples
+        </button>
       }
       <div class="rack-track-tag" title="Active track">
         <span class="tag-pip"></span>

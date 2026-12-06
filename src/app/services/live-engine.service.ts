@@ -120,6 +120,9 @@ interface PendingNoteStart {
   providedIn: 'root',
 })
 export class LiveEngineService {
+  /** A stalled sample pack must not leave the channel queued forever. */
+  static readonly SAMPLE_LOAD_TIMEOUT_MS = 8000;
+
   private logger = inject(LoggingService);
   private instrumentsService = inject(InstrumentsService);
   private audioEngine = inject(AudioEngineService);
@@ -147,6 +150,8 @@ export class LiveEngineService {
   activeInstrument = signal<LiveInstrumentType>('grand-piano');
   /** True while a sampled preset is fetching buffers; drives the rack cue. */
   sampleLoading = signal(false);
+  /** True when the last sampled load failed and the synth fallback is active. */
+  sampleLoadFailed = signal(false);
   isInitialized = signal(false);
   midiEnabled = signal(false);
   availableMidiInputs = signal<string[]>([]);
@@ -163,6 +168,8 @@ export class LiveEngineService {
   private sampleMap: Record<string, string> | null = null;
   /** Invalidates callbacks from a preset the player has already left. */
   private sampleLoadVersion = 0;
+  /** Abandons a sampler that never reports loaded or errored. */
+  private sampleLoadTimer: ReturnType<typeof setTimeout> | null = null;
   /** Keys pressed during the load; a key-up removes its pending start. */
   private pendingNoteStarts = new Map<string, PendingNoteStart>();
 
@@ -601,8 +608,10 @@ export class LiveEngineService {
     // A sampler reports `loaded` only after its buffers arrive. A note pressed
     // in that window used to reach Tone with no buffer and throw. Queue those
     // starts instead; switching again invalidates the old preset's callback.
+    this.clearSampleLoadTimer();
     this.sampleLoadVersion++;
     this.sampleLoading.set(false);
+    this.sampleLoadFailed.set(false);
     this.pendingNoteStarts.clear();
 
     this.activeInstrument.set(presetId);
@@ -654,9 +663,32 @@ export class LiveEngineService {
       });
       this.currentInstrumentNode = sampler;
       this.connectToFilter(sampler, 2000);
+      this.sampleLoadTimer = setTimeout(() => {
+        if (loadVersion !== this.sampleLoadVersion) return;
+        this.failSampleLoad(
+          loadVersion,
+          sampler,
+          new Error(
+            `Sample load timed out after ${LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS}ms`,
+          ),
+        );
+      }, LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS);
+      (this.sampleLoadTimer as any)?.unref?.();
       // Cached buffers can already be present when the constructor returns.
       if (sampler.loaded) this.finishSampleLoad(loadVersion, sampler);
     }
+  }
+
+  private clearSampleLoadTimer(): void {
+    if (this.sampleLoadTimer === null) return;
+    clearTimeout(this.sampleLoadTimer);
+    this.sampleLoadTimer = null;
+  }
+
+  /** Retry the preset that fell back after a failed sample pack. */
+  async retrySampleLoad(): Promise<void> {
+    if (!this.sampleLoadFailed()) return;
+    await this.setInstrument(this.activeInstrument());
   }
 
   private finishSampleLoad(
@@ -666,7 +698,9 @@ export class LiveEngineService {
     if (loadVersion !== this.sampleLoadVersion) return;
     if (sampler && sampler !== this.currentInstrumentNode) return;
     if (!this.sampleLoading()) return;
+    this.clearSampleLoadTimer();
     this.sampleLoading.set(false);
+    this.sampleLoadFailed.set(false);
     const pending = [...this.pendingNoteStarts.values()];
     this.pendingNoteStarts.clear();
     pending.forEach((note) =>
@@ -688,7 +722,9 @@ export class LiveEngineService {
     if (sampler && sampler !== this.currentInstrumentNode) return;
     if (!this.sampleLoading()) return;
 
+    this.clearSampleLoadTimer();
     this.sampleLoading.set(false);
+    this.sampleLoadFailed.set(true);
     this.sampleMap = null;
     this.logger.warn('LiveEngine: sample preset failed to load; using synth fallback', error);
 
