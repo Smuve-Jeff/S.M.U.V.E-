@@ -140,6 +140,8 @@ describe("AudioSessionService", () => {
     wakeLockMock.request.mockClear();
     wakeLockMock.release.mockClear();
     snackbarMock.warning.mockClear();
+    snackbarMock.success.mockClear();
+    snackbarMock.error.mockClear();
     nativePlaybackMock.active.set(false);
     nativePlaybackMock.start.mockClear();
     nativePlaybackMock.stop.mockClear();
@@ -361,6 +363,151 @@ describe("AudioSessionService", () => {
 
       expect(recordingStatusMock.endRecording).toHaveBeenCalledWith("transport");
       expect(service.isRecording()).toBe(false);
+    });
+  });
+
+  // ── A take belongs to the set it was recorded in, and a failed save must
+  //    reject instead of resolving as if the audio were durable. ──
+  describe("take save ownership and failures", () => {
+    const armAudioTake = async () => {
+      service.playbackState.set("stopped");
+      const blob = {
+        arrayBuffer: async () => new ArrayBuffer(0),
+      } as unknown as Blob;
+      engineMock.ctx.decodeAudioData.mockResolvedValue({ duration: 2 });
+      recordingEngineMock.isInitialized.mockReturnValue(true);
+      recordingEngineMock.recordedBlob.mockReturnValue(blob);
+      recordingEngineMock.getRecordedFrameCount.mockReturnValue(96000);
+      await service.toggleRecord();
+    };
+
+    it("places a take in the set it was recorded in", async () => {
+      service.bindTakeOwner(() => "proj_original");
+      await armAudioTake();
+      musicManagerMock.placeRecordedTake.mockReturnValue({
+        trackId: "track-1",
+        trackName: "Lead",
+        clipId: "clip_ok",
+        startBar: 2,
+        lengthBars: 1,
+      });
+
+      service.stop();
+
+      await expect(service.whenTakeSaved()).resolves.toMatchObject({
+        clipId: "clip_ok",
+      });
+      expect(musicManagerMock.placeRecordedTake).toHaveBeenCalledWith(
+        expect.objectContaining({ trackId: "track-1" }),
+      );
+    });
+
+    it("refuses to place a late take after another set opens", async () => {
+      let owner = "proj_original";
+      service.bindTakeOwner(() => owner);
+      await armAudioTake();
+
+      let releaseFlush!: () => void;
+      musicManagerMock.stopRecording.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          releaseFlush = resolve;
+        }),
+      );
+      service.stop();
+      const save = service.whenTakeSaved();
+
+      // The flush is still running when the artist opens another set. Its
+      // tracks reuse the same ids, so an unbound save would land there.
+      owner = "proj_replacement";
+      musicManagerMock.tracks.mockReturnValue([
+        { id: "track-1", name: "Replacement Lead" },
+      ]);
+      musicManagerMock.placeRecordedTake.mockReturnValue({
+        trackId: "track-1",
+        trackName: "Replacement Lead",
+        clipId: "clip_wrong_set",
+        startBar: 2,
+        lengthBars: 1,
+      });
+      releaseFlush();
+
+      await expect(save).rejects.toMatchObject({
+        name: "TakeSaveError",
+        reason: "project-changed",
+      });
+      expect(musicManagerMock.placeRecordedTake).not.toHaveBeenCalled();
+      expect(snackbarMock.error).toHaveBeenCalledWith(
+        expect.stringContaining("another set"),
+      );
+      expect(service.hasPendingTakeSave()).toBe(false);
+    });
+
+    it("keeps a late take from an unsaved session out of the first set opened", async () => {
+      let owner: string | null = null;
+      service.bindTakeOwner(() => owner);
+      await armAudioTake();
+
+      let releaseFlush!: () => void;
+      musicManagerMock.stopRecording.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          releaseFlush = resolve;
+        }),
+      );
+      service.stop();
+      const save = service.whenTakeSaved();
+
+      owner = "proj_later";
+      musicManagerMock.tracks.mockReturnValue([
+        { id: "track-1", name: "Later Lead" },
+      ]);
+      musicManagerMock.placeRecordedTake.mockReturnValue({
+        trackId: "track-1",
+        trackName: "Later Lead",
+        clipId: "clip_wrong_set",
+        startBar: 2,
+        lengthBars: 1,
+      });
+      releaseFlush();
+
+      await expect(save).rejects.toMatchObject({
+        name: "TakeSaveError",
+        reason: "project-changed",
+      });
+      expect(musicManagerMock.placeRecordedTake).not.toHaveBeenCalled();
+    });
+
+    it("rejects when the take cannot be flushed to storage", async () => {
+      await service.toggleRecord();
+      musicManagerMock.stopRecording.mockRejectedValueOnce(
+        new Error("quota"),
+      );
+
+      service.stop();
+
+      await expect(service.whenTakeSaved()).rejects.toMatchObject({
+        name: "TakeSaveError",
+        reason: "flush",
+      });
+      expect(snackbarMock.error).toHaveBeenCalledWith(
+        expect.stringContaining("flushed to storage"),
+      );
+      expect(service.hasPendingTakeSave()).toBe(false);
+    });
+
+    it("rejects when the destination track is gone instead of dropping the take", async () => {
+      await armAudioTake();
+      musicManagerMock.placeRecordedTake.mockReturnValue(null);
+
+      service.stop();
+
+      await expect(service.whenTakeSaved()).rejects.toMatchObject({
+        name: "TakeSaveError",
+        reason: "placement",
+      });
+      expect(snackbarMock.error).toHaveBeenCalledWith(
+        expect.stringContaining("destination track is gone"),
+      );
+      expect(service.hasPendingTakeSave()).toBe(false);
     });
   });
 

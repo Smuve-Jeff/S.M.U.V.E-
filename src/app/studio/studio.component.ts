@@ -1382,9 +1382,15 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     this.haptic.light();
     try {
       await this.stopStudioSession();
-    } catch {
-      // A failed take-save must not trap the artist in a broken view; the
-      // engine already owns persistence retries and the pagehide flush.
+    } catch (error) {
+      // A failed take-save must not trap the artist in a broken view, but it
+      // must not disappear either: the take is not on the arrangement, and the
+      // artist needs to know before closing the app.
+      this.logger.warn(
+        "Studio: the take could not be saved before leaving",
+        error,
+      );
+      this.snackbarService.error("The last take could not be saved.");
     }
     this.leaveStudioForHomeNow();
   }
@@ -2223,6 +2229,11 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
 
   async ngOnInit() {
     this.studioTelemetry.beginSession({ entryView: this.activeView() });
+    // Bind every finalized take to the set that was open when REC was armed.
+    // The AudioSession outlives this shell, so it gets a live reader rather
+    // than a snapshot that would go stale on the first replacement.
+    const workspace = this.projectWorkspace;
+    this.audioSession.bindTakeOwner(() => workspace.metadata()?.id ?? null);
     // Back navigation: the browser/WebView history handler is always live
     // (desktop back button, Alt+Left, and Android WebView history-back); the
     // native Android back gesture is bridged separately when on device.

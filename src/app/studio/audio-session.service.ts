@@ -33,6 +33,25 @@ export interface MicChannel {
   deviceId?: string;
 }
 
+/** Why a finalized take did not become an arrangement clip. */
+export type TakeSaveFailure = "flush" | "project-changed" | "placement";
+
+/**
+ * A take whose audio could not be made durable, or whose clip could not be
+ * placed where it was recorded. The tracked save promise rejects with this
+ * instead of resolving, so a caller can never mistake a failed take for a
+ * saved one.
+ */
+export class TakeSaveError extends Error {
+  constructor(
+    readonly reason: TakeSaveFailure,
+    message: string,
+  ) {
+    super(message);
+    this.name = "TakeSaveError";
+  }
+}
+
 @Injectable({
   providedIn: "root",
 })
@@ -74,6 +93,31 @@ export class AudioSessionService {
   private takeSaveInFlight: Promise<unknown> | null = null;
   /** Every finalized take whose encode/persist promise is still unsettled. */
   private readonly takeSavesInFlight = new Set<Promise<unknown>>();
+  /**
+   * Reads the set the Studio shell currently has open. The AudioSession is a
+   * root service that outlives the shell, so the shell binds this instead of
+   * the service injecting the whole project-workspace persistence graph.
+   */
+  private takeOwnerSource: (() => string | null) | null = null;
+
+  /**
+   * Bind finalized takes to the project the shell has open. The reader runs
+   * when REC is armed, so a replacement between arm and placement is exactly
+   * what the ownership check in finalizeTransportTake catches.
+   */
+  bindTakeOwner(source: () => string | null): void {
+    this.takeOwnerSource = source;
+  }
+
+  private currentTakeOwner(): string | null {
+    try {
+      return this.takeOwnerSource?.() ?? null;
+    } catch (error) {
+      // A broken owner reader must never stop the audio from being flushed.
+      this.logger.warn("AudioSession: could not read the open project.", error);
+      return null;
+    }
+  }
 
   /** Keep a take save observable until it settles, then clear its gate. */
   private trackTakeSave(save: Promise<unknown>): void {
@@ -91,6 +135,12 @@ export class AudioSessionService {
    * the artist actually played even if selection or tempo changes mid-pass.
    */
   private pendingTransportTake: {
+    /**
+     * The set this pass was recorded in. `null` is a real identity: an unsaved
+     * session. Only `undefined` means no shell bound an owner source at all,
+     * so the ownership check is skipped (hosts without a project workspace).
+     */
+    projectId: string | null | undefined;
     destinations: RecordDestination[];
     /** Fractional transport position when REC was armed (may be pre-roll). */
     punchStep: number;
@@ -463,6 +513,9 @@ export class AudioSessionService {
       // first captured block is aligned against this pair later.
       const punchTime = this.engine.ctx.currentTime;
       this.pendingTransportTake = {
+        projectId: this.takeOwnerSource
+          ? this.currentTakeOwner()
+          : undefined,
         destinations,
         punchStep:
           this.engine.transportStepAt?.(punchTime) ??
@@ -538,7 +591,10 @@ export class AudioSessionService {
               "",
           );
         } catch (error) {
-          this.logger.warn("AudioSession: the take could not be flushed.", error);
+          const message = "The take could not be flushed to storage.";
+          this.logger.warn("AudioSession: " + message, error);
+          this.snackbar.error(message);
+          throw new TakeSaveError("flush", message);
         }
       }
       return null;
@@ -548,10 +604,27 @@ export class AudioSessionService {
     try {
       await this.musicManager.stopRecording(primary?.trackId || "");
     } catch (error) {
-      this.logger.warn("AudioSession: the take could not be flushed.", error);
-      return null;
+      const message = "The take could not be flushed to storage.";
+      this.logger.warn("AudioSession: " + message, error);
+      this.snackbar.error(message);
+      throw new TakeSaveError("flush", message);
     }
     if (!primary) return null;
+
+    // The flush can outlive a project replacement. A track id can exist in
+    // both sets, so checking only the track would let the old take land in the
+    // new one. Compare the set the pass was armed in instead — including the
+    // unsaved session (`null`), whose first set must not adopt a late take.
+    if (
+      pass.projectId !== undefined &&
+      pass.projectId !== this.currentTakeOwner()
+    ) {
+      const message =
+        "The take finished saving after another set opened — it was not placed on the arrangement.";
+      this.logger.warn("AudioSession: " + message);
+      this.snackbar.error(message);
+      throw new TakeSaveError("project-changed", message);
+    }
 
     try {
       const blob = this.recordingEngine.recordedBlob();
@@ -603,7 +676,13 @@ export class AudioSessionService {
         trimSeconds: alignment.trimSeconds,
         tempo: pass.tempo,
       });
-      if (!placement) return null;
+      if (!placement) {
+        const message =
+          "The take was recorded, but its destination track is gone — it was not placed.";
+        this.logger.warn("AudioSession: " + message);
+        this.snackbar.error(message);
+        throw new TakeSaveError("placement", message);
+      }
 
       const bar = Math.floor(placement.startBar) + 1;
       this.snackbar.success(
@@ -613,26 +692,30 @@ export class AudioSessionService {
       );
       return placement;
     } catch (error) {
-      this.logger.warn(
-        "AudioSession: the recorded take could not be placed.",
-        error,
-      );
-      this.snackbar.error(
-        "The take was recorded but could not be placed on its track",
-      );
-      return null;
+      if (error instanceof TakeSaveError) throw error;
+      const message =
+        "The take was recorded but could not be placed on its track.";
+      this.logger.warn("AudioSession: " + message, error);
+      this.snackbar.error(message);
+      throw new TakeSaveError("placement", message);
     }
   }
 
   /**
    * Resolves once the take finalized by the last stop has been encoded and
-   * persisted. Returns immediately when there is no take in flight.
+   * persisted. Returns immediately when there is no take in flight. Rejects
+   * with a TakeSaveError when the flush or the placement failed, so awaiting
+   * a save is evidence the take is durable and placed.
    */
   whenTakeSaved(): Promise<unknown> {
     return this.takeSaveInFlight ?? Promise.resolve(null);
   }
 
-  /** Resolves once every finalized take currently saving has settled. */
+  /**
+   * Resolves once every finalized take currently saving has settled. Rejects
+   * with the first TakeSaveError when any of them could not be flushed or
+   * placed; the other saves still finish in the background.
+   */
   whenTakesSaved(): Promise<unknown> {
     const pending = Array.from(this.takeSavesInFlight);
     return pending.length ? Promise.all(pending) : Promise.resolve(null);

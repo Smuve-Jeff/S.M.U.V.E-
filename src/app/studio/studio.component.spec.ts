@@ -64,6 +64,7 @@ describe("StudioComponent", () => {
     isRecording: signal(false),
     hasLiveSession: jest.fn(() => false),
     hasPendingTakeSave: jest.fn(() => false),
+    bindTakeOwner: jest.fn(),
     stop: jest.fn(),
     whenTakesSaved: jest.fn(() => Promise.resolve(null)),
     togglePlay: jest.fn(),
@@ -2259,6 +2260,17 @@ describe("StudioComponent", () => {
     expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
   });
 
+  it("binds finished takes to the set the shell has open", () => {
+    const bind = mockAudioSession.bindTakeOwner as jest.Mock;
+    expect(bind).toHaveBeenCalled();
+    const readOwner = bind.mock.calls.at(-1)[0] as () => string | null;
+
+    mockProjectWorkspace.metadata.set({ id: "proj_live" });
+    expect(readOwner()).toBe("proj_live");
+    mockProjectWorkspace.metadata.set({ id: "proj_next" });
+    expect(readOwner()).toBe("proj_next");
+  });
+
   it("waits for the take to be saved before leaving a recording pass", async () => {
     let finishTake: (value: unknown) => void = () => undefined;
     const takeSaved = new Promise((resolve) => {
@@ -2339,13 +2351,16 @@ describe("StudioComponent", () => {
     expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
   });
 
-  it("still leaves when the take-save promise rejects", async () => {
+  it("still leaves when the take-save promise rejects, and says so", async () => {
     mockAudioSession.hasLiveSession.mockReturnValue(true);
     mockAudioSession.isRecording.set(true);
     mockAudioSession.whenTakesSaved.mockRejectedValue(new Error("indexeddb"));
 
     await component.navigateHome();
     expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
+    expect(mockSnackbar.error).toHaveBeenCalledWith(
+      "The last take could not be saved.",
+    );
   });
 
   it("does not leave the transport running behind another route", () => {
