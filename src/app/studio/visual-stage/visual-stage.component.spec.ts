@@ -45,6 +45,7 @@ describe("VisualStageComponent", () => {
     broadcast: signal(null),
     join: jest.fn(),
     leave: jest.fn(),
+    setLocalPose: jest.fn(),
     toggleHosting: jest.fn(),
     setNowPlayingTitle: jest.fn(),
     sendChat: jest.fn(),
@@ -237,6 +238,58 @@ describe("VisualStageComponent", () => {
     expect(component.formatSize(512)).toBe("1 KB");
     expect(component.formatSize(2048)).toBe("2 KB");
     expect(component.formatSize(3 * 1024 * 1024)).toBe("3.0 MB");
+  });
+
+  it("parks the auto-orbit while the artist walks so holding W cannot curve", () => {
+    // The walk direction is camera-relative, so an orbit that keeps turning
+    // while a direction is held bends the path into an arc. This pins the
+    // rule that walking owns the camera: the orbit resumes on release.
+    const stage = component as unknown as {
+      camera: { position: { set: jest.Mock }; lookAt: jest.Mock };
+      orbit: { azimuth: number };
+      smoothOrbit: { azimuth: number };
+      reducedMotion: boolean;
+      autoOrbit: { set: (value: boolean) => void };
+      localPose: { heading: number; speed: number };
+      updateLocalMovement: (delta: number) => void;
+      updateOrbit: (delta: number) => void;
+    };
+    stage.camera = { position: { set: jest.fn() }, lookAt: jest.fn() };
+    stage.reducedMotion = false;
+    stage.autoOrbit.set(true);
+    stage.orbit.azimuth = 0.4;
+    stage.smoothOrbit.azimuth = 0.4;
+    room.joined.set(true);
+
+    // Idle: auto-orbit turns the camera.
+    for (let frame = 0; frame < 30; frame += 1) stage.updateOrbit(1 / 60);
+    expect(stage.orbit.azimuth).toBeGreaterThan(0.4);
+
+    component.onKeydown({
+      key: "w",
+      preventDefault: () => undefined,
+    } as unknown as KeyboardEvent);
+    const parkedAzimuth = stage.orbit.azimuth;
+    const headings: number[] = [];
+    for (let frame = 0; frame < 60; frame += 1) {
+      stage.updateLocalMovement(1 / 60);
+      stage.updateOrbit(1 / 60);
+      headings.push(stage.localPose.heading);
+    }
+
+    expect(stage.localPose.speed).toBeGreaterThan(0);
+    // The orbit itself never turns while a direction is held.
+    expect(stage.orbit.azimuth).toBe(parkedAzimuth);
+    // The camera settles in a few frames, then the bearing holds. Without the
+    // pause the orbit turns 0.13 rad/s, which would blow far past this bound.
+    expect(Math.abs(headings[59] - headings[20])).toBeLessThan(0.002);
+    expect(Math.abs(headings[59] - headings[0])).toBeLessThan(0.02);
+
+    // Releasing the key hands the camera back to the orbit.
+    component.onKeyup({ key: "w" } as KeyboardEvent);
+    stage.updateLocalMovement(1 / 60);
+    stage.updateOrbit(1 / 60);
+    expect(stage.orbit.azimuth).toBeGreaterThan(parkedAzimuth);
   });
 
   it("emits dismiss only in the dismissible full-screen presentation", () => {
