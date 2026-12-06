@@ -757,6 +757,21 @@
   background: color-mix(in srgb, var(--ms-panel) 10%, transparent);
 }
 
+/* The four live metric names are single underscore-joined tokens. At phone
+   widths their intrinsic width was wider than the two-column grid, giving the
+   whole mastering surface a horizontal scroll (13px at 320, 11px at 844).
+   Let each token break inside its own column instead. */
+.mastering-meter-card,
+.mastering-meter-card > div {
+  min-width: 0;
+}
+
+.mastering-meter-card > div > span:first-child {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.3;
+}
+
 .mastering-meter-card .text-slate-500 {
   color: var(--ms-muted) !important;
 }

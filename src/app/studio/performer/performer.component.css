@@ -4540,32 +4540,34 @@ disclosure. Record arm, monitor and phantom stay visible. */
   }
 }
 
-/* The opened rack is internally scrollable, so put the cue inside its first
-   row. It costs no keyboard height, cannot be clipped by the meter deck, and
-   scrolls away once the player has understood where the controls are. */
+/* A compact cue in the blank half of the instrument label row. It takes no
+   layout row, so the picker keeps its full height and the keyboard is untouched. */
 .perf-rack-cue {
   display: none;
 }
 
 @media (max-width: 932px) {
+  .performer-shell.perf-tools-open .performer-rack .rack-instrument {
+    position: relative;
+  }
+
   .performer-shell.perf-tools-open .performer-rack .perf-rack-cue {
-    display: flex;
-    flex: 0 0 100%;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    min-height: 21px;
-    margin: 0 0 4px;
-    padding: 2px 8px;
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 4;
+    display: block;
+    max-width: calc(100% - 88px);
+    padding: 1px 6px;
     border: 1px solid rgba(0, 229, 255, 0.48);
     border-radius: 999px;
     background: rgba(8, 16, 26, 0.92);
     color: #dffaff;
-    font-size: 10px;
+    font-size: 8px;
     font-weight: 800;
-    letter-spacing: 0.06em;
-    line-height: 1.3;
-    text-align: center;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+    text-align: right;
     text-transform: uppercase;
     white-space: nowrap;
     pointer-events: none;

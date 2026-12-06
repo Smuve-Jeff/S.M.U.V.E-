@@ -407,11 +407,11 @@
     class="perf-rack studio-horizontal-rail performer-rack"
     *ngIf="selectedTrack() as track"
   >
-    <p class="perf-rack-cue" role="note">
-      ↓ Scroll rack · craft / modes / Repeat
-    </p>
     <div class="rack-cell rack-instrument">
       <label class="rack-label">Instrument</label>
+      <span class="perf-rack-cue" role="note"
+        >↓ Scroll for craft · modes · Repeat</span
+      >
       <select
         class="rack-select"
         [ngModel]="activeInstrumentId()"
