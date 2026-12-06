@@ -2305,6 +2305,40 @@ describe("StudioComponent", () => {
     expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
   });
 
+  it("stops a new pass while an older take save is still pending", async () => {
+    let finishOldTake: (value: unknown) => void = () => undefined;
+    let finishNewTake: (value: unknown) => void = () => undefined;
+    const oldTakeSaved = new Promise((resolve) => {
+      finishOldTake = resolve;
+    });
+    const newTakeSaved = new Promise((resolve) => {
+      finishNewTake = resolve;
+    });
+    mockAudioSession.hasPendingTakeSave.mockReturnValue(true);
+    mockAudioSession.hasLiveSession.mockReturnValue(true);
+    mockAudioSession.isRecording.set(true);
+    mockAudioSession.whenTakesSaved.mockReturnValue(
+      Promise.all([oldTakeSaved, newTakeSaved]),
+    );
+
+    const exit = component.navigateHome();
+    await Promise.resolve();
+
+    // The old save must not suppress stopping the new live pass, and the
+    // route must wait for both saves rather than only the newer one.
+    expect(mockAudioSession.stop).toHaveBeenCalledTimes(1);
+    expect(mockAudioSession.whenTakesSaved).toHaveBeenCalledTimes(1);
+    expect(mockRouter.navigate).not.toHaveBeenCalled();
+
+    finishOldTake(null);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(mockRouter.navigate).not.toHaveBeenCalled();
+
+    finishNewTake(null);
+    await exit;
+    expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
+  });
+
   it("still leaves when the take-save promise rejects", async () => {
     mockAudioSession.hasLiveSession.mockReturnValue(true);
     mockAudioSession.isRecording.set(true);
