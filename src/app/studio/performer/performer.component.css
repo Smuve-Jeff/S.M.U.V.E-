@@ -4287,6 +4287,31 @@ disclosure. Record arm, monitor and phantom stay visible. */
     display: none;
   }
 
+  /* Rack & levels is the one disclosure: opening it must expose the knobs,
+     craft, modes and Repeat too, not only the meters. Bound the expanded rack
+     and keep it internally scrollable so the keyboard still gets real height. */
+  .perf-tools-open .performer-rack {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: flex-start;
+    max-height: 88px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .perf-tools-open .performer-rack .rack-cell {
+    height: auto;
+    min-height: 46px;
+    align-self: flex-start;
+  }
+
+  .perf-tools-open .performer-rack .rack-knobs,
+  .perf-tools-open .performer-rack .rack-craft,
+  .perf-tools-open .performer-rack .rack-modes,
+  .perf-tools-open .performer-rack .rack-repeat {
+    display: flex;
+  }
+
   .performer-rack .rack-instrument {
     flex: 1 1 auto;
     min-width: 0;
@@ -4520,6 +4545,15 @@ disclosure. Record arm, monitor and phantom stay visible. */
 @media (max-width: 360px) {
   .performer-rack {
     max-height: 84px;
+  }
+
+  .perf-tools-open .performer-rack .rack-craft,
+  .perf-tools-open .performer-rack .rack-modes,
+  .perf-tools-open .performer-rack .rack-repeat {
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
   }
 
   /* Four 67px-square pads overflowed the 246px instrument viewport. Flatten
