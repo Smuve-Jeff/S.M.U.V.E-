@@ -24,6 +24,7 @@ import { RecordingStatusService } from "../recording-status.service";
 
 import { TempoMapService } from "../tempo-map.service";
 import { MeterMapService } from "../meter-map.service";
+import { WebGLRenderer } from "../webgl/webgl-renderer";
 
 describe("ArrangementViewComponent", () => {
   let component: ArrangementViewComponent;
@@ -426,6 +427,45 @@ describe("ArrangementViewComponent", () => {
     expect(fallback.textContent).toContain("Timeline rendering is unavailable");
     expect(fallback.textContent).toContain("Retry rendering");
     expect(fallback.textContent).toContain("Open Piano Roll");
+  });
+
+  it("turns a real renderer init failure into the fallback and clears it on retry", () => {
+    const internal = component as any;
+    internal.glCanvas = { nativeElement: document.createElement("canvas") };
+    const initialize = jest
+      .spyOn(WebGLRenderer.prototype, "initialize")
+      .mockImplementation(() => {
+        throw new Error("WebGL2 not available");
+      });
+    const destroy = jest
+      .spyOn(WebGLRenderer.prototype, "destroy")
+      .mockImplementation(() => {});
+    try {
+      component.glError.set("");
+      internal.isGlInitialized = false;
+      internal.initWebGL();
+      fixture.detectChanges();
+
+      // The catch path, not a hand-set signal, must produce the alert.
+      expect(component.glError()).toContain("could not start");
+      expect(internal.isGlInitialized).toBe(false);
+      const fallback = fixture.nativeElement.querySelector(
+        ".gl-fallback",
+      ) as HTMLElement;
+      expect(fallback).toBeTruthy();
+      expect(fallback.getAttribute("role")).toBe("alert");
+
+      initialize.mockImplementation(() => {});
+      component.retryWebGL();
+      fixture.detectChanges();
+
+      expect(component.glError()).toBe("");
+      expect(internal.isGlInitialized).toBe(true);
+      expect(fixture.nativeElement.querySelector(".gl-fallback")).toBeNull();
+    } finally {
+      initialize.mockRestore();
+      destroy.mockRestore();
+    }
   });
 
   it("routes overview and ruler clicks to the transport and shows the clamped position", () => {

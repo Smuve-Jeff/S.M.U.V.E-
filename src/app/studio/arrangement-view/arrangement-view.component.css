@@ -337,6 +337,7 @@
      as soon as the automation panel and tempo lane claim the column. */
   min-height: 220px;
   overflow: hidden;
+  position: relative;
 }
 
 /* ── Left track headers ───────────────────────────────────── */
@@ -553,6 +554,7 @@
   position: absolute;
   inset: 0;
   z-index: 2;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -590,8 +592,47 @@
 }
 
 .gl-fallback-actions .mini-btn {
+  width: auto;
+  min-width: max-content;
+  flex: 0 0 auto;
   min-height: 44px;
-  padding-inline: 14px;
+  padding-inline: 16px;
+  white-space: nowrap;
+}
+
+:host-context(.dark-mode) .gl-fallback {
+  background: color-mix(in srgb, #0a0f16 98%, transparent);
+  color: #e6efeb;
+}
+
+:host-context(.dark-mode) .gl-fallback-hint {
+  color: #9fb2ab;
+  opacity: 1;
+}
+
+/* A phone can leave the timeline viewport only a few dozen pixels wide when
+   the compact track headers are out. The lane-row alert then clipped its
+   message and shrank both actions below a usable tap target, so the fatal
+   renderer error takes the screen there. Desktop keeps the in-row panel. */
+@media (max-width: 768px) {
+  .gl-fallback {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    overflow-y: auto;
+    padding: 20px;
+    background: color-mix(in srgb, var(--ivory-bg) 98%, transparent);
+  }
+
+  .gl-fallback-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .gl-fallback-actions .mini-btn {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 /* Guided mode on a landscape phone leaves the canvas row only a few dozen
