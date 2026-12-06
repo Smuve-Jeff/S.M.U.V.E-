@@ -3697,7 +3697,7 @@
 
   .performer-layout-switcher button {
     min-width: 68px;
-    min-height: 42px;
+    min-height: 44px;
     padding-inline: 9px;
   }
 
@@ -3909,7 +3909,8 @@ disclosure. Record arm, monitor and phantom stay visible. */
   display: none;
   align-items: center;
   gap: 5px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0 9px;
   border: 1px solid rgba(0, 229, 255, 0.32);
   border-radius: 9px;
@@ -4182,4 +4183,236 @@ disclosure. Record arm, monitor and phantom stay visible. */
     gap: 6px;
   }
 
+}
+
+/* Landscape phone first paint: at 844x390 the un-compacted waveform deck grew
+   to 383px, the takes rail added another 176px, and the keyboard started at
+   y=436 — entirely below the screen. Keep the header on one line, fold the
+   meters/waveform behind the existing Rack & levels disclosure, and bound the
+   take rail so the instrument itself gets the remaining height. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 500px) {
+  .perf-header {
+    flex-wrap: nowrap;
+    min-height: 50px;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+
+  .performer-brand-rail {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .performer-header .perf-home-link {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .performer-header .perf-home-label,
+  .performer-header .perf-notebook,
+  .performer-header .brand-title p {
+    display: none;
+  }
+
+  .performer-header .brand-title {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .performer-header .brand-title h1 {
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .performer-header .spectrum-strip {
+    display: none;
+  }
+
+  .performer-brand-rail .perf-phone-tools {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+  }
+
+  .performer-brand-rail .perf-phone-tools span:not(.material-symbols-outlined) {
+    display: none;
+  }
+
+  .performer-shell .performer-layout-switcher {
+    flex: 0 1 auto;
+    width: auto;
+    min-height: 0;
+    padding: 2px;
+  }
+
+  .performer-layout-switcher button {
+    min-height: 40px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+
+  .performer-layout-switcher .icn {
+    display: none;
+  }
+
+  .performer-meter-deck {
+    flex-wrap: nowrap;
+    min-height: 0;
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .performer-meter-deck .meter-strip,
+  .performer-meter-deck .perf-rec-waveform {
+    display: none;
+  }
+
+  .performer-meter-deck .rec-transport {
+    flex: 1 1 auto;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .performer-meter-deck .performer-record-button {
+    min-height: 40px;
+    height: 40px;
+  }
+
+  .perf-tools-open .performer-meter-deck {
+    flex-wrap: wrap;
+    max-height: 120px;
+    overflow-y: auto;
+  }
+
+  .perf-tools-open .performer-meter-deck .meter-strip {
+    display: flex;
+  }
+
+  .perf-tools-open .performer-meter-deck .perf-rec-waveform {
+    display: block;
+  }
+
+  .performer-shell > .performer-viewport {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  /* A square pad is 191px wide at this aspect ratio, so only the first row of
+     sixteen survived. Two eight-pad rows keep every pad on screen above the
+     take rail. */
+  .performer-pads-view {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .performer-pads-view .performer-pad-grid {
+    flex: 1 1 0;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 8px;
+    gap: 5px;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+  }
+
+  .performer-pads-view .performer-pad-surface {
+    aspect-ratio: auto;
+    min-height: 0;
+    padding: 4px;
+  }
+
+  .performer-pads-view .performer-pad-surface .pad-label {
+    font-size: 9px;
+  }
+
+  .performer-takes {
+    max-height: 132px;
+    padding-block: 6px;
+    overflow-y: auto;
+  }
+
+  .performer-takes .tc-help {
+    display: none;
+  }
+
+  .performer-take-rail {
+    min-height: 0;
+    padding-bottom: 2px;
+  }
+
+  .performer-take-card {
+    flex-basis: 170px;
+    min-width: 170px;
+    min-height: 68px;
+  }
+
+  /* The heading already says "0 recorded"; the 107px empty card only clipped
+     the keyboard on a landscape phone. Takes still occupy the rail as soon as
+     one exists. */
+  .performer-take-empty {
+    display: none;
+  }
+}
+
+/* The contract's ivory keyboard inverted in dark mode: "white" keys took the
+   dark surface while black keys stayed light grey, so a phone showed ten grey
+   raised keys and no playable white bed. Keep the physical key colours in both
+   themes. */
+.performer-keyboard-rail .kb-key.is-white {
+  background: linear-gradient(180deg, #f8f4e8, #ddd3bf);
+  color: #1f1a12;
+}
+
+.performer-keyboard-rail .kb-key.is-white .kb-legend {
+  color: #1f1a12;
+}
+
+.performer-keyboard-rail .kb-key.is-black {
+  background: linear-gradient(180deg, #313846, #080b12);
+  color: #ffffff;
+}
+
+.performer-keyboard-rail .kb-key.is-black .kb-legend {
+  color: #ffffff;
+}
+
+/* At 320px the contract's wrapping transport turns into three rows and pushes
+   the keyboard down. Keep arm/monitor/phantom on one scrollable rail. */
+@media (max-width: 360px) {
+  .performer-meter-deck {
+    flex-wrap: nowrap;
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .performer-meter-deck .rec-transport {
+    flex-wrap: nowrap;
+    width: 100%;
+    gap: 6px;
+    overflow-x: auto;
+  }
+
+  .performer-meter-deck .rec-transport > * {
+    flex: 0 0 auto;
+  }
+
+  .performer-meter-deck .performer-record-button {
+    padding: 0 10px;
+    font-size: 10px;
+  }
+
+  .performer-meter-deck .performer-record-utility {
+    padding: 0 8px;
+    font-size: 10px;
+  }
 }

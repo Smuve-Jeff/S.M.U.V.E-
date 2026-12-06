@@ -447,6 +447,15 @@ describe('AppComponent', () => {
     expect(component.showFloatingTeachAction()).toBe(false);
   });
 
+  it('keeps the floating Teach Me action off the Performance take rail', async () => {
+    const { component } = await createComponent('/performance');
+
+    // The surface resolves to a lesson; the guard keeps the fab off its empty
+    // take rail and the operator controls below the keyboard.
+    expect(component.teachTarget()).not.toBeNull();
+    expect(component.showFloatingTeachAction()).toBe(false);
+  });
+
   it('still offers the floating Teach Me action on other full-page routes', async () => {
     const { component } = await createComponent('/dj');
 
