@@ -1475,3 +1475,82 @@
     margin-bottom: 0;
   }
 }
+
+/* Phone sweep: this surface kept its desktop-sized text links and 38px chips
+   below 932px, even though it is reached on a touch screen. Raise every
+   interactive floor to 44px and let the cards grow vertically instead. */
+@media (max-width: 932px) {
+  .qs-door,
+  .qs-transport-btn,
+  .qs-tempo button,
+  .qs-channel-name,
+  .qs-tiny,
+  .qs-open-editor,
+  .qs-add-chip,
+  .qs-record-more,
+  .qs-card-link,
+  .qs-scene-launch,
+  .qs-scene-back,
+  .qs-follow-toggle,
+  .qs-follow-step,
+  .qs-scene-new,
+  .qs-stop-all {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .qs-tempo button,
+  .qs-tiny,
+  .qs-open-editor,
+  .qs-follow-step {
+    width: 44px;
+    height: 44px;
+  }
+
+  .qs-channel-name {
+    display: flex;
+    align-items: center;
+  }
+
+  .qs-fader,
+  .qs-fader input,
+  .qs-tempo-readout input {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* The 44px floor needs a layout that can hold it. At 320 the old four-column
+   channel line put the 44px name under the MIDI tag, and the flex transport
+   squeezed PLAY and RECORD to their 44px minimum. Give the transport a second
+   line for tempo and let the channel name own the first line with the toggles. */
+@media (max-width: 640px) {
+  .qs-play,
+  .qs-record {
+    min-width: 96px;
+  }
+
+  .qs-tempo {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 360px) {
+  .qs-channel {
+    grid-template-columns: 9px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "dot name toggles"
+      "fader fader editor";
+    gap: 6px;
+    padding-inline: 4px;
+  }
+
+  .qs-channel-kind {
+    display: none;
+  }
+
+  .qs-channel-toggles {
+    gap: 2px;
+  }
+}
