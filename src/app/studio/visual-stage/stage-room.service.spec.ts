@@ -6,11 +6,12 @@ import { UserProfileService } from "../../services/user-profile.service";
 import { DEFAULT_AVATAR_DESIGN } from "./avatar-design";
 import { AvatarDesignService } from "./avatar-design.service";
 import { StageRoomService } from "./stage-room.service";
-import type { StageRoomPresence } from "./stage-room.types";
+import type { StagePose, StageRoomPresence } from "./stage-room.types";
 
 describe("StageRoomService", () => {
   const roomMessages = signal<any[]>([]);
   let presenceHandler: (event: StageRoomPresence) => void = () => undefined;
+  let poseHandler: (event: StagePose) => void = () => undefined;
   const social = {
     roomMessages,
     joinRoom: jest.fn(),
@@ -18,9 +19,16 @@ describe("StageRoomService", () => {
     loadRoomHistory: jest.fn().mockResolvedValue([]),
     sendRoomMessage: jest.fn(),
     sendStageRoomPresence: jest.fn(),
+    sendStageRoomPose: jest.fn(),
     subscribeStageRoomPresence: jest.fn(
       (handler: (event: StageRoomPresence) => void) => {
         presenceHandler = handler;
+        return () => undefined;
+      },
+    ),
+    subscribeStageRoomPose: jest.fn(
+      (handler: (event: StagePose) => void) => {
+        poseHandler = handler;
         return () => undefined;
       },
     ),
@@ -147,7 +155,11 @@ describe("StageRoomService", () => {
 
     service.shareGesture("jump");
     expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
-      expect.objectContaining({ gesture: "jump" }),
+      expect.objectContaining({ gesture: "jump", gestureSeq: 1 }),
+    );
+    service.shareGesture("jump");
+    expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
+      expect.objectContaining({ gesture: "jump", gestureSeq: 2 }),
     );
 
     service.toggleHosting();
@@ -163,6 +175,69 @@ describe("StageRoomService", () => {
     expect(social.sendRoomMessage).toHaveBeenCalledWith("neon-lab", "hello room");
     service.sendChat("   ");
     expect(social.sendRoomMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("publishes a throttled local pose and applies peer positions", () => {
+    service.join("neon-lab");
+    social.sendStageRoomPose.mockClear();
+
+    service.setLocalPose({ x: 1.5, z: -2, heading: 0.4, speed: 2.2 }, true);
+    expect(social.sendStageRoomPose).toHaveBeenLastCalledWith(
+      expect.objectContaining({ x: 1.5, z: -2, heading: 0.4, speed: 2.2 }),
+    );
+    expect(service.getLocalPose().x).toBe(1.5);
+
+    // Walking packets are capped to ~8 Hz.
+    jest.advanceTimersByTime(40);
+    service.setLocalPose({ x: 1.6, z: -2, heading: 0.4, speed: 2.2 });
+    expect(social.sendStageRoomPose).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(100);
+    service.setLocalPose({ x: 1.7, z: -2, heading: 0.4, speed: 2.2 });
+    expect(social.sendStageRoomPose).toHaveBeenCalledTimes(2);
+
+    presenceHandler(peer());
+    poseHandler({
+      x: 3,
+      z: 0,
+      heading: 1,
+      speed: 2,
+      seq: 10,
+      userId: "peer-1",
+    });
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 3, z: 0, seq: 10 }),
+    );
+
+    // Reordered and malformed packets never move the peer backwards.
+    poseHandler({
+      x: -3,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 9,
+      userId: "peer-1",
+    });
+    poseHandler({
+      x: Number.NaN,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 11,
+      userId: "peer-1",
+    });
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 3, seq: 10 }),
+    );
+  });
+
+  it("clamps a local pose to the playable disc before publishing", () => {
+    service.join("neon-lab");
+    social.sendStageRoomPose.mockClear();
+    service.setLocalPose({ x: 40, z: 0, heading: 9, speed: 99 }, true);
+    const sent = social.sendStageRoomPose.mock.calls[0][0];
+    expect(Math.hypot(sent.x, sent.z)).toBeCloseTo(4.4);
+    expect(sent.speed).toBe(4.5);
+    expect(Math.abs(sent.heading)).toBeLessThanOrEqual(Math.PI);
   });
 
   it("leaves the room and clears the stage", () => {

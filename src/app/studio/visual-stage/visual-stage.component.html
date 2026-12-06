@@ -18,14 +18,37 @@
     class="stage-canvas"
     tabindex="0"
     role="application"
-    aria-label="Interactive 3D performance stage. Drag to orbit, scroll to zoom, and press Space to trigger a move."
+    aria-label="Interactive 3D performance stage. Drag to orbit, press WASD to walk in a live room, and press Space to trigger a move."
     (pointerdown)="onPointerDown($event)"
     (pointermove)="onPointerMove($event)"
     (pointerup)="onPointerUp($event)"
     (pointercancel)="onPointerCancel($event)"
     (wheel)="onWheel($event)"
     (keydown)="onKeydown($event)"
+    (keyup)="onKeyup($event)"
+    (blur)="onStageBlur()"
   ></canvas>
+
+  @if (room.joined()) {
+    <div
+      class="stage-stick"
+      role="group"
+      aria-label="Move your artist around the stage"
+      (pointerdown)="onStickDown($event)"
+      (pointermove)="onStickMove($event)"
+      (pointerup)="onStickUp($event)"
+      (pointercancel)="onStickUp($event)"
+    >
+      <span class="stage-stick-base" aria-hidden="true"></span>
+      <span
+        class="stage-stick-knob"
+        aria-hidden="true"
+        [style.transform]="
+          'translate(' + stickKnob().x + 'px, ' + stickKnob().y + 'px)'
+        "
+      ></span>
+    </div>
+  }
 
   <div class="stage-vignette" aria-hidden="true"></div>
   <div class="stage-scanlines" aria-hidden="true"></div>
@@ -603,6 +626,10 @@
   </div>
 
   <p class="stage-hint">
+    @if (room.joined()) {
+      <span class="stage-hint-key">WASD / STICK</span> move
+      <span class="stage-hint-sep" aria-hidden="true">·</span>
+    }
     <span class="stage-hint-key">DRAG</span> orbit
     <span class="stage-hint-sep" aria-hidden="true">·</span>
     <span class="stage-hint-key">SCROLL / PINCH</span> zoom

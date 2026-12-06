@@ -576,6 +576,106 @@ describe("socket.io handshake + JWT auth", () => {
     await expect(left).resolves.toEqual({ userId: "942", left: true });
   });
 
+  it("clamps, orders and replays stage poses for the room", async () => {
+    const a = mk(944);
+    const b = mk(945);
+    await Promise.all([connect(a), connect(b)]);
+    const joinRoom = (client: ReturnType<typeof mk>, roomId: string) =>
+      new Promise<void>((resolve) => {
+        client.once("room_history", () => resolve());
+        client.emit("join_room", roomId);
+      });
+    await joinRoom(a, "stage-pose");
+    await joinRoom(b, "stage-pose");
+
+    const first = new Promise<any>((resolve) =>
+      b.once("stage_room_pose", resolve),
+    );
+    a.emit("stage_room_pose", {
+      x: 100,
+      z: -100,
+      heading: 9,
+      speed: 99,
+      seq: 10,
+      gesture: "moonwalk",
+      gestureSeq: 2,
+    });
+    const pose = await first;
+    expect(pose.userId).toBe("944");
+    expect(Math.hypot(pose.x, pose.z)).toBeCloseTo(4.4);
+    expect(pose.speed).toBe(4.5);
+    expect(pose.heading).toBeCloseTo(Math.atan2(Math.sin(9), Math.cos(9)));
+    expect(pose.gesture).toBeUndefined();
+    expect(pose.gestureSeq).toBe(2);
+
+    // Equal and older sequences are reordered packets, not new movement.
+    const received = jest.fn();
+    b.on("stage_room_pose", received);
+    a.emit("stage_room_pose", {
+      x: -1,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 10,
+    });
+    a.emit("stage_room_pose", {
+      x: -2,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 9,
+    });
+    // A string coordinate is not a number and must be rejected outright.
+    a.emit("stage_room_pose", {
+      x: "5",
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 12,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(received).not.toHaveBeenCalled();
+
+    const fresh = new Promise<any>((resolve) =>
+      b.once("stage_room_pose", resolve),
+    );
+    a.emit("stage_room_pose", {
+      x: 1,
+      z: 2,
+      heading: 0.5,
+      speed: 2,
+      seq: 11,
+    });
+    await expect(fresh).resolves.toEqual(
+      expect.objectContaining({ userId: "944", x: 1, z: 2, seq: 11 }),
+    );
+
+    // A late joiner receives the stored position after the identity replay.
+    const c = mk(946);
+    await connect(c);
+    const replay = new Promise<any>((resolve) =>
+      c.once("stage_room_pose", resolve),
+    );
+    await joinRoom(c, "stage-pose");
+    await expect(replay).resolves.toEqual(
+      expect.objectContaining({ userId: "944", x: 1, z: 2, seq: 11 }),
+    );
+
+    // Leaving removes the stored pose, so the next joiner sees no ghost.
+    const left = new Promise<any>((resolve) =>
+      b.once("stage_room_presence", resolve),
+    );
+    a.emit("stage_room_leave");
+    await expect(left).resolves.toEqual({ userId: "944", left: true });
+    const d = mk(947);
+    await connect(d);
+    const ghost = jest.fn();
+    d.on("stage_room_pose", ghost);
+    await joinRoom(d, "stage-pose");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(ghost).not.toHaveBeenCalled();
+  });
+
   it("broadcasts the authoritative lobby_list when a party is created", (done) => {
     const tokenA = jwt.sign(
       { userId: 101, role: "user" },

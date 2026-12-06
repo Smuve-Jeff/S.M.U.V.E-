@@ -16,6 +16,24 @@ export const STAGE_MOVE_IDS: readonly StageMove[] = [
 export const STAGE_MOOD_IDS: readonly StageMood[] = ["groove", "hype", "chill"];
 
 /**
+ * Where one artist is standing on the stage floor.
+ *
+ * `seq` is monotonic per artist so the server can drop reordered packets;
+ * `userId` and `ts` are stamped by the server.
+ */
+export interface StagePose {
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  seq: number;
+  gesture?: StageMove;
+  gestureSeq?: number;
+  ts?: number;
+  userId?: string;
+}
+
+/**
  * What one artist publishes to everyone else standing in a live room.
  *
  * `roomId` and `userId` are stamped by the server, never trusted from the
@@ -25,6 +43,8 @@ export interface StageRoomPresence {
   artistName: string;
   avatar: AvatarDesign;
   gesture: StageMove;
+  /** Increases on every gesture so a repeated move still animates. */
+  gestureSeq?: number;
   mood: StageMood;
   /** The artist is sharing the name of their current project. */
   hosting: boolean;
@@ -45,9 +65,13 @@ export interface StageRemoteArtist {
   artistName: string;
   design: AvatarDesign;
   gesture: StageMove;
+  gestureSeq: number;
   mood: StageMood;
   hosting: boolean;
   nowPlaying?: string;
   bpm?: number;
+  /** Latest relayed position; absent until the peer moves or is replayed. */
+  pose?: StagePose;
+  poseSeenAt?: number;
   lastSeen: number;
 }

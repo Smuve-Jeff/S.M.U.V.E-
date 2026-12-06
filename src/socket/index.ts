@@ -378,6 +378,7 @@ const RATE_LIMITS: Record<string, { windowMs: number; max: number }> = {
   send_message: { windowMs: 5_000, max: 8 },
   send_room_message: { windowMs: 5_000, max: 10 },
   stage_room_presence: { windowMs: 10_000, max: 40 },
+  stage_room_pose: { windowMs: 10_000, max: 120 },
   send_party_message: { windowMs: 5_000, max: 10 },
   typing: { windowMs: 1_000, max: 3 },
   voice_signal: { windowMs: 1_000, max: 15 },
@@ -730,12 +731,29 @@ interface StageRoomPresencePayload {
     accessory: string;
   };
   gesture: string;
+  gestureSeq?: number;
   mood: string;
   hosting: boolean;
   nowPlaying?: string;
   bpm?: number;
   ts: number;
 }
+
+/** A bounded position packet relayed between artists in a stage room. */
+interface StageRoomPosePayload {
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  seq: number;
+  gesture?: string;
+  gestureSeq?: number;
+  ts: number;
+}
+
+/** Keep every artist on the visible stage floor, with a little edge clearance. */
+const STAGE_PLAY_RADIUS = 4.4;
+const STAGE_MAX_SPEED = 4.5;
 
 const STAGE_HEX = /^#[0-9a-f]{6}$/i;
 const STAGE_MOVES = new Set(["wave", "point", "spin", "jump"]);
@@ -767,6 +785,52 @@ const stageNumber = (
   return Math.max(minimum, Math.min(maximum, numeric));
 };
 
+const normalizeStagePose = (data: unknown): StageRoomPosePayload | null => {
+  if (!data || typeof data !== "object") return null;
+  const raw = data as Record<string, unknown>;
+  const x = raw.x;
+  const z = raw.z;
+  const heading = raw.heading;
+  const speed = raw.speed;
+  const seq = raw.seq;
+  if (
+    typeof x !== "number" ||
+    typeof z !== "number" ||
+    typeof heading !== "number" ||
+    typeof speed !== "number" ||
+    typeof seq !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(z) ||
+    !Number.isFinite(heading) ||
+    !Number.isFinite(speed) ||
+    !Number.isFinite(seq) ||
+    seq <= 0
+  ) {
+    return null;
+  }
+  // Clamp to the playable disc rather than trusting a reported position.
+  const distance = Math.hypot(x, z);
+  const scale =
+    distance > STAGE_PLAY_RADIUS && distance > 0
+      ? STAGE_PLAY_RADIUS / distance
+      : 1;
+  const gesture = stageText(raw.gesture, 12);
+  return {
+    x: x * scale,
+    z: z * scale,
+    heading: Math.atan2(Math.sin(heading), Math.cos(heading)),
+    speed: stageNumber(speed, 0, STAGE_MAX_SPEED, 0),
+    seq: Math.floor(seq),
+    gesture: STAGE_MOVES.has(gesture) ? gesture : undefined,
+    gestureSeq:
+      typeof raw.gestureSeq === "number" &&
+      Number.isFinite(raw.gestureSeq)
+        ? Math.max(0, Math.trunc(raw.gestureSeq))
+        : undefined,
+    ts: Date.now(),
+  };
+};
+
 const normalizeStagePresence = (
   data: unknown,
 ): StageRoomPresencePayload | null => {
@@ -794,6 +858,9 @@ const normalizeStagePresence = (
       accessory: STAGE_ACCESSORIES.has(accessory) ? accessory : "antenna",
     },
     gesture: STAGE_MOVES.has(gesture) ? gesture : "wave",
+    gestureSeq: Number.isFinite(Number(raw.gestureSeq))
+      ? Math.max(0, Math.trunc(Number(raw.gestureSeq)))
+      : undefined,
     mood: STAGE_MOODS.has(mood) ? mood : "groove",
     hosting: raw.hosting === true,
     nowPlaying: stageText(raw.nowPlaying, 60) || undefined,
@@ -844,6 +911,9 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
     string,
     Map<string, StageRoomPresencePayload>
   >();
+  // Latest position per artist, kept beside the identity roster so a late
+  // joiner sees where everyone is actually standing, not a default ring.
+  const stagePoses = new Map<string, Map<string, StageRoomPosePayload>>();
   const matchmakingQueues = new Map<string, QueueEntry[]>();
   // Split-screen peer registry lives at SERVER scope — a per-connection map
   // (the old bug) meant host and guest each saw their own private registry
@@ -1605,6 +1675,10 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
             });
             if (roster.size === 0) stageRooms.delete(joinedRoomId);
           }
+          const poses = stagePoses.get(joinedRoomId);
+          if (poses?.delete(userId) && poses.size === 0) {
+            stagePoses.delete(joinedRoomId);
+          }
         }
         if (members.size === 0) rooms.delete(joinedRoomId);
       }
@@ -1622,6 +1696,13 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
         for (const [peerId, payload] of stageRoster) {
           if (peerId === userId) continue;
           socket.emit("stage_room_presence", { ...payload, userId: peerId });
+        }
+      }
+      const stagePositions = stagePoses.get(roomId);
+      if (stagePositions) {
+        for (const [peerId, pose] of stagePositions) {
+          if (peerId === userId) continue;
+          socket.emit("stage_room_pose", { ...pose, userId: peerId });
         }
       }
       void broadcastOnlineUsers();
@@ -1698,6 +1779,23 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
       socket.to(roomId).emit("stage_room_presence", { ...payload, userId });
     });
 
+    // Positions are a separate, faster relay so identity heartbeats stay cheap.
+    // Only an artist's latest sequence is kept; reordered or replayed packets
+    // are dropped before they reach the room.
+    socket.on("stage_room_pose", (data: unknown = {}) => {
+      const roomId = userRooms.get(userId);
+      if (!roomId) return;
+      if (isRateLimited(userId, "stage_room_pose")) return;
+      const payload = normalizeStagePose(data);
+      if (!payload) return;
+      const poses = stagePoses.get(roomId) ?? new Map();
+      stagePoses.set(roomId, poses);
+      const previous = poses.get(userId);
+      if (previous && payload.seq <= previous.seq) return;
+      poses.set(userId, payload);
+      socket.to(roomId).emit("stage_room_pose", { ...payload, userId });
+    });
+
     socket.on("stage_room_leave", () => {
       const roomId = userRooms.get(userId);
       if (!roomId) return;
@@ -1709,6 +1807,10 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
       const roster = stageRooms.get(roomId);
       if (roster?.delete(userId) && roster.size === 0) {
         stageRooms.delete(roomId);
+      }
+      const poses = stagePoses.get(roomId);
+      if (poses?.delete(userId) && poses.size === 0) {
+        stagePoses.delete(roomId);
       }
       io.to(roomId).emit("stage_room_presence", { userId, left: true });
       void broadcastOnlineUsers();
@@ -3208,6 +3310,10 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
               left: true,
             });
             if (roster.size === 0) stageRooms.delete(departedRoom);
+          }
+          const poses = stagePoses.get(departedRoom);
+          if (poses?.delete(userId) && poses.size === 0) {
+            stagePoses.delete(departedRoom);
           }
           const members = rooms.get(departedRoom);
           members?.delete(userId);

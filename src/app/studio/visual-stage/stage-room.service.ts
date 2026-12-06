@@ -15,9 +15,15 @@ import {
   STAGE_MOVE_IDS,
   type StageMood,
   type StageMove,
+  type StagePose,
   type StageRemoteArtist,
   type StageRoomPresence,
 } from "./stage-room.types";
+import {
+  clampStagePose,
+  sanitizeStagePose,
+  type StagePoseInput,
+} from "./stage-motion";
 
 /** How often the artist re-publishes their position in the room. */
 const HEARTBEAT_MS = 4_000;
@@ -66,6 +72,19 @@ export class StageRoomService implements OnDestroy {
   private readonly mood = signal<StageMood>("groove");
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private unsubscribe: (() => void) | null = null;
+  private unsubscribePose: (() => void) | null = null;
+  /** Latest local pose; the component drives it every frame. */
+  private localPose: StagePose = {
+    x: 0,
+    z: 0,
+    heading: 0,
+    speed: 0,
+    seq: 0,
+  };
+  private poseSeq = 0;
+  private gestureSeq = 0;
+  private lastPoseSentAt = 0;
+  private wasMoving = false;
   private readonly onVisible = (): void => {
     if (typeof document === "undefined" || document.visibilityState !== "visible") {
       return;
@@ -82,6 +101,9 @@ export class StageRoomService implements OnDestroy {
   constructor() {
     this.unsubscribe = this.social.subscribeStageRoomPresence((event) =>
       this.receive(event),
+    );
+    this.unsubscribePose = this.social.subscribeStageRoomPose((event) =>
+      this.receivePose(event),
     );
     // A hidden tab's heartbeat is throttled; publish again the moment the
     // artist comes back so peers restore them without waiting for a tick.
@@ -109,7 +131,9 @@ export class StageRoomService implements OnDestroy {
     void this.social.loadRoomHistory(roomId);
     this.joined.set(true);
     this.status.set(`IN LIVE ROOM ${roomId.toUpperCase()}`);
+    this.resetLocalPose();
     this.publish();
+    this.publishPose(true);
     this.startHeartbeat();
     return true;
   }
@@ -127,6 +151,7 @@ export class StageRoomService implements OnDestroy {
     this.hosting.set(false);
     this.artists.set([]);
     this.roomId.set("");
+    this.resetLocalPose();
     this.status.set("LEFT THE LIVE ROOM");
   }
 
@@ -148,7 +173,36 @@ export class StageRoomService implements OnDestroy {
   /** Announce a gesture so peers watch the move happen on their stage. */
   shareGesture(move: StageMove): void {
     this.gesture.set(move);
+    this.gestureSeq += 1;
     if (this.joined()) this.publish();
+  }
+
+  /**
+   * Drive the local artist's pose. Called every frame by the stage; packets are
+   * throttled to ~8 Hz while walking and ~1 Hz at rest, with an immediate
+   * packet when the artist stops so peers do not keep a walk cycle running.
+   */
+  setLocalPose(input: StagePoseInput, force = false): void {
+    const bounded = clampStagePose(input);
+    this.localPose = {
+      ...this.localPose,
+      ...bounded,
+    };
+    if (!this.joined()) return;
+    const now = Date.now();
+    const moving = bounded.speed > 0.05;
+    const interval = moving ? 120 : 1_000;
+    const justStopped = this.wasMoving && !moving;
+    this.wasMoving = moving;
+    if (!force && !justStopped && now - this.lastPoseSentAt < interval) {
+      return;
+    }
+    this.publishPose(true);
+  }
+
+  /** The locally predicted pose, for tests and diagnostics. */
+  getLocalPose(): StagePose {
+    return { ...this.localPose };
   }
 
   setMood(mood: StageMood): void {
@@ -172,6 +226,7 @@ export class StageRoomService implements OnDestroy {
       artistName: (user.artistName || "ARTIST").slice(0, 40),
       avatar: this.avatars.serialize(),
       gesture: this.gesture(),
+      gestureSeq: this.gestureSeq,
       mood: this.mood(),
       hosting: this.hosting(),
       nowPlaying: this.hosting() ? this.nowPlayingTitle() || "LIVE SET" : undefined,
@@ -183,6 +238,8 @@ export class StageRoomService implements OnDestroy {
     this.stopHeartbeat();
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribePose?.();
+    this.unsubscribePose = null;
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisible);
     }
@@ -218,11 +275,15 @@ export class StageRoomService implements OnDestroy {
       return;
     }
 
+    const previous = this.artists().find((peer) => peer.userId === userId);
     const artist: StageRemoteArtist = {
       userId,
       artistName: String(event.artistName ?? "ARTIST").slice(0, 40),
       design: normalizeAvatarDesign(event.avatar),
       gesture: STAGE_MOVE_IDS.includes(event.gesture) ? event.gesture : "wave",
+      gestureSeq: Number.isFinite(event.gestureSeq)
+        ? Math.max(0, Math.trunc(Number(event.gestureSeq)))
+        : 0,
       mood: STAGE_MOOD_IDS.includes(event.mood) ? event.mood : "groove",
       hosting: event.hosting === true,
       nowPlaying:
@@ -230,6 +291,8 @@ export class StageRoomService implements OnDestroy {
           ? event.nowPlaying.slice(0, 60)
           : undefined,
       bpm: Number.isFinite(event.bpm) ? Math.round(Number(event.bpm)) : undefined,
+      pose: previous?.pose,
+      poseSeenAt: previous?.poseSeenAt,
       lastSeen: Date.now(),
     };
 
@@ -240,5 +303,50 @@ export class StageRoomService implements OnDestroy {
       next[index] = artist;
       return next;
     });
+  }
+
+  /** Apply a validated position packet to an artist already in the roster. */
+  private receivePose(event: StagePose): void {
+    if (!this.joined()) return;
+    const pose = sanitizeStagePose(event);
+    const userId = String(pose?.userId ?? "");
+    if (!pose || !userId) return;
+    if (userId === String(this.profile.profile().id ?? "")) return;
+
+    this.artists.update((artists) => {
+      const index = artists.findIndex((artist) => artist.userId === userId);
+      if (index === -1) return artists;
+      const current = artists[index];
+      if (current.pose && pose.seq <= current.pose.seq) return artists;
+      const next = artists.slice();
+      next[index] = {
+        ...current,
+        pose,
+        poseSeenAt: Date.now(),
+        lastSeen: Date.now(),
+      };
+      return next;
+    });
+  }
+
+  private publishPose(force = false): void {
+    if (!this.joined()) return;
+    const now = Date.now();
+    if (!force && now - this.lastPoseSentAt < 120) return;
+    this.poseSeq = Math.max(now, this.poseSeq + 1);
+    this.localPose.seq = this.poseSeq;
+    this.lastPoseSentAt = now;
+    this.social.sendStageRoomPose({
+      ...this.localPose,
+      gesture: this.gesture(),
+      gestureSeq: this.gestureSeq,
+    });
+  }
+
+  private resetLocalPose(): void {
+    this.localPose = { x: 0, z: 0, heading: 0, speed: 0, seq: 0 };
+    this.poseSeq = 0;
+    this.lastPoseSentAt = 0;
+    this.wasMoving = false;
   }
 }
