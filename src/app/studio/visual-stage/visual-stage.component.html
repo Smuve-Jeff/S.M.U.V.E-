@@ -178,6 +178,31 @@
         <em class="stage-library-count">{{ savedCount() }}</em>
       }
     </button>
+    <button
+      type="button"
+      class="stage-control stage-toggle"
+      [class.is-on]="designerOpen()"
+      [attr.aria-expanded]="designerOpen()"
+      (click)="toggleDesigner()"
+      aria-label="Design and customise your avatar"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">palette</span>
+      <strong>LOOK</strong>
+    </button>
+    <button
+      type="button"
+      class="stage-control stage-toggle"
+      [class.is-on]="roomOpen()"
+      [attr.aria-expanded]="roomOpen()"
+      (click)="toggleRoom()"
+      aria-label="Live rooms — join other artists"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">groups</span>
+      <strong>ROOMS</strong>
+      @if (room.peerCount() > 0) {
+        <em class="stage-library-count">{{ room.peerCount() }}</em>
+      }
+    </button>
     @if (importedCharacter()) {
       <button
         type="button"
@@ -276,6 +301,274 @@
             </li>
           }
         </ul>
+      }
+    </aside>
+  }
+
+  @if (designerOpen()) {
+    <aside class="stage-panel stage-designer" aria-label="Avatar designer">
+      <header class="stage-panel-head">
+        <strong>AVATAR DESIGNER</strong>
+        <button
+          type="button"
+          class="stage-panel-close"
+          (click)="toggleDesigner()"
+          aria-label="Close the avatar designer"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <label class="stage-field">
+        <span>NAME PLATE</span>
+        <input
+          type="text"
+          maxlength="24"
+          placeholder="YOUR STAGE NAME"
+          [value]="design().name"
+          (input)="setDesignName($any($event.target).value)"
+        />
+      </label>
+
+      <div class="stage-field">
+        <span>PRESETS</span>
+        <div class="stage-presets">
+          @for (preset of presets; track preset.id) {
+            <button
+              type="button"
+              class="stage-preset"
+              [style.--preset-swatch]="preset.swatch"
+              (click)="applyPreset(preset.id)"
+            >
+              <span class="stage-preset-dot" aria-hidden="true"></span>
+              {{ preset.label }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <div class="stage-field">
+        <span>COLOURS</span>
+        <div class="stage-colors">
+          @for (field of designColors; track field.key) {
+            <label class="stage-color">
+              <input
+                type="color"
+                [value]="design()[field.key]"
+                (input)="setDesignColor(field.key, $any($event.target).value)"
+              />
+              <em>{{ field.label }}</em>
+            </label>
+          }
+        </div>
+      </div>
+
+      <label class="stage-field">
+        <span>HEIGHT · {{ (design().height * 100).toFixed(0) }}%</span>
+        <input
+          type="range"
+          min="0.85"
+          max="1.15"
+          step="0.01"
+          [value]="design().height"
+          (input)="setDesignMetric('height', $any($event.target).value)"
+        />
+      </label>
+
+      <label class="stage-field">
+        <span>BUILD · {{ (design().build * 100).toFixed(0) }}%</span>
+        <input
+          type="range"
+          min="0.85"
+          max="1.2"
+          step="0.01"
+          [value]="design().build"
+          (input)="setDesignMetric('build', $any($event.target).value)"
+        />
+      </label>
+
+      <label class="stage-field">
+        <span>AURA · {{ (design().aura * 100).toFixed(0) }}%</span>
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          [value]="design().aura"
+          (input)="setDesignMetric('aura', $any($event.target).value)"
+        />
+      </label>
+
+      <label class="stage-field">
+        <span>ACCESSORY</span>
+        <select
+          [value]="design().accessory"
+          (change)="setAccessory($any($event.target).value)"
+        >
+          @for (accessory of accessories; track accessory.id) {
+            <option [value]="accessory.id">{{ accessory.label }}</option>
+          }
+        </select>
+      </label>
+
+      <footer class="stage-panel-foot">
+        <button type="button" class="stage-panel-button" (click)="resetDesign()">
+          RESET LOOK
+        </button>
+        <span class="stage-panel-note">
+          This look travels with you into every live room.
+        </span>
+      </footer>
+    </aside>
+  }
+
+  @if (roomOpen()) {
+    <aside class="stage-panel stage-room" aria-label="Live performance rooms">
+      <header class="stage-panel-head">
+        <strong>LIVE ROOMS</strong>
+        <button
+          type="button"
+          class="stage-panel-close"
+          (click)="toggleRoom()"
+          aria-label="Close live rooms"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      @if (!room.joined()) {
+        <p class="stage-panel-note">
+          Join an artist's live room, or open one of your own and share the
+          code. Your avatar, gestures and chat travel with you — audio is not
+          streamed between rooms yet.
+        </p>
+        <label class="stage-field">
+          <span>ROOM CODE</span>
+          <input
+            #roomCode
+            type="text"
+            maxlength="32"
+            placeholder="e.g. neon-lab"
+            (keydown.enter)="joinRoom(roomCode.value)"
+          />
+        </label>
+        <button
+          type="button"
+          class="stage-panel-button is-primary"
+          (click)="joinRoom(roomCode.value)"
+        >
+          JOIN LIVE ROOM
+        </button>
+        @if (room.status()) {
+          <p class="stage-panel-status">{{ room.status() }}</p>
+        }
+      } @else {
+        <div class="stage-room-status">
+          <span class="stage-room-dot" aria-hidden="true"></span>
+          ROOM {{ room.roomId() | uppercase }} · {{ room.peerCount() }} ARTIST{{
+            room.peerCount() === 1 ? "" : "S"
+          }}
+        </div>
+
+        <div class="stage-room-share">
+          <button
+            type="button"
+            class="stage-panel-button"
+            [class.is-primary]="room.hosting()"
+            (click)="toggleHosting()"
+          >
+            {{ room.hosting() ? "SHARING YOUR PROJECT" : "SHARE MY PROJECT" }}
+          </button>
+          @if (room.hosting()) {
+            <input
+              type="text"
+              maxlength="60"
+              placeholder="Track / project name"
+              [value]="room.nowPlayingTitle()"
+              (input)="setNowPlaying($any($event.target).value)"
+            />
+          }
+        </div>
+
+        @if (room.broadcast(); as broadcast) {
+          <p class="stage-room-now">
+            <span class="material-symbols-outlined" aria-hidden="true"
+              >graphic_eq</span
+            >
+            {{ broadcast.design.name || broadcast.artistName }} IS WORKING ON ·
+            {{ broadcast.nowPlaying }}
+          </p>
+          <p class="stage-panel-note">
+            Project name only — audio is not streamed to this room.
+          </p>
+        }
+
+        <ul class="stage-room-roster" aria-label="Artists in this room">
+          @for (artist of room.artists(); track artist.userId) {
+            <li class="stage-room-artist">
+              <span
+                class="stage-room-swatch"
+                [style.background]="artist.design.glowColor"
+                aria-hidden="true"
+              ></span>
+              <span class="stage-room-artist-copy">
+                <strong>{{ artist.design.name || artist.artistName }}</strong>
+                <em>{{ artist.hosting ? "SHARING PROJECT" : "ON STAGE" }}</em>
+              </span>
+              @if (artist.hosting) {
+                <span class="stage-room-badge">HOST</span>
+              }
+            </li>
+          } @empty {
+            <li class="stage-room-empty">
+              Waiting for other artists to join…
+            </li>
+          }
+        </ul>
+
+        <div class="stage-room-chat">
+          <span class="stage-room-chat-label">ROOM CHAT</span>
+          <div class="stage-room-log">
+            @for (
+              message of roomMessages();
+              track message.timestamp + message.fromUserId
+            ) {
+              <p class="stage-room-message">
+                <strong>{{ message.fromUserName || "ARTIST" }}</strong>
+                <span>{{ message.message }}</span>
+              </p>
+            } @empty {
+              <p class="stage-room-empty">Say hello to the room.</p>
+            }
+          </div>
+          <div class="stage-room-chat-row">
+            <input
+              #chatInput
+              type="text"
+              maxlength="280"
+              placeholder="Message the room"
+              (keydown.enter)="sendRoomChat(chatInput.value); chatInput.value = ''"
+            />
+            <button
+              type="button"
+              class="stage-room-send"
+              (click)="sendRoomChat(chatInput.value); chatInput.value = ''"
+              aria-label="Send message"
+            >
+              <span class="material-symbols-outlined" aria-hidden="true"
+                >send</span
+              >
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="stage-panel-button is-leave"
+          (click)="leaveRoom()"
+        >
+          LEAVE ROOM
+        </button>
       }
     </aside>
   }

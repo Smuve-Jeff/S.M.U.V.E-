@@ -949,3 +949,440 @@
     transition: none;
   }
 }
+
+/* ── Avatar designer & live-room panels ─────────────────── */
+
+.stage-panel {
+  position: absolute;
+  z-index: 6;
+  top: 62px;
+  right: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 236px;
+  max-height: calc(100% - 132px);
+  padding: 9px;
+  overflow-y: auto;
+  border: 1px solid rgba(101, 244, 255, 0.24);
+  border-radius: 10px;
+  background: rgba(4, 12, 19, 0.92);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(16px);
+}
+
+.stage-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 0 2px 2px;
+}
+
+.stage-panel-head strong {
+  color: rgba(191, 255, 255, 0.65);
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+}
+
+.stage-panel-close {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: rgba(191, 255, 255, 0.55);
+  cursor: pointer;
+}
+
+.stage-panel-close:hover,
+.stage-panel-close:focus-visible {
+  color: #9ffcff;
+}
+
+.stage-panel-close .material-symbols-outlined {
+  font-size: 14px;
+}
+
+.stage-field {
+  display: grid;
+  gap: 4px;
+  color: rgba(191, 255, 255, 0.5);
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.stage-field input:not([type="range"]):not([type="color"]),
+.stage-field select {
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 7px;
+  border: 1px solid rgba(159, 252, 255, 0.18);
+  border-radius: 6px;
+  color: #effcff;
+  background: rgba(255, 255, 255, 0.04);
+  font-family: inherit;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.stage-field input:focus-visible,
+.stage-field select:focus-visible {
+  outline: 1px solid rgba(101, 244, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.stage-field input[type="range"] {
+  width: 100%;
+  height: 16px;
+  accent-color: #2ba09c;
+}
+
+.stage-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.stage-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid rgba(159, 252, 255, 0.14);
+  border-radius: 999px;
+  color: rgba(219, 247, 250, 0.75);
+  background: rgba(255, 255, 255, 0.03);
+  font-family: inherit;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.stage-preset:hover,
+.stage-preset:focus-visible {
+  border-color: var(--preset-swatch, #65f4ff);
+  color: #effcff;
+}
+
+.stage-preset-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--preset-swatch, #65f4ff);
+  box-shadow: 0 0 6px var(--preset-swatch, #65f4ff);
+}
+
+.stage-colors {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.stage-color {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.stage-color input {
+  width: 100%;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(159, 252, 255, 0.16);
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+
+.stage-color em {
+  color: rgba(191, 255, 255, 0.42);
+  font-size: 6px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.stage-panel-foot {
+  display: grid;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.stage-panel-button {
+  min-height: 28px;
+  border: 1px solid rgba(159, 252, 255, 0.2);
+  border-radius: 6px;
+  color: rgba(219, 247, 250, 0.78);
+  background: rgba(255, 255, 255, 0.04);
+  font-family: inherit;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.stage-panel-button:hover,
+.stage-panel-button:focus-visible {
+  border-color: rgba(101, 244, 255, 0.55);
+  color: #effcff;
+}
+
+.stage-panel-button.is-primary {
+  border-color: rgba(43, 160, 156, 0.7);
+  color: #9ffcff;
+  background: rgba(14, 124, 123, 0.24);
+}
+
+.stage-panel-button.is-leave {
+  color: rgba(255, 180, 216, 0.8);
+}
+
+.stage-panel-button.is-leave:hover,
+.stage-panel-button.is-leave:focus-visible {
+  border-color: rgba(255, 79, 216, 0.55);
+  color: #ffc4f4;
+}
+
+.stage-panel-note {
+  margin: 0;
+  color: rgba(191, 255, 255, 0.45);
+  font-size: 8px;
+  line-height: 1.45;
+}
+
+.stage-panel-status {
+  margin: 0;
+  color: #9ffcff;
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.stage-room-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #9ffcff;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.stage-room-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff4fd8;
+  box-shadow: 0 0 8px rgba(255, 79, 216, 0.8);
+  animation: stage-live-pulse 1.6s ease-in-out infinite;
+}
+
+.stage-room-share {
+  display: grid;
+  gap: 4px;
+}
+
+.stage-room-share input {
+  width: 100%;
+  min-height: 26px;
+  padding: 4px 7px;
+  border: 1px solid rgba(159, 252, 255, 0.18);
+  border-radius: 6px;
+  color: #effcff;
+  background: rgba(255, 255, 255, 0.04);
+  font-family: inherit;
+  font-size: 9px;
+}
+
+.stage-room-now {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 5px 7px;
+  border: 1px solid rgba(255, 79, 216, 0.28);
+  border-radius: 6px;
+  color: #ffc4f4;
+  background: rgba(255, 79, 216, 0.08);
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.stage-room-now .material-symbols-outlined {
+  font-size: 13px;
+}
+
+.stage-room-roster {
+  display: grid;
+  gap: 4px;
+  max-height: 126px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.stage-room-artist {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid rgba(159, 252, 255, 0.1);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.stage-room-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.stage-room-artist-copy {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.stage-room-artist-copy strong {
+  overflow: hidden;
+  color: #e5feff;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stage-room-artist-copy em {
+  color: rgba(191, 255, 255, 0.42);
+  font-size: 6px;
+  font-style: normal;
+  letter-spacing: 0.12em;
+}
+
+.stage-room-badge {
+  flex: none;
+  padding: 2px 5px;
+  border-radius: 999px;
+  color: #ffc4f4;
+  background: rgba(255, 79, 216, 0.16);
+  font-size: 6px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.stage-room-empty {
+  margin: 0;
+  padding: 3px;
+  color: rgba(191, 255, 255, 0.42);
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+.stage-room-chat {
+  display: grid;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(159, 252, 255, 0.1);
+}
+
+.stage-room-chat-label {
+  color: rgba(191, 255, 255, 0.45);
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+}
+
+.stage-room-log {
+  display: grid;
+  gap: 3px;
+  max-height: 108px;
+  overflow-y: auto;
+}
+
+.stage-room-message {
+  display: grid;
+  margin: 0;
+  color: rgba(219, 247, 250, 0.8);
+  font-size: 8px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.stage-room-message strong {
+  color: #9ffcff;
+  font-size: 7px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.stage-room-chat-row {
+  display: flex;
+  gap: 4px;
+}
+
+.stage-room-chat-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 26px;
+  padding: 4px 7px;
+  border: 1px solid rgba(159, 252, 255, 0.18);
+  border-radius: 6px;
+  color: #effcff;
+  background: rgba(255, 255, 255, 0.04);
+  font-family: inherit;
+  font-size: 9px;
+}
+
+.stage-room-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  border: 1px solid rgba(159, 252, 255, 0.2);
+  border-radius: 6px;
+  color: #9ffcff;
+  background: rgba(14, 124, 123, 0.24);
+  cursor: pointer;
+}
+
+.stage-room-send .material-symbols-outlined {
+  font-size: 14px;
+}
+
+.stage-room-send:hover,
+.stage-room-send:focus-visible {
+  border-color: rgba(101, 244, 255, 0.6);
+  color: #effcff;
+}
+
+@keyframes stage-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 720px) {
+  .stage-panel {
+    /* The HUD wraps its energy meter onto a second row on narrow screens;
+       leave that row visible instead of clipping it. */
+    top: 84px;
+    right: 108px;
+    width: min(220px, calc(100% - 122px));
+    max-height: calc(100% - 136px);
+  }
+}

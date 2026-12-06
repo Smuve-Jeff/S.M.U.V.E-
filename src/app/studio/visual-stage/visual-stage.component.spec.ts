@@ -5,6 +5,9 @@ import {
   CharacterLibraryService,
   type SavedCharacterModel,
 } from "./character-library.service";
+import { DEFAULT_AVATAR_DESIGN } from "./avatar-design";
+import { AvatarDesignService } from "./avatar-design.service";
+import { StageRoomService } from "./stage-room.service";
 import { VisualStageComponent } from "./visual-stage.component";
 
 describe("VisualStageComponent", () => {
@@ -22,6 +25,31 @@ describe("VisualStageComponent", () => {
     tempo: signal(128),
     isPlaying: signal(false),
     masterAnalyser: null,
+  };
+  const avatarDesign = {
+    design: signal(DEFAULT_AVATAR_DESIGN),
+    update: jest.fn(),
+    applyPreset: jest.fn(),
+    reset: jest.fn(),
+    serialize: () => DEFAULT_AVATAR_DESIGN,
+  };
+  const room = {
+    joined: signal(false),
+    roomId: signal(""),
+    artists: signal([]),
+    hosting: signal(false),
+    nowPlayingTitle: signal("LIVE SET"),
+    status: signal(""),
+    messages: signal([]),
+    peerCount: signal(0),
+    broadcast: signal(null),
+    join: jest.fn(),
+    leave: jest.fn(),
+    toggleHosting: jest.fn(),
+    setNowPlayingTitle: jest.fn(),
+    sendChat: jest.fn(),
+    setMood: jest.fn(),
+    shareGesture: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -45,6 +73,8 @@ describe("VisualStageComponent", () => {
           provide: CharacterLibraryService,
           useValue: library,
         },
+        { provide: AvatarDesignService, useValue: avatarDesign },
+        { provide: StageRoomService, useValue: room },
       ],
     }).compileComponents();
 

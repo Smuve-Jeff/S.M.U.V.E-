@@ -1,0 +1,178 @@
+import { signal } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { MusicManagerService } from "../../services/music-manager.service";
+import { SocialNetworkingService } from "../../services/social-networking.service";
+import { UserProfileService } from "../../services/user-profile.service";
+import { DEFAULT_AVATAR_DESIGN } from "./avatar-design";
+import { AvatarDesignService } from "./avatar-design.service";
+import { StageRoomService } from "./stage-room.service";
+import type { StageRoomPresence } from "./stage-room.types";
+
+describe("StageRoomService", () => {
+  const roomMessages = signal<any[]>([]);
+  let presenceHandler: (event: StageRoomPresence) => void = () => undefined;
+  const social = {
+    roomMessages,
+    joinRoom: jest.fn(),
+    leaveRoom: jest.fn(),
+    loadRoomHistory: jest.fn().mockResolvedValue([]),
+    sendRoomMessage: jest.fn(),
+    sendStageRoomPresence: jest.fn(),
+    subscribeStageRoomPresence: jest.fn(
+      (handler: (event: StageRoomPresence) => void) => {
+        presenceHandler = handler;
+        return () => undefined;
+      },
+    ),
+  };
+  const profile = {
+    profile: () => ({ id: "me", artistName: "NOVA" }),
+  };
+  const avatars = {
+    design: signal(DEFAULT_AVATAR_DESIGN),
+    serialize: () => DEFAULT_AVATAR_DESIGN,
+  };
+  const music = { engine: { tempo: () => 128 } };
+
+  let service: StageRoomService;
+
+  const peer = (overrides: Partial<StageRoomPresence> = {}): StageRoomPresence => ({
+    artistName: "KAI",
+    avatar: { ...DEFAULT_AVATAR_DESIGN, glowColor: "#ff00aa" },
+    gesture: "spin",
+    mood: "hype",
+    hosting: true,
+    nowPlaying: "MIDNIGHT DEMO",
+    bpm: 140,
+    userId: "peer-1",
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    TestBed.configureTestingModule({
+      providers: [
+        StageRoomService,
+        { provide: SocialNetworkingService, useValue: social },
+        { provide: UserProfileService, useValue: profile },
+        { provide: AvatarDesignService, useValue: avatars },
+        { provide: MusicManagerService, useValue: music },
+      ],
+    });
+    service = TestBed.inject(StageRoomService);
+  });
+
+  afterEach(() => {
+    service.ngOnDestroy();
+    jest.useRealTimers();
+  });
+
+  it("rejects an unusable room code without joining", () => {
+    expect(service.join("!!")).toBe(false);
+    expect(service.joined()).toBe(false);
+    expect(social.joinRoom).not.toHaveBeenCalled();
+  });
+
+  it("joins a room and publishes the artist's avatar identity", () => {
+    expect(service.join("Neon Lab")).toBe(true);
+    expect(social.joinRoom).toHaveBeenCalledWith("neon-lab");
+    expect(social.loadRoomHistory).toHaveBeenCalledWith("neon-lab");
+    expect(service.joined()).toBe(true);
+    expect(social.sendStageRoomPresence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artistName: "NOVA",
+        avatar: DEFAULT_AVATAR_DESIGN,
+        hosting: false,
+        bpm: 128,
+      }),
+    );
+  });
+
+  it("tracks peers from presence and removes them when they leave", () => {
+    service.join("neon-lab");
+
+    presenceHandler(peer());
+    expect(service.artists()).toHaveLength(1);
+    expect(service.artists()[0].design.glowColor).toBe("#ff00aa");
+    expect(service.broadcast()?.artistName).toBe("KAI");
+
+    presenceHandler(peer({ left: true, userId: "peer-1" }));
+    expect(service.artists()).toEqual([]);
+    expect(service.broadcast()).toBeNull();
+  });
+
+  it("ignores its own presence and coerces a hostile packet to a valid look", () => {
+    service.join("neon-lab");
+
+    presenceHandler(peer({ userId: "me" }));
+    expect(service.artists()).toEqual([]);
+
+    presenceHandler(
+      peer({
+        userId: "peer-2",
+        gesture: "moonwalk" as any,
+        mood: "furious" as any,
+        avatar: { ...DEFAULT_AVATAR_DESIGN, height: 99, glowColor: "hotpink" },
+      }),
+    );
+    const artist = service.artists()[0];
+    expect(artist.gesture).toBe("wave");
+    expect(artist.mood).toBe("groove");
+    expect(artist.design.height).toBe(1.15);
+    expect(artist.design.glowColor).toBe(DEFAULT_AVATAR_DESIGN.glowColor);
+  });
+
+  it("refreshes presence on the heartbeat and prunes stale peers", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+    expect(service.artists()).toHaveLength(1);
+
+    social.sendStageRoomPresence.mockClear();
+    jest.advanceTimersByTime(4_000);
+    expect(social.sendStageRoomPresence).toHaveBeenCalledTimes(1);
+
+    // A backgrounded tab's heartbeat is throttled, so a short pause must not
+    // erase an artist who is still in the room.
+    jest.advanceTimersByTime(12_000);
+    expect(service.artists()).toHaveLength(1);
+
+    jest.advanceTimersByTime(90_000);
+    expect(service.artists()).toEqual([]);
+  });
+
+  it("broadcasts gestures, hosting state and trimmed chat", () => {
+    service.join("neon-lab");
+    social.sendStageRoomPresence.mockClear();
+
+    service.shareGesture("jump");
+    expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
+      expect.objectContaining({ gesture: "jump" }),
+    );
+
+    service.toggleHosting();
+    service.setNowPlayingTitle("NEW JOINT");
+    expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hosting: true,
+        nowPlaying: "NEW JOINT",
+      }),
+    );
+
+    service.sendChat("  hello room  ");
+    expect(social.sendRoomMessage).toHaveBeenCalledWith("neon-lab", "hello room");
+    service.sendChat("   ");
+    expect(social.sendRoomMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the room and clears the stage", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+    service.leave();
+
+    expect(social.leaveRoom).toHaveBeenCalled();
+    expect(service.joined()).toBe(false);
+    expect(service.roomId()).toBe("");
+    expect(service.artists()).toEqual([]);
+  });
+});

@@ -377,6 +377,7 @@ const hostSocketIdsFor = (streamId: number): string[] => {
 const RATE_LIMITS: Record<string, { windowMs: number; max: number }> = {
   send_message: { windowMs: 5_000, max: 8 },
   send_room_message: { windowMs: 5_000, max: 10 },
+  stage_room_presence: { windowMs: 10_000, max: 40 },
   send_party_message: { windowMs: 5_000, max: 10 },
   typing: { windowMs: 1_000, max: 3 },
   voice_signal: { windowMs: 1_000, max: 15 },
@@ -707,6 +708,102 @@ export const disconnectUserSockets = (userId: number | string): void => {
  * Socket.io social + studio-collaboration server, ported from the legacy
  * server/ backend. Attach to the same HTTP server as the REST API.
  */
+/**
+ * The bounded, wire-safe shape of an artist's live-stage identity.
+ *
+ * The 3D stage renders every field of this packet, so each one is validated
+ * and clamped here: a room is other people's input, and a corrupt or hostile
+ * presence packet must only ever produce a valid performer.
+ */
+interface StageRoomPresencePayload {
+  artistName: string;
+  avatar: {
+    name: string;
+    suitColor: string;
+    panelColor: string;
+    glowColor: string;
+    accentColor: string;
+    visorColor: string;
+    height: number;
+    build: number;
+    aura: number;
+    accessory: string;
+  };
+  gesture: string;
+  mood: string;
+  hosting: boolean;
+  nowPlaying?: string;
+  bpm?: number;
+  ts: number;
+}
+
+const STAGE_HEX = /^#[0-9a-f]{6}$/i;
+const STAGE_MOVES = new Set(["wave", "point", "spin", "jump"]);
+const STAGE_MOODS = new Set(["groove", "hype", "chill"]);
+const STAGE_ACCESSORIES = new Set([
+  "none",
+  "antenna",
+  "halo",
+  "crown",
+  "headphones",
+]);
+
+const stageText = (value: unknown, max: number): string =>
+  typeof value === "string" ? value.trim().slice(0, max) : "";
+
+const stageColor = (value: unknown, fallback: string): string =>
+  typeof value === "string" && STAGE_HEX.test(value.trim())
+    ? value.trim().toLowerCase()
+    : fallback;
+
+const stageNumber = (
+  value: unknown,
+  minimum: number,
+  maximum: number,
+  fallback: number,
+): number => {
+  const numeric = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(minimum, Math.min(maximum, numeric));
+};
+
+const normalizeStagePresence = (
+  data: unknown,
+): StageRoomPresencePayload | null => {
+  if (!data || typeof data !== "object") return null;
+  const raw = data as Record<string, unknown>;
+  const avatar =
+    raw.avatar && typeof raw.avatar === "object"
+      ? (raw.avatar as Record<string, unknown>)
+      : {};
+  const gesture = stageText(raw.gesture, 12);
+  const mood = stageText(raw.mood, 12);
+  const accessory = stageText(avatar.accessory, 16);
+  return {
+    artistName: stageText(raw.artistName, 40) || "ARTIST",
+    avatar: {
+      name: stageText(avatar.name, 24),
+      suitColor: stageColor(avatar.suitColor, "#151b2c"),
+      panelColor: stageColor(avatar.panelColor, "#222b45"),
+      glowColor: stageColor(avatar.glowColor, "#2ba09c"),
+      accentColor: stageColor(avatar.accentColor, "#ff4fd8"),
+      visorColor: stageColor(avatar.visorColor, "#65f4ff"),
+      height: stageNumber(avatar.height, 0.85, 1.15, 1),
+      build: stageNumber(avatar.build, 0.85, 1.2, 1),
+      aura: stageNumber(avatar.aura, 0, 1, 0.6),
+      accessory: STAGE_ACCESSORIES.has(accessory) ? accessory : "antenna",
+    },
+    gesture: STAGE_MOVES.has(gesture) ? gesture : "wave",
+    mood: STAGE_MOODS.has(mood) ? mood : "groove",
+    hosting: raw.hosting === true,
+    nowPlaying: stageText(raw.nowPlaying, 60) || undefined,
+    bpm: Number.isFinite(Number(raw.bpm))
+      ? Math.round(stageNumber(raw.bpm, 30, 300, 120))
+      : undefined,
+    ts: Date.now(),
+  };
+};
+
 export const setupSocketIO = (httpServer: HttpServer): Server => {
   const io = new Server(httpServer, {
     cors: {
@@ -740,6 +837,13 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
   // and the last write wins — a separate map cannot be clobbered by a
   // presence re-register.
   const userRooms = new Map<string, string>();
+  // Who is standing on the stage in each live performance room. Kept beside
+  // chat membership so the avatar layer is additive: a client that never
+  // joins a stage room pays nothing for it.
+  const stageRooms = new Map<
+    string,
+    Map<string, StageRoomPresencePayload>
+  >();
   const matchmakingQueues = new Map<string, QueueEntry[]>();
   // Split-screen peer registry lives at SERVER scope — a per-connection map
   // (the old bug) meant host and guest each saw their own private registry
@@ -1491,7 +1595,17 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
     socket.on("join_room", async (roomId: string) => {
       if (!validSocketId(roomId)) return;
       for (const [joinedRoomId, members] of rooms) {
-        if (members.delete(userId)) socket.leave(joinedRoomId);
+        if (members.delete(userId)) {
+          socket.leave(joinedRoomId);
+          const roster = stageRooms.get(joinedRoomId);
+          if (roster?.delete(userId)) {
+            io.to(joinedRoomId).emit("stage_room_presence", {
+              userId,
+              left: true,
+            });
+            if (roster.size === 0) stageRooms.delete(joinedRoomId);
+          }
+        }
         if (members.size === 0) rooms.delete(joinedRoomId);
       }
       if (!rooms.has(roomId)) rooms.set(roomId, new Set());
@@ -1501,6 +1615,15 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
       // this room (join_room leaves all other rooms first, so each online
       // user belongs to exactly one room at a time).
       userRooms.set(userId, roomId);
+      // Replay the stage roster to the joiner so peers already performing
+      // appear immediately instead of waiting for their next heartbeat.
+      const stageRoster = stageRooms.get(roomId);
+      if (stageRoster) {
+        for (const [peerId, payload] of stageRoster) {
+          if (peerId === userId) continue;
+          socket.emit("stage_room_presence", { ...payload, userId: peerId });
+        }
+      }
       void broadcastOnlineUsers();
       // Deliver persisted history to the joining client only.
       try {
@@ -1559,6 +1682,37 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
         }
       },
     );
+
+    // ── Live performance stage presence ──
+    // Relayed to the rest of the room only. The server owns room membership,
+    // so a client cannot publish into a room it has not joined.
+    socket.on("stage_room_presence", (data: unknown = {}) => {
+      const roomId = userRooms.get(userId);
+      if (!roomId) return;
+      if (isRateLimited(userId, "stage_room_presence")) return;
+      const payload = normalizeStagePresence(data);
+      if (!payload) return;
+      const roster = stageRooms.get(roomId) ?? new Map();
+      stageRooms.set(roomId, roster);
+      roster.set(userId, payload);
+      socket.to(roomId).emit("stage_room_presence", { ...payload, userId });
+    });
+
+    socket.on("stage_room_leave", () => {
+      const roomId = userRooms.get(userId);
+      if (!roomId) return;
+      userRooms.delete(userId);
+      const members = rooms.get(roomId);
+      members?.delete(userId);
+      if (members && members.size === 0) rooms.delete(roomId);
+      socket.leave(roomId);
+      const roster = stageRooms.get(roomId);
+      if (roster?.delete(userId) && roster.size === 0) {
+        stageRooms.delete(roomId);
+      }
+      io.to(roomId).emit("stage_room_presence", { userId, left: true });
+      void broadcastOnlineUsers();
+    });
 
     // ── Private messages ──
     socket.on(
@@ -3045,6 +3199,20 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
       userSockets?.delete(socket.id);
       const isLastSocket = !userSockets || userSockets.size === 0;
       if (isLastSocket) {
+        const departedRoom = userRooms.get(userId);
+        if (departedRoom) {
+          const roster = stageRooms.get(departedRoom);
+          if (roster?.delete(userId)) {
+            io.to(departedRoom).emit("stage_room_presence", {
+              userId,
+              left: true,
+            });
+            if (roster.size === 0) stageRooms.delete(departedRoom);
+          }
+          const members = rooms.get(departedRoom);
+          members?.delete(userId);
+          if (members && members.size === 0) rooms.delete(departedRoom);
+        }
         socketIdsByUser.delete(userId);
         presence.delete(userId);
         userRooms.delete(userId);

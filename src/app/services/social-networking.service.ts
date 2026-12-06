@@ -26,6 +26,7 @@ import {
   type LiveCompositeLayout,
   type LiveCompositeSession,
 } from './live-capture-compositor.service';
+import type { StageRoomPresence } from '../studio/visual-stage/stage-room.types';
 
 export interface OnlineUser {
   userId: string;
@@ -64,6 +65,8 @@ export interface PrivateMessage {
 }
 
 export interface RoomMessage {
+  /** Server-persisted id; the key for de-duplicating replayed messages. */
+  id?: string | number;
   roomId: string;
   fromUserId: string;
   fromUserName?: string;
@@ -502,6 +505,15 @@ export class SocialNetworkingService {
   asyncCollaborationPackets = signal<AsyncCollaborationPacket[]>([]);
 
   private currentRoomId: string | null = null;
+  /** Consumers of live-stage presence (the 3D stage room layer). */
+  private readonly stageRoomHandlers = new Set<
+    (event: StageRoomPresence) => void
+  >();
+  private readonly relayStageRoomPresence = (
+    event: StageRoomPresence,
+  ): void => {
+    for (const handler of [...this.stageRoomHandlers]) handler(event);
+  };
   /** Token the server rejected — prevents an immediate rebuild hot-loop. */
   private lastRejectedToken: string | null | undefined;
   private wakeHooksInstalled = false;
@@ -614,6 +626,7 @@ export class SocialNetworkingService {
       auth: (cb) => cb({ token: this.tokenService.jwtToken() ?? undefined }),
     });
     this.socket = sock;
+    sock.on('stage_room_presence', this.relayStageRoomPresence);
     this.installWakeHooks();
     // The socket is a plain field, not a signal: binding in an Angular effect
     // never reacts when it is created after the initial login.
@@ -808,7 +821,12 @@ export class SocialNetworkingService {
     });
 
     this.socket.on('room_message', (data: any) => {
-      this.roomMessages.update((msgs) => [...msgs, data]);
+      this.roomMessages.update((msgs) => {
+        // A reconnect or a second socket for the same account can deliver the
+        // same server-persisted message twice; the server id is authoritative.
+        if (data?.id && msgs.some((msg) => msg?.id === data.id)) return msgs;
+        return [...msgs, data];
+      });
     });
 
     // Server persists room chat; `room_history` replaces the local buffer
@@ -1064,6 +1082,36 @@ export class SocialNetworkingService {
       console.error('Failed to load room history', e);
       return [];
     }
+  }
+
+  /**
+   * Listen for live-stage presence relayed inside the current room. Returns a
+   * teardown; the socket may not exist yet when the listener registers.
+   */
+  subscribeStageRoomPresence(
+    handler: (event: StageRoomPresence) => void,
+  ): () => void {
+    this.stageRoomHandlers.add(handler);
+    return () => {
+      this.stageRoomHandlers.delete(handler);
+    };
+  }
+
+  /** Publish this artist's on-stage identity to everyone else in the room. */
+  sendStageRoomPresence(data: StageRoomPresence) {
+    if (!this.currentRoomId) return;
+    this.socket?.emit('stage_room_presence', {
+      ...data,
+      roomId: this.currentRoomId,
+    });
+  }
+
+  /** Leave the current room entirely (chat and live-stage presence). */
+  leaveRoom() {
+    if (!this.currentRoomId) return;
+    this.socket?.emit('stage_room_leave', { roomId: this.currentRoomId });
+    this.currentRoomId = null;
+    this.roomMessages.set([]);
   }
 
   sendRoomMessage(roomId: string, message: string) {

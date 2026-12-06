@@ -480,6 +480,102 @@ describe("socket.io handshake + JWT auth", () => {
     });
   });
 
+  it("relays stage presence to the room and bounds a hostile avatar", async () => {
+    const a = mk(940);
+    const b = mk(941);
+    await Promise.all([connect(a), connect(b)]);
+
+    const joinRoom = (client: ReturnType<typeof mk>, roomId: string) =>
+      new Promise<void>((resolve) => {
+        client.once("room_history", () => resolve());
+        client.emit("join_room", roomId);
+      });
+    await Promise.all([joinRoom(a, "stage-lab"), joinRoom(b, "stage-lab")]);
+
+    const received = new Promise<any>((resolve) =>
+      b.once("stage_room_presence", resolve),
+    );
+    const selfEcho = jest.fn();
+    a.on("stage_room_presence", selfEcho);
+
+    a.emit("stage_room_presence", {
+      artistName: "  KAI  ",
+      avatar: {
+        name: "KAI ICE",
+        suitColor: "#ABCDEF",
+        glowColor: "hotpink",
+        height: 99,
+        build: 0.1,
+        aura: 4,
+        accessory: "jetpack",
+      },
+      gesture: "moonwalk",
+      mood: "fury",
+      hosting: true,
+      nowPlaying: "MIDNIGHT DEMO",
+      bpm: 999,
+      // An older client may still send this; the relay no longer claims audio.
+      listening: true,
+    });
+
+    const data = await received;
+    expect(data.userId).toBe("940");
+    expect(data.artistName).toBe("KAI");
+    expect(data.avatar.suitColor).toBe("#abcdef");
+    expect(data.avatar.glowColor).toBe("#2ba09c");
+    expect(data.avatar.height).toBe(1.15);
+    expect(data.avatar.build).toBe(0.85);
+    expect(data.avatar.aura).toBe(1);
+    expect(data.avatar.accessory).toBe("antenna");
+    expect(data.gesture).toBe("wave");
+    expect(data.mood).toBe("groove");
+    expect(data.hosting).toBe(true);
+    expect(data.nowPlaying).toBe("MIDNIGHT DEMO");
+    expect(data.bpm).toBe(300);
+    expect(data.listening).toBeUndefined();
+
+    // Stage presence is for the rest of the room, never an echo to the sender.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(selfEcho).not.toHaveBeenCalled();
+  });
+
+  it("replays stage presence to a late joiner and announces a stage leave", async () => {
+    const a = mk(942);
+    const b = mk(943);
+    await Promise.all([connect(a), connect(b)]);
+
+    const joinRoom = (client: ReturnType<typeof mk>, roomId: string) =>
+      new Promise<void>((resolve) => {
+        client.once("room_history", () => resolve());
+        client.emit("join_room", roomId);
+      });
+    await joinRoom(a, "stage-late");
+    a.emit("stage_room_presence", {
+      artistName: "NOVA",
+      avatar: { name: "NOVA PRIME", glowColor: "#8b5cf6" },
+      gesture: "spin",
+      mood: "hype",
+      hosting: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    const replay = new Promise<any>((resolve) =>
+      b.once("stage_room_presence", resolve),
+    );
+    await joinRoom(b, "stage-late");
+    const presence = await replay;
+    expect(presence.userId).toBe("942");
+    expect(presence.artistName).toBe("NOVA");
+    expect(presence.avatar.name).toBe("NOVA PRIME");
+    expect(presence.gesture).toBe("spin");
+
+    const left = new Promise<any>((resolve) =>
+      b.once("stage_room_presence", resolve),
+    );
+    a.emit("stage_room_leave");
+    await expect(left).resolves.toEqual({ userId: "942", left: true });
+  });
+
   it("broadcasts the authoritative lobby_list when a party is created", (done) => {
     const tokenA = jwt.sign(
       { userId: 101, role: "user" },

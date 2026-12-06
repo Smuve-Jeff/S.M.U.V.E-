@@ -508,6 +508,27 @@ describe('SocialNetworkingService', () => {
     expect(service.roomMessages()[0].message).toBe('gg');
   });
 
+  it('delivers a replayed room message once', () => {
+    service.joinRoom('lobby-1');
+    const message = {
+      id: 7,
+      roomId: 'lobby-1',
+      fromUserId: 'u1',
+      fromUserName: 'Test Artist',
+      message: 'once',
+      timestamp: 3,
+    };
+
+    socketHandlers.get('room_message')?.(message);
+    // A reconnect or a second socket can replay the same persisted message.
+    socketHandlers.get('room_message')?.({ ...message });
+
+    expect(service.roomMessages()).toHaveLength(1);
+
+    socketHandlers.get('room_message')?.({ ...message, id: 8 });
+    expect(service.roomMessages()).toHaveLength(2);
+  });
+
   it('ignores room_history for a room the client is not viewing', () => {
     service.joinRoom('lobby-1');
     service.roomMessages.set([{ roomId: 'stale', fromUserId: 'x', message: 'keep', timestamp: 0 }]);

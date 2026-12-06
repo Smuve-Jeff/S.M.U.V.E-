@@ -11,6 +11,7 @@ import {
   Output,
   ViewChild,
   computed,
+  effect,
   inject,
   signal,
 } from "@angular/core";
@@ -20,6 +21,17 @@ import {
   type SavedCharacterModel,
 } from "./character-library.service";
 import { portraitCameraDistance } from "./portrait-framing";
+import {
+  AVATAR_ACCESSORIES,
+  AVATAR_COLOR_FIELDS,
+  AVATAR_PRESETS,
+  DEFAULT_AVATAR_DESIGN,
+  type AvatarAccessory,
+  type AvatarDesign,
+} from "./avatar-design";
+import { AvatarDesignService } from "./avatar-design.service";
+import { StageRoomService } from "./stage-room.service";
+import type { StageMood, StageMove, StageRemoteArtist } from "./stage-room.types";
 import {
   BAR_RING_RADIUS,
   BASE_FLOOR_RADIUS,
@@ -61,10 +73,11 @@ type BufferAttribute = import("three").BufferAttribute;
 type AnimationAction = import("three").AnimationAction;
 type AnimationMixer = import("three").AnimationMixer;
 type Gltf = import("three/examples/jsm/loaders/GLTFLoader.js").GLTF;
+type Sprite = import("three").Sprite;
+type CanvasTexture = import("three").CanvasTexture;
 
-export type StageMood = "groove" | "hype" | "chill";
 export type StagePalette = "teal" | "violet" | "ember";
-export type StageMove = "wave" | "point" | "spin" | "jump";
+export type { StageMood, StageMove } from "./stage-room.types";
 
 interface PaletteSpec {
   background: number;
@@ -157,6 +170,28 @@ interface Gesture {
   duration: number;
 }
 
+/** A peer artist standing on this stage, with the pieces it animates. */
+interface RemotePerformer {
+  userId: string;
+  group: Group;
+  body: Group;
+  head: Group;
+  leftArm: Group;
+  rightArm: Group;
+  suit: Material;
+  panel: Material;
+  glow: BasicMaterial;
+  visor: BasicMaterial;
+  label: Sprite | null;
+  labelCanvas: HTMLCanvasElement | null;
+  labelTexture: CanvasTexture | null;
+  labelText: string;
+  designHeight: number;
+  gesture: StageMove;
+  gestureStart: number;
+  phase: number;
+}
+
 interface AvatarJoints {
   hips: Group;
   torso: Group;
@@ -195,6 +230,18 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   private readonly music = inject(MusicManagerService);
   private readonly zone = inject(NgZone);
   private readonly library = inject(CharacterLibraryService);
+  private readonly avatars = inject(AvatarDesignService);
+  /** Live-room layer: join other artists' stages and perform together. */
+  readonly room = inject(StageRoomService);
+
+  /** The saved performer look, edited live by the designer panel. */
+  readonly design = this.avatars.design;
+  readonly presets = AVATAR_PRESETS;
+  readonly accessories = AVATAR_ACCESSORIES;
+  readonly designColors = AVATAR_COLOR_FIELDS;
+  readonly designerOpen = signal(false);
+  readonly roomOpen = signal(false);
+  readonly roomMessages = this.room.messages;
 
   @ViewChild("surface", { static: true })
   private surfaceRef!: ElementRef<HTMLCanvasElement>;
@@ -280,6 +327,22 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   private innerHalo: Mesh | null = null;
   private haloMaterial: BasicMaterial | null = null;
   private innerHaloMaterial: BasicMaterial | null = null;
+  private suitMaterial: Material | null = null;
+  private panelMaterial: Material | null = null;
+  private trimMaterial: Material | null = null;
+  private accentMaterial: Material | null = null;
+  private visorMaterial: BasicMaterial | null = null;
+  private bootSoleMaterial: BasicMaterial | null = null;
+  private readonly accessoryNodes = new Map<AvatarAccessory, Group>();
+  private readonly accessoryLights: BasicMaterial[] = [];
+  private nameSprite: Sprite | null = null;
+  private nameCanvas: HTMLCanvasElement | null = null;
+  private nameTexture: CanvasTexture | null = null;
+  private nameLabel = "";
+  private nameColor = "";
+  private appliedDesign: AvatarDesign = DEFAULT_AVATAR_DESIGN;
+  private readonly remotePerformers = new Map<string, RemotePerformer>();
+
   private readonly ringMeshes: Mesh[] = [];
   private readonly ringMaterials: BasicMaterial[] = [];
   private readonly primaryMaterials: Material[] = [];
@@ -348,6 +411,17 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.autoOrbit.set(!this.reducedMotion);
     this.pageVisible =
       typeof document === "undefined" || document.visibilityState !== "hidden";
+    // The designer edits the saved look; the stage repaints as the artist
+    // drags a colour or a slider, without rebuilding the scene.
+    effect(() => {
+      const design = this.avatars.design();
+      if (this.ready()) this.applyAvatarDesign(design);
+    });
+    // Peers entering or leaving the live room materialise on the floor.
+    effect(() => {
+      const artists = this.room.artists();
+      if (this.ready()) this.syncRemotePerformers(artists);
+    });
   }
 
   ngAfterViewInit(): void {
@@ -361,6 +435,16 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.importToken += 1;
     if (this.characterStatusTimer) clearTimeout(this.characterStatusTimer);
     this.removeImportedModel();
+    for (const performer of this.remotePerformers.values()) {
+      this.scene?.remove(performer.group);
+      this.disposeObject(performer.group);
+    }
+    this.remotePerformers.clear();
+    if (this.nameSprite) {
+      this.scene?.remove(this.nameSprite);
+      this.nameTexture?.dispose();
+      this.nameSprite = null;
+    }
     if (this.frameId) cancelAnimationFrame(this.frameId);
     this.resizeObserver?.disconnect();
     this.intersectionObserver?.disconnect();
@@ -377,6 +461,7 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   cycleMood(): void {
     const index = MOODS.indexOf(this.mood());
     this.mood.set(MOODS[(index + 1) % MOODS.length]);
+    this.room.setMood(this.mood());
     this.triggerMove(this.mood() === "hype" ? "jump" : "wave");
   }
 
@@ -602,6 +687,7 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.characterName.set("");
     this.lastGesture.set(null);
     this.gesture = null;
+    this.applyAvatarDesign(this.avatars.design());
     this.setCharacterStatus("BUILT-IN PERFORMER");
   }
 
@@ -621,6 +707,8 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     };
     this.lastGesture.set(type);
     this.playCharacterMove(type);
+    // Peers in the live room see the same move on their own stage.
+    this.room.shareGesture(type);
   }
 
   onPointerDown(event: PointerEvent): void {
@@ -755,6 +843,400 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     }
   }
 
+  // ── Avatar designer ─────────────────────────────────────
+
+  toggleDesigner(): void {
+    this.designerOpen.update((open) => !open);
+    if (this.designerOpen()) this.roomOpen.set(false);
+  }
+
+  toggleRoom(): void {
+    this.roomOpen.update((open) => !open);
+    if (this.roomOpen()) this.designerOpen.set(false);
+  }
+
+  setDesignName(value: string): void {
+    this.avatars.update({ name: value });
+  }
+
+  setDesignColor(key: keyof AvatarDesign, value: string): void {
+    this.avatars.update({ [key]: value } as Partial<AvatarDesign>);
+  }
+
+  setDesignMetric(
+    key: "height" | "build" | "aura",
+    value: string | number,
+  ): void {
+    this.avatars.update({ [key]: Number(value) } as Partial<AvatarDesign>);
+  }
+
+  setAccessory(value: string): void {
+    this.avatars.update({ accessory: value as AvatarAccessory });
+  }
+
+  applyPreset(id: string): void {
+    this.avatars.applyPreset(id);
+  }
+
+  resetDesign(): void {
+    this.avatars.reset();
+  }
+
+  // ── Live rooms ──────────────────────────────────────────
+
+  joinRoom(code: string): void {
+    this.room.join(code);
+  }
+
+  leaveRoom(): void {
+    this.room.leave();
+  }
+
+  toggleHosting(): void {
+    this.room.toggleHosting();
+  }
+
+  setNowPlaying(value: string): void {
+    this.room.setNowPlayingTitle(value);
+  }
+
+  sendRoomChat(value: string): void {
+    this.room.sendChat(value);
+  }
+
+  /** Paint the saved design onto the built-in performer. */
+  private applyAvatarDesign(design: AvatarDesign): void {
+    if (!this.three) return;
+    this.appliedDesign = design;
+    const trimGlow = 1 + design.aura * 2.2;
+
+    this.suitMaterial?.color.set(design.suitColor);
+    this.panelMaterial?.color.set(design.panelColor);
+    if (this.trimMaterial) {
+      this.trimMaterial.color.set(design.glowColor);
+      this.trimMaterial.emissive.set(design.glowColor);
+      this.trimMaterial.emissiveIntensity = trimGlow;
+    }
+    if (this.accentMaterial) {
+      this.accentMaterial.color.set(design.accentColor);
+      this.accentMaterial.emissive.set(design.accentColor);
+      this.accentMaterial.emissiveIntensity = trimGlow;
+    }
+    this.visorMaterial?.color.set(design.visorColor);
+    this.bootSoleMaterial?.color.set(design.glowColor);
+
+    this.avatar?.scale.set(design.build, design.height, design.build);
+
+    for (const [id, node] of this.accessoryNodes) {
+      node.visible = id === design.accessory;
+    }
+    for (const light of this.accessoryLights) {
+      light.color.set(design.glowColor);
+    }
+
+    if (this.nameSprite) {
+      this.nameSprite.visible = !!design.name;
+      this.nameSprite.position.set(0, 2.95 * design.height, 0);
+    }
+    this.updateNameLabel(design.name, design.glowColor);
+  }
+
+  /** Build a canvas-drawn name plate that always faces the camera. */
+  private buildLabelSprite(
+    text: string,
+    color: string,
+  ): { sprite: Sprite; canvas: HTMLCanvasElement; texture: CanvasTexture } | null {
+    const three = this.three;
+    if (!three || typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 48;
+    const texture = new three.CanvasTexture(canvas);
+    texture.colorSpace = three.SRGBColorSpace;
+    const material = new three.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const sprite = new three.Sprite(material);
+    sprite.scale.set(1.45, 0.27, 1);
+    this.drawLabel(canvas, text, color);
+    return { sprite, canvas, texture };
+  }
+
+  private drawLabel(
+    canvas: HTMLCanvasElement,
+    text: string,
+    color: string,
+  ): void {
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    if (!text) return;
+    context.fillStyle = "rgba(4, 8, 15, 0.78)";
+    context.fillRect(32, 10, canvas.width - 64, 28);
+    context.strokeStyle = color;
+    context.lineWidth = 2;
+    context.strokeRect(32, 10, canvas.width - 64, 28);
+    context.fillStyle = "#effcff";
+    context.font = "900 18px system-ui, sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(text.toUpperCase(), canvas.width / 2, 24);
+  }
+
+  private updateNameLabel(text: string, color: string): void {
+    if (!this.nameSprite) return;
+    if (this.nameLabel === text && this.nameColor === color) return;
+    this.nameLabel = text;
+    this.nameColor = color;
+    if (!this.nameCanvas || !this.nameTexture) return;
+    this.drawLabel(this.nameCanvas, text, color);
+    this.nameTexture.needsUpdate = true;
+  }
+
+  // ── Remote performers (live rooms) ──────────────────────
+
+  private syncRemotePerformers(artists: readonly StageRemoteArtist[]): void {
+    const three = this.three;
+    const scene = this.scene;
+    if (!three || !scene) return;
+
+    const seen = new Set<string>();
+    for (const artist of artists) {
+      seen.add(artist.userId);
+      let performer = this.remotePerformers.get(artist.userId);
+      if (!performer) {
+        performer = this.createRemotePerformer(artist, three);
+        this.remotePerformers.set(artist.userId, performer);
+      }
+      this.applyRemoteDesign(performer, artist);
+      if (performer.gesture !== artist.gesture) {
+        performer.gesture = artist.gesture;
+        performer.gestureStart = this.elapsed;
+      }
+      this.updateRemoteLabel(performer, artist.artistName, artist.design.glowColor);
+    }
+
+    for (const [id, performer] of this.remotePerformers) {
+      if (seen.has(id)) continue;
+      scene.remove(performer.group);
+      this.disposeObject(performer.group);
+      this.remotePerformers.delete(id);
+    }
+
+    this.layoutRemotePerformers();
+  }
+
+  private createRemotePerformer(
+    artist: StageRemoteArtist,
+    three: ThreeModule,
+  ): RemotePerformer {
+    const design = artist.design;
+    const group = new three.Group();
+    group.name = `stage-peer-${artist.userId}`;
+    const body = new three.Group();
+    group.add(body);
+
+    const suit = new three.MeshStandardMaterial({
+      color: design.suitColor,
+      metalness: 0.6,
+      roughness: 0.4,
+    });
+    const panel = new three.MeshStandardMaterial({
+      color: design.panelColor,
+      metalness: 0.5,
+      roughness: 0.45,
+    });
+    const glow = new three.MeshBasicMaterial({
+      color: design.glowColor,
+      toneMapped: false,
+    });
+    const visor = new three.MeshBasicMaterial({
+      color: design.visorColor,
+      toneMapped: false,
+    });
+
+    const torso = new three.Mesh(
+      new three.CapsuleGeometry(0.2, 0.46, 6, 14),
+      suit,
+    );
+    torso.position.y = 1.12;
+    body.add(torso);
+
+    const belt = new three.Mesh(new three.BoxGeometry(0.3, 0.05, 0.2), panel);
+    belt.position.y = 0.84;
+    body.add(belt);
+
+    const chest = new three.Mesh(new three.BoxGeometry(0.2, 0.05, 0.02), glow);
+    chest.position.set(0, 1.22, 0.19);
+    body.add(chest);
+
+    const head = new three.Group();
+    head.position.y = 1.58;
+    body.add(head);
+    head.add(new three.Mesh(new three.SphereGeometry(0.17, 18, 14), suit));
+    const face = new three.Mesh(
+      new three.BoxGeometry(0.22, 0.055, 0.05),
+      visor,
+    );
+    face.position.set(0, 0.01, 0.16);
+    head.add(face);
+
+    const arms: Group[] = [];
+    for (const side of [-1, 1] as const) {
+      const arm = new three.Group();
+      arm.position.set(side * 0.27, 1.32, 0);
+      body.add(arm);
+      const limb = new three.Mesh(
+        new three.CapsuleGeometry(0.055, 0.34, 5, 10),
+        suit,
+      );
+      limb.position.y = -0.2;
+      arm.add(limb);
+      const cuff = new three.Mesh(
+        new three.TorusGeometry(0.06, 0.009, 5, 14),
+        glow,
+      );
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.y = -0.36;
+      arm.add(cuff);
+      arms.push(arm);
+    }
+
+    for (const side of [-1, 1] as const) {
+      const leg = new three.Mesh(
+        new three.CapsuleGeometry(0.075, 0.4, 5, 10),
+        panel,
+      );
+      leg.position.set(side * 0.11, 0.42, 0);
+      body.add(leg);
+    }
+
+    const ring = new three.Mesh(
+      new three.TorusGeometry(0.3, 0.01, 5, 32),
+      glow,
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.012;
+    group.add(ring);
+
+    const label = this.buildLabelSprite(artist.artistName, design.glowColor);
+    if (label) {
+      label.sprite.position.set(0, 2.2, 0);
+      group.add(label.sprite);
+    }
+
+    this.scene?.add(group);
+    return {
+      userId: artist.userId,
+      group,
+      body,
+      head,
+      leftArm: arms[0],
+      rightArm: arms[1],
+      suit,
+      panel,
+      glow,
+      visor,
+      label: label?.sprite ?? null,
+      labelCanvas: label?.canvas ?? null,
+      labelTexture: label?.texture ?? null,
+      labelText: artist.artistName,
+      designHeight: design.height,
+      gesture: artist.gesture,
+      gestureStart: this.elapsed,
+      phase: Math.random() * Math.PI * 2,
+    };
+  }
+
+  private applyRemoteDesign(
+    performer: RemotePerformer,
+    artist: StageRemoteArtist,
+  ): void {
+    performer.suit.color.set(artist.design.suitColor);
+    performer.panel.color.set(artist.design.panelColor);
+    performer.glow.color.set(artist.design.glowColor);
+    performer.visor.color.set(artist.design.visorColor);
+    performer.body.scale.set(
+      artist.design.build,
+      artist.design.height,
+      artist.design.build,
+    );
+    performer.designHeight = artist.design.height;
+    if (performer.label) {
+      performer.label.position.y = 2.2 * artist.design.height;
+    }
+  }
+
+  private updateRemoteLabel(
+    performer: RemotePerformer,
+    name: string,
+    color: string,
+  ): void {
+    if (!performer.labelCanvas || !performer.labelTexture) return;
+    performer.labelCanvas.dataset.color = color;
+    this.drawLabel(performer.labelCanvas, name, color);
+    performer.labelTexture.needsUpdate = true;
+    performer.labelText = name;
+  }
+
+  /** Spread peers evenly around the artist so every avatar is visible. */
+  private layoutRemotePerformers(): void {
+    const performers = [...this.remotePerformers.values()];
+    const total = performers.length;
+    if (total === 0) return;
+    const radius = 2.05;
+    performers.forEach((performer, index) => {
+      const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      performer.group.position.set(x, 0, z);
+      // Face the centre of the stage.
+      performer.group.rotation.y = Math.atan2(-x, -z);
+    });
+  }
+
+  private animateRemotePerformers(): void {
+    for (const performer of this.remotePerformers.values()) {
+      const beat = this.beatClock + performer.phase;
+      const swing = Math.sin(beat * Math.PI);
+      performer.body.position.y =
+        Math.abs(swing) * (0.012 + this.visualEnergy * 0.03);
+      performer.body.rotation.y = Math.sin(beat * Math.PI * 0.5) * 0.12;
+      performer.head.rotation.y =
+        Math.sin(beat * Math.PI * 0.5 + 0.4) * 0.18;
+      performer.leftArm.rotation.set(swing * 0.32, 0, 0);
+      performer.rightArm.rotation.set(-swing * 0.32, 0, 0);
+
+      if (!performer.gesture) continue;
+      const progress = (this.elapsed - performer.gestureStart) / 1.5;
+      if (progress >= 1) {
+        performer.gesture = null;
+        continue;
+      }
+      const envelope = Math.sin(progress * Math.PI);
+      switch (performer.gesture) {
+        case "wave":
+          performer.rightArm.rotation.z = 2.1 * envelope;
+          performer.rightArm.rotation.x = -0.2 * envelope;
+          break;
+        case "point":
+          performer.rightArm.rotation.x = -1.4 * envelope;
+          break;
+        case "spin":
+          performer.body.rotation.y += progress * Math.PI * 2;
+          break;
+        case "jump":
+          performer.body.position.y += envelope * 0.32;
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
   private characterFileError(file: File): string | null {
     const isGlb =
       file.name.toLowerCase().endsWith(".glb") ||
@@ -829,6 +1311,7 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.buildLights(THREE);
     this.buildRoom(THREE);
     this.buildAvatar(THREE);
+    this.applyAvatarDesign(this.avatars.design());
     this.buildSpectrum(THREE);
     this.buildWaveforms(THREE);
     this.buildParticles(THREE);
@@ -1016,10 +1499,14 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       opacity: 0.9,
     });
 
-    this.primaryMaterials.push(trim);
-    this.accentMaterials.push(accent);
-    this.primaryBasics.push(visor);
-    this.accentBasics.push(bootSole);
+    // The performer's identity is owned by the avatar designer, not by the
+    // stage palette: costume colours must survive a colour-cycle change.
+    this.suitMaterial = suit;
+    this.panelMaterial = panel;
+    this.trimMaterial = trim;
+    this.accentMaterial = accent;
+    this.visorMaterial = visor;
+    this.bootSoleMaterial = bootSole;
 
     const root = new THREE.Group();
     root.name = "stage-performer";
@@ -1126,20 +1613,96 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       head.add(earLight);
     }
 
+    // ── Accessories ──
+    // Every accessory is built once and toggled by the designer, so switching
+    // looks never rebuilds the rig or drops the animation joints.
+    const accessoryRoot = new THREE.Group();
+    head.add(accessoryRoot);
+
+    const glowMaterial = (color: number): BasicMaterial => {
+      const material = new THREE.MeshBasicMaterial({
+        color,
+        toneMapped: false,
+      });
+      this.accessoryLights.push(material);
+      return material;
+    };
+
+    const antennaNode = new THREE.Group();
     const antenna = new THREE.Mesh(
       new THREE.CylinderGeometry(0.008, 0.012, 0.18, 6),
       trim,
     );
     antenna.position.set(0.08, 0.3, 0);
     antenna.rotation.z = -0.18;
-    head.add(antenna);
-
+    antennaNode.add(antenna);
     const antennaTip = new THREE.Mesh(
       new THREE.SphereGeometry(0.028, 10, 8),
-      accent,
+      glowMaterial(palette.accent),
     );
     antennaTip.position.set(0.095, 0.39, 0);
-    head.add(antennaTip);
+    antennaNode.add(antennaTip);
+    accessoryRoot.add(antennaNode);
+
+    const haloNode = new THREE.Group();
+    const haloRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.014, 8, 40),
+      glowMaterial(palette.secondary),
+    );
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = 0.5;
+    haloNode.add(haloRing);
+    accessoryRoot.add(haloNode);
+
+    const crownNode = new THREE.Group();
+    for (let i = 0; i < 6; i += 1) {
+      const spike = new THREE.Mesh(
+        new THREE.ConeGeometry(0.035, 0.13, 5),
+        trim,
+      );
+      const angle = (i / 6) * Math.PI * 2;
+      spike.position.set(Math.cos(angle) * 0.19, 0.3, Math.sin(angle) * 0.19);
+      crownNode.add(spike);
+    }
+    const crownBand = new THREE.Mesh(
+      new THREE.TorusGeometry(0.2, 0.012, 6, 32),
+      glowMaterial(palette.primary),
+    );
+    crownBand.rotation.x = Math.PI / 2;
+    crownBand.position.y = 0.25;
+    crownNode.add(crownBand);
+    accessoryRoot.add(crownNode);
+
+    const phonesNode = new THREE.Group();
+    const phonesBand = new THREE.Mesh(
+      new THREE.TorusGeometry(0.27, 0.018, 6, 28, Math.PI),
+      trim,
+    );
+    phonesBand.position.y = 0.04;
+    phonesBand.rotation.z = Math.PI;
+    phonesNode.add(phonesBand);
+    for (const side of [-1, 1]) {
+      const cup = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.085, 0.085, 0.06, 16),
+        panel,
+      );
+      cup.rotation.z = Math.PI / 2;
+      cup.position.set(side * 0.275, 0, 0);
+      phonesNode.add(cup);
+      const cupRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.07, 0.01, 6, 20),
+        glowMaterial(palette.accent),
+      );
+      cupRing.rotation.y = Math.PI / 2;
+      cupRing.position.set(side * 0.305, 0, 0);
+      phonesNode.add(cupRing);
+    }
+    accessoryRoot.add(phonesNode);
+
+    this.accessoryNodes.set("antenna", antennaNode);
+    this.accessoryNodes.set("halo", haloNode);
+    this.accessoryNodes.set("crown", crownNode);
+    this.accessoryNodes.set("headphones", phonesNode);
 
     const buildArm = (side: -1 | 1): { shoulder: Group; elbow: Group } => {
       const shoulder = new THREE.Group();
@@ -1264,6 +1827,17 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
     const leftLeg = buildLeg(-1);
     const rightLeg = buildLeg(1);
+
+    const labelColor = `#${palette.primary.toString(16).padStart(6, "0")}`;
+    const label = this.buildLabelSprite("", labelColor);
+    if (label) {
+      this.nameSprite = label.sprite;
+      this.nameCanvas = label.canvas;
+      this.nameTexture = label.texture;
+      this.nameSprite.position.set(0, 2.95, 0);
+      this.nameSprite.visible = false;
+      scene.add(this.nameSprite);
+    }
 
     this.joints = {
       hips,
@@ -1805,6 +2379,7 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.updateOrbit(delta);
     this.animateAvatar(delta);
     this.animateImported(delta);
+    this.animateRemotePerformers();
     this.updateSpectrum();
     this.updateWaveforms();
     this.updateParticles(delta);
@@ -1911,6 +2486,8 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     const joints = this.joints;
     const avatar = this.avatar;
     if (!joints || !avatar) return;
+
+    this.nameSprite?.position.set(0, 2.95 * this.appliedDesign.height, 0);
 
     const mood = this.mood();
     const energy = this.visualEnergy;
