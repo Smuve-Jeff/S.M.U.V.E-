@@ -109,6 +109,10 @@ interface MpeVoice {
   release: number;
   disposed: boolean;
   started: boolean;
+  /** Abandons a per-note sampler that never reports loaded or errored. */
+  loadTimer: ReturnType<typeof setTimeout> | null;
+  /** Cancels the stalled per-note sample fetch. */
+  loadAbort: AbortController | null;
 }
 
 interface PendingNoteStart {
@@ -170,6 +174,8 @@ export class LiveEngineService {
   private sampleLoadVersion = 0;
   /** Abandons a sampler that never reports loaded or errored. */
   private sampleLoadTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Cancels the stalled sample fetch behind the main sampler. */
+  private sampleLoadAbort: AbortController | null = null;
   /** Keys pressed during the load; a key-up removes its pending start. */
   private pendingNoteStarts = new Map<string, PendingNoteStart>();
 
@@ -609,6 +615,8 @@ export class LiveEngineService {
     // in that window used to reach Tone with no buffer and throw. Queue those
     // starts instead; switching again invalidates the old preset's callback.
     this.clearSampleLoadTimer();
+    this.sampleLoadAbort?.abort();
+    this.sampleLoadAbort = null;
     this.sampleLoadVersion++;
     this.sampleLoading.set(false);
     this.sampleLoadFailed.set(false);
@@ -653,14 +661,21 @@ export class LiveEngineService {
       this.applyPatchValues(2000, 1, 0.01, 1);
       const loadVersion = this.sampleLoadVersion;
       this.sampleLoading.set(true);
+      const abort = new AbortController();
+      this.sampleLoadAbort = abort;
       let sampler: Tone.Sampler | null = null;
-      sampler = new Tone.Sampler({
-        urls: sampleMap,
-        release: 1,
-        onload: () => this.finishSampleLoad(loadVersion, sampler),
-        onerror: (error: Error) =>
-          this.failSampleLoad(loadVersion, sampler, error),
-      });
+      const restoreFetch = this.withSampleFetchSignal(sampleMap, abort.signal);
+      try {
+        sampler = new Tone.Sampler({
+          urls: sampleMap,
+          release: 1,
+          onload: () => this.finishSampleLoad(loadVersion, sampler),
+          onerror: (error: Error) =>
+            this.failSampleLoad(loadVersion, sampler, error),
+        });
+      } finally {
+        restoreFetch();
+      }
       this.currentInstrumentNode = sampler;
       this.connectToFilter(sampler, 2000);
       this.sampleLoadTimer = setTimeout(() => {
@@ -685,6 +700,46 @@ export class LiveEngineService {
     this.sampleLoadTimer = null;
   }
 
+  /**
+   * Tone.Sampler owns its fetch and exposes no AbortSignal. Wrap fetch only
+   * while the sampler constructs, where Tone starts every zone request
+   * synchronously; restoring immediately keeps the rest of the app untouched.
+   */
+  private withSampleFetchSignal(
+    sampleMap: Record<string, string>,
+    signal: AbortSignal,
+  ): () => void {
+    const originalFetch = globalThis.fetch;
+    if (typeof originalFetch !== 'function') return () => {};
+    const sampleUrls = Object.values(sampleMap);
+    const guardedFetch = ((
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const isSample = sampleUrls.some(
+        (sampleUrl) =>
+          url === sampleUrl ||
+          url.endsWith(sampleUrl) ||
+          url.endsWith(`/${sampleUrl.replace(/^\/+/, '')}`),
+      );
+      return originalFetch.call(
+        globalThis,
+        input,
+        isSample ? { ...init, signal } : init,
+      );
+    }) as typeof fetch;
+    globalThis.fetch = guardedFetch;
+    return () => {
+      if (globalThis.fetch === guardedFetch) globalThis.fetch = originalFetch;
+    };
+  }
+
   /** Retry the preset that fell back after a failed sample pack. */
   async retrySampleLoad(): Promise<void> {
     if (!this.sampleLoadFailed()) return;
@@ -699,6 +754,7 @@ export class LiveEngineService {
     if (sampler && sampler !== this.currentInstrumentNode) return;
     if (!this.sampleLoading()) return;
     this.clearSampleLoadTimer();
+    this.sampleLoadAbort = null;
     this.sampleLoading.set(false);
     this.sampleLoadFailed.set(false);
     const pending = [...this.pendingNoteStarts.values()];
@@ -723,6 +779,8 @@ export class LiveEngineService {
     if (!this.sampleLoading()) return;
 
     this.clearSampleLoadTimer();
+    this.sampleLoadAbort?.abort();
+    this.sampleLoadAbort = null;
     this.sampleLoading.set(false);
     this.sampleLoadFailed.set(true);
     this.sampleMap = null;
@@ -981,6 +1039,8 @@ export class LiveEngineService {
       ) {
         return;
       }
+      this.clearMpeVoiceLoadTimer(voice);
+      voice.loadAbort = null;
       started = true;
       voice.started = true;
       try {
@@ -992,6 +1052,7 @@ export class LiveEngineService {
     };
 
     let node: Tone.Synth | Tone.Sampler;
+    let sampleAbort: AbortController | null = null;
     if (preset?.type === 'synth' && preset.synth) {
       const config = preset.synth;
       node = new Tone.Synth({
@@ -1006,13 +1067,22 @@ export class LiveEngineService {
       });
     } else if (this.sampleMap) {
       sampledVoice = true;
-      node = new Tone.Sampler({
-        urls: this.sampleMap,
-        release: 1,
-        onload: () => startVoice(),
-        onerror: (error: Error) =>
-          this.fallbackMpeVoice(key, voice, midi, velocity, error),
-      });
+      sampleAbort = new AbortController();
+      const restoreFetch = this.withSampleFetchSignal(
+        this.sampleMap,
+        sampleAbort.signal,
+      );
+      try {
+        node = new Tone.Sampler({
+          urls: this.sampleMap,
+          release: 1,
+          onload: () => startVoice(),
+          onerror: (error: Error) =>
+            this.fallbackMpeVoice(key, voice, midi, velocity, error),
+        });
+      } finally {
+        restoreFetch();
+      }
     } else {
       node = new Tone.Synth({
         oscillator: { type: 'sine' },
@@ -1033,6 +1103,8 @@ export class LiveEngineService {
       release: preset?.synth?.release ?? 1,
       disposed: false,
       started: false,
+      loadTimer: null,
+      loadAbort: sampleAbort,
     };
     this.mpeVoices.set(key, voice);
     this.applyVoicePitch(voice);
@@ -1040,6 +1112,23 @@ export class LiveEngineService {
       voice,
       this.channelPressures.get(channel) ?? 0,
     );
+    if (sampledVoice) {
+      const activeVoice = voice;
+      activeVoice.loadTimer = setTimeout(() => {
+        activeVoice.loadTimer = null;
+        this.abortMpeVoiceLoad(activeVoice);
+        this.fallbackMpeVoice(
+          key,
+          activeVoice,
+          midi,
+          velocity,
+          new Error(
+            `MPE sample voice timed out after ${LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS}ms`,
+          ),
+        );
+      }, LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS);
+      (activeVoice.loadTimer as any)?.unref?.();
+    }
     // Synths start now; a Sampler starts from its onload callback. Cached
     // buffers are ready before the constructor returns, so start those now.
     if (!sampledVoice || (node as any).loaded !== false) startVoice();
@@ -1057,6 +1146,9 @@ export class LiveEngineService {
     error: Error,
   ): void {
     if (!voice || voice.disposed || this.mpeVoices.get(key) !== voice) return;
+    this.clearMpeVoiceLoadTimer(voice);
+    this.abortMpeVoiceLoad(voice);
+    if (voice.started) return;
     this.logger.warn('LiveEngine: MPE sample voice failed; using synth fallback', error);
 
     const config = this.synthFallbackConfig(this.activePreset);
@@ -1095,8 +1187,21 @@ export class LiveEngineService {
     }
   }
 
+  private clearMpeVoiceLoadTimer(voice: MpeVoice): void {
+    if (voice.loadTimer === null) return;
+    clearTimeout(voice.loadTimer);
+    voice.loadTimer = null;
+  }
+
+  private abortMpeVoiceLoad(voice: MpeVoice): void {
+    voice.loadAbort?.abort();
+    voice.loadAbort = null;
+  }
+
   private releaseMpeVoice(voice: MpeVoice): void {
     if (voice.disposed) return;
+    this.clearMpeVoiceLoadTimer(voice);
+    this.abortMpeVoiceLoad(voice);
     if (voice.started) {
       try {
         voice.node.triggerRelease(Tone.now());
@@ -1111,6 +1216,8 @@ export class LiveEngineService {
 
   private disposeVoice(voice: MpeVoice): void {
     if (voice.disposed) return;
+    this.clearMpeVoiceLoadTimer(voice);
+    this.abortMpeVoiceLoad(voice);
     voice.disposed = true;
     try {
       voice.node.dispose();

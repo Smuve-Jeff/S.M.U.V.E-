@@ -6,6 +6,26 @@ import { InstrumentsService } from './instruments.service';
 import { AudioEngineService } from './audio-engine.service';
 
 // Mock Tone.js
+function captureSampleFetchSignals(): {
+  signals: AbortSignal[];
+  restore: () => void;
+} {
+  const originalFetch = globalThis.fetch;
+  const signals: AbortSignal[] = [];
+  (globalThis as any).fetch = jest.fn(
+    (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise<Response>(() => {});
+    },
+  );
+  return {
+    signals,
+    restore: () => {
+      (globalThis as any).fetch = originalFetch;
+    },
+  };
+}
+
 jest.mock('tone', () => {
   return {
     PolySynth: jest.fn().mockImplementation(() => ({
@@ -315,6 +335,7 @@ describe('LiveEngineService', () => {
   it('times out a stalled sample load and offers a retry', async () => {
     await service.initialize();
     jest.useFakeTimers();
+    const fetchCapture = captureSampleFetchSignals();
 
     try {
       let onLoad: (() => void) | undefined;
@@ -328,17 +349,20 @@ describe('LiveEngineService', () => {
       };
       (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
         onLoad = options.onload;
+        void fetch(Object.values(options.urls)[0] as string);
         return sampler;
       });
 
       await service.setInstrument('solo-violin-elite');
       expect(service.sampleLoading()).toBe(true);
+      expect(fetchCapture.signals).toHaveLength(1);
       service.triggerNoteStart(60, 0.8);
 
       jest.advanceTimersByTime(LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS);
 
       expect(service.sampleLoading()).toBe(false);
       expect(service.sampleLoadFailed()).toBe(true);
+      expect(fetchCapture.signals[0].aborted).toBe(true);
       expect(sampler.dispose).toHaveBeenCalled();
       expect((service as any).currentInstrumentNode).not.toBe(sampler);
 
@@ -375,6 +399,79 @@ describe('LiveEngineService', () => {
       jest.advanceTimersByTime(LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS);
       expect(service.sampleLoadFailed()).toBe(false);
     } finally {
+      fetchCapture.restore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('times out a stalled MPE sample voice and ignores late callbacks', async () => {
+    await service.initialize();
+    await service.setInstrument('solo-violin-elite');
+    jest.useFakeTimers();
+    const fetchCapture = captureSampleFetchSignals();
+
+    try {
+      let onLoad: (() => void) | undefined;
+      let onError: ((error: Error) => void) | undefined;
+      const sampler: any = {
+        loaded: false,
+        triggerAttack: jest.fn(),
+        triggerRelease: jest.fn(),
+        set: jest.fn(),
+        connect: jest.fn(),
+        dispose: jest.fn(),
+        detune: { value: 0, rampTo: jest.fn() },
+      };
+      (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+        onLoad = options.onload;
+        onError = options.onerror;
+        void fetch(Object.values(options.urls)[0] as string);
+        return sampler;
+      });
+      const events: any[] = [];
+      const sub = service.noteEvents$.subscribe((events_) => events.push(events_));
+
+      try {
+        service.triggerNoteStart(60, 0.8, 1);
+        expect(onLoad).toBeDefined();
+        expect(onError).toBeDefined();
+        expect(fetchCapture.signals).toHaveLength(1);
+        expect(sampler.triggerAttack).not.toHaveBeenCalled();
+
+        jest.advanceTimersByTime(LiveEngineService.SAMPLE_LOAD_TIMEOUT_MS);
+
+        expect(fetchCapture.signals[0].aborted).toBe(true);
+        const voice = (service as any).mpeVoices.get('1:60');
+        expect(voice).toBeTruthy();
+        expect(voice.node).not.toBe(sampler);
+        expect(voice.started).toBe(true);
+        const fallbackNode = voice.node;
+        expect(fallbackNode.triggerAttack).toHaveBeenCalledWith(
+          'C4',
+          expect.anything(),
+          0.8,
+        );
+        expect(
+          events.filter((event) => event.type === 'on' && event.channel === 1),
+        ).toHaveLength(1);
+
+        // Neither late sampler callback may replace or retrigger the fallback.
+        sampler.loaded = true;
+        onLoad?.();
+        onError?.(new Error('late sample failure'));
+        expect(voice.node).toBe(fallbackNode);
+        expect(sampler.triggerAttack).not.toHaveBeenCalled();
+        expect(
+          events.filter((event) => event.type === 'on' && event.channel === 1),
+        ).toHaveLength(1);
+
+        service.triggerNoteEnd(60, 1);
+        expect(fallbackNode.triggerRelease).toHaveBeenCalled();
+      } finally {
+        sub.unsubscribe();
+      }
+    } finally {
+      fetchCapture.restore();
       jest.useRealTimers();
     }
   });
