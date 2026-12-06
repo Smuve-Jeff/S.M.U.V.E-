@@ -8,6 +8,7 @@ import { HistoryService } from "../../services/history.service";
 import { AiService } from "../../services/ai.service";
 import { InstrumentsService } from "../../services/instruments.service";
 import { HapticService } from "../../services/haptic.service";
+import { SnackbarService } from "../../services/snackbar.service";
 import { signal } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
@@ -23,6 +24,12 @@ describe("DrumMachineComponent", () => {
   let fixture: ComponentFixture<DrumMachineComponent>;
 
   const mockAudioSession = createMockAudioSession();
+  const mockSnack = {
+    info: jest.fn(),
+    success: jest.fn(),
+    error: jest.fn(),
+    warning: jest.fn(),
+  };
 
   const mockMusicManager = {
     tracks: signal<any[]>([
@@ -33,6 +40,7 @@ describe("DrumMachineComponent", () => {
     stemAudioCache: new Map<string, AudioBuffer>(),
     currentStep: signal(0),
     drumStepAt: (track: any, step: number, patternStep = step) => patternStep % (track.drumPatternLength ?? 64),
+    addTrack: jest.fn(),
     applyTrackPatch: jest.fn((trackId: string, patch: any) => {
       mockMusicManager.tracks.set(
         mockMusicManager.tracks().map((track: any) =>
@@ -87,6 +95,15 @@ describe("DrumMachineComponent", () => {
     ]);
     mockMusicManager.selectedTrackId.set(MusicManagerService.DRUM_TRACK_ID);
     mockMusicManager.stemAudioCache.clear();
+    mockMusicManager.addTrack.mockReset();
+    mockMusicManager.applyTrackPatch.mockClear();
+    mockSnack.info.mockClear();
+    mockSnack.success.mockClear();
+    mockAudioSession.isPlaying.set(false);
+    mockAudioSession.togglePlay.mockClear();
+    mockAudioEngine.resume.mockClear();
+    mockHaptic.light.mockClear();
+    mockHaptic.medium.mockClear();
     mockInstruments.isSamplePreset.mockReturnValue(false);
     await TestBed.configureTestingModule({
       imports: [DrumMachineComponent, CommonModule, FormsModule],
@@ -104,6 +121,7 @@ describe("DrumMachineComponent", () => {
         },
         { provide: InstrumentsService, useValue: mockInstruments },
         { provide: HapticService, useValue: mockHaptic },
+        { provide: SnackbarService, useValue: mockSnack },
         { provide: AiService, useValue: mockAiService },
       ],
     }).compileComponents();
@@ -366,6 +384,124 @@ describe("DrumMachineComponent", () => {
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("keeps Play and Stop in sync across both transport controls", () => {
+    fixture.detectChanges();
+    const plays = fixture.nativeElement.querySelectorAll<HTMLButtonElement>(
+      '.dm-play-toggle[aria-label="Play pattern"], .dm-mobile-play[aria-label="Play pattern"]',
+    );
+    expect(plays).toHaveLength(2);
+
+    plays.forEach((play) => play.click());
+    expect(mockAudioSession.togglePlay).toHaveBeenCalledTimes(2);
+    expect(mockHaptic.light).toHaveBeenCalledTimes(2);
+
+    mockAudioSession.isPlaying.set(true);
+    fixture.detectChanges();
+    const stops = fixture.nativeElement.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="Stop pattern playback"]',
+    );
+    expect(stops).toHaveLength(2);
+    stops.forEach((stop) => {
+      expect(stop.classList.contains("is-playing")).toBe(true);
+      expect(stop.textContent).toContain("Stop");
+    });
+  });
+
+  it("prompts for a channel instead of starting an empty pattern", () => {
+    mockMusicManager.tracks.set([]);
+    mockMusicManager.selectedTrackId.set(null);
+    fixture.detectChanges();
+
+    const play: HTMLButtonElement =
+      fixture.nativeElement.querySelector(".dm-mobile-play");
+    play.click();
+
+    expect(mockAudioEngine.resume).toHaveBeenCalled();
+    expect(mockAudioSession.togglePlay).not.toHaveBeenCalled();
+    expect(mockSnack.info).toHaveBeenCalledWith(
+      "Add a drum channel before starting playback",
+    );
+  });
+
+  it("creates and selects the first drum channel from the empty state", () => {
+    mockMusicManager.tracks.set([]);
+    mockMusicManager.selectedTrackId.set(null);
+    fixture.detectChanges();
+
+    mockMusicManager.addTrack.mockImplementation(
+      (name: string, instrumentId: string, type: string) => {
+        const id = "track_drums_1";
+        mockMusicManager.tracks.set([
+          { id, name, instrumentId, type, notes: [] },
+        ]);
+        return id;
+      },
+    );
+
+    const add: HTMLButtonElement = fixture.nativeElement.querySelector(
+      ".dm-no-channel-add",
+    );
+    expect(add.textContent).toContain("Add");
+    add.click();
+    fixture.detectChanges();
+
+    expect(mockMusicManager.addTrack).toHaveBeenCalledWith(
+      "Drums",
+      "trap-808-elite",
+      "drum",
+    );
+    expect(mockMusicManager.applyTrackPatch).toHaveBeenCalledWith(
+      "track_drums_1",
+      { drumPatternLength: 16 },
+      "Add Drum Channel",
+    );
+    expect(mockMusicManager.selectedTrackId()).toBe("track_drums_1");
+    expect(component.drumTracks()).toHaveLength(1);
+    expect(mockSnack.success).toHaveBeenCalledWith(
+      "Drum channel added · tap steps or generate a style",
+    );
+  });
+
+  it("brings the inspector graph into view without scrolling the page", () => {
+    fixture.detectChanges();
+    const body: HTMLElement = fixture.nativeElement.querySelector(".dm-body");
+    const strip: HTMLElement =
+      fixture.nativeElement.querySelector(".dm-vel-strip");
+    const scrollTo = jest.fn();
+    const scrollIntoView = jest.fn();
+    body.scrollTop = 120;
+    (body as any).scrollTo = scrollTo;
+    jest.spyOn(body, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      height: 400,
+    } as DOMRect);
+    jest.spyOn(body, "clientHeight", "get").mockReturnValue(400);
+    jest.spyOn(strip, "getBoundingClientRect").mockReturnValue({
+      top: 600,
+      height: 40,
+    } as DOMRect);
+    (Element.prototype as any).scrollIntoView = scrollIntoView;
+
+    try {
+      const probability: HTMLButtonElement = fixture.nativeElement.querySelector(
+        ".dm-mobile-actions .dm-mobile-action:nth-child(3)",
+      );
+      probability.click();
+      fixture.detectChanges();
+
+      expect(component.graphTarget()).toBe("probability");
+      expect(scrollTo).toHaveBeenCalledWith({
+        top: 440,
+        behavior: "smooth",
+      });
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(probability.getAttribute("aria-pressed")).toBe("true");
+      expect(mockHaptic.light).toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as any).scrollIntoView;
+    }
+  });
+
   it("generateEuclidean creates patterns", () => {
     const padId = component.pads()[0].id;
     component.generateEuclidean(4, 16);
@@ -530,6 +666,12 @@ describe("DrumMachineComponent 808 slides, tune, kits and styles", () => {
   let fixture: ComponentFixture<DrumMachineComponent>;
 
   const mockAudioSession = createMockAudioSession();
+  const mockSnack = {
+    info: jest.fn(),
+    success: jest.fn(),
+    error: jest.fn(),
+    warning: jest.fn(),
+  };
 
   const mockMusicManager = {
     tracks: signal<any[]>([
@@ -540,6 +682,7 @@ describe("DrumMachineComponent 808 slides, tune, kits and styles", () => {
     stemAudioCache: new Map<string, AudioBuffer>(),
     currentStep: signal(0),
     drumStepAt: (track: any, step: number, patternStep = step) => patternStep % (track.drumPatternLength ?? 64),
+    addTrack: jest.fn(),
     applyTrackPatch: jest.fn(),
     addNoteToTrack: jest.fn((trackId: string, note: any) => {
       const tracks = mockMusicManager.tracks();
@@ -594,6 +737,7 @@ describe("DrumMachineComponent 808 slides, tune, kits and styles", () => {
         { provide: HistoryService, useValue: { execute: jest.fn(), coalesce: jest.fn() } },
         { provide: InstrumentsService, useValue: mockInstruments },
         { provide: HapticService, useValue: mockHaptic },
+        { provide: SnackbarService, useValue: mockSnack },
         { provide: AiService, useValue: mockAiService },
       ],
     }).compileComponents();
