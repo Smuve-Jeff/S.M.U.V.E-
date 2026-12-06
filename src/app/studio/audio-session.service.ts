@@ -72,6 +72,19 @@ export class AudioSessionService {
    * can await it.
    */
   private takeSaveInFlight: Promise<unknown> | null = null;
+  /** Every finalized take whose encode/persist promise is still unsettled. */
+  private readonly takeSavesInFlight = new Set<Promise<unknown>>();
+
+  /** Keep a take save observable until it settles, then clear its gate. */
+  private trackTakeSave(save: Promise<unknown>): void {
+    this.takeSavesInFlight.add(save);
+    this.takeSaveInFlight = save;
+    const clear = () => {
+      this.takeSavesInFlight.delete(save);
+      if (this.takeSaveInFlight === save) this.takeSaveInFlight = null;
+    };
+    void save.then(clear, clear);
+  }
   /**
    * The live transport pass, snapshotted when REC was armed. The destination,
    * punch position and tempo are fixed at that moment so a take lands where
@@ -274,6 +287,11 @@ export class AudioSessionService {
     );
   }
 
+  /** True while a finalized take is still being encoded and persisted. */
+  hasPendingTakeSave(): boolean {
+    return this.takeSavesInFlight.size > 0;
+  }
+
   /**
    * Stop cleanly the moment the OS is about to take the page away, so the
    * captured audio is encoded and persisted while the process is still alive.
@@ -388,9 +406,9 @@ export class AudioSessionService {
       this.engine.stop();
       void this.nativeCapture.stop();
       // Await the flush, then drop the pass onto its destination track as a
-      // real clip. The promise is kept on `takeSaveInFlight` so a caller can
-      // wait for the take to be editable before saving/exporting.
-      this.takeSaveInFlight = this.finalizeTransportTake();
+      // real clip. The save is tracked so a caller can wait for the take to be
+      // editable before saving/exporting, and so a replacement cannot race it.
+      this.trackTakeSave(this.finalizeTransportTake());
       this.playbackState.set("stopped");
       this.recordingStatus.endRecording("transport");
       return;
@@ -483,7 +501,7 @@ export class AudioSessionService {
       // Keep the promise: the take is not durable until the engine has flushed
       // the worklet, encoded the WAV, committed the IndexedDB write and the
       // clip has been placed on its destination track.
-      this.takeSaveInFlight = this.finalizeTransportTake();
+      this.trackTakeSave(this.finalizeTransportTake());
     }
     this.playbackState.set("stopped");
     this.recordingStatus.endRecording("transport");
@@ -612,6 +630,12 @@ export class AudioSessionService {
    */
   whenTakeSaved(): Promise<unknown> {
     return this.takeSaveInFlight ?? Promise.resolve(null);
+  }
+
+  /** Resolves once every finalized take currently saving has settled. */
+  whenTakesSaved(): Promise<unknown> {
+    const pending = Array.from(this.takeSavesInFlight);
+    return pending.length ? Promise.all(pending) : Promise.resolve(null);
   }
 
   setMasterMuted(muted: boolean): void {

@@ -63,8 +63,9 @@ describe("StudioComponent", () => {
     isPlaying: signal(false),
     isRecording: signal(false),
     hasLiveSession: jest.fn(() => false),
+    hasPendingTakeSave: jest.fn(() => false),
     stop: jest.fn(),
-    whenTakeSaved: jest.fn(() => Promise.resolve(null)),
+    whenTakesSaved: jest.fn(() => Promise.resolve(null)),
     togglePlay: jest.fn(),
     toggleRecord: jest.fn(),
   };
@@ -291,9 +292,10 @@ describe("StudioComponent", () => {
     mockMusicManager.sceneFollowRules.set({});
     mockMusicManager.engine.monoMonitoring.set(false);
     mockAudioSession.hasLiveSession.mockReturnValue(false);
+    mockAudioSession.hasPendingTakeSave.mockReturnValue(false);
     mockAudioSession.isRecording.set(false);
     mockAudioSession.isPlaying.set(false);
-    mockAudioSession.whenTakeSaved.mockReturnValue(Promise.resolve(null));
+    mockAudioSession.whenTakesSaved.mockReturnValue(Promise.resolve(null));
     mockAudioRecorder.isRecording.set(false);
     localStorage.clear();
     // Reset the profile signal: updateProfile() mutates it during tests,
@@ -678,7 +680,7 @@ describe("StudioComponent", () => {
     });
     mockAudioSession.hasLiveSession.mockReturnValue(true);
     mockAudioSession.isRecording.set(true);
-    mockAudioSession.whenTakeSaved.mockReturnValue(takeSaved);
+    mockAudioSession.whenTakesSaved.mockReturnValue(takeSaved);
     mockProjectWorkspace.isDirty.set(true);
     mockMusicManager.newProject.mockClear();
 
@@ -701,7 +703,7 @@ describe("StudioComponent", () => {
     mockMusicManager.newProject.mockClear();
     mockAudioSession.hasLiveSession.mockReturnValue(true);
     mockAudioSession.isRecording.set(true);
-    mockAudioSession.whenTakeSaved.mockRejectedValue(new Error("indexeddb"));
+    mockAudioSession.whenTakesSaved.mockRejectedValue(new Error("indexeddb"));
     mockProjectWorkspace.isDirty.set(true);
 
     await component.newProject();
@@ -723,7 +725,7 @@ describe("StudioComponent", () => {
       });
       mockAudioSession.hasLiveSession.mockReturnValue(true);
       mockAudioSession.isRecording.set(true);
-      mockAudioSession.whenTakeSaved.mockReturnValue(takeSaved);
+      mockAudioSession.whenTakesSaved.mockReturnValue(takeSaved);
       mockProjectWorkspace.isDirty.set(true);
       mockMusicManager.newProject.mockClear();
 
@@ -737,9 +739,12 @@ describe("StudioComponent", () => {
         expect.stringContaining("nothing was replaced"),
       );
       const stopCalls = mockAudioSession.stop.mock.calls.length;
+      // The audio session still owns the unsettled save, even after this
+      // component gave up waiting for it.
+      mockAudioSession.hasPendingTakeSave.mockReturnValue(true);
 
-      // The save is still pending. A retry must not call stop() again or
-      // cross into a new project before the take has a destination.
+      // A retry must not call stop() again or cross into a new project before
+      // the take has a destination.
       await component.newProject();
       expect(mockAudioSession.stop).toHaveBeenCalledTimes(stopCalls);
       expect(mockMusicManager.newProject).not.toHaveBeenCalled();
@@ -748,6 +753,7 @@ describe("StudioComponent", () => {
       );
 
       finishTake(null);
+      mockAudioSession.hasPendingTakeSave.mockReturnValue(false);
       await Promise.resolve();
       await Promise.resolve();
       await component.newProject();
@@ -755,6 +761,33 @@ describe("StudioComponent", () => {
       expect(mockMusicManager.newProject).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
+    }
+  });
+
+  it("keeps the pending take-save gate across a Studio reopen", async () => {
+    mockAudioSession.hasPendingTakeSave.mockReturnValue(true);
+    mockAudioSession.whenTakesSaved.mockReturnValue(new Promise(() => {}));
+    fixture.destroy();
+
+    const reopenedFixture = TestBed.createComponent(StudioComponent);
+    const reopened = reopenedFixture.componentInstance;
+    reopenedFixture.detectChanges();
+    await reopenedFixture.whenStable();
+    try {
+      mockMusicManager.newProject.mockClear();
+      mockProjectWorkspace.startFreshProject.mockClear();
+      const stopCalls = mockAudioSession.stop.mock.calls.length;
+
+      await reopened.newProject();
+
+      expect(mockAudioSession.stop).toHaveBeenCalledTimes(stopCalls);
+      expect(mockMusicManager.newProject).not.toHaveBeenCalled();
+      expect(mockProjectWorkspace.startFreshProject).not.toHaveBeenCalled();
+      expect(mockSnackbar.info).toHaveBeenCalledWith(
+        expect.stringContaining("previous take is still saving"),
+      );
+    } finally {
+      reopenedFixture.destroy();
     }
   });
 
@@ -2233,7 +2266,7 @@ describe("StudioComponent", () => {
     });
     mockAudioSession.hasLiveSession.mockReturnValue(true);
     mockAudioSession.isRecording.set(true);
-    mockAudioSession.whenTakeSaved.mockReturnValue(takeSaved);
+    mockAudioSession.whenTakesSaved.mockReturnValue(takeSaved);
 
     const exit = component.navigateHome();
     await Promise.resolve();
@@ -2249,10 +2282,33 @@ describe("StudioComponent", () => {
     expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
   });
 
+  it("reuses a pending take save when leaving instead of stopping again", async () => {
+    let finishTake: (value: unknown) => void = () => undefined;
+    const takeSaved = new Promise((resolve) => {
+      finishTake = resolve;
+    });
+    mockAudioSession.hasPendingTakeSave.mockReturnValue(true);
+    mockAudioSession.whenTakesSaved.mockReturnValue(takeSaved);
+    const stopCalls = mockAudioSession.stop.mock.calls.length;
+
+    const exit = component.navigateHome();
+    await Promise.resolve();
+
+    expect(mockAudioSession.stop).toHaveBeenCalledTimes(stopCalls);
+    expect(mockRouter.navigate).not.toHaveBeenCalled();
+    expect(mockSnackbar.info).toHaveBeenCalledWith(
+      expect.stringContaining("Finishing the take save"),
+    );
+
+    finishTake(null);
+    await exit;
+    expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
+  });
+
   it("still leaves when the take-save promise rejects", async () => {
     mockAudioSession.hasLiveSession.mockReturnValue(true);
     mockAudioSession.isRecording.set(true);
-    mockAudioSession.whenTakeSaved.mockRejectedValue(new Error("indexeddb"));
+    mockAudioSession.whenTakesSaved.mockRejectedValue(new Error("indexeddb"));
 
     await component.navigateHome();
     expect(mockRouter.navigate).toHaveBeenCalledWith(["/hub"]);
@@ -2286,7 +2342,7 @@ describe("StudioComponent", () => {
       mockAudioSession.hasLiveSession.mockReturnValue(true);
       mockAudioSession.isRecording.set(true);
       // A save that never resolves: the deadline, not the promise, frees the exit.
-      mockAudioSession.whenTakeSaved.mockReturnValue(new Promise(() => {}));
+      mockAudioSession.whenTakesSaved.mockReturnValue(new Promise(() => {}));
 
       const exit = component.navigateHome();
       await Promise.resolve();

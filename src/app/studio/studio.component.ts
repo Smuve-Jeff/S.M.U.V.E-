@@ -1393,16 +1393,19 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
    * Leaving the Studio ends its audio session: a running transport would
    * otherwise keep playing over the Hub with no transport in sight, and a live
    * take would be cut off without its WAV reaching storage. `stop()` starts the
-   * flush, `whenTakeSaved()` resolves once the take is durable — so the route
-   * change waits for the audio, not the other way round.
+   * flush, and `whenTakesSaved()` resolves once every pending take is durable —
+   * so the route change waits for the audio, not the other way round. A save
+   * that is already in flight is reused rather than restarted.
    */
   private async stopStudioSession(
     mode: "leave" | "replace" = "leave",
   ): Promise<boolean> {
-    // A timed-out save is still owned by the audio session. Starting another
-    // replacement would call stop() again and could let that take finalize
-    // into the set we just opened, so repeat attempts wait for the promise.
-    if (mode === "replace" && this.pendingReplacementSave) {
+    // The audio session owns the live take save, so this gate survives a
+    // Studio teardown/re-entry. A pending save must settle before another set
+    // can be opened; otherwise a retry could stop() again and let the old take
+    // finalize into the new project.
+    const pendingTakeSave = this.audioSession.hasPendingTakeSave();
+    if (mode === "replace" && pendingTakeSave) {
       this.snackbarService.info(
         "The previous take is still saving — nothing was replaced. Try again when it finishes.",
       );
@@ -1411,8 +1414,12 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
 
     const transportLive = this.audioSession.hasLiveSession();
     const micLive = this.audioRecorder.isRecording();
-    if (!transportLive && !micLive) return true;
-    if (this.audioSession.isRecording() || micLive) {
+    if (!transportLive && !micLive && !pendingTakeSave) return true;
+    if (pendingTakeSave && mode === "leave") {
+      this.snackbarService.info(
+        "Finishing the take save before leaving the Studio…",
+      );
+    } else if (this.audioSession.isRecording() || micLive) {
       this.snackbarService.info(
         mode === "leave"
           ? "Saving the take before leaving the Studio…"
@@ -1421,9 +1428,14 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     }
 
     const saves: Promise<unknown>[] = [];
-    if (transportLive) {
-      this.audioSession.stop();
-      saves.push(this.audioSession.whenTakeSaved());
+    if (transportLive || pendingTakeSave) {
+      // A save already in flight is reused, never restarted: stop() would
+      // finalize the same pass again and race the clip placement. A genuinely
+      // new playing/recording session still needs stopping, though.
+      if (this.shouldStopAudioSession(pendingTakeSave)) {
+        this.audioSession.stop();
+      }
+      saves.push(this.audioSession.whenTakesSaved());
     }
     if (micLive) {
       // The Audio Recorder view owns a MediaRecorder outside the transport.
@@ -1438,20 +1450,11 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     // artist just learns it is continuing in the background. A replacement
     // is stricter: crossing into another set while the take is still being
     // written could attach it to the wrong project, so it aborts instead.
-    const saving = Promise.all(saves);
-    const timedOut = await this.awaitWithDeadline(saving, this.SAVE_WAIT_MS);
+    const timedOut = await this.awaitWithDeadline(
+      Promise.all(saves),
+      this.SAVE_WAIT_MS,
+    );
     if (timedOut) {
-      // Keep the unsettled save visible to the next replacement attempt. The
-      // promise is root-service-owned and may finish later; until it does, a
-      // new project must not be allowed to take ownership of its take.
-      this.pendingReplacementSave = saving;
-      const clearPending = () => {
-        if (this.pendingReplacementSave === saving) {
-          this.pendingReplacementSave = null;
-        }
-      };
-      void saving.then(clearPending, clearPending);
-
       if (mode === "replace") {
         this.snackbarService.info(
           "The take is still saving — nothing was replaced. Try again when it finishes.",
@@ -1463,6 +1466,20 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       );
     }
     return true;
+  }
+
+  /**
+   * Whether the audio session still needs an explicit stop. When a save is
+   * pending, the old capture may still report a live graph while it flushes;
+   * only a new playing/recording transport should start another stop.
+   */
+  private shouldStopAudioSession(pendingTakeSave: boolean): boolean {
+    if (!this.audioSession.hasLiveSession()) return false;
+    return (
+      !pendingTakeSave ||
+      this.audioSession.isRecording() ||
+      this.audioSession.isPlaying()
+    );
   }
 
   /** How long the Studio holds the exit for a take before giving up on it. */
@@ -2405,7 +2422,13 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     this.backTrapDepth = 0;
     // Any other way out of the Studio (a rail cross-link, a child view's
     // "open in …") must not leave the transport playing behind the next route.
-    if (this.audioSession.hasLiveSession()) this.audioSession.stop();
+    // A pending take save is already being finalized; only a genuinely new
+    // playing/recording session needs another stop here.
+    if (
+      this.shouldStopAudioSession(this.audioSession.hasPendingTakeSave())
+    ) {
+      this.audioSession.stop();
+    }
     // A standalone mic pass survives transport changes; stop it here too or
     // the microphone stays hot behind the Hub.
     if (this.audioRecorder.isRecording()) this.audioRecorder.stopRecording();
@@ -3089,8 +3112,6 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   private projectReplacementInFlight = false;
-  /** A timed-out save that must settle before another replacement may start. */
-  private pendingReplacementSave: Promise<unknown> | null = null;
 
   /**
    * The one transaction in front of every path that replaces the open set.

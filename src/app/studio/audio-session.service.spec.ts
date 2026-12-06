@@ -443,10 +443,12 @@ describe("AudioSessionService", () => {
       });
       await Promise.resolve();
       expect(saved).toBe(false);
+      expect(service.hasPendingTakeSave()).toBe(true);
 
       release();
       await pending;
       expect(saved).toBe(true);
+      expect(service.hasPendingTakeSave()).toBe(false);
     });
 
     it("does not ask to save a pass that captured nothing", async () => {
