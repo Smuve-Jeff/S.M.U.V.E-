@@ -222,6 +222,46 @@ describe('LiveEngineService', () => {
     }
   });
 
+  it('drops a sampled MPE note released before its voice sampler loads', async () => {
+    await service.initialize();
+    await service.setInstrument('solo-violin-elite');
+
+    let onLoad: (() => void) | undefined;
+    const sampler: any = {
+      loaded: false,
+      triggerAttack: jest.fn(),
+      triggerRelease: jest.fn(),
+      set: jest.fn(),
+      connect: jest.fn(),
+      dispose: jest.fn(),
+      detune: { value: 0, rampTo: jest.fn() },
+    };
+    (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+      onLoad = options.onload;
+      return sampler;
+    });
+    const events: any[] = [];
+    const sub = service.noteEvents$.subscribe((events_) => events.push(events_));
+
+    try {
+      service.triggerNoteStart(60, 0.8, 1);
+      expect(sampler.triggerAttack).not.toHaveBeenCalled();
+
+      service.triggerNoteEnd(60, 1);
+      sampler.loaded = true;
+      expect(onLoad).toBeDefined();
+      onLoad?.();
+
+      expect(sampler.triggerAttack).not.toHaveBeenCalled();
+      expect(sampler.triggerRelease).not.toHaveBeenCalled();
+      expect(
+        events.filter((event) => event.type === 'on' && event.channel === 1),
+      ).toHaveLength(0);
+    } finally {
+      sub.unsubscribe();
+    }
+  });
+
   it('falls back to a synth when an MPE sample voice fails to load', async () => {
     await service.initialize();
     await service.setInstrument('solo-violin-elite');
