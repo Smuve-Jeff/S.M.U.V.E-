@@ -828,6 +828,31 @@ describe('AppComponent', () => {
     expect(component.showAdvisorFab()).toBe(true);
   });
 
+  it('keeps the advisor FAB off the Songwriting writer and co-write tabs on a phone', async () => {
+    const originalWidth = window.innerWidth;
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 844,
+    });
+    const { component } = await createComponent('/songwriting/pad');
+    // It parked over the page strip and the top of the editor in landscape.
+    expect(component.showAdvisorFab()).toBe(false);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 1280,
+    });
+    component.onResize();
+    // Desktop has the room and keeps the header/global assistant entry point.
+    expect(component.showAdvisorFab()).toBe(true);
+
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: originalWidth,
+    });
+  });
+
   it('keeps the advisor FAB off the arcade at every width', async () => {
     const originalWidth = window.innerWidth;
 

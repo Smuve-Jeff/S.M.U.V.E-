@@ -499,4 +499,152 @@
   .side-card.book-lab {
     grid-column: auto;
   }
+
+  /* The shell already supplies the phone gutter and the tab already names the
+     Pad. Reclaiming both leaves 32px more width for the actual page. */
+  :host {
+    min-height: 0;
+  }
+
+  .writer-pad {
+    min-height: 0;
+    padding: 0 0 0.25rem;
+    gap: 0.65rem;
+  }
+
+  .writer-heading h1 {
+    display: none;
+  }
+
+  .writer-heading p {
+    margin: 0;
+    font-size: 0.56rem;
+    line-height: 1.35;
+  }
+
+  .writer-header {
+    gap: 0.6rem;
+    padding-bottom: 0.65rem;
+  }
+
+  .writer-save {
+    align-items: center;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .writer-save button {
+    flex: 0 1 auto;
+    padding: 0.5rem 0.8rem;
+  }
+
+  .writer-save small {
+    flex: 1 0 100%;
+    max-width: none;
+    text-align: left;
+  }
+
+  .page-strip {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .page-tabs {
+    padding-bottom: 0.2rem;
+  }
+
+  .page-tab {
+    max-width: 9rem;
+    padding: 0.45rem 0.55rem;
+  }
+
+  .add-page {
+    padding-inline: 0.55rem;
+  }
+
+  .editor-card {
+    min-height: 22rem;
+    padding: 0.8rem;
+  }
+
+  .editor-card textarea {
+    min-height: 18rem;
+  }
+}
+
+/* Keep the same editor-first contract when the phone turns sideways. */
+@media (max-width: 932px) and (orientation: landscape) {
+  :host {
+    min-height: 0;
+  }
+
+  .writer-pad {
+    min-height: 0;
+    padding: 0;
+    gap: 0.4rem;
+  }
+
+  .writer-heading h1 {
+    display: none;
+  }
+
+  .writer-heading p {
+    margin: 0;
+    font-size: 0.55rem;
+    line-height: 1.3;
+  }
+
+  .writer-header {
+    align-items: center;
+    flex-direction: row;
+    gap: 0.5rem;
+    padding-bottom: 0.35rem;
+  }
+
+  .writer-save {
+    align-items: center;
+    flex-direction: row;
+    gap: 0.35rem;
+    width: auto;
+  }
+
+  .writer-save button {
+    min-height: 40px;
+    padding: 0.35rem 0.7rem;
+  }
+
+  .writer-save small {
+    display: none;
+  }
+
+  .page-strip {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .page-tabs {
+    padding-bottom: 0.1rem;
+  }
+
+  .page-tab,
+  .add-page {
+    min-height: 40px;
+    padding: 0.3rem 0.5rem;
+  }
+
+  .page-tab {
+    max-width: 9rem;
+  }
+
+  .editor-card {
+    min-height: 0;
+    padding: 0.7rem;
+  }
+
+  .editor-card textarea {
+    min-height: 12rem;
+  }
 }

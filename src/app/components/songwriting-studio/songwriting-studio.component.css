@@ -96,4 +96,95 @@
   .songwriting-tab .tab-hint {
     display: none;
   }
+
+  /* The marketing line and the stacked tabs consumed the first screen before
+     the writing surface began. On a phone the title and two tab labels are
+     enough to orient the writer. */
+  .songwriting-shell {
+    gap: 0.65rem;
+    padding: 0.75rem 0.75rem 1rem;
+  }
+
+  .songwriting-header {
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding-bottom: 0.6rem;
+  }
+
+  .songwriting-heading h1 {
+    font-size: 1.35rem;
+    line-height: 1.1;
+  }
+
+  .songwriting-heading p {
+    display: none;
+  }
+
+  .songwriting-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.25rem;
+    width: 100%;
+    padding: 0.25rem;
+    border-radius: 0.8rem;
+  }
+
+  .songwriting-tab {
+    justify-content: center;
+    min-width: 0;
+    min-height: 48px;
+    padding: 0.4rem 0.5rem;
+    gap: 0.35rem;
+  }
+
+  .tab-label {
+    font-size: 0.85rem;
+  }
+
+  .tab-emoji {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .tab-emoji {
+    display: none;
+  }
+
+  .songwriting-tab {
+    padding-inline: 0.25rem;
+  }
+}
+
+/* A landscape phone has about 216px of content below the app chrome. The
+   heading block alone was taking 147px before the writing surface started. */
+@media (max-width: 932px) and (orientation: landscape) {
+  .songwriting-shell {
+    gap: 0.4rem;
+    padding: 0.4rem 0.6rem 0.6rem;
+  }
+
+  .songwriting-header {
+    align-items: center;
+    flex-direction: row;
+    gap: 0.5rem;
+    padding-bottom: 0.35rem;
+  }
+
+  .songwriting-heading {
+    display: none;
+  }
+
+  .songwriting-tabs {
+    width: auto;
+  }
+
+  .songwriting-tab {
+    min-height: 40px;
+    padding: 0.25rem 0.65rem;
+  }
+
+  .songwriting-tab .tab-hint {
+    display: none;
+  }
 }

@@ -81,3 +81,11 @@
     padding: 12px;
   }
 }
+
+/* A half-width select at 320px clipped "Emotional" to "Emotiona". Stack the
+   pair until there is room for the full value and its chevron. */
+@media (max-width: 560px) {
+  .cowrite-setup-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1060,6 +1060,12 @@ export class AppComponent {
     // The Lab has its own Director console, so the global launcher steps aside
     // up to tablet width; desktop keeps it.
     if (this.isLabShellRoute() && window.innerWidth <= 1024) return false;
+    // Songwriting already has its own Co-Write door, and on a landscape phone
+    // the launcher covered the page tabs and the top of the editor. Keep the
+    // global copy out of the writing surface up to tablet width.
+    if (/^songwriting(\/|$)/.test(this.routeAnimState()) && window.innerWidth <= 1024) {
+      return false;
+    }
     // On phones the fixed launcher sat over the Hub hero, Profile headings,
     // Release Pipeline actions and the Artist Intelligence reading cards. The
     // header carries the same advisor toggle at every width, so the floating
