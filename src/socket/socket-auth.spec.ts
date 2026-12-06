@@ -576,6 +576,44 @@ describe("socket.io handshake + JWT auth", () => {
     await expect(left).resolves.toEqual({ userId: "942", left: true });
   });
 
+  it("acks stage presence and reports a lost room membership", async () => {
+    const artist = mk(946);
+    await connect(artist);
+
+    const joinStage = new Promise<void>((resolve) => {
+      artist.once("room_history", () => resolve());
+      artist.emit("join_room", "stage-ack");
+    });
+    await joinStage;
+
+    const sendPresence = () =>
+      new Promise<any>((resolve) => {
+        artist.emit(
+          "stage_room_presence",
+          {
+            artistName: "NOVA",
+            avatar: { name: "NOVA PRIME" },
+            gesture: "spin",
+            mood: "hype",
+            hosting: false,
+          },
+          resolve,
+        );
+      });
+
+    await expect(sendPresence()).resolves.toEqual({ deliverable: true });
+
+    // A stray leave clears membership while the client still believes it is in
+    // the room. This ack is what lets the stage re-join instead of silently
+    // heartbeating into a void and being erased from every peer roster.
+    artist.emit("stage_room_leave");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(sendPresence()).resolves.toEqual({
+      deliverable: false,
+      reason: "not-in-room",
+    });
+  });
+
   it("clamps, orders and replays stage poses for the room", async () => {
     const a = mk(944);
     const b = mk(945);

@@ -10,12 +10,14 @@ import type { StagePose, StageRoomPresence } from "./stage-room.types";
 
 describe("StageRoomService", () => {
   const roomMessages = signal<any[]>([]);
+  const socketConnected = signal(false);
   let presenceHandler: (event: StageRoomPresence) => void = () => undefined;
   let poseHandler: (event: StagePose) => void = () => undefined;
   let presenceResultHandler: (delivered: boolean, reason?: string) => void =
     () => undefined;
   const social = {
     roomMessages,
+    socketConnected,
     joinRoom: jest.fn(),
     leaveRoom: jest.fn(),
     loadRoomHistory: jest.fn().mockResolvedValue([]),
@@ -69,6 +71,7 @@ describe("StageRoomService", () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     me = { id: "me", artistName: "NOVA" };
+    socketConnected.set(false);
     TestBed.configureTestingModule({
       providers: [
         StageRoomService,
@@ -215,6 +218,23 @@ describe("StageRoomService", () => {
     expect(social.sendStageRoomPose).toHaveBeenCalledWith(
       expect.objectContaining({ x: 1.5, z: -2, heading: expect.closeTo(0.3, 5) }),
     );
+  });
+
+  it("retries recovery after the socket reconnects instead of staying latched", () => {
+    service.join("neon-lab");
+    social.joinRoom.mockClear();
+
+    presenceResultHandler(false, "not-in-room");
+    // A second answer before the socket comes back must not storm the server.
+    presenceResultHandler(false, "not-in-room");
+    expect(social.joinRoom).toHaveBeenCalledTimes(1);
+
+    social.joinRoom.mockClear();
+    socketConnected.set(true);
+    TestBed.tick();
+
+    presenceResultHandler(false, "not-in-room");
+    expect(social.joinRoom).toHaveBeenCalledTimes(1);
   });
 
   it("does not re-join for a packet the server only rate limited", () => {

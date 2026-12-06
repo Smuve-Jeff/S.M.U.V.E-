@@ -2,6 +2,7 @@ import {
   Injectable,
   OnDestroy,
   computed,
+  effect,
   inject,
   signal,
 } from "@angular/core";
@@ -132,6 +133,11 @@ export class StageRoomService implements OnDestroy {
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisible);
     }
+    // A recovery that failed must not latch: once the socket comes back, the
+    // next not-in-room answer gets a fresh re-join attempt.
+    effect(() => {
+      if (this.social.socketConnected()) this.reasserting = false;
+    });
   }
 
   /** Join a room by code; returns false when the code is unusable. */
