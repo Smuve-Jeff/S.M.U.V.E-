@@ -106,6 +106,9 @@ export class AudioRecorderViewComponent
 
   @ViewChild("waveformCanvas")
   waveformCanvasRef!: ElementRef<HTMLCanvasElement>;
+  /** The open place-on-track picker, for initial focus and Escape handling. */
+  @ViewChild("placePicker")
+  private placePicker?: ElementRef<HTMLElement>;
 
   recordings = signal<RecordingListEntry[]>([]);
   /** Take whose destination picker is open in the Recording Bank. */
@@ -191,6 +194,7 @@ export class AudioRecorderViewComponent
   private waveformTaskCleanup: (() => void) | null = null;
   private recordingFinishedSubscription: Subscription | null = null;
   private stopFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  private placeFocusTimer: ReturnType<typeof setTimeout> | null = null;
   private loadRecordingsRequest = 0;
   private startingRecording = false;
   private recordingElapsedTimer: ReturnType<typeof setInterval> | null = null;
@@ -647,10 +651,42 @@ export class AudioRecorderViewComponent
     }
     this.haptic.light();
     this.placingTakeId.set(rec.id);
+    this.focusPlaceControl(".arv-place-track", null);
   }
 
   cancelPlacingTake(): void {
+    const row = this.placePicker?.nativeElement.closest(".arv-row") ?? null;
     this.placingTakeId.set(null);
+    // Return the keyboard to the control that opened the picker.
+    this.focusPlaceControl(".arv-row-place", row);
+  }
+
+  /**
+   * Move focus into the destination picker (or back to its trigger) after the
+   * row has rendered. The timeout is tracked so leaving the view cannot focus
+   * a detached row.
+   */
+  private focusPlaceControl(selector: string, row: Element | null): void {
+    if (this.placeFocusTimer) clearTimeout(this.placeFocusTimer);
+    this.placeFocusTimer = setTimeout(() => {
+      this.placeFocusTimer = null;
+      if (this.disposed) return;
+      const picker = this.placePicker?.nativeElement ?? null;
+      const target =
+        row?.querySelector<HTMLElement>(selector) ??
+        picker?.querySelector<HTMLElement>(selector) ??
+        null;
+      if (!row) {
+        // The bank is a scroll container above the fixed dock. Opening a
+        // picker on a take near the bottom would leave its later track rows
+        // below the fold; bring the whole picker into view first, then focus
+        // without scrolling the first track back to the edge.
+        picker?.scrollIntoView?.({ block: "nearest" });
+        target?.focus({ preventScroll: true });
+        return;
+      }
+      target?.focus();
+    }, 0);
   }
 
   /**
@@ -821,6 +857,8 @@ export class AudioRecorderViewComponent
     }
     if (this.stopFallbackTimer) clearTimeout(this.stopFallbackTimer);
     this.stopFallbackTimer = null;
+    if (this.placeFocusTimer) clearTimeout(this.placeFocusTimer);
+    this.placeFocusTimer = null;
     this.recorder.stopRecording();
     this.recordingStatus.endRecording(this.captureStatusOwner);
     this.closeAudioGraph();

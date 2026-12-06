@@ -674,10 +674,12 @@
 
         <!-- Recovering a refused transport take: choose its destination. -->
         <div
+          #placePicker
           *ngIf="placingTakeId() === rec.id"
           class="arv-place-picker"
           role="group"
           [attr.aria-label]="'Place ' + rec.name + ' on a track'"
+          (keydown.escape)="cancelPlacingTake()"
         >
           <div class="arv-place-picker-head">
             <span>{{ placementDetail(rec) }}</span>

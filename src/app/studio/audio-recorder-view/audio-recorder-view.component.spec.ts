@@ -367,6 +367,106 @@ describe("AudioRecorderViewComponent", () => {
     );
   });
 
+  it("opens the place picker with focus and closes it on Escape", () => {
+    jest.useFakeTimers();
+    try {
+      const take = rec({
+        id: "studio_rec_refused",
+        name: "Studio Session 10:00:00",
+        blob: new Blob(["audio"]),
+        placement: {
+          trackId: "track-2",
+          trackName: "Bass",
+          punchStep: 32,
+          punchTime: 10,
+          captureStartedAt: 10.004,
+          tempo: 120,
+          stepsPerBeat: 4,
+          inputLatencySeconds: 0,
+          startedAt: 1,
+        },
+      });
+      mockMusicManager.tracks.set([{ id: "track-2", name: "Bass" }]);
+      component.recordings.set([take]);
+      fixture.detectChanges();
+
+      const trigger = fixture.nativeElement.querySelector(
+        ".arv-row-place",
+      ) as HTMLButtonElement;
+      expect(trigger).not.toBeNull();
+      expect(trigger.getAttribute("aria-label")).toBe(
+        "Place Studio Session 10:00:00 on a track",
+      );
+
+      trigger.click();
+      fixture.detectChanges();
+      jest.advanceTimersByTime(0);
+
+      expect(component.placingTakeId()).toBe("studio_rec_refused");
+      const tracks = fixture.nativeElement.querySelectorAll(
+        ".arv-place-track",
+      ) as NodeListOf<HTMLButtonElement>;
+      expect(tracks).toHaveLength(1);
+      expect(tracks[0].textContent).toContain("Bass");
+      expect(tracks[0].textContent).toContain("original");
+      expect(document.activeElement).toBe(tracks[0]);
+
+      const picker = fixture.nativeElement.querySelector(
+        ".arv-place-picker",
+      ) as HTMLElement;
+      picker.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      fixture.detectChanges();
+      jest.advanceTimersByTime(0);
+
+      expect(component.placingTakeId()).toBeNull();
+      expect(fixture.nativeElement.querySelector(".arv-place-picker")).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("keeps the picker open when the chosen track no longer exists", async () => {
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    (mockAudioEngine.ctx as any).decodeAudioData = jest
+      .fn()
+      .mockResolvedValue({ duration: 2 });
+    try {
+      mockMusicManager.placeRecordedTake.mockReturnValue(null);
+      const take = rec({
+        id: "studio_rec_orphan",
+        blob: new Blob(["audio"]),
+        placement: {
+          trackId: "track-gone",
+          trackName: "Lead",
+          punchStep: 32,
+          punchTime: 10,
+          captureStartedAt: null,
+          tempo: 120,
+          stepsPerBeat: 4,
+          inputLatencySeconds: 0,
+          startedAt: 1,
+        },
+      });
+      component.recordings.set([take]);
+      component.startPlacingTake(take);
+
+      await component.placeTakeOnTrack(take, {
+        id: "track-2",
+        name: "Bass",
+      });
+
+      expect(mockSnackbar.error).toHaveBeenCalledWith(
+        expect.stringContaining("no longer exists"),
+      );
+      expect(component.placingTakeId()).toBe("studio_rec_orphan");
+    } finally {
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
   it("re-reads offline takes when the app regains focus", async () => {
     mockRecorder.getOfflineRecordings.mockResolvedValue([
       {
