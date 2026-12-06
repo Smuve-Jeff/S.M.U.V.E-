@@ -99,6 +99,10 @@ export class StageRoomService implements OnDestroy {
       return;
     }
     this.publish();
+    // A hidden tab's heartbeat is throttled or stopped, so a peer may have
+    // rebuilt this artist from presence alone; send the pose too or the
+    // performer reappears at the default spot instead of where it stood.
+    this.publishPose(true);
   };
 
   /** True while any peer is sharing their project. */

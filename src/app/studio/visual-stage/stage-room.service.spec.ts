@@ -190,6 +190,21 @@ describe("StageRoomService", () => {
     );
   });
 
+  it("restores identity and pose when a hidden tab comes back", () => {
+    service.join("neon-lab");
+    service.setLocalPose({ x: -1.5, z: 2, heading: -0.6, speed: 0 }, true);
+    social.sendStageRoomPresence.mockClear();
+    social.sendStageRoomPose.mockClear();
+
+    // A throttled tab can miss its beats for long enough that a peer rebuilds
+    // the roster row from presence alone; the pose has to come back with it.
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(social.sendStageRoomPresence).toHaveBeenCalledTimes(1);
+    expect(social.sendStageRoomPose).toHaveBeenCalledWith(
+      expect.objectContaining({ x: -1.5, z: 2, heading: -0.6 }),
+    );
+  });
+
   it("broadcasts gestures, hosting state and trimmed chat", () => {
     service.join("neon-lab");
     social.sendStageRoomPresence.mockClear();
