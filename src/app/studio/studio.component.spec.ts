@@ -714,6 +714,50 @@ describe("StudioComponent", () => {
     );
   });
 
+  it("blocks a replacement retry until a timed-out take save settles", async () => {
+    jest.useFakeTimers();
+    try {
+      let finishTake: (value: unknown) => void = () => undefined;
+      const takeSaved = new Promise((resolve) => {
+        finishTake = resolve;
+      });
+      mockAudioSession.hasLiveSession.mockReturnValue(true);
+      mockAudioSession.isRecording.set(true);
+      mockAudioSession.whenTakeSaved.mockReturnValue(takeSaved);
+      mockProjectWorkspace.isDirty.set(true);
+      mockMusicManager.newProject.mockClear();
+
+      const first = component.newProject();
+      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(6100);
+      await first;
+
+      expect(mockMusicManager.newProject).not.toHaveBeenCalled();
+      expect(mockSnackbar.info).toHaveBeenCalledWith(
+        expect.stringContaining("nothing was replaced"),
+      );
+      const stopCalls = mockAudioSession.stop.mock.calls.length;
+
+      // The save is still pending. A retry must not call stop() again or
+      // cross into a new project before the take has a destination.
+      await component.newProject();
+      expect(mockAudioSession.stop).toHaveBeenCalledTimes(stopCalls);
+      expect(mockMusicManager.newProject).not.toHaveBeenCalled();
+      expect(mockSnackbar.info).toHaveBeenCalledWith(
+        expect.stringContaining("previous take is still saving"),
+      );
+
+      finishTake(null);
+      await Promise.resolve();
+      await Promise.resolve();
+      await component.newProject();
+
+      expect(mockMusicManager.newProject).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("starts a beginner recipe in the drum machine after preserving the sketch", async () => {
     mockIdeasGenerator.recipes = [
       { id: "house", name: "Rooftop · House", bpm: 124, vibe: "warm" } as any,

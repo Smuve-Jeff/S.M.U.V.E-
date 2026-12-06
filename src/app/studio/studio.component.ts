@@ -1399,6 +1399,16 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   private async stopStudioSession(
     mode: "leave" | "replace" = "leave",
   ): Promise<boolean> {
+    // A timed-out save is still owned by the audio session. Starting another
+    // replacement would call stop() again and could let that take finalize
+    // into the set we just opened, so repeat attempts wait for the promise.
+    if (mode === "replace" && this.pendingReplacementSave) {
+      this.snackbarService.info(
+        "The previous take is still saving — nothing was replaced. Try again when it finishes.",
+      );
+      return false;
+    }
+
     const transportLive = this.audioSession.hasLiveSession();
     const micLive = this.audioRecorder.isRecording();
     if (!transportLive && !micLive) return true;
@@ -1428,11 +1438,20 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     // artist just learns it is continuing in the background. A replacement
     // is stricter: crossing into another set while the take is still being
     // written could attach it to the wrong project, so it aborts instead.
-    const timedOut = await this.awaitWithDeadline(
-      Promise.all(saves),
-      this.SAVE_WAIT_MS,
-    );
+    const saving = Promise.all(saves);
+    const timedOut = await this.awaitWithDeadline(saving, this.SAVE_WAIT_MS);
     if (timedOut) {
+      // Keep the unsettled save visible to the next replacement attempt. The
+      // promise is root-service-owned and may finish later; until it does, a
+      // new project must not be allowed to take ownership of its take.
+      this.pendingReplacementSave = saving;
+      const clearPending = () => {
+        if (this.pendingReplacementSave === saving) {
+          this.pendingReplacementSave = null;
+        }
+      };
+      void saving.then(clearPending, clearPending);
+
       if (mode === "replace") {
         this.snackbarService.info(
           "The take is still saving — nothing was replaced. Try again when it finishes.",
@@ -3070,6 +3089,8 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   private projectReplacementInFlight = false;
+  /** A timed-out save that must settle before another replacement may start. */
+  private pendingReplacementSave: Promise<unknown> | null = null;
 
   /**
    * The one transaction in front of every path that replaces the open set.
