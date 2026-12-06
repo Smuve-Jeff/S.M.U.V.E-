@@ -1327,29 +1327,34 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
             (entry) => entry.id === payload.preset,
           );
     if (payload.preset !== "blank" && !recipe) return;
-    if (!(await this.preserveOpenSketch("beginner_starter"))) return;
-
-    this.audioEngine.resume();
-    if (recipe) {
-      this.musicManager.applyGeneratedRecipe(recipe);
-      this.audioEngine.tempo.set(recipe.bpm);
-      this.projectWorkspace.startFreshProject({
-        name: recipe.name,
-        bpm: recipe.bpm,
-        genre: recipe.id,
-      });
-    } else {
-      this.musicManager.newProject();
-      this.audioEngine.tempo.set(120);
-      this.projectWorkspace.startFreshProject({
-        name: "My First Song",
-        bpm: 120,
-        genre: "pop",
-      });
-    }
-
     const view = isStudioView(payload.view) ? payload.view : "drum-machine";
-    this.setActiveView(view);
+
+    const replaced = await this.replaceOpenProject({
+      action: "beginner_starter",
+      replace: () => {
+        this.audioEngine.resume();
+        if (recipe) {
+          this.musicManager.applyGeneratedRecipe(recipe);
+          this.audioEngine.tempo.set(recipe.bpm);
+          this.projectWorkspace.startFreshProject({
+            name: recipe.name,
+            bpm: recipe.bpm,
+            genre: recipe.id,
+          });
+        } else {
+          this.musicManager.newProject();
+          this.audioEngine.tempo.set(120);
+          this.projectWorkspace.startFreshProject({
+            name: "My First Song",
+            bpm: 120,
+            genre: "pop",
+          });
+        }
+      },
+      view,
+    });
+    if (!replaced) return;
+
     if (recipe) this.guideAutoCheck.noteAction("starter-loaded");
     this.snackbarService.success(
       recipe
@@ -1391,12 +1396,18 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
    * flush, `whenTakeSaved()` resolves once the take is durable — so the route
    * change waits for the audio, not the other way round.
    */
-  private async stopStudioSession(): Promise<void> {
+  private async stopStudioSession(
+    mode: "leave" | "replace" = "leave",
+  ): Promise<boolean> {
     const transportLive = this.audioSession.hasLiveSession();
     const micLive = this.audioRecorder.isRecording();
-    if (!transportLive && !micLive) return;
+    if (!transportLive && !micLive) return true;
     if (this.audioSession.isRecording() || micLive) {
-      this.snackbarService.info("Saving the take before leaving the Studio…");
+      this.snackbarService.info(
+        mode === "leave"
+          ? "Saving the take before leaving the Studio…"
+          : "Saving the take before changing sessions…",
+      );
     }
 
     const saves: Promise<unknown>[] = [];
@@ -1410,20 +1421,29 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       saves.push(this.waitForRecorderTake());
       this.audioRecorder.stopRecording();
     }
-    if (!saves.length) return;
+    if (!saves.length) return true;
 
     // Never hang the route change on a wedged write. Persistence is owned by
     // root services, so a save that outlives the wait still completes — the
-    // artist just learns it is continuing in the background.
+    // artist just learns it is continuing in the background. A replacement
+    // is stricter: crossing into another set while the take is still being
+    // written could attach it to the wrong project, so it aborts instead.
     const timedOut = await this.awaitWithDeadline(
       Promise.all(saves),
       this.SAVE_WAIT_MS,
     );
     if (timedOut) {
+      if (mode === "replace") {
+        this.snackbarService.info(
+          "The take is still saving — nothing was replaced. Try again when it finishes.",
+        );
+        return false;
+      }
       this.snackbarService.info(
         "The take is still saving — it finishes in the background.",
       );
     }
+    return true;
   }
 
   /** How long the Studio holds the exit for a take before giving up on it. */
@@ -2981,30 +3001,29 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   async newProject() {
     const confirmed = await this.dialog.confirm({
       title: "New Session",
-      message: "Start a fresh session? Unsaved changes will be lost.",
+      message:
+        "Start a fresh session? The current sketch will be saved first when possible.",
       confirmLabel: "Create",
       cancelLabel: "Cancel",
     });
-    if (confirmed) {
-      // The confirm dialog covers the intent, but "unsaved changes will be
-      // lost" should not be true when a snapshot is possible: try to keep the
-      // sketch in local Sets, and say so honestly when that fails.
-      if (this.projectWorkspace.isDirty()) {
-        const preserved = await this.projectWorkspace.autoSave();
-        if (!preserved) {
-          this.snackbarService.error(
-            "Your previous sketch could not be saved — starting a new session without it.",
-          );
-        }
-      }
-      this.musicManager.newProject();
-      this.projectWorkspace.startFreshProject({
-        bpm: this.audioEngine.tempo(),
-      });
-      this.setActiveView("quick-session");
-      this.snackbarService.success("New session created");
-      this.studioTelemetry.trackEvent("new_project_created", undefined, true);
-    }
+    if (!confirmed) return;
+
+    const replaced = await this.replaceOpenProject({
+      action: "new_session",
+      // The dialog above already carries the artist's consent.
+      alreadyConfirmed: true,
+      replace: () => {
+        this.musicManager.newProject();
+        this.projectWorkspace.startFreshProject({
+          bpm: this.audioEngine.tempo(),
+        });
+      },
+      view: "quick-session",
+    });
+    if (!replaced) return;
+
+    this.snackbarService.success("New session created");
+    this.studioTelemetry.trackEvent("new_project_created", undefined, true);
   }
 
   async applyTemplate(id: string): Promise<void> {
@@ -3012,13 +3031,19 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       (item) => item.id === id,
     );
     if (!template) return;
-    if (!(await this.preserveOpenSketch("template"))) return;
-    this.templateService.applyTemplate(id);
-    this.projectWorkspace.startFreshProject({
-      name: template.name,
-      bpm: template.bpm,
-      genre: template.genre,
+    const replaced = await this.replaceOpenProject({
+      action: "template",
+      replace: () => {
+        this.templateService.applyTemplate(id);
+        this.projectWorkspace.startFreshProject({
+          name: template.name,
+          bpm: template.bpm,
+          genre: template.genre,
+        });
+      },
     });
+    if (!replaced) return;
+
     this.closeMobilePanel();
     this.snackbarService.success("Template applied");
     this.haptic.medium();
@@ -3044,6 +3069,76 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     return this.workProtection.preserveBeforeReplace(action, alreadyConfirmed);
   }
 
+  private projectReplacementInFlight = false;
+
+  /**
+   * The one transaction in front of every path that replaces the open set.
+   *
+   * A live take is stopped and made durable *before* the snapshot is taken,
+   * so the sketch that gets preserved includes the performance. Crossing into
+   * another set while that write is still in flight can attach the take to the
+   * wrong project, so a stalled take aborts the replacement rather than
+   * racing it. The actual load/create step stays with the caller, while the
+   * common snapshot, history and auto-save completion lives here.
+   */
+  private async replaceOpenProject(options: {
+    action: string;
+    alreadyConfirmed?: boolean;
+    replace: () => boolean | void | Promise<boolean | void>;
+    view?: StudioView;
+    armAutoSave?: boolean;
+  }): Promise<boolean> {
+    if (this.projectReplacementInFlight) {
+      this.snackbarService.info("A project change is already in progress.");
+      return false;
+    }
+    this.projectReplacementInFlight = true;
+    try {
+      try {
+        if (!(await this.stopStudioSession("replace"))) return false;
+      } catch (error) {
+        this.logger.warn(
+          "Studio: live take could not be saved before replacement",
+          error,
+        );
+        this.snackbarService.error(
+          "Nothing was replaced — the active take could not be saved.",
+        );
+        return false;
+      }
+
+      const preserved =
+        options.alreadyConfirmed === undefined
+          ? await this.preserveOpenSketch(options.action)
+          : await this.preserveOpenSketch(
+              options.action,
+              options.alreadyConfirmed,
+            );
+      if (!preserved) return false;
+
+      const replaced = await options.replace();
+      if (replaced === false) return false;
+
+      this.history.clear();
+      if (options.armAutoSave) {
+        this.projectWorkspace.autoSaveEnabled.set(true);
+      }
+      if (options.view) this.setActiveView(options.view);
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        `Studio: project replacement failed (${options.action})`,
+        error,
+      );
+      this.snackbarService.error(
+        "Nothing was replaced — the session could not be changed safely.",
+      );
+      return false;
+    } finally {
+      this.projectReplacementInFlight = false;
+    }
+  }
+
   /**
    * One-tap instrumental for the mobile quick-start lane: load a curated
    * recipe (drums + bass + chords + melody), set its tempo, snapshot the
@@ -3057,22 +3152,27 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     const recipe = this.ideasGenerator.recipes.find((r) => r.id === recipeId);
     if (!recipe) return;
     this.haptic.medium();
-    // Never let a failed snapshot become a replaced canvas.
-    if (!(await this.preserveOpenSketch("quick_start"))) return;
-    this.audioEngine.resume();
-    this.musicManager.applyGeneratedRecipe(recipe);
-    this.audioEngine.tempo.set(recipe.bpm);
-    this.projectWorkspace.startFreshProject({
-      name: recipe.name,
-      bpm: recipe.bpm,
-      genre: recipe.id,
+    const replaced = await this.replaceOpenProject({
+      action: "quick_start",
+      replace: () => {
+        this.audioEngine.resume();
+        this.musicManager.applyGeneratedRecipe(recipe);
+        this.audioEngine.tempo.set(recipe.bpm);
+        this.projectWorkspace.startFreshProject({
+          name: recipe.name,
+          bpm: recipe.bpm,
+          genre: recipe.id,
+        });
+        try {
+          this.audioEngine.start();
+        } catch {
+          // The AudioContext arms on the next user gesture.
+        }
+        this.setActiveView("arrangement", options);
+      },
     });
-    try {
-      this.audioEngine.start();
-    } catch {
-      // The AudioContext arms on the next user gesture.
-    }
-    this.setActiveView("arrangement", options);
+    if (!replaced) return;
+
     this.guideAutoCheck.noteAction("starter-loaded");
     this.snackbarService.success(
       `${recipe.name} · ${recipe.bpm} BPM — loaded. Add your own layers.`,
@@ -3669,14 +3769,22 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
         throw new Error('Project file exceeds the 512 MiB import limit.');
       }
       const format = archived ? 'smuve-zip' : 'smuve-json';
-      // Importing replaces the canvas. Snapshot the open sketch first and stop
-      // when it cannot be stored; choosing the file is the confirmation, so a
-      // guest is not asked a second time.
-      if (!(await this.preserveOpenSketch("import", true))) return;
+      // Read and validate the file before stopping the open session. An
+      // invalid file must not interrupt a take or trigger a snapshot.
       const bundle = await readProjectFile(file);
-      const success = await this.projectWorkspace.importProjectBundle(bundle);
-      if (success) {
-        this.history.clear();
+      let attempted = false;
+      let imported = false;
+      await this.replaceOpenProject({
+        action: "import",
+        // Choosing the file is the confirmation; a guest is not asked twice.
+        alreadyConfirmed: true,
+        replace: async () => {
+          attempted = true;
+          imported = await this.projectWorkspace.importProjectBundle(bundle);
+          return imported;
+        },
+      });
+      if (imported) {
         if (this.showSetsBrowser()) void this.refreshLocalSets();
         this.snackbarService.success(
           "Project loaded successfully" + this.restoredMonitorSuffix(),
@@ -3686,7 +3794,7 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
           { format },
           true,
         );
-      } else {
+      } else if (attempted) {
         this.studioTelemetry.trackEvent(
           "project_imported",
           { format, reason: "rejected" },
@@ -4071,23 +4179,31 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       tone: "danger",
     });
     if (!confirmed) return;
-    // The confirm covers consent, not recoverability: keep the open take that
-    // the restore is about to replace.
-    if (!(await this.preserveOpenSketch("cloud_version", true))) return;
 
     this.versionHistoryBusy.set(true);
     try {
-      // Device-kept versions never reached the cloud, so there is nothing to
-      // restore there; importing the payload is the whole restore.
-      if (snapshot.deviceId !== "local") {
-        await this.cloudSync.restoreFromBackup(projectId, snapshot);
-      }
-      const restored = await this.projectWorkspace.importProjectBundle(data);
+      let attempted = false;
+      let restored = false;
+      await this.replaceOpenProject({
+        action: "cloud_version",
+        alreadyConfirmed: true,
+        replace: async () => {
+          // Device-kept versions never reached the cloud, so there is nothing
+          // to restore there; importing the payload is the whole restore.
+          if (snapshot.deviceId !== "local") {
+            await this.cloudSync.restoreFromBackup(projectId, snapshot);
+          }
+          attempted = true;
+          restored = await this.projectWorkspace.importProjectBundle(data);
+          return restored;
+        },
+      });
       if (!restored) {
-        this.snackbarService.error("The version could not be restored.");
+        if (attempted) {
+          this.snackbarService.error("The version could not be restored.");
+        }
         return;
       }
-      this.history.clear();
       await this.refreshVersionHistory();
       this.snackbarService.success(
         `Restored version v${snapshot.version}` +
@@ -4514,21 +4630,31 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       tone: 'danger',
     });
     if (!confirmed) return;
-    // Restoring replaces the open sketch just as opening another set does.
-    if (!(await this.preserveOpenSketch('set_version', true))) return;
     this.setsBusy.set(true);
     this.setsError.set('');
     try {
-      if (!this.projectWorkspace.restoreLocalVersion(version)) {
-        this.setsError.set('That version could not be restored.');
+      let attempted = false;
+      let restored = false;
+      const replaced = await this.replaceOpenProject({
+        action: 'set_version',
+        alreadyConfirmed: true,
+        replace: () => {
+          attempted = true;
+          restored = this.projectWorkspace.restoreLocalVersion(version);
+          return restored;
+        },
+        armAutoSave: true,
+        view: 'arrangement',
+      });
+      if (!replaced) {
+        if (attempted) {
+          this.setsError.set('That version could not be restored.');
+        }
         return;
       }
-      this.projectWorkspace.autoSaveEnabled.set(true);
-      this.history.clear();
       this.showSetsBrowser.set(false);
       this.setsVersionsFor.set('');
       this.setsVersions.set([]);
-      this.setActiveView('arrangement');
       this.snackbarService.success(
         `Restored “${version.title}” v${version.version}` +
           this.restoredMonitorSuffix(),
@@ -4544,22 +4670,31 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       this.snackbarService.info("That set is already open");
       return;
     }
-    // Opening another set replaces the open sketch. Tapping the set is the
-    // intent, so preserve the sketch and stop only if it cannot be stored.
-    if (!(await this.preserveOpenSketch("stored_set", true))) return;
     this.setsBusy.set(true);
     this.setsError.set('');
     try {
-      const opened = await this.projectWorkspace.loadProject(set.projectId);
-      if (!opened) {
-        this.setsError.set('That set could not be opened.');
+      let attempted = false;
+      let opened: ProjectBundle | null = null;
+      const replaced = await this.replaceOpenProject({
+        action: "stored_set",
+        // Tapping the set is the confirmation; a guest is not asked twice.
+        alreadyConfirmed: true,
+        replace: async () => {
+          attempted = true;
+          opened = await this.projectWorkspace.loadProject(set.projectId);
+          return !!opened;
+        },
+        // Opening is an explicit intent to keep working in this set.
+        armAutoSave: true,
+        view: "arrangement",
+      });
+      if (!replaced || !opened) {
+        if (attempted) {
+          this.setsError.set('That set could not be opened.');
+        }
         return;
       }
-      // Opening is an explicit intent to keep working in this set.
-      this.projectWorkspace.autoSaveEnabled.set(true);
-      this.history.clear();
       this.showSetsBrowser.set(false);
-      this.setActiveView("arrangement");
       this.snackbarService.success(
         `Opened \u201c${opened.metadata.name}\u201d` +
           this.restoredMonitorSuffix(),
@@ -4595,9 +4730,6 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       if (!removed) {
         this.setsError.set('That set was already gone.');
       } else {
-        // Deleting the open set detaches autosave; keep it armed for the
-        // fresh session that replaces it.
-        if (deletingCurrent) this.projectWorkspace.autoSaveEnabled.set(true);
         this.snackbarService.success(`Deleted \u201c${set.name}\u201d`);
         this.studioTelemetry.trackEvent("set_deleted", undefined, true);
       }

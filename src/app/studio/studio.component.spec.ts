@@ -293,6 +293,7 @@ describe("StudioComponent", () => {
     mockAudioSession.hasLiveSession.mockReturnValue(false);
     mockAudioSession.isRecording.set(false);
     mockAudioSession.isPlaying.set(false);
+    mockAudioSession.whenTakeSaved.mockReturnValue(Promise.resolve(null));
     mockAudioRecorder.isRecording.set(false);
     localStorage.clear();
     // Reset the profile signal: updateProfile() mutates it during tests,
@@ -654,6 +655,63 @@ describe("StudioComponent", () => {
     await component.newProject();
     expect(component.activeView()).toBe("quick-session");
     expect(mockProjectWorkspace.startFreshProject).toHaveBeenCalled();
+  });
+
+  it("keeps the session when New Session cannot preserve a dirty sketch", async () => {
+    mockMusicManager.newProject.mockClear();
+    mockProjectWorkspace.isDirty.set(true);
+    mockProjectWorkspace.autoSave.mockResolvedValueOnce(false);
+
+    await component.newProject();
+
+    expect(mockMusicManager.newProject).not.toHaveBeenCalled();
+    expect(mockProjectWorkspace.startFreshProject).not.toHaveBeenCalled();
+    expect(mockSnackbar.error).toHaveBeenCalledWith(
+      expect.stringContaining("Nothing was replaced"),
+    );
+  });
+
+  it("waits for an active take before snapshotting a New Session", async () => {
+    let finishTake: (value: unknown) => void = () => undefined;
+    const takeSaved = new Promise((resolve) => {
+      finishTake = resolve;
+    });
+    mockAudioSession.hasLiveSession.mockReturnValue(true);
+    mockAudioSession.isRecording.set(true);
+    mockAudioSession.whenTakeSaved.mockReturnValue(takeSaved);
+    mockProjectWorkspace.isDirty.set(true);
+    mockMusicManager.newProject.mockClear();
+
+    const replacement = component.newProject();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockAudioSession.stop).toHaveBeenCalledTimes(1);
+    expect(mockProjectWorkspace.autoSave).not.toHaveBeenCalled();
+    expect(mockMusicManager.newProject).not.toHaveBeenCalled();
+
+    finishTake(null);
+    await replacement;
+
+    expect(mockProjectWorkspace.autoSave).toHaveBeenCalled();
+    expect(mockMusicManager.newProject).toHaveBeenCalled();
+  });
+
+  it("aborts New Session when the active take cannot be saved", async () => {
+    mockMusicManager.newProject.mockClear();
+    mockAudioSession.hasLiveSession.mockReturnValue(true);
+    mockAudioSession.isRecording.set(true);
+    mockAudioSession.whenTakeSaved.mockRejectedValue(new Error("indexeddb"));
+    mockProjectWorkspace.isDirty.set(true);
+
+    await component.newProject();
+
+    expect(mockProjectWorkspace.autoSave).not.toHaveBeenCalled();
+    expect(mockMusicManager.newProject).not.toHaveBeenCalled();
+    expect(mockProjectWorkspace.startFreshProject).not.toHaveBeenCalled();
+    expect(mockSnackbar.error).toHaveBeenCalledWith(
+      expect.stringContaining("active take could not be saved"),
+    );
   });
 
   it("starts a beginner recipe in the drum machine after preserving the sketch", async () => {

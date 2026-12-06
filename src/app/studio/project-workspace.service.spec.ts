@@ -147,7 +147,7 @@ describe("ProjectWorkspaceService", () => {
     exportedAt: 4,
   });
 
-  it('detaches a deleted active project so autosave cannot recreate its id', () => {
+  it('re-arms autosave for a fresh id after deleting the active project', () => {
     service.startFreshProject({ id: 'deleted-session', name: 'Old session' });
     const beforeTracks = tracks();
     TestBed.inject(ProjectService).projectDeleted$.next('other-session');
@@ -155,8 +155,26 @@ describe("ProjectWorkspaceService", () => {
     TestBed.inject(ProjectService).projectDeleted$.next('deleted-session');
     expect(service.metadata()?.id).not.toBe('deleted-session');
     expect(service.metadata()?.name).toBe('Unsaved session');
-    expect(service.autoSaveEnabled()).toBe(false);
+    // The replacement is a new set, so autosave must protect the kept tracks
+    // without recreating the deleted id.
+    expect(service.autoSaveEnabled()).toBe(true);
     expect(tracks()).toBe(beforeTracks);
+  });
+
+  it('autosaves the replacement session after the open set is deleted', async () => {
+    service.startFreshProject({ id: 'deleted-session', name: 'Old session' });
+    TestBed.inject(ProjectService).projectDeleted$.next('deleted-session');
+    const replacementId = service.metadata()!.id;
+
+    await expect(service.autoSave()).resolves.toBe(true);
+
+    expect(saveItem).toHaveBeenCalledWith(
+      'projects',
+      expect.objectContaining({
+        id: `autosave_${replacementId}`,
+        metadata: expect.objectContaining({ id: replacementId }),
+      }),
+    );
   });
 
   let authUser: ReturnType<typeof signal<any>>;
@@ -2408,9 +2426,9 @@ describe("ProjectWorkspaceService", () => {
       "project_proj_gone",
       "autosave_proj_gone",
     ]);
-    // Deleting the open set detaches the workspace so autosave cannot recreate it.
+    // The replacement has a fresh id, so autosave is safe and must re-arm.
     expect(service.metadata()?.id).not.toBe("proj_gone");
-    expect(service.autoSaveEnabled()).toBe(false);
+    expect(service.autoSaveEnabled()).toBe(true);
   });
 
   it("reports a missing set without touching storage", async () => {

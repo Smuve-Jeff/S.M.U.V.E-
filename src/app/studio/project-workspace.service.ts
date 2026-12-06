@@ -721,10 +721,7 @@ export class ProjectWorkspaceService {
       .pipe(takeUntilDestroyed(inject(DestroyRef)))
       .subscribe((id) => {
         if (this.metadata()?.id === id) {
-          // Keep unsaved tracks available, but detach them from the deleted id.
-          // Auto-save/pagehide must not silently recreate the deleted project.
-          this.autoSaveEnabled.set(false);
-          this.startFreshProject({ name: 'Unsaved session' });
+          this.startReplacementAfterDeletion();
         }
       });
   }
@@ -1292,6 +1289,18 @@ export class ProjectWorkspaceService {
     return meta;
   }
 
+  /**
+   * Replace a deleted open set with a new unsaved session.
+   *
+   * The replacement has a fresh id, so the deleted id cannot be recreated by
+   * an autosave. Autosave must be re-armed for that new id: otherwise the
+   * tracks kept from the deleted set would never reach storage.
+   */
+  private startReplacementAfterDeletion(): void {
+    this.startFreshProject({ name: 'Unsaved session' });
+    this.autoSaveEnabled.set(true);
+  }
+
   updateMetadata(patch: Partial<ProjectMetadata>) {
     this.metadata.update((m) => {
       if (!m) return m;
@@ -1754,10 +1763,10 @@ export class ProjectWorkspaceService {
       await this.storage.deleteItems("projects", ids);
       await this.deleteSyncStatus(projectId);
       // No `projectDeleted$` fires for records ProjectService never listed, so
-      // detach the workspace here to keep autosave from recreating the set.
+      // detach the workspace here too. The replacement id is fresh, which lets
+      // the new unsaved session autosave without recreating the deleted set.
       if (this.metadata()?.id === projectId) {
-        this.autoSaveEnabled.set(false);
-        this.startFreshProject({ name: "Unsaved session" });
+        this.startReplacementAfterDeletion();
       }
       await this.projectService.refresh();
       return true;
