@@ -1,11 +1,14 @@
 import {
   Component,
+  ElementRef,
   inject,
   signal,
   computed,
+  effect,
   Output,
   EventEmitter,
   OnDestroy,
+  viewChild,
 } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
@@ -713,6 +716,19 @@ export class ChordEditorComponent implements OnDestroy {
   private snackbar = inject(SnackbarService);
   private musicManager = inject(MusicManagerService);
 
+  private readonly pianoCanvas =
+    viewChild<ElementRef<HTMLCanvasElement>>("pianoCanvas");
+
+  constructor() {
+    // The preview canvas is behind *ngIf, so its view query updates with the
+    // progression. Redraw whenever either the notes or the canvas changes.
+    effect(() => {
+      const canvas = this.pianoCanvas()?.nativeElement;
+      const notes = this.previewNotes();
+      if (canvas) this.drawPianoPreview(canvas, notes);
+    });
+  }
+
   @Output() navigateToPianoRoll = new EventEmitter<void>();
 
   // ── State ──────────────────────────────────────────────
@@ -764,6 +780,56 @@ export class ChordEditorComponent implements OnDestroy {
     const first = prog[0];
     return this.applyVoicing(first.intervals, first.rootMidi);
   });
+
+  /** Paint two octaves of keys and light the chord's active pitch classes. */
+  private drawPianoPreview(
+    canvas: HTMLCanvasElement,
+    notes: number[],
+  ): void {
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas.getContext("2d");
+    } catch {
+      return;
+    }
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#0d1120";
+    ctx.fillRect(0, 0, w, h);
+
+    const active = new Set(
+      notes.map((note) => ((note % 12) + 12) % 12),
+    );
+    const whitePitchClasses = [0, 2, 4, 5, 7, 9, 11];
+    const whiteKeys = 15;
+    const keyWidth = w / whiteKeys;
+
+    for (let i = 0; i < whiteKeys; i++) {
+      const pitchClass = whitePitchClasses[i % 7];
+      ctx.fillStyle = active.has(pitchClass) ? "#5dc4c2" : "#f7f4ea";
+      ctx.fillRect(i * keyWidth + 1, 1, keyWidth - 2, h - 2);
+      ctx.strokeStyle = "#0d1120";
+      ctx.strokeRect(i * keyWidth + 0.5, 0.5, keyWidth - 1, h - 1);
+    }
+
+    const blackAfter = [0, 1, 3, 4, 5];
+    const blackPitchClasses = [1, 3, 6, 8, 10];
+    const blackWidth = keyWidth * 0.62;
+    const blackHeight = h * 0.62;
+
+    for (let octave = 0; octave < 2; octave++) {
+      for (let i = 0; i < blackAfter.length; i++) {
+        const x =
+          (octave * 7 + blackAfter[i] + 1) * keyWidth - blackWidth / 2;
+        const pitchClass = blackPitchClasses[i];
+        ctx.fillStyle = active.has(pitchClass) ? "#d97706" : "#141a2c";
+        ctx.fillRect(x, 0, blackWidth, blackHeight);
+      }
+    }
+  }
 
   // ── MIDI helpers ───────────────────────────────────────
   private MIDI_NAMES = [

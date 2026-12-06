@@ -17,6 +17,11 @@ describe("ChordEditorComponent", () => {
   });
 
   beforeEach(async () => {
+    // jsdom has no canvas implementation; the preview draw is a browser-only
+    // concern and should not log a virtual-console error from every test.
+    jest
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(null);
     haptic = { light: jest.fn(), medium: jest.fn() };
     await TestBed.configureTestingModule({
       imports: [ChordEditorComponent],
@@ -44,6 +49,7 @@ describe("ChordEditorComponent", () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     component.endDrag();
     document
       .querySelectorAll<HTMLElement>(".ce-chord-card")
