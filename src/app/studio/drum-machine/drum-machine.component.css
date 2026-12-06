@@ -2775,3 +2775,505 @@ which parameter the step graph edits and needs a real thumb target. */
     padding: 4px 8px;
   }
 }
+
+/* ════════════════════════════════════════════════════════════
+   FULL-SURFACE SWEEP — phone transport, visible chrome, no
+   control may be compressed or covered by a later surface.
+   ════════════════════════════════════════════════════════════ */
+
+/* The shell is a column with one scroller (the body). Every other band must
+   keep its content height: shrinking them left the 44px context controls
+   spilling under the pads and cut the mobile action bar to 26px. */
+.dm-shell > .dm-header,
+.dm-shell > .dm-pattern-context,
+.dm-shell > .dm-style-bar,
+.dm-shell > .dm-mobile-actions {
+  flex-shrink: 0;
+}
+
+/* Primary transport for the standalone /drum-machine surface. The Studio shell
+   has a global transport, but this route does not, so Play must live here. */
+.dm-play-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--teal-700, #06403f);
+  border-radius: 9px;
+  background: linear-gradient(
+    180deg,
+    var(--teal-500, #0e7c7b) 0%,
+    var(--teal-700, #06403f) 100%
+  );
+  color: #fff;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.dm-play-toggle .material-symbols-outlined {
+  font-size: 18px;
+}
+.dm-play-toggle:hover,
+.dm-play-toggle:focus-visible {
+  filter: brightness(1.08);
+}
+.dm-play-toggle.is-playing {
+  border-color: #9f1239;
+  background: linear-gradient(180deg, #e11d48 0%, #9f1239 100%);
+}
+.dm-play-toggle:focus-visible {
+  outline: 2px solid var(--teal-300, #5eead4);
+  outline-offset: 2px;
+}
+
+/* A fresh standalone tab has no drum track. The old copy told the artist to
+   add a channel with no way to do it; this is the missing action. */
+.dm-no-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 4px 0 9px;
+  border: 1px dashed color-mix(in srgb, var(--teal-500) 34%, var(--ivory-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--teal-500) 7%, transparent);
+  color: var(--espresso-muted);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.dm-no-channel-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-no-channel-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--teal-500);
+  border-radius: 6px;
+  background: var(--ivory-paper);
+  color: var(--teal-500);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.dm-no-channel-add .material-symbols-outlined {
+  font-size: 15px;
+}
+.dm-no-channel-add:hover,
+.dm-no-channel-add:focus-visible {
+  background: var(--teal-500);
+  color: #fff;
+}
+
+/* Pattern actions carry an icon now; the label is what phones drop. */
+.dm-context-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.dm-context-btn .material-symbols-outlined {
+  font-size: 15px;
+}
+
+@media (pointer: coarse) {
+  .dm-play-toggle,
+  .dm-no-channel-add {
+    min-height: 44px;
+  }
+  .dm-no-channel-add {
+    min-width: 44px;
+  }
+}
+
+/* ── Phones: a two-row transport strip with every control visible ── */
+@media (max-width: 768px) {
+  /* 4 x 72px + gaps needs 306px of a 320px screen's 296px rail; the pads keep
+     their 60px height but can share the width instead of clipping column 4. */
+  .dm-pads {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .dm-pattern-context {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'tempo bar channel click'
+      'actions actions actions actions';
+    align-items: center;
+    gap: 6px 8px;
+    min-height: 0;
+    padding: 6px 9px;
+  }
+
+  /* Phones get the always-visible Play in the bottom bar instead. */
+  .dm-play-toggle,
+  .dm-pattern-context-status {
+    display: none;
+  }
+
+  .dm-tempo-readout {
+    grid-area: tempo;
+  }
+  .dm-bar-readout {
+    grid-area: bar;
+  }
+  .dm-channel-readout,
+  .dm-no-channel {
+    grid-area: channel;
+    min-width: 0;
+  }
+  .dm-channel-readout .dm-context-label {
+    display: none;
+  }
+  .dm-channel-readout select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .dm-metronome-toggle {
+    grid-area: click;
+    justify-self: end;
+  }
+  .dm-pattern-actions {
+    grid-area: actions;
+    width: 100%;
+    margin-left: 0;
+  }
+  .dm-context-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 4px;
+  }
+  .dm-context-btn-label {
+    display: none;
+  }
+  .dm-context-btn .material-symbols-outlined {
+    font-size: 19px;
+  }
+
+  .dm-no-channel {
+    width: 100%;
+    min-height: 44px;
+    padding-block: 0;
+  }
+  .dm-no-channel-add {
+    min-height: 38px;
+  }
+
+  /* The style drawer is a real bounded sheet: it used to keep its 417px of
+     content inside a 113px flex item, so everything below the chips was
+     painted underneath the pads. It scrolls itself now. */
+  .dm-shell.dm-tools-open .dm-style-bar.dm-secondary {
+    display: block;
+    max-height: min(42vh, 360px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 10px;
+  }
+  .dm-style-bar.dm-secondary .dm-style-chips,
+  .dm-style-bar.dm-secondary .dm-groove-chips {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .dm-style-bar.dm-secondary .dm-style-chip,
+  .dm-style-bar.dm-secondary .dm-groove-chip {
+    min-height: 44px;
+  }
+  .dm-style-bar.dm-secondary .dm-style-apply {
+    width: 100%;
+    min-height: 44px;
+  }
+  .dm-style-bar.dm-secondary .dm-polymeter-options {
+    flex-wrap: wrap;
+  }
+  .dm-style-bar.dm-secondary .dm-polymeter-option {
+    min-height: 44px;
+  }
+
+  /* Five equal actions, all inside the safe area. */
+  .dm-mobile-actions {
+    gap: 4px;
+    min-height: 60px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    overflow-x: visible;
+  }
+  .dm-mobile-action {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 48px;
+    padding: 2px;
+    overflow: hidden;
+  }
+  .dm-mobile-action span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 8px;
+    letter-spacing: 0.02em;
+  }
+  .dm-mobile-play {
+    border-color: var(--teal-700);
+    background: linear-gradient(
+      180deg,
+      var(--teal-500, #0e7c7b) 0%,
+      var(--teal-700, #06403f) 100%
+    );
+    color: #fff;
+  }
+  .dm-mobile-play.is-playing {
+    border-color: #9f1239;
+    background: linear-gradient(180deg, #e11d48 0%, #9f1239 100%);
+  }
+}
+
+@media (max-width: 380px) {
+  /* Four header actions stop fitting labels at 360px: Randomize's text was
+     being clipped inside its pill. Keep the icons and the accessible names. */
+  .dm-header-btn-label {
+    display: none;
+  }
+  .dm-header-icons .btn-pro,
+  .dm-header-icons .dm-ai-chip,
+  .dm-header-icons .dm-phone-tools {
+    flex: 1 1 0;
+    min-width: 44px;
+    justify-content: center;
+    padding-inline: 4px;
+  }
+}
+
+@media (max-width: 360px) {
+  .dm-mobile-action span:last-child {
+    font-size: 7px;
+    letter-spacing: 0;
+  }
+  .dm-no-channel-label {
+    display: none;
+  }
+  .dm-no-channel {
+    justify-content: center;
+    padding-left: 4px;
+  }
+  .dm-no-channel-add {
+    flex: 1 1 auto;
+  }
+}
+
+/* Tablets: the status sentence is redundant beside the transport and the
+   channel readout, but it is what pushed the action row off 820px. */
+@media (min-width: 769px) and (max-width: 1100px) {
+  .dm-pattern-context {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .dm-pattern-context-status {
+    display: none;
+  }
+}
+
+/* Landscape phones keep the one-line strip; Play stays in the bottom bar. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .dm-pattern-context {
+    display: flex;
+    grid-template-areas: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    min-height: 0;
+  }
+  .dm-play-toggle {
+    display: none;
+  }
+  .dm-pattern-actions {
+    width: auto;
+    flex-wrap: nowrap;
+  }
+  .dm-context-btn {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 32px;
+  }
+  /* The bar is shown at this width, but its button shell only lived in the
+     ≤768px block, so landscape phones rendered five bare text labels. */
+  .dm-mobile-actions {
+    display: flex;
+    gap: 4px;
+    min-height: 56px;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--ivory-line);
+    background: var(--ivory-panel);
+  }
+  .dm-mobile-action {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 48px;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--ivory-line);
+    border-radius: 9px;
+    background: var(--ivory-paper);
+    color: var(--espresso-muted);
+    font-size: 8px;
+    font-weight: 900;
+    text-transform: uppercase;
+    overflow: hidden;
+  }
+  .dm-mobile-action .material-symbols-outlined {
+    font-size: 18px;
+  }
+  .dm-mobile-action.active {
+    border-color: var(--teal-500);
+    color: var(--teal-500);
+  }
+  .dm-mobile-play {
+    border-color: var(--teal-700);
+    background: linear-gradient(
+      180deg,
+      var(--teal-500, #0e7c7b) 0%,
+      var(--teal-700, #06403f) 100%
+    );
+    color: #fff;
+  }
+  .dm-mobile-play.is-playing {
+    border-color: #9f1239;
+    background: linear-gradient(180deg, #e11d48 0%, #9f1239 100%);
+  }
+  .dm-mobile-action span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dm-style-bar.dm-secondary {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+:host-context(.dark-mode) .dm-no-channel {
+  border-color: rgba(94, 234, 212, 0.28);
+  background: rgba(94, 234, 212, 0.06);
+  color: #d7dee8;
+}
+:host-context(.dark-mode) .dm-no-channel-add {
+  background: #1a202a;
+  border-color: rgba(94, 234, 212, 0.5);
+  color: #5eead4;
+}
+
+/* The style bar's light gradient survived the dark-mode pass (it overrode only
+   background-color), leaving light labels on a cream panel. */
+:host-context(.dark-mode) .dm-style-bar {
+  background: linear-gradient(145deg, #141922 0%, #10151c 100%);
+}
+
+/* Landscape phones: 769-932px still use the tablet layout, which kept the
+   whole style rail on screen. Its 2,400px of chips became a side-scroll and
+   took 55px from the grid. Bring back the phone's Style disclosure and make
+   the opened sheet scroll inside itself instead. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 500px) {
+  .dm-phone-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .dm-secondary {
+    display: none;
+  }
+  .dm-shell.dm-tools-open .dm-secondary {
+    display: block;
+    /* Header + context + 96px grid + nav must still fit a 360-430px-high
+       landscape screen; the sheet scrolls inside the remainder. */
+    max-height: 30vh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 8px;
+  }
+  .dm-style-bar.dm-secondary .dm-style-chips,
+  .dm-style-bar.dm-secondary .dm-groove-chips {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .dm-style-bar.dm-secondary .dm-style-chip,
+  .dm-style-bar.dm-secondary .dm-groove-chip {
+    min-height: 36px;
+  }
+  .dm-style-bar.dm-secondary .dm-polymeter-block {
+    flex-wrap: wrap;
+  }
+}
+
+/* Taller landscape phones keep the context Play: the bottom bar only appears
+   at 430px and below, and the portrait phone rules hide this button. */
+@media (max-width: 932px) and (orientation: landscape) and (min-height: 431px) {
+  .dm-play-toggle {
+    display: inline-flex;
+  }
+}
+
+/* Desktop: the body is the viewport band, not an infinite sheet. Without a
+   bounded height the inspector's 1,400px of controls stretched the pad grid
+   into one giant gap and pushed the sequencer below the window. Each column
+   scrolls inside the band now. */
+@media (min-width: 1281px) {
+  :host {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .dm-shell {
+    height: 100%;
+    min-height: 0;
+  }
+  .dm-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* Four equal rows fill the band. Letting squares keep their 1:1 ratio here
+     made each 146px row overflow a 128px track, so every second row overlapped
+     the one above it. */
+  .dm-pads {
+    align-content: stretch;
+    grid-auto-rows: 1fr;
+  }
+  .dm-pad {
+    aspect-ratio: auto;
+    height: 100%;
+    min-height: 0;
+  }
+  .dm-step-grid,
+  .dm-steps-list,
+  .dm-inspector {
+    min-height: 0;
+  }
+  .dm-steps-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+  }
+}

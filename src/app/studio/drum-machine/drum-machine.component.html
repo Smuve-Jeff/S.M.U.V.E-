@@ -29,7 +29,7 @@
         [attr.aria-label]="'Generate a randomized beat across all pads'"
       >
         <span class="material-symbols-outlined">shuffle</span>
-        Randomize
+        <span class="dm-header-btn-label">Randomize</span>
       </button>
       <button
         type="button"
@@ -38,7 +38,7 @@
         [attr.aria-label]="'AI: Evolve current rhythm'"
       >
         <span class="material-symbols-outlined">auto_awesome</span>
-        Evolve
+        <span class="dm-header-btn-label">Evolve</span>
       </button>
       <button
         type="button"
@@ -50,19 +50,40 @@
         aria-label="Toggle AI style, swing and groove controls"
       >
         <span class="material-symbols-outlined">tune</span>
-        <span>Style</span>
+        <span class="dm-header-btn-label">Style</span>
       </button>
     </div>
   </header>
 
   <section class="dm-pattern-context" aria-label="Pattern context and global transport status">
+    <button
+      type="button"
+      class="dm-play-toggle"
+      [class.is-playing]="audioSession.isPlaying()"
+      (click)="togglePlay()"
+      [attr.aria-pressed]="audioSession.isPlaying()"
+      [attr.aria-label]="
+        audioSession.isPlaying() ? 'Stop pattern playback' : 'Play pattern'
+      "
+      [attr.title]="
+        audioSession.isPlaying() ? 'Stop playback' : 'Play pattern'
+      "
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">{{
+        audioSession.isPlaying() ? 'stop' : 'play_arrow'
+      }}</span>
+      <span>{{ audioSession.isPlaying() ? 'Stop' : 'Play' }}</span>
+    </button>
     <div class="dm-pattern-context-status" role="status" aria-live="polite">
       <span class="material-symbols-outlined" aria-hidden="true">
         {{ audioSession.isPlaying() ? 'play_arrow' : 'pause' }}
       </span>
       <span>{{ audioSession.isPlaying() ? 'Pattern follows transport' : 'Transport ready' }}</span>
     </div>
-    <label class="dm-pattern-context-readout" *ngIf="drumTracks().length">
+    <label
+      class="dm-pattern-context-readout dm-channel-readout"
+      *ngIf="drumTracks().length"
+    >
       <span class="dm-context-label">DRUM CHANNEL</span>
       <select
         [ngModel]="drumTrack()?.id"
@@ -72,12 +93,23 @@
         <option *ngFor="let track of drumTracks()" [value]="track.id">{{ track.name }}</option>
       </select>
     </label>
-    <span *ngIf="!drumTracks().length" role="status">Add a drum channel to edit the grid.</span>
-    <div class="dm-pattern-context-readout">
+    <span *ngIf="!drumTracks().length" class="dm-no-channel" role="status">
+      <span class="dm-no-channel-label">No channel</span>
+      <button
+        type="button"
+        class="dm-no-channel-add"
+        (click)="addDrumChannel()"
+        aria-label="Add a drum channel"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">add</span>
+        Add
+      </button>
+    </span>
+    <div class="dm-pattern-context-readout dm-tempo-readout">
       <span class="dm-context-label">BPM</span>
       <strong>{{ audioEngine.tempo() }}</strong>
     </div>
-    <div class="dm-pattern-context-readout">
+    <div class="dm-pattern-context-readout dm-bar-readout">
       <span class="dm-context-label">BAR</span>
       <strong>{{ currentBar() + 1 }}</strong>
     </div>
@@ -102,9 +134,33 @@
       <span class="dm-metronome-label">Click</span>
     </button>
     <div class="dm-pattern-actions" role="group" aria-label="Pattern actions">
-      <button type="button" class="dm-context-btn" (click)="copyPattern()">Copy</button>
-      <button type="button" class="dm-context-btn" (click)="pastePattern()">Paste</button>
-      <button type="button" class="dm-context-btn" (click)="randomizeAll()">Randomize</button>
+      <button
+        type="button"
+        class="dm-context-btn"
+        (click)="copyPattern()"
+        aria-label="Copy pattern"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
+        <span class="dm-context-btn-label">Copy</span>
+      </button>
+      <button
+        type="button"
+        class="dm-context-btn"
+        (click)="pastePattern()"
+        aria-label="Paste pattern"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">content_paste</span>
+        <span class="dm-context-btn-label">Paste</span>
+      </button>
+      <button
+        type="button"
+        class="dm-context-btn"
+        (click)="randomizeAll()"
+        aria-label="Randomize pattern"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">shuffle</span>
+        <span class="dm-context-btn-label">Randomize</span>
+      </button>
     </div>
   </section>
 
@@ -627,13 +683,40 @@
     </aside>
   </div>
 
-  <nav class="dm-mobile-actions" aria-label="Drum machine actions">
-    <button type="button" class="dm-mobile-action" (click)="graphTarget.set('velocity')" [class.active]="graphTarget() === 'velocity'">
+  <nav class="dm-mobile-actions" aria-label="Drum machine transport and actions">
+    <button
+      type="button"
+      class="dm-mobile-action dm-mobile-play"
+      [class.is-playing]="audioSession.isPlaying()"
+      (click)="togglePlay()"
+      [attr.aria-pressed]="audioSession.isPlaying()"
+      [attr.aria-label]="
+        audioSession.isPlaying() ? 'Stop pattern playback' : 'Play pattern'
+      "
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">{{
+        audioSession.isPlaying() ? 'stop' : 'play_arrow'
+      }}</span>
+      <span>{{ audioSession.isPlaying() ? 'Stop' : 'Play' }}</span>
+    </button>
+    <button
+      type="button"
+      class="dm-mobile-action"
+      (click)="focusGraph('velocity')"
+      [class.active]="graphTarget() === 'velocity'"
+      [attr.aria-pressed]="graphTarget() === 'velocity'"
+    >
       <span class="material-symbols-outlined" aria-hidden="true">speed</span>
       <span>Velocity</span>
     </button>
-    <button type="button" class="dm-mobile-action" (click)="graphTarget.set('probability')" [class.active]="graphTarget() === 'probability'">
-      <span class="material-symbols-outlined" aria-hidden="true">help</span>
+    <button
+      type="button"
+      class="dm-mobile-action"
+      (click)="focusGraph('probability')"
+      [class.active]="graphTarget() === 'probability'"
+      [attr.aria-pressed]="graphTarget() === 'probability'"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">percent</span>
       <span>Probability</span>
     </button>
     <button type="button" class="dm-mobile-action" (click)="humanize()">

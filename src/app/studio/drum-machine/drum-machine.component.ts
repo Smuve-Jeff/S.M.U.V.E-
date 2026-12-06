@@ -110,6 +110,7 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
   private graphPointerId: number | null = null;
 
   @ViewChild("sampleInput") sampleInput!: ElementRef<HTMLInputElement>;
+  private readonly hostRef = inject(ElementRef) as ElementRef<HTMLElement>;
 
   public pads = signal<DrumPad[]>([]);
   public readonly drumTracks = computed(() =>
@@ -1261,7 +1262,49 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
 
   togglePlay(): void {
     this.audioEngine.resume();
+    if (!this.getDrumTrack()) {
+      this.snack.info("Add a drum channel before starting playback");
+      return;
+    }
     this.audioSession.togglePlay();
+    this.haptic.light();
+  }
+
+  /** Add the first drum channel so a fresh tab is playable, not just audible. */
+  addDrumChannel(): void {
+    const id = this.musicManager.addTrack("Drums", "trap-808-elite", "drum");
+    if (!id) return;
+    this.musicManager.applyTrackPatch(
+      id,
+      { drumPatternLength: 16 },
+      "Add Drum Channel",
+    );
+    this.musicManager.selectedTrackId.set(id);
+    this.haptic.medium();
+    this.snack.success("Drum channel added · tap steps or generate a style");
+  }
+
+  /**
+   * Phone actions select the step graph and bring it into view. Setting the
+   * target alone looked like a dead toggle: the graph lives in the inspector,
+   * which is below the grid on a phone.
+   */
+  focusGraph(target: "velocity" | "probability"): void {
+    this.graphTarget.set(target);
+    this.haptic.light();
+    const host = this.hostRef.nativeElement;
+    const body = host.querySelector<HTMLElement>(".dm-body");
+    const strip = host.querySelector<HTMLElement>(".dm-vel-strip");
+    if (!body || !strip) return;
+    // Scroll only the instrument body. scrollIntoView() also scrolled the
+    // window on a phone, lifting the transport bar off the bottom edge.
+    const bodyRect = body.getBoundingClientRect();
+    const stripRect = strip.getBoundingClientRect();
+    const centered =
+      body.scrollTop +
+      (stripRect.top - bodyRect.top) -
+      (body.clientHeight - stripRect.height) / 2;
+    body.scrollTo({ top: Math.max(0, centered), behavior: "smooth" });
   }
 
   toggleMetronome(): void {

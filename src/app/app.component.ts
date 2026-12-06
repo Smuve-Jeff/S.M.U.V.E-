@@ -1123,6 +1123,11 @@ export class AppComponent {
     if (!this.isFullPageMode() || this.isAuthRoute()) return false;
     const route = this.routeAnimState();
     if (route === 'studio' || route === 'studio-classic') return false;
+    // The standalone drum machine and performance surfaces put Home in their
+    // own headers and fill the bottom corners with pads, steps and transport.
+    // The floating lesson button sat on step 14-16 of the drum grid on a
+    // 390px phone, so those routes keep the shortcut in their own chrome.
+    if (route === 'drum-machine') return false;
     // A game owns the whole canvas and its own touch controls. A floating
     // lesson button over the playfield sat on the d-pad and swallowed input,
     // and the arcade's full-page chrome hides the top bar anyway, so those
