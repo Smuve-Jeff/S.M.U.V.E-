@@ -34,6 +34,7 @@ jest.mock('tone', () => {
       dispose: jest.fn(),
     })),
     Sampler: jest.fn().mockImplementation(() => ({
+      loaded: true,
       toDestination: jest.fn().mockReturnThis(),
       triggerAttack: jest.fn(),
       triggerRelease: jest.fn(),
@@ -114,6 +115,66 @@ describe('LiveEngineService', () => {
   it('should set instrument', async () => {
     await service.setInstrument('analog-warmth');
     expect(service.activeInstrument()).toBe('analog-warmth');
+  });
+
+  it('queues a note fired while a sampled preset is still loading', async () => {
+    await service.initialize();
+    let onLoad: (() => void) | undefined;
+    const sampler: any = {
+      loaded: false,
+      triggerAttack: jest.fn(),
+      triggerRelease: jest.fn(),
+      set: jest.fn(),
+      connect: jest.fn(),
+      dispose: jest.fn(),
+    };
+    (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+      onLoad = options.onload;
+      return sampler;
+    });
+
+    await service.setInstrument('solo-violin-elite');
+
+    expect(() => service.triggerNoteStart(60, 0.8)).not.toThrow();
+    expect(sampler.triggerAttack).not.toHaveBeenCalled();
+
+    sampler.loaded = true;
+    onLoad?.();
+
+    expect(sampler.triggerAttack).toHaveBeenCalledTimes(1);
+    expect(sampler.triggerAttack.mock.calls[0][0]).toBe('C4');
+
+    service.triggerNoteEnd(60);
+    expect(sampler.triggerRelease).toHaveBeenCalledWith(
+      'C4',
+      expect.anything(),
+    );
+  });
+
+  it('drops a queued note when its key is released before the sample loads', async () => {
+    await service.initialize();
+    let onLoad: (() => void) | undefined;
+    const sampler: any = {
+      loaded: false,
+      triggerAttack: jest.fn(),
+      triggerRelease: jest.fn(),
+      set: jest.fn(),
+      connect: jest.fn(),
+      dispose: jest.fn(),
+    };
+    (Tone.Sampler as jest.Mock).mockImplementationOnce((options: any) => {
+      onLoad = options.onload;
+      return sampler;
+    });
+
+    await service.setInstrument('solo-violin-elite');
+    service.triggerNoteStart(64, 0.7);
+    service.triggerNoteEnd(64);
+
+    sampler.loaded = true;
+    onLoad?.();
+
+    expect(sampler.triggerAttack).not.toHaveBeenCalled();
   });
 
   it('assigns sample zones at their recorded pitches for melodic and hybrid presets', async () => {

@@ -105,6 +105,11 @@ interface MpeVoice {
   disposed: boolean;
 }
 
+interface PendingNoteStart {
+  midi: number;
+  velocity: number;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -148,6 +153,12 @@ export class LiveEngineService {
   private mpeBendRange = 48;
   /** Sample map used to build a fresh MPE sampler per note. */
   private sampleMap: Record<string, string> | null = null;
+  /** True while the main Sampler is still fetching its buffers. */
+  private sampleLoadPending = false;
+  /** Invalidates callbacks from a preset the player has already left. */
+  private sampleLoadVersion = 0;
+  /** Keys pressed during the load; a key-up removes its pending start. */
+  private pendingNoteStarts = new Map<string, PendingNoteStart>();
 
   /** Live glide between legato notes in seconds (0 = off). The 808 feel. */
   portamento = signal(0);
@@ -581,6 +592,13 @@ export class LiveEngineService {
       .find((p) => p.id === presetId);
     if (!preset) return;
 
+    // A sampler reports `loaded` only after its buffers arrive. A note pressed
+    // in that window used to reach Tone with no buffer and throw. Queue those
+    // starts instead; switching again invalidates the old preset's callback.
+    this.sampleLoadVersion++;
+    this.sampleLoadPending = false;
+    this.pendingNoteStarts.clear();
+
     this.activeInstrument.set(presetId);
     this.activePreset = preset;
     this.disposeMpeVoices();
@@ -618,12 +636,48 @@ export class LiveEngineService {
       );
       this.sampleMap = sampleMap;
       this.applyPatchValues(2000, 1, 0.01, 1);
-      this.currentInstrumentNode = new Tone.Sampler({
+      const loadVersion = this.sampleLoadVersion;
+      this.sampleLoadPending = true;
+      let sampler: Tone.Sampler | null = null;
+      sampler = new Tone.Sampler({
         urls: sampleMap,
         release: 1,
+        onload: () => this.finishSampleLoad(loadVersion, sampler),
+        onerror: (error: Error) =>
+          this.failSampleLoad(loadVersion, sampler, error),
       });
-      this.connectToFilter(this.currentInstrumentNode, 2000);
+      this.currentInstrumentNode = sampler;
+      this.connectToFilter(sampler, 2000);
+      // Cached buffers can already be present when the constructor returns.
+      if (sampler.loaded) this.finishSampleLoad(loadVersion, sampler);
     }
+  }
+
+  private finishSampleLoad(
+    loadVersion: number,
+    sampler: Tone.Sampler | null,
+  ): void {
+    if (loadVersion !== this.sampleLoadVersion) return;
+    if (sampler && sampler !== this.currentInstrumentNode) return;
+    if (!this.sampleLoadPending) return;
+    this.sampleLoadPending = false;
+    const pending = [...this.pendingNoteStarts.values()];
+    this.pendingNoteStarts.clear();
+    pending.forEach((note) =>
+      this.triggerNoteStart(note.midi, note.velocity),
+    );
+  }
+
+  private failSampleLoad(
+    loadVersion: number,
+    sampler: Tone.Sampler | null,
+    error: Error,
+  ): void {
+    if (loadVersion !== this.sampleLoadVersion) return;
+    if (sampler && sampler !== this.currentInstrumentNode) return;
+    this.sampleLoadPending = false;
+    this.pendingNoteStarts.clear();
+    this.logger.warn('LiveEngine: sample preset failed to load', error);
   }
 
   triggerNoteStart(midi: number, velocity: number = 0.8, channel = 0) {
@@ -635,6 +689,11 @@ export class LiveEngineService {
     if (channel > 0) {
       this.startMpeVoice(midi, velocity, channel);
       this.publishNote('on', this.midiToNote(midi), velocity, 'key', channel);
+      return;
+    }
+
+    if (channel === 0 && this.sampleLoadPending) {
+      this.pendingNoteStarts.set(key, { midi, velocity });
       return;
     }
 
@@ -668,6 +727,13 @@ export class LiveEngineService {
   }
 
   triggerNoteEnd(midi: number, channel = 0) {
+    if (
+      channel === 0 &&
+      this.pendingNoteStarts.delete(this.noteKey(midi, channel))
+    ) {
+      return;
+    }
+
     // A repeated note stops when the key lifts, regardless of the pedal: the
     // held list is what the arpeggiator walks, and an absent key must leave it.
     if (channel === 0 && this.arpeggiatorEnabled()) {
