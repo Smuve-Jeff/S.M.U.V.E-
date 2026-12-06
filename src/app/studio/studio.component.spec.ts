@@ -2354,6 +2354,20 @@ describe("StudioComponent", () => {
     expect(mockAudioSession.stop).toHaveBeenCalledTimes(1);
   });
 
+  it("stops a new pass on destroy while reusing an older pending take save", () => {
+    mockAudioSession.hasPendingTakeSave.mockReturnValue(true);
+    mockAudioSession.hasLiveSession.mockReturnValue(true);
+    mockAudioSession.isRecording.set(true);
+
+    fixture.destroy();
+
+    // The older save stays service-owned; teardown only finalizes the new live
+    // pass and must not restart the old save or wait on it synchronously.
+    expect(mockAudioSession.hasPendingTakeSave).toHaveBeenCalled();
+    expect(mockAudioSession.stop).toHaveBeenCalledTimes(1);
+    expect(mockAudioSession.whenTakesSaved).not.toHaveBeenCalled();
+  });
+
   it("stops the standalone mic pass and waits for its take on exit", async () => {
     mockAudioRecorder.isRecording.set(true);
     let finished = false;
