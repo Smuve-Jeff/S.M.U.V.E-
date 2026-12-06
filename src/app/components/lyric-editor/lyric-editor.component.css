@@ -647,4 +647,107 @@
   .editor-card textarea {
     min-height: 12rem;
   }
+
+  /* Landscape writing desk: controls get a fixed left rail, the editor owns
+     the rest of the height. This is what puts real writing lines on the first
+     paint instead of only the page-title row. */
+  .writer-pad {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.35rem 0.5rem;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .writer-header {
+    grid-column: 1;
+    grid-row: 1;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding-bottom: 0;
+    overflow: hidden;
+  }
+
+  .writer-heading {
+    display: none;
+  }
+
+  .writer-save {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.25rem;
+    width: 100%;
+  }
+
+  .writer-save button {
+    width: 100%;
+    min-height: 40px;
+    padding: 0.3rem 0.5rem;
+  }
+
+  .page-strip {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+    flex-direction: row;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .page-tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .page-tab {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    padding: 0.3rem 0.45rem;
+  }
+
+  .add-page {
+    flex: 0 0 auto;
+    padding-inline: 0.45rem;
+  }
+
+  .writer-body {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    display: flex;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .writer-side {
+    display: none;
+  }
+
+  .editor-card {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    padding: 0.3rem;
+  }
+
+  .page-title-row {
+    gap: 0.35rem 0.5rem;
+    padding-bottom: 0;
+  }
+
+  .page-title-row input {
+    min-height: 40px;
+  }
+
+  .editor-card textarea {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding-top: 0.5rem;
+    overflow-y: auto;
+  }
 }
