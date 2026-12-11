@@ -418,8 +418,15 @@
   }
 
   .comp-bottombar {
-    height: 68px;
-    min-height: 68px;
+    /* Read the height from the tier variable. A literal 68px here pins the
+       portrait number over the landscape tier's 54px, and only looks right
+       while a later block overrides it. */
+    height: calc(
+      var(--mobile-nav-height, 68px) + env(safe-area-inset-bottom, 0px)
+    );
+    min-height: calc(
+      var(--mobile-nav-height, 68px) + env(safe-area-inset-bottom, 0px)
+    );
     padding: 6px 6px max(8px, env(safe-area-inset-bottom, 8px));
     background: color-mix(in srgb, var(--stage-paper) 96%, transparent);
     border-top-color: var(--stage-line);
@@ -553,9 +560,8 @@
     padding: 5px;
   }
 
+  /* Height comes from --mobile-nav-height, which this tier sets to 54px. */
   .comp-bottombar {
-    height: 54px;
-    min-height: 54px;
     padding-block: 3px;
   }
 
