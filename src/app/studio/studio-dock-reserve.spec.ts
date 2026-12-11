@@ -8,8 +8,14 @@ import { join, relative, sep } from 'node:path';
  * the cascade with a different value and then show an empty strip above the
  * dock, or hide a view's last row behind it.
  *
- * This guard fails if the reserve appears anywhere else, and also if the one
- * owner loses it.
+ * The same idea covers the numbers the chrome is built from: the dock height,
+ * the tab-bar height and the FAB clearance have one owner each. A per-view copy
+ * of one of those numbers can drift from the others and put a control behind
+ * the dock or under the gesture bar.
+ *
+ * These guards fail only for a real duplicate: a second reserve, a second
+ * declaration of a chrome height, or a FAB offset that copies a pixel number
+ * instead of reading the shared one.
  */
 const ROOT = process.cwd();
 const SRC = join(ROOT, 'src');
@@ -17,6 +23,33 @@ const OWNER = 'src/studio-fl-mobile.css';
 
 /** `padding-bottom: var(--transport-dock-height ...)`, allowing spaced CSS. */
 const DOCK_RESERVE = /padding-bottom\s*:\s*var\(\s*--transport-dock-height/;
+
+/**
+ * The only sheets allowed to state a phone chrome height. Each one owns a
+ * device tier: the global defaults, the portrait/landscape phone tiers, and the
+ * short-phone override. Every other sheet reads the value through `var()`.
+ */
+const CHROME_OWNERS = [
+  'src/styles.css',
+  'src/app/studio/studio.component.css',
+  'src/studio-pro-surface.css',
+];
+
+/** The heights that must agree with one another on a phone. */
+const CHROME_HEIGHTS = [
+  'transport-dock-height',
+  'mobile-nav-height',
+  'studio-mobile-dock-height',
+];
+
+const CHROME_HEIGHT_DECLARATION = new RegExp(
+  `(?:^|[\\s;{])--(${CHROME_HEIGHTS.join('|')})\\s*:`,
+);
+
+/** A FAB offset that reads one of the shared heights. */
+const CHROME_HEIGHT_READ = new RegExp(
+  `var\\(\\s*--(${CHROME_HEIGHTS.join('|')})`,
+);
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'Build', '.git', 'artifacts']);
 
@@ -36,10 +69,44 @@ const cssFiles = (dir: string): string[] => {
 const toPosix = (file: string): string =>
   relative(ROOT, file).split(sep).join('/');
 
+const sheets = (): { file: string; css: string }[] =>
+  cssFiles(SRC).map((file) => ({
+    file: toPosix(file),
+    css: readFileSync(file, 'utf8'),
+  }));
+
 const reserveFiles = (): string[] =>
-  cssFiles(SRC)
-    .filter((file) => DOCK_RESERVE.test(readFileSync(file, 'utf8')))
-    .map(toPosix);
+  sheets()
+    .filter(({ css }) => DOCK_RESERVE.test(css))
+    .map(({ file }) => file);
+
+/** Flat `selector { body }` pairs; enough to read a single rule's property. */
+const rules = (css: string): { selector: string; body: string }[] => {
+  const found: { selector: string; body: string }[] = [];
+  const pattern = /([^{}]*)\{([^{}]*)\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(css)) !== null) {
+    found.push({ selector: match[1].trim(), body: match[2] });
+  }
+  return found;
+};
+
+/** FAB rules that clear the gesture bar but copy the chrome height as a number. */
+const copiedFabOffsets = (): string[] => {
+  const offences: string[] = [];
+  for (const { file, css } of sheets()) {
+    for (const { selector, body } of rules(css)) {
+      if (!selector.includes('.comp-fab')) continue;
+      if (!body.includes('bottom:') || !body.includes('safe-area-inset-bottom')) {
+        continue;
+      }
+      if (!CHROME_HEIGHT_READ.test(body)) {
+        offences.push(`${file} — ${selector}`);
+      }
+    }
+  }
+  return offences;
+};
 
 describe('Studio phone dock reserve', () => {
   it('is written in exactly one stylesheet', () => {
@@ -54,5 +121,20 @@ describe('Studio phone dock reserve', () => {
       .join('\n');
 
     expect(line).toContain('var(--transport-dock-height, 0px)');
+  });
+});
+
+describe('Studio phone chrome heights', () => {
+  it('are declared only by the sheets that own a device tier', () => {
+    const declarers = sheets()
+      .filter(({ css }) => CHROME_HEIGHT_DECLARATION.test(css))
+      .map(({ file }) => file)
+      .sort();
+
+    expect(declarers).toEqual([...CHROME_OWNERS].sort());
+  });
+
+  it('keep the FAB offset derived from the height, not copied as a number', () => {
+    expect(copiedFabOffsets()).toEqual([]);
   });
 });
