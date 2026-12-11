@@ -303,9 +303,15 @@ describe("QuickSessionComponent", () => {
   });
 
   it("nudges a 30 BPM marker within the map's own range", () => {
+    expect(component.tempoFromMap()).toBe(false);
     const marker = component.tempoMap.addMarker(0, 30)!;
     try {
+      fixture.detectChanges();
       expect(component.tempoLabel()).toBe("30");
+      expect(component.tempoFromMap()).toBe(true);
+      expect(
+        fixture.nativeElement.querySelector(".qs-tempo-map"),
+      ).not.toBeNull();
 
       component.setTempo(-1);
       expect(component.tempoLabel()).toBe("29");

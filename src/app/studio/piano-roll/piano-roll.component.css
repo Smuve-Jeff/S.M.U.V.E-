@@ -526,6 +526,25 @@
   flex-wrap: wrap;
 }
 
+.pr-tempo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The chip's BPM comes from a tempo marker, not the session tempo. */
+.pr-tempo-map {
+  padding: 1px 3px;
+  border: 1px solid rgba(94, 234, 212, 0.4);
+  border-radius: 3px;
+  background: rgba(94, 234, 212, 0.14);
+  color: #bff3f1;
+  font-size: 7px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+}
+
 .pr-tempo-chip,
 .pr-tempo-preset {
   border: 1px solid rgba(76, 201, 240, 0.24);

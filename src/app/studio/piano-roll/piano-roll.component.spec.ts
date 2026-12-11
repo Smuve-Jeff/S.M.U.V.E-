@@ -345,10 +345,16 @@ describe("PianoRollComponent", () => {
   });
 
   it("edits the tempo marker in force while a tempo map plays", () => {
+    expect(component.tempoFromMap()).toBe(false);
     const marker = component.tempoMap.addMarker(32, 90)!;
     mockAudioEngine.visualStep.set(32);
     try {
+      fixture.detectChanges();
       expect(component.tempoLabel()).toBe("90");
+      expect(component.tempoFromMap()).toBe(true);
+      expect(
+        fixture.nativeElement.querySelector(".pr-tempo-map"),
+      ).not.toBeNull();
 
       component.nudgeTempo(1);
 

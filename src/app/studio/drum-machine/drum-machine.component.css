@@ -1183,6 +1183,20 @@
   font-size: 12px;
 }
 
+/* The BPM comes from a tempo marker, not the session tempo. */
+.dm-tempo-map {
+  padding: 1px 3px;
+  border: 1px solid color-mix(in srgb, var(--teal-500, #0e7c7b) 40%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--teal-500, #0e7c7b) 12%, transparent);
+  color: var(--teal-700, #0e7c7b);
+  font-family: var(--font-sans, sans-serif);
+  font-size: 7px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+}
+
 .dm-pattern-actions {
   display: flex;
   gap: 4px;

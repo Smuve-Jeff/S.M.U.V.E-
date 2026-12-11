@@ -104,6 +104,9 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
   readonly effectiveTempo = computed(() =>
     this.tempoMap.bpmAtStep(this.playheadStep()),
   );
+  readonly tempoFromMap = computed(
+    () => this.tempoMap.markerAtStep(this.playheadStep()) !== null,
+  );
   readonly tempoLabel = computed(() => {
     const bpm = this.effectiveTempo();
     return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);

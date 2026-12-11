@@ -77,6 +77,9 @@
         />
         <span>BPM</span>
       </label>
+      <span class="qs-tempo-map" *ngIf="tempoFromMap()" aria-hidden="true"
+        >MAP</span
+      >
       <button type="button" (click)="setTempo(1)" aria-label="Speed up">+</button>
     </div>
 
