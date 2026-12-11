@@ -15,9 +15,22 @@ export interface TempoMarker {
 }
 
 export const STEPS_PER_BAR = 16;
+export const TEMPO_MIN_BPM = 20;
+export const TEMPO_MAX_BPM = 300;
 const STORAGE_KEY = "smuve_tempo_map_v1";
-const MIN_BPM = 20;
-const MAX_BPM = 300;
+
+/**
+ * Normalise a tempo to the range every BPM surface accepts.
+ *
+ * Exported so a control that edits a *marker* can show the value the map
+ * actually accepted instead of echoing the raw keystroke.
+ */
+export function clampTempoBpm(value: number): number | null {
+  if (!Number.isFinite(value)) return null;
+  const bpm = Math.round(value * 10) / 10;
+  if (bpm < TEMPO_MIN_BPM || bpm > TEMPO_MAX_BPM) return null;
+  return bpm;
+}
 
 /**
  * Tempo map — multiple tempo changes across a song.
@@ -60,6 +73,16 @@ export class TempoMapService {
       apply.call(this.engine, map);
     }
     this.persist();
+  }
+
+  /** The marker governing a step, or null before the first marker. */
+  markerAtStep(step: number): TempoMarker | null {
+    let found: TempoMarker | null = null;
+    for (const marker of this.markers()) {
+      if (marker.step <= step) found = marker;
+      else break;
+    }
+    return found;
   }
 
   /** Tempo in force at an absolute step. Falls back to the global tempo. */
@@ -197,10 +220,7 @@ export class TempoMapService {
   }
 
   private clampBpm(value: number): number | null {
-    if (!Number.isFinite(value)) return null;
-    const bpm = Math.round(value * 10) / 10;
-    if (bpm < MIN_BPM || bpm > MAX_BPM) return null;
-    return bpm;
+    return clampTempoBpm(value);
   }
 
   private sorted(list: TempoMarker[]): TempoMarker[] {

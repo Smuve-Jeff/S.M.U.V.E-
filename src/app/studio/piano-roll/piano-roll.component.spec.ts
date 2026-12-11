@@ -344,6 +344,31 @@ describe("PianoRollComponent", () => {
     }
   });
 
+  it("edits the tempo marker in force while a tempo map plays", () => {
+    const marker = component.tempoMap.addMarker(32, 90)!;
+    mockAudioEngine.visualStep.set(32);
+    try {
+      expect(component.tempoLabel()).toBe("90");
+
+      component.nudgeTempo(1);
+
+      expect(component.tempoLabel()).toBe("91");
+      expect(
+        component.tempoMap.markers().find((entry) => entry.id === marker.id)
+          ?.bpm,
+      ).toBe(91);
+      expect(mockAudioEngine.tempo()).toBe(120);
+
+      const command = mockHistory.execute.mock.calls.at(-1)![0];
+      command.undo();
+      expect(component.tempoLabel()).toBe("90");
+    } finally {
+      component.tempoMap.clear();
+      mockAudioEngine.visualStep.set(0);
+      mockAudioEngine.tempo.set(120);
+    }
+  });
+
   it("should create", () => {
     expect(component).toBeTruthy();
   });

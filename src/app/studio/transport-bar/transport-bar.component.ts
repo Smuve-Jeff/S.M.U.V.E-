@@ -23,8 +23,12 @@ import { SnackbarService } from "../../services/snackbar.service";
 import { ProjectService } from "../../services/project.service";
 import { HapticService } from "../../services/haptic.service";
 import { HistoryService } from "../../services/history.service";
-import { recordTempoChange } from "../../services/tempo-history";
-import { TempoMapService } from "../tempo-map.service";
+import {
+  commitTempoMarkerEdit,
+  recordTempoChange,
+} from "../../services/tempo-history";
+import { TempoMapService, clampTempoBpm } from "../tempo-map.service";
+import { MeterMapService } from "../meter-map.service";
 import { MidiClockSyncService } from "../midi-clock-sync.service";
 import {
   CLICK_OUTPUTS,
@@ -68,6 +72,10 @@ export class TransportBarComponent {
   private readonly snack = inject(SnackbarService);
   /** Real history stack — bound so Undo/Redo buttons actually reverse mutations. */
   readonly history = inject(HistoryService);
+  /** Song tempo map — multiple tempo changes instead of one global BPM. */
+  readonly tempoMap = inject(TempoMapService);
+  /** Song meter map — time-signature changes across the arrangement. */
+  readonly meterMap = inject(MeterMapService);
   isExporting = signal(false);
   /** Real render progress for the current WAV/stem export, or null when idle. */
   exportProgress = signal<number | null>(null);
@@ -167,6 +175,32 @@ export class TransportBarComponent {
   /** Active EQ profile chip label (driven by engine outputProfileLabel) */
   outputProfileLabel = this.audioEngine.outputProfileLabel;
 
+  /** Absolute playhead step; tempo and meter maps are keyed to song steps. */
+  readonly playheadStep = computed(() =>
+    Math.max(0, Math.floor(this.audioEngine.visualStep())),
+  );
+
+  /** The tempo marker governing the playhead, or null before the first one. */
+  readonly activeTempoMarker = computed(() =>
+    this.tempoMap.markerAtStep(this.playheadStep()),
+  );
+
+  /** True while a tempo marker — not the session tempo — controls the song. */
+  readonly tempoFromMap = computed(() => this.activeTempoMarker() !== null);
+
+  /** Tempo the song is actually playing at the playhead, ramps included. */
+  readonly effectiveTempo = computed(() =>
+    this.tempoMap.bpmAtStep(this.playheadStep()),
+  );
+
+  /** Where the displayed tempo comes from, for the tooltip and screen reader. */
+  readonly tempoSourceLabel = computed(() => {
+    const marker = this.activeTempoMarker();
+    return marker
+      ? `Tempo map · bar ${this.barLabelForStep(marker.step)}`
+      : "Session tempo";
+  });
+
   /**
    * Stage 2.0 — live position readout (Bar : Beat : Subdivision).
    * The step grid is 16ths; the engine's meter decides how many steps a
@@ -220,20 +254,45 @@ export class TransportBarComponent {
     return this.barIndexAt(step) + 1;
   }
 
-  /** Meter chip — the label and the accent grid share the engine's value. */
-  get timeSignature(): string {
-    const sig = this.audioEngine.timeSignature?.() ?? { beats: 4, unit: 4 };
+  /** The meter marker governing the playhead, or null before the first one. */
+  readonly activeMeterMarker = computed(() =>
+    this.meterMap.meterAtStep(this.playheadStep()),
+  );
+  readonly meterFromMap = computed(() => this.activeMeterMarker() !== null);
+
+  /**
+   * Meter chip — the label and the accent grid share the meter at the
+   * playhead, so a mid-song change reads 3/4 where the song is in 3/4.
+   */
+  readonly timeSignature = computed(() => {
+    const marker = this.activeMeterMarker();
+    const sig = marker ?? this.audioEngine.timeSignature?.() ?? { beats: 4, unit: 4 };
     return `${sig.beats}/${sig.unit}`;
-  }
+  });
   readonly timeSignatureOptions = ["2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "12/8"];
 
   setTimeSignature(event: Event): void {
     const value = (event.target as HTMLSelectElement | null)?.value ?? "";
     const [beats, unit] = value.split("/").map((part) => Number(part));
     if (!Number.isFinite(beats) || !Number.isFinite(unit)) return;
-    this.audioEngine.setTimeSignature?.(beats, unit);
+    const marker = this.activeMeterMarker();
+    if (marker) {
+      // The select shows the meter in force at the playhead. Editing it must
+      // retune that marker — writing the global signature would be silently
+      // overridden by the map on the next beat.
+      if (marker.beats === beats && marker.unit === unit) return;
+      const before = { beats: marker.beats, unit: marker.unit };
+      this.meterMap.updateMarker(marker.id, { beats, unit });
+      this.history.execute({
+        name: `Set meter · ${beats}/${unit}`,
+        execute: () => this.meterMap.updateMarker(marker.id, { beats, unit }),
+        undo: () => this.meterMap.updateMarker(marker.id, before),
+      });
+    } else {
+      this.audioEngine.setTimeSignature?.(beats, unit);
+    }
     this.haptic.light();
-    this.snack.info(`Time signature · ${this.timeSignature}`);
+    this.snack.info(`Time signature · ${this.timeSignature()}`);
   }
   /** Active monitor blend readout */
   monitorBlendPct = computed(() =>
@@ -244,12 +303,15 @@ export class TransportBarComponent {
   bpmPresets = [80, 90, 100, 110, 120, 124, 128, 130, 140, 150, 160];
   /** BPM readout without a pointless ".0" — but with the tenth when it matters. */
   tempoLabel = computed(() => {
-    const bpm = this.audioEngine.tempo();
+    const bpm = this.effectiveTempo();
     return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);
   });
 
-  /** Song tempo map — multiple tempo changes instead of one global BPM. */
-  readonly tempoMap = inject(TempoMapService);
+  /** True when a preset exactly matches the tempo in force at the playhead. */
+  tempoPresetActive(bpm: number): boolean {
+    return Math.abs(this.effectiveTempo() - bpm) < 0.05;
+  }
+
   tempoMapOpen = signal(false);
   /** Live PPQ timing diagnostics — tick clock, tempo ramp and last note. */
   timingDiagnosticsOpen = signal(false);
@@ -346,17 +408,24 @@ export class TransportBarComponent {
     this.snack.info("Listening for external MIDI clock — start your hardware sequencer");
   }
 
-  /** Pin a tempo change at the playhead's bar, using the tempo on the dial. */
+  /** Pin a tempo change at the playhead's bar, using the tempo in force. */
   addTempoMarkerAtPlayhead(): void {
     const bar = this.positionReadout().bar;
+    const before = this.tempoMap.snapshot();
     const marker = this.tempoMap.addMarker(
       this.barStartStep(bar - 1),
-      this.audioEngine.tempo(),
+      this.effectiveTempo(),
     );
     if (!marker) {
       this.snack.info("Tempo must be between 20 and 300 BPM");
       return;
     }
+    const after = this.tempoMap.snapshot();
+    this.history.execute({
+      name: `Add tempo change · ${marker.bpm} BPM`,
+      execute: () => this.tempoMap.restore(after),
+      undo: () => this.tempoMap.restore(before),
+    });
     this.haptic.light();
     this.snack.info(
       `Tempo change at bar ${this.barLabelForStep(marker.step)}: ${marker.bpm} BPM`,
@@ -366,12 +435,32 @@ export class TransportBarComponent {
   trackTempoMarker = (_index: number, marker: { id: string }) => marker.id;
 
   setMarkerBpm(id: string, value: number | string): void {
-    this.tempoMap.updateMarker(id, { bpm: Number(value) });
+    const marker = this.tempoMap.markers().find((entry) => entry.id === id);
+    if (!marker) return;
+    const bpm = clampTempoBpm(Number(value));
+    if (bpm === null) return;
+    if (bpm === marker.bpm) return;
+    const before = marker.bpm;
+    this.tempoMap.updateMarker(id, { bpm });
+    // Typing in a marker field streams changes; one field edit is one step.
+    this.history.coalesce({
+      name: "Set tempo change",
+      mergeKey: `tempo:marker:${id}`,
+      execute: () => this.tempoMap.updateMarker(id, { bpm }),
+      undo: () => this.tempoMap.updateMarker(id, { bpm: before }),
+    });
   }
 
   removeTempoMarker(id: string): void {
-    this.haptic.light();
+    const before = this.tempoMap.snapshot();
     this.tempoMap.removeMarker(id);
+    const after = this.tempoMap.snapshot();
+    this.history.execute({
+      name: "Remove tempo change",
+      execute: () => this.tempoMap.restore(after),
+      undo: () => this.tempoMap.restore(before),
+    });
+    this.haptic.light();
   }
 
   toggleHistoryPanel(): void {
@@ -390,8 +479,15 @@ export class TransportBarComponent {
   }
 
   clearTempoMap(): void {
-    this.haptic.medium();
+    const before = this.tempoMap.snapshot();
+    if (before.length === 0) return;
     this.tempoMap.clear();
+    this.history.execute({
+      name: "Clear tempo map",
+      execute: () => this.tempoMap.clear(),
+      undo: () => this.tempoMap.restore(before),
+    });
+    this.haptic.medium();
     this.snack.info("Tempo map cleared — the song is back to one tempo");
   }
 
@@ -746,7 +842,9 @@ export class TransportBarComponent {
     this.audioSession.updateMasterVolume(v);
   }
   nudgeTempo(delta: number): void {
-    this.commitTempo(this.audioEngine.tempo() + delta);
+    // Nudge the number the artist can see: the marker at the playhead when
+    // the song follows a map, otherwise the session tempo.
+    this.commitTempo(this.effectiveTempo() + delta);
   }
   setTempo(bpm: number): void {
     if (!Number.isFinite(bpm)) return;
@@ -785,6 +883,15 @@ export class TransportBarComponent {
    * burst is one step instead of one step per keystroke.
    */
   private commitTempo(bpm: number, mergeKey?: string): number {
+    // A map owns the tempo at the playhead, so the dial edits the marker that
+    // is actually playing instead of a session value the map overrides.
+    const fromMap = commitTempoMarkerEdit(
+      { tempoMap: this.tempoMap, history: this.history },
+      this.playheadStep(),
+      bpm,
+      mergeKey,
+    );
+    if (fromMap !== null) return fromMap;
     const before = this.audioEngine.tempo();
     const committed = this.audioEngine.setTempo(bpm);
     recordTempoChange(

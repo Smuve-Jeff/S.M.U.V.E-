@@ -292,15 +292,18 @@
         (click)="showTempoMenu.set(!showTempoMenu())"
         [attr.aria-expanded]="showTempoMenu()"
         aria-haspopup="menu"
-        [attr.aria-label]="'Tempo ' + audioEngine.tempo() + ' BPM'"
+        [attr.aria-label]="
+          'Tempo ' + tempoLabel() + ' BPM · ' + tempoSourceLabel()
+        "
+        [title]="tempoSourceLabel()"
       >
-        {{ audioEngine.tempo() }} BPM
+        {{ tempoLabel() }} BPM
       </button>
       <button
         type="button"
         class="pr-tool pr-tool-sm"
         (click)="nudgeTempo(-1)"
-        [attr.aria-label]="'Decrease tempo to ' + (audioEngine.tempo() - 1) + ' BPM'"
+        [attr.aria-label]="'Decrease tempo to ' + tempoWithDelta(-1) + ' BPM'"
       >
         −
       </button>
@@ -308,7 +311,7 @@
         type="button"
         class="pr-tool pr-tool-sm"
         (click)="nudgeTempo(1)"
-        [attr.aria-label]="'Increase tempo to ' + (audioEngine.tempo() + 1) + ' BPM'"
+        [attr.aria-label]="'Increase tempo to ' + tempoWithDelta(1) + ' BPM'"
       >
         +
       </button>

@@ -20,7 +20,11 @@ import { InstrumentsService } from "../../services/instruments.service";
 import { AiService } from "../../services/ai.service";
 import { HapticService } from "../../services/haptic.service";
 import { HistoryService } from "../../services/history.service";
-import { recordTempoChange } from "../../services/tempo-history";
+import {
+  commitTempoMarkerEdit,
+  recordTempoChange,
+} from "../../services/tempo-history";
+import { TempoMapService } from "../tempo-map.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { StudioBottomSheetComponent } from "../shared/studio-bottom-sheet/studio-bottom-sheet.component";
 import { WavEncoder } from "../wav-encoder.util";
@@ -92,6 +96,18 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
   public musicManager = inject(MusicManagerService);
   public audioEngine = inject(AudioEngineService);
   public audioSession = inject(AudioSessionService);
+  /** Song tempo map — the header BPM follows what the song actually plays. */
+  readonly tempoMap = inject(TempoMapService);
+  readonly playheadStep = computed(() =>
+    Math.max(0, Math.floor(this.audioEngine.visualStep())),
+  );
+  readonly effectiveTempo = computed(() =>
+    this.tempoMap.bpmAtStep(this.playheadStep()),
+  );
+  readonly tempoLabel = computed(() => {
+    const bpm = this.effectiveTempo();
+    return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);
+  });
   private instruments = inject(InstrumentsService);
   public aiService = inject(AiService);
   private haptic = inject(HapticService);
@@ -1313,7 +1329,8 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
   }
 
   nudgeTempo(delta: number): void {
-    const next = Math.max(20, Math.min(300, this.audioEngine.tempo() + delta));
+    // Nudge the BPM the header shows, not a session value a map overrides.
+    const next = Math.max(20, Math.min(300, this.effectiveTempo() + delta));
     this.commitTempo(next);
   }
 
@@ -1329,6 +1346,12 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
    */
   private readonly history = inject(HistoryService);
   private commitTempo(next: number): void {
+    const fromMap = commitTempoMarkerEdit(
+      { tempoMap: this.tempoMap, history: this.history },
+      this.playheadStep(),
+      next,
+    );
+    if (fromMap !== null) return;
     const before = this.audioEngine.tempo();
     if (!Number.isFinite(next) || next === before) return;
     this.audioEngine.tempo.set(next);

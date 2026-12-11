@@ -313,10 +313,10 @@
   }
 }
 
-/* Seven tabs on a 320–360px phone need every available pixel to keep the
+/* Seven tabs on a 320–390px phone need every available pixel to keep the
    10px labels intact. Reclaim the dock's side padding and per-tab gutters
    rather than shrinking the type below the readable mobile tier. */
-@media (max-width: 360px) {
+@media (max-width: 400px) {
   :host .comp-shell .comp-bottombar {
     padding-inline: 0;
   }

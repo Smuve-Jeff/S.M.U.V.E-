@@ -604,6 +604,19 @@
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.78);
 }
+/* The displayed BPM comes from a tempo marker, not the session tempo. */
+.ctb-bpm-map {
+  margin-left: 3px;
+  padding: 1px 3px;
+  border: 1px solid rgba(93, 196, 194, 0.4);
+  border-radius: 3px;
+  background: rgba(93, 196, 194, 0.16);
+  color: var(--teal-200, #bff3f1);
+  font-size: 7px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+}
 
 /* toggle group */
 .ctb-toggles .ctb-toggle {
@@ -2205,15 +2218,43 @@ select.ctb-timesig option {
   }
 }
 
+/* A MAP badge takes the width of the BPM unit. On a phone, show the source
+   instead of repeating "BPM", so the badge stays inside the strip. */
+@media (max-width: 640px) {
+  .ctb-primary-row .ctb-bpm:has(.ctb-bpm-map) {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .ctb-primary-row .ctb-bpm:has(.ctb-bpm-map) .ctb-bpm-unit {
+    display: none;
+  }
+}
+
 /* 360px phones: the BPM unit label is repeated by the control's aria-label.
-   Dropping it keeps the tempo value itself as the last fully visible primary
-   control instead of letting the readout push past the row edge. */
+   Dropping it keeps the tempo value and the MAP badge fully visible instead
+   of letting the readout push past the row edge. */
 @media (max-width: 380px) {
   .ctb-primary-row .ctb-bpm {
     min-width: 44px;
-    padding-inline: 8px;
+    padding-inline: 6px;
   }
   .ctb-primary-row .ctb-bpm-unit {
     display: none;
+  }
+  /* A small dot after the number keeps the "this BPM comes from the map"
+     state without a word that would not fit at 360px. */
+  .ctb-primary-row .ctb-bpm-map {
+    align-self: center;
+    width: 6px;
+    height: 6px;
+    margin: 0 0 0 3px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--teal-300, #6ee7e5);
+    color: transparent;
+    font-size: 0;
+    line-height: 0;
+    overflow: hidden;
   }
 }

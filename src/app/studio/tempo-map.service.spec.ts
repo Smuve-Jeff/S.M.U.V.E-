@@ -1,7 +1,11 @@
 import { TestBed } from "@angular/core/testing";
 import { signal } from "@angular/core";
 import { AudioEngineService } from "../services/audio-engine.service";
-import { STEPS_PER_BAR, TempoMapService } from "./tempo-map.service";
+import {
+  STEPS_PER_BAR,
+  TempoMapService,
+  clampTempoBpm,
+} from "./tempo-map.service";
 
 describe("TempoMapService", () => {
   let service: TempoMapService;
@@ -42,6 +46,24 @@ describe("TempoMapService", () => {
     expect(service.bpmAtStep(16)).toBe(90);
     expect(service.bpmAtStep(31)).toBe(90);
     expect(service.bpmAtStep(40)).toBe(150);
+  });
+
+  it("names the marker in force, and null before the first marker", () => {
+    service.addMarker(16, 90);
+    service.addMarker(32, 150);
+
+    expect(service.markerAtStep(0)).toBeNull();
+    expect(service.markerAtStep(15)).toBeNull();
+    expect(service.markerAtStep(16)?.bpm).toBe(90);
+    expect(service.markerAtStep(31)?.bpm).toBe(90);
+    expect(service.markerAtStep(40)?.bpm).toBe(150);
+  });
+
+  it("normalises a marker edit to the accepted BPM range and precision", () => {
+    expect(clampTempoBpm(124.47)).toBe(124.5);
+    expect(clampTempoBpm(10)).toBeNull();
+    expect(clampTempoBpm(400)).toBeNull();
+    expect(clampTempoBpm(Number.NaN)).toBeNull();
   });
 
   it("interpolates continuous tempo automation ramps", () => {

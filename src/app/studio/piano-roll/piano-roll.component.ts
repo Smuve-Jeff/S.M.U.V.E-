@@ -30,7 +30,11 @@ import { StudioFocusService } from "../shared/studio-focus.service";
 import { DjMidiService } from "../../services/dj-midi.service";
 import { HardwareService } from "../../services/hardware.service";
 import { HistoryService } from "../../services/history.service";
-import { recordTempoChange } from "../../services/tempo-history";
+import {
+  commitTempoMarkerEdit,
+  recordTempoChange,
+} from "../../services/tempo-history";
+import { TempoMapService } from "../tempo-map.service";
 import { AutomationService } from "../automation.service";
 import { MidiImportService } from "../midi-import.service";
 import { SnackbarService } from "../../services/snackbar.service";
@@ -78,6 +82,8 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   public readonly musicManager = inject(MusicManagerService);
   public readonly audioSession = inject(AudioSessionService);
   public readonly audioEngine = inject(AudioEngineService);
+  /** Song tempo map — the tempo chip follows what the song actually plays. */
+  readonly tempoMap = inject(TempoMapService);
   public readonly touchGestures = inject(EnhancedTouchGestureService);
   private readonly haptic = inject(HapticService);
   private readonly studioFocus = inject(StudioFocusService);
@@ -490,6 +496,28 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
 
   showPrecisionPanel = signal(false);
   showTempoMenu = signal(false);
+  /** Absolute playhead step; tempo markers are keyed to song steps. */
+  readonly playheadStep = computed(() =>
+    Math.max(0, Math.floor(this.audioEngine.visualStep())),
+  );
+  readonly effectiveTempo = computed(() =>
+    this.tempoMap.bpmAtStep(this.playheadStep()),
+  );
+  readonly tempoFromMap = computed(
+    () => this.tempoMap.markerAtStep(this.playheadStep()) !== null,
+  );
+  readonly tempoLabel = computed(() => {
+    const bpm = this.effectiveTempo();
+    return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);
+  });
+  readonly tempoSourceLabel = computed(() =>
+    this.tempoFromMap() ? "Tempo map" : "Session tempo",
+  );
+  /** One-press label, clamped and trimmed like the readout. */
+  tempoWithDelta(delta: number): string {
+    const bpm = Math.max(20, Math.min(300, this.effectiveTempo() + delta));
+    return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);
+  }
   readonly metronomeEnabled = this.audioEngine.metronomeEnabled;
   readonly tempoPresets = [80, 90, 100, 110, 120, 124, 128, 140, 150, 160];
   private readonly tapTempoBuffer = signal<number[]>([]);
@@ -2084,7 +2112,9 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   nudgeTempo(delta: number): void {
-    const next = Math.max(20, Math.min(300, this.audioEngine.tempo() + delta));
+    // Nudge the number the artist can see, not a session value a tempo map
+    // overrides at the playhead.
+    const next = Math.max(20, Math.min(300, this.effectiveTempo() + delta));
     this.commitTempo(next);
   }
 
@@ -2100,6 +2130,14 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
    * a discrete edit here rather than a keystroke stream.
    */
   private commitTempo(next: number): void {
+    // A marker governs this step → retune it; before the first marker the
+    // session tempo is the one in force.
+    const fromMap = commitTempoMarkerEdit(
+      { tempoMap: this.tempoMap, history: this.history },
+      this.playheadStep(),
+      next,
+    );
+    if (fromMap !== null) return;
     const before = this.audioEngine.tempo();
     if (!Number.isFinite(next) || next === before) return;
     this.audioEngine.tempo.set(next);

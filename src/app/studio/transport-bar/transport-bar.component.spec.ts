@@ -274,6 +274,11 @@ describe("TransportBarComponent", () => {
 
     fixture = TestBed.createComponent(TransportBarComponent);
     component = fixture.componentInstance;
+    // The map services persist to localStorage, which outlives TestBed. Start
+    // every test with no map so one test's markers cannot hide the next one's
+    // session tempo.
+    component.tempoMap.clear();
+    component.meterMap.clear();
     fixture.detectChanges();
   });
 
@@ -632,13 +637,13 @@ describe("TransportBarComponent", () => {
     });
 
     it("exposes the 4/4 time signature chip", () => {
-      expect(component.timeSignature).toBe("4/4");
+      expect(component.timeSignature()).toBe("4/4");
     });
 
     it("maps the position through a 3/4 meter", () => {
       component.setTimeSignature({ target: { value: "3/4" } } as any);
       expect(mockAudioEngine.setTimeSignature).toHaveBeenCalledWith(3, 4);
-      expect(component.timeSignature).toBe("3/4");
+      expect(component.timeSignature()).toBe("3/4");
       // 3 beats × 4 steps = 12 steps per bar; step 15 is bar 2, beat 1.
       mockAudioEngine.visualStep.set(15);
       expect(component.positionReadout()).toEqual({
@@ -822,6 +827,121 @@ describe("TransportBarComponent", () => {
 
       command.undo();
       expect(mockAudioEngine.tempo()).toBe(120);
+    });
+  });
+
+  describe("tempo and meter maps at the playhead", () => {
+    it("reads the tempo map at the playhead instead of the session tempo", () => {
+      component.tempoMap.addMarker(32, 90);
+
+      mockAudioEngine.visualStep.set(31);
+      expect(component.tempoLabel()).toBe("120");
+      expect(component.tempoFromMap()).toBe(false);
+
+      mockAudioEngine.visualStep.set(32);
+      expect(component.tempoLabel()).toBe("90");
+      expect(component.tempoFromMap()).toBe(true);
+      expect(component.tempoSourceLabel()).toContain("bar 3");
+    });
+
+    it("nudges the marker in force, not the hidden session tempo", () => {
+      const marker = component.tempoMap.addMarker(32, 90)!;
+      mockAudioEngine.visualStep.set(40);
+
+      component.nudgeTempo(1);
+
+      const bpmOf = (id: string) =>
+        component.tempoMap.markers().find((entry) => entry.id === id)?.bpm;
+      expect(bpmOf(marker.id)).toBe(91);
+      expect(mockAudioEngine.tempo()).toBe(120);
+      expect(mockAudioEngine.setTempo).not.toHaveBeenCalled();
+      expect(component.tempoLabel()).toBe("91");
+
+      const command = mockHistory.execute.mock.calls.at(-1)![0];
+      command.undo();
+      expect(bpmOf(marker.id)).toBe(90);
+      command.execute();
+      expect(bpmOf(marker.id)).toBe(91);
+    });
+
+    it("pins a step change when the playhead sits inside a tempo ramp", () => {
+      component.tempoMap.addMarker(0, 120, "ramp");
+      component.tempoMap.addMarker(16, 60);
+      mockAudioEngine.visualStep.set(8);
+
+      expect(component.tempoLabel()).toBe("90");
+
+      component.nudgeTempo(1);
+
+      const pinned = component.tempoMap
+        .markers()
+        .find((entry) => entry.step === 8);
+      expect(pinned?.bpm).toBe(91);
+      expect(component.tempoLabel()).toBe("91");
+
+      const command = mockHistory.execute.mock.calls.at(-1)![0];
+      command.undo();
+      expect(
+        component.tempoMap.markers().some((entry) => entry.step === 8),
+      ).toBe(false);
+      expect(component.tempoLabel()).toBe("90");
+    });
+
+    it("edits the session tempo before the first tempo marker", () => {
+      component.tempoMap.addMarker(32, 90);
+      mockAudioEngine.visualStep.set(0);
+
+      component.nudgeTempo(1);
+
+      expect(mockAudioEngine.tempo()).toBe(121);
+      expect(component.tempoMap.markers()[0].bpm).toBe(90);
+    });
+
+    it("records tempo-map panel edits on the undo stack", () => {
+      const marker = component.tempoMap.addMarker(0, 120)!;
+      mockHistory.execute.mockClear();
+      mockHistory.coalesce.mockClear();
+
+      component.setMarkerBpm(marker.id, 130);
+      expect(component.tempoMap.markers()[0].bpm).toBe(130);
+      let command = mockHistory.coalesce.mock.calls.at(-1)![0];
+      command.undo();
+      expect(component.tempoMap.markers()[0].bpm).toBe(120);
+
+      component.setMarkerBpm(marker.id, 130);
+      component.removeTempoMarker(marker.id);
+      expect(component.tempoMap.markerCount()).toBe(0);
+      command = mockHistory.execute.mock.calls.at(-1)![0];
+      command.undo();
+      expect(component.tempoMap.markers()[0].bpm).toBe(130);
+
+      component.tempoMap.addMarker(16, 90);
+      component.clearTempoMap();
+      expect(component.tempoMap.markerCount()).toBe(0);
+      command = mockHistory.execute.mock.calls.at(-1)![0];
+      command.undo();
+      expect(component.tempoMap.markerCount()).toBe(2);
+    });
+
+    it("shows and retunes the meter marker at the playhead", () => {
+      component.meterMap.addMarker(0, 4, 4);
+      const marker = component.meterMap.addMarker(32, 3, 4)!;
+      mockAudioEngine.visualStep.set(42);
+
+      expect(component.timeSignature()).toBe("3/4");
+      expect(component.meterFromMap()).toBe(true);
+
+      component.setTimeSignature({ target: { value: "7/8" } } as any);
+
+      expect(component.timeSignature()).toBe("7/8");
+      expect(
+        component.meterMap.markers().find((entry) => entry.id === marker.id),
+      ).toMatchObject({ beats: 7, unit: 8 });
+      expect(mockAudioEngine.setTimeSignature).not.toHaveBeenCalled();
+
+      const command = mockHistory.execute.mock.calls.at(-1)![0];
+      command.undo();
+      expect(component.timeSignature()).toBe("3/4");
     });
   });
 

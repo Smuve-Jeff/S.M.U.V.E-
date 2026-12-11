@@ -230,6 +230,8 @@ describe("QuickSessionComponent", () => {
           provide: AudioEngineService,
           useValue: {
             tempo,
+            visualStep: signal(0),
+            timeSignature: signal({ beats: 4, unit: 4 }),
             metronomeEnabled,
             playbackLoopEnabled,
             resume,
@@ -285,19 +287,84 @@ describe("QuickSessionComponent", () => {
     expect(isPlaying()).toBe(false);
   });
 
-  it("clamps tempo to the musical range on both entry points", () => {
-    tempo.set(240);
+  it("clamps tempo to the map's full range on both entry points", () => {
+    tempo.set(300);
     component.setTempo(1);
-    expect(tempo()).toBe(240);
+    expect(tempo()).toBe(300);
 
-    tempo.set(41);
+    tempo.set(21);
     component.setTempo(-5);
-    expect(tempo()).toBe(40);
+    expect(tempo()).toBe(20);
 
     component.onTempoInput("999");
-    expect(tempo()).toBe(240);
+    expect(tempo()).toBe(300);
     component.onTempoInput("not a number");
-    expect(tempo()).toBe(240);
+    expect(tempo()).toBe(300);
+  });
+
+  it("nudges a 30 BPM marker within the map's own range", () => {
+    const marker = component.tempoMap.addMarker(0, 30)!;
+    try {
+      expect(component.tempoLabel()).toBe("30");
+
+      component.setTempo(-1);
+      expect(component.tempoLabel()).toBe("29");
+      expect(
+        component.tempoMap.markers().find((entry) => entry.id === marker.id)
+          ?.bpm,
+      ).toBe(29);
+
+      component.setTempo(-20);
+      expect(component.tempoLabel()).toBe("20");
+
+      component.setTempo(-1);
+      expect(component.tempoLabel()).toBe("20");
+    } finally {
+      component.tempoMap.clear();
+    }
+  });
+
+  it("shows the meter at the playhead instead of a fixed 4/4", () => {
+    const engineVisualStep = (TestBed.inject(AudioEngineService) as any)
+      .visualStep;
+    component.meterMap.addMarker(0, 4, 4);
+    component.meterMap.addMarker(32, 3, 4);
+    engineVisualStep.set(40);
+    try {
+      expect(component.meterLabel()).toBe("3/4");
+      fixture.detectChanges();
+      const tags = Array.from(
+        fixture.nativeElement.querySelectorAll(".qs-tag"),
+      ).map((tag: Element) => tag.textContent?.trim());
+      expect(tags).toContain("3/4");
+      expect(tags).not.toContain("4/4");
+    } finally {
+      component.meterMap.clear();
+      engineVisualStep.set(0);
+    }
+  });
+
+  it("edits the tempo marker in force while a tempo map plays", () => {
+    const marker = component.tempoMap.addMarker(32, 90)!;
+    const engineVisualStep = (TestBed.inject(AudioEngineService) as any)
+      .visualStep;
+    engineVisualStep.set(32);
+    try {
+      expect(component.tempoLabel()).toBe("90");
+
+      component.setTempo(1);
+
+      expect(component.tempoLabel()).toBe("91");
+      expect(
+        component.tempoMap.markers().find((entry) => entry.id === marker.id)
+          ?.bpm,
+      ).toBe(91);
+      expect(tempo()).toBe(120);
+    } finally {
+      component.tempoMap.clear();
+      engineVisualStep.set(0);
+      tempo.set(120);
+    }
   });
 
   it("makes a typed tempo undoable instead of skipping the history stack", () => {

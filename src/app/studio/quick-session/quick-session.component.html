@@ -69,9 +69,9 @@
         <input
           type="number"
           inputmode="numeric"
-          min="40"
-          max="240"
-          [ngModel]="tempo()"
+          [min]="tempoMin"
+          [max]="tempoMax"
+          [ngModel]="tempoLabel()"
           (ngModelChange)="onTempoInput($event)"
           aria-label="Tempo in beats per minute"
         />
@@ -81,7 +81,7 @@
     </div>
 
     <div class="qs-transport-meta">
-      <span class="qs-tag">4/4</span>
+      <span class="qs-tag">{{ meterLabel() }}</span>
       <span class="qs-tag" [class.is-warn]="armedCount() > 0">
         {{ armedCount() }} armed
       </span>

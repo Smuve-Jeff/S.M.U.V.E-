@@ -94,6 +94,7 @@ import { EffectsRackUiComponent } from "./effects-rack-ui/effects-rack-ui.compon
 import { AiBandComponent } from "./ai-band/ai-band.component";
 import { IdeasGeneratorService, type IdeaRecipe } from "../services/ideas-generator.service";
 import { HistoryService } from "../services/history.service";
+import { TempoMapService } from "./tempo-map.service";
 import { AiMixAssistantService } from "./effects/ai-mix-assistant.service";
 import {
   SmartRecordingService,
@@ -645,6 +646,15 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   /** The Audio Recorder view's own MediaRecorder — capture that is not the transport. */
   private readonly audioRecorder = inject(AudioRecorderService);
   public readonly audioEngine = inject(AudioEngineService);
+  /** Song tempo map — chrome BPM readouts follow the tempo at the playhead. */
+  private readonly tempoMap = inject(TempoMapService);
+  readonly effectiveTempo = computed(() =>
+    this.tempoMap.bpmAtStep(Math.max(0, Math.floor(this.audioEngine.visualStep()))),
+  );
+  readonly tempoLabel = computed(() => {
+    const bpm = this.effectiveTempo();
+    return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);
+  });
   private readonly atmosphere = inject(AtmosphericLightService);
   public hardware = inject(HardwareService);
   collaboration = inject(CollaborationService);
