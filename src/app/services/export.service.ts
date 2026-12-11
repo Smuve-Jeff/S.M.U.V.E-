@@ -471,10 +471,12 @@ export class ExportService {
           ...track.notes.map((note) => note.step + (note.length || 1)),
         );
         const drumNotes = track.type === 'drum' ? this.interchangeDrumNotes(track, endStep) : null;
+        // A 3/4 or 6/8 bar is not 16 steps, so count the bars under the map.
+        const clipEndStep = drumNotes && track.drumPatternLength ? endStep : lastStep;
         clips.push({
           name: track.name,
           start: 0,
-          length: drumNotes && track.drumPatternLength ? endStep / 16 : Math.max(1, Math.ceil(lastStep / 16)),
+          length: this.barCountForStep(clipEndStep),
           ...(drumNotes ? { notes: drumNotes.map((note) => ({
             step: note.step, length: note.length, midi: note.midi, velocity: note.velocity,
           })) } : {}),

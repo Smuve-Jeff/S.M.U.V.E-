@@ -376,6 +376,55 @@ describe('ExportService (Sprint A6)', () => {
     ]);
   });
 
+  it('sizes a 3/4 DAWproject clip from meter-aware bars', async () => {
+    const manager = Object.create(MusicManagerService.prototype) as MusicManagerService;
+    (manager as any).engine = { loopLengthSteps: () => 64 };
+    (manager as any).projectService = { currentProject: () => null };
+    (manager as any).activeLoopBars = () => 2;
+    (manager as any).stemAudioCache = new Map();
+    const track: any = {
+      id: 'lead',
+      name: 'Lead',
+      type: 'midi',
+      gain: 1,
+      pan: 0,
+      clips: [],
+      notes: [{ id: 'n', midi: 60, step: 12, length: 4, velocity: 0.8 }],
+    };
+    (manager as any).tracks = () => [track];
+    (svc as any).musicManager = manager;
+
+    const originalStepAtBar = mockEngine.stepAtBar;
+    const originalBarCount = mockEngine.barCountForStep;
+    const originalSignature = (mockEngine as any).timeSignature;
+    const originalMeterMap = (mockEngine as any).getMeterMap;
+    try {
+      mockEngine.stepAtBar = (bar: number) => Math.max(0, Math.round(bar)) * 12;
+      mockEngine.barCountForStep = (step: number) => Math.max(1, Math.ceil(step / 12));
+      (mockEngine as any).timeSignature = () => ({ beats: 3, unit: 4 });
+      (mockEngine as any).getMeterMap = () => [{ step: 0, beats: 3, unit: 4 }];
+
+      const bytes = new Uint8Array(await (await svc.exportDawproject()).arrayBuffer());
+      const view = new DataView(bytes.buffer);
+      const start = 30 + view.getUint16(26, true);
+      const xml = new TextDecoder().decode(bytes.slice(start, start + view.getUint32(22, true)));
+      const document = new DOMParser().parseFromString(xml, 'application/xml');
+      expect(document.querySelector('parsererror')).toBeNull();
+
+      // 3/4 at 120 BPM: a note ending at step 16 is in bar 2, so the clip
+      // is two bars (six beats), not one 4/4 bar (four beats).
+      const clip = document.querySelector('Arrangement Clip')!;
+      expect(clip.getAttribute('duration')).toBe('6');
+    } finally {
+      mockEngine.stepAtBar = originalStepAtBar;
+      mockEngine.barCountForStep = originalBarCount;
+      if (originalSignature === undefined) delete (mockEngine as any).timeSignature;
+      else (mockEngine as any).timeSignature = originalSignature;
+      if (originalMeterMap === undefined) delete (mockEngine as any).getMeterMap;
+      else (mockEngine as any).getMeterMap = originalMeterMap;
+    }
+  });
+
   it('exportProjectMidi skips muted, audio, and empty tracks', () => {
     const mm: any = {
       ...mockMusicManager,
