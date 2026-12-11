@@ -623,7 +623,21 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       totalBars,
       camera,
       this.rulerHeight,
+      (bar) => this.beatsAtBar(bar),
     );
+  }
+
+  /** Notated beats in a bar, so the grid subdivisions follow the meter. */
+  private beatsAtBar(bar: number): number {
+    const engine = this.engine as {
+      stepAtBar?: (bar: number) => number;
+      stepsPerBarAt?: (step: number) => number;
+      stepsPerNotatedBeatAt?: (step: number) => number;
+    };
+    const step = engine?.stepAtBar?.(bar) ?? 0;
+    const stepsPerBar = engine?.stepsPerBarAt?.(step) ?? 16;
+    const stepsPerBeat = engine?.stepsPerNotatedBeatAt?.(step) ?? 4;
+    return Math.max(1, Math.round(stepsPerBar / Math.max(1, stepsPerBeat)));
   }
 
   // ── Pointer / interaction handlers (WebGL-aware) ─────────
