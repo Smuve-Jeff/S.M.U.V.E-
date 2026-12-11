@@ -962,6 +962,14 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
       });
     });
 
+    // The grid's bar and beat lines come from the song meter. Without this
+    // dependency a meter change redrew the labels but left the WebGL bars at
+    // the previous 16-step spacing until the next edit dirtied the canvas.
+    effect(() => {
+      this.audioEngine.timeSignature?.();
+      this.markDirty();
+    });
+
     effect(() => {
       const req = this.musicManager.crossLinkRequest?.();
       if (!req || !req.noteRange) return;

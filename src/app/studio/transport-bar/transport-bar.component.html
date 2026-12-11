@@ -241,7 +241,11 @@
         (meterFromMap() ? ' from the meter map' : '')
       "
     >
-      <option *ngFor="let sig of timeSignatureOptions" [value]="sig">
+      <option
+        *ngFor="let sig of timeSignatureOptions"
+        [value]="sig"
+        [selected]="sig === timeSignature()"
+      >
         {{ sig }}
       </option>
     </select>

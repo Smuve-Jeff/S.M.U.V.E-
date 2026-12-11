@@ -742,6 +742,18 @@ describe("PianoRollComponent", () => {
     ]);
   });
 
+  it("draws the meter-aware beat labels on the grid", () => {
+    mockAudioEngine.stepsPerBarAt.mockReturnValue(12);
+    component.gridSteps.set(24);
+    fixture.detectChanges();
+
+    const labels = Array.from(
+      fixture.nativeElement.querySelectorAll(".pr-beat-label"),
+    ).map((label) => (label as HTMLElement).textContent?.trim());
+
+    expect(labels).toEqual(["1.1", "1.2", "1.3", "2.1", "2.2", "2.3"]);
+  });
+
   it("expands the grid by one meter-aware bar", () => {
     mockAudioEngine.stepsPerBarAt.mockReturnValue(12);
     component.gridSteps.set(24);

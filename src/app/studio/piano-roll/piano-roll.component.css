@@ -208,6 +208,24 @@
   cursor: pointer;
 }
 
+/* The key/scale bar that owns the desktop + Bar folds into Tools on a phone,
+   so the primary "make the song longer" action would vanish. Keep a compact
+   copy in the always-visible header tool row. */
+.pr-header .pr-phone-expand {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .pr-header .pr-phone-expand {
+    display: inline-flex;
+    width: auto;
+    min-width: 54px;
+    padding: 0 10px;
+    font-size: 10px;
+    font-weight: 800;
+  }
+}
+
 /* ---------- BEAT LABELS ---------- */
 .pr-beat-labels {
   position: absolute;
@@ -223,11 +241,13 @@
   position: absolute;
   top: 2px;
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 700;
   color: var(--espresso-muted);
   white-space: nowrap;
-  transform: translateX(-50%);
+  /* Keep the first label on screen; a centred label at step 0 lost half. */
+  transform: translateX(2px);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
 :host-context(.dark-mode) .pr-beat-label {

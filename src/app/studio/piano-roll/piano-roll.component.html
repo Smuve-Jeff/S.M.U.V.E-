@@ -145,6 +145,15 @@
       >
         <span class="material-symbols-outlined">piano</span>
       </button>
+      <button
+        type="button"
+        class="pr-tool pr-phone-expand"
+        (click)="expandGrid()"
+        title="Add one more bar"
+        aria-label="Add one more bar"
+      >
+        + Bar
+      </button>
     </div>
 
     <div class="pr-secondary" id="pr-secondary-tools">
@@ -466,6 +475,14 @@
         [style.width.px]="gridWidth()"
         [style.height.px]="canvasHeight()"
       ></canvas>
+      <div class="pr-beat-labels" aria-hidden="true">
+        <span
+          *ngFor="let label of beatLabels()"
+          class="pr-beat-label"
+          [style.left.px]="label.pos"
+          >{{ label.label }}</span
+        >
+      </div>
       <div
         class="pr-grid-focus-cell"
         *ngIf="gridHasFocus()"
