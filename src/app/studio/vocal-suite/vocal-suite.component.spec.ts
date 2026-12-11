@@ -504,6 +504,20 @@ describe("VocalSuiteComponent", () => {
     expect(component.guideHint()).toContain("no cached audio");
   });
 
+  /** 6/8 until bar 2, then 3/4 for the rest of the song. */
+  const useSixEightUntilBarTwo = () => {
+    audioEngineMock.meterAtStep.mockImplementation((step: number) =>
+      step >= 12 ? { beats: 3, unit: 4 } : { beats: 6, unit: 8 },
+    );
+    audioEngineMock.stepsPerBarAt.mockReturnValue(12);
+    audioEngineMock.stepAtBar.mockImplementation((bar: number) =>
+      Math.round(bar * 12),
+    );
+    audioEngineMock.barPositionAtStep.mockImplementation(
+      (step: number) => step / 12,
+    );
+  };
+
   /** 4/4 until bar 2, then 3/4 for the rest of the song. */
   const useThreeFourFromBarTwo = () => {
     audioEngineMock.meterAtStep.mockImplementation((step: number) =>
@@ -665,6 +679,51 @@ describe("VocalSuiteComponent", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("counts a 6/8 pre-roll in eighth notes at a meter change", async () => {
+    jest.useFakeTimers();
+    try {
+      useSixEightUntilBarTwo();
+      const take = new (globalThis as any).AudioBuffer({
+        length: 44100,
+        sampleRate: 44100,
+        numberOfChannels: 1,
+      });
+      microphoneServiceMock.recordedBlob.set(new Blob([new Uint8Array([1])]));
+      audioEngineMock.ctx.decodeAudioData = jest.fn().mockResolvedValue(take);
+      // 1.5 s is the start of bar 2, exactly on the 6/8 to 3/4 change.
+      component.headTrimSeconds.set(1.5);
+
+      await component.auditionTake();
+
+      // The previous 6/8 bar has six eighth-note beats, not three quarters.
+      expect(component.auditionPreRollRemaining()).toBe(6);
+      jest.advanceTimersByTime(250 * 6);
+      expect(component.auditionPreRollRemaining()).toBeNull();
+      component.stopAudition();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("uses the previous bar's length for a pre-roll at a meter change", async () => {
+    useThreeFourFromBarTwo();
+    const take = new (globalThis as any).AudioBuffer({
+      length: 44100,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    microphoneServiceMock.recordedBlob.set(new Blob([new Uint8Array([1])]));
+    audioEngineMock.ctx.decodeAudioData = jest.fn().mockResolvedValue(take);
+    // 2 s is the start of bar 2, where 4/4 changes to 3/4.
+    component.headTrimSeconds.set(2);
+    component.loopAudition.set(true);
+
+    await component.auditionTake();
+
+    // The previous 4/4 bar is 2 s, plus the 1 s take: 24 steps at 0.125 s.
+    expect(audioEngineMock.setPlaybackLoop).toHaveBeenCalledWith(0, 24);
   });
 
   it("can turn the pre-roll off for an immediate entry", async () => {
