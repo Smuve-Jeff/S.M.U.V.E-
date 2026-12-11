@@ -35,6 +35,20 @@ export interface ParsedMidiTrack {
   notes: ParsedMidiNote[];
 }
 
+export interface ParsedMidiTempoChange {
+  /** Absolute tick of the tempo event. */
+  tick: number;
+  bpm: number;
+}
+
+export interface ParsedMidiMeterChange {
+  /** Absolute tick of the time-signature event. */
+  tick: number;
+  beats: number;
+  /** Beat unit, e.g. 4 for a quarter note. */
+  unit: number;
+}
+
 export interface ParsedMidiFile {
   format: number;
   /** Ticks per quarter note (the only metrical division supported). */
@@ -42,6 +56,10 @@ export interface ParsedMidiFile {
   tracks: ParsedMidiTrack[];
   /** First tempo meta event, in BPM. */
   tempoBpm?: number;
+  /** Every tempo meta event, in tick order. */
+  tempoChanges: ParsedMidiTempoChange[];
+  /** Every time-signature meta event, in tick order. */
+  meterChanges: ParsedMidiMeterChange[];
 }
 
 export class MidiParseError extends Error {
@@ -140,6 +158,8 @@ export function parseMidiFile(data: ArrayBuffer | Uint8Array): ParsedMidiFile {
   ensure(0, 'the MThd payload');
 
   const tracks: ParsedMidiTrack[] = [];
+  const tempoChanges: ParsedMidiTempoChange[] = [];
+  const meterChanges: ParsedMidiMeterChange[] = [];
   let tempoBpm: number | undefined;
 
   // ── Track chunks ────────────────────────────────────────────────
@@ -183,12 +203,22 @@ export function parseMidiFile(data: ArrayBuffer | Uint8Array): ParsedMidiFile {
         const length = vlq();
         const payloadStart = pos;
         ensure(length, 'a meta event payload');
-        if (type === 0x51 && length >= 3 && tempoBpm === undefined) {
+        if (type === 0x51 && length >= 3) {
           const micros =
             (bytes[payloadStart] << 16) |
             (bytes[payloadStart + 1] << 8) |
             bytes[payloadStart + 2];
-          if (micros > 0) tempoBpm = Math.round((60_000_000 / micros) * 1000) / 1000;
+          if (micros > 0) {
+            const bpm = Math.round((60_000_000 / micros) * 1000) / 1000;
+            tempoChanges.push({ tick, bpm });
+            if (tempoBpm === undefined) tempoBpm = bpm;
+          }
+        } else if (type === 0x58 && length >= 2) {
+          const beats = bytes[payloadStart];
+          const power = bytes[payloadStart + 1];
+          if (beats >= 1 && power >= 1 && power <= 4) {
+            meterChanges.push({ tick, beats, unit: 2 ** power });
+          }
         } else if (type === 0x03 && length > 0 && !ctx.name) {
           ctx.name = new TextDecoder()
             .decode(bytes.subarray(payloadStart, payloadStart + length))
@@ -259,7 +289,14 @@ export function parseMidiFile(data: ArrayBuffer | Uint8Array): ParsedMidiFile {
     pos = chunkEnd;
   }
 
-  return { format, ticksPerBeat: division, tracks, tempoBpm };
+  return {
+    format,
+    ticksPerBeat: division,
+    tracks,
+    tempoBpm,
+    tempoChanges,
+    meterChanges,
+  };
 }
 
 function closeNote(

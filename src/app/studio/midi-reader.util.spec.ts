@@ -94,6 +94,70 @@ describe('midi-reader.util', () => {
     );
   });
 
+  it('writes tempo and meter changes at their song ticks', () => {
+    const parsed = parseMidiFile(
+      MidiWriter.toArrayBuffer([], 120, 'Mapped Set', {
+        meter: { beats: 3, unit: 4 },
+        tempoChanges: [
+          { step: 0, bpm: 100 },
+          { step: 32, bpm: 140 },
+        ],
+        meterChanges: [
+          { step: 0, beats: 3, unit: 4 },
+          { step: 64, beats: 7, unit: 8 },
+        ],
+      }),
+    );
+
+    // 480 TPQN: one 16th step is 120 ticks.
+    expect(parsed.tempoChanges).toEqual([
+      { tick: 0, bpm: 100 },
+      { tick: 3840, bpm: 140 },
+    ]);
+    expect(parsed.meterChanges).toEqual([
+      { tick: 0, beats: 3, unit: 4 },
+      { tick: 7680, beats: 7, unit: 8 },
+    ]);
+    expect(parsed.tempoBpm).toBe(100);
+  });
+
+  it('samples a tempo ramp at every 16th step', () => {
+    const parsed = parseMidiFile(
+      MidiWriter.toArrayBuffer([], 120, 'Ramp Set', {
+        tempoChanges: [
+          { step: 0, bpm: 120, curve: 'ramp' },
+          { step: 16, bpm: 60 },
+        ],
+      }),
+    );
+
+    const at = (step: number) =>
+      parsed.tempoChanges.find((change) => change.tick === step * 120)?.bpm;
+    expect(parsed.tempoChanges).toHaveLength(17);
+    expect(at(0)).toBe(120);
+    expect(at(4)).toBe(105);
+    expect(at(8)).toBe(90);
+    expect(at(12)).toBe(75);
+    expect(at(16)).toBe(60);
+  });
+
+  it('exports a 3/4 song with a tempo marker', () => {
+    const parsed = parseMidiFile(
+      MidiWriter.toArrayBuffer([], 126, 'Three Four', {
+        meter: { beats: 3, unit: 4 },
+        tempoChanges: [{ step: 12, bpm: 96 }],
+      }),
+    );
+
+    expect(parsed.meterChanges).toEqual([
+      { tick: 0, beats: 3, unit: 4 },
+    ]);
+    expect(parsed.tempoChanges).toEqual([
+      { tick: 0, bpm: 126 },
+      { tick: 1440, bpm: 96 },
+    ]);
+  });
+
   it('treats velocity-0 note-on as note off', () => {
     const track = [
       ...vlq(0),

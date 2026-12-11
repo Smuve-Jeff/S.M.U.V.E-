@@ -95,6 +95,7 @@ import { AiBandComponent } from "./ai-band/ai-band.component";
 import { IdeasGeneratorService, type IdeaRecipe } from "../services/ideas-generator.service";
 import { HistoryService } from "../services/history.service";
 import { TempoMapService } from "./tempo-map.service";
+import { MeterMapService } from "./meter-map.service";
 import { AiMixAssistantService } from "./effects/ai-mix-assistant.service";
 import {
   SmartRecordingService,
@@ -648,6 +649,7 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   public readonly audioEngine = inject(AudioEngineService);
   /** Song tempo map — chrome BPM readouts follow the tempo at the playhead. */
   private readonly tempoMap = inject(TempoMapService);
+  private readonly meterMap = inject(MeterMapService);
   readonly effectiveTempo = computed(() =>
     this.tempoMap.bpmAtStep(Math.max(0, Math.floor(this.audioEngine.visualStep()))),
   );
@@ -5419,6 +5421,11 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
         midiTracks,
         bpm,
         projectName,
+        {
+          meter: this.audioEngine.timeSignature?.() ?? { beats: 4, unit: 4 },
+          tempoChanges: this.tempoMap.markers(),
+          meterChanges: this.meterMap.markers(),
+        },
       );
       const blob = new Blob([arrayBuffer], { type: "audio/midi" });
       this.downloadBlob(blob, `${projectName}.mid`);

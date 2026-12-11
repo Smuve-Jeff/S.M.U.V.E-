@@ -42,6 +42,8 @@ import {
   MidiNoteEvent,
   MidiWriter,
 } from '../studio/midi-writer.util';
+import { TempoMapService } from '../studio/tempo-map.service';
+import { MeterMapService } from '../studio/meter-map.service';
 import { buildZip, type ZipEntry } from '../studio/zip.util';
 import { encodeFlacBlob } from '../studio/flac-encoder.util';
 import {
@@ -153,6 +155,8 @@ export function exportSupportsBitrate(format: string): boolean {
 export class ExportService {
   private engine = inject(AudioEngineService);
   private musicManager = inject(MusicManagerService);
+  private tempoMap = inject(TempoMapService);
+  private meterMap = inject(MeterMapService);
   private instruments = inject(InstrumentsService);
   private logger = inject(LoggingService);
   private pluginStore = inject(PluginStoreService);
@@ -1982,7 +1986,11 @@ export class ExportService {
       });
     }
 
-    const bytes = MidiWriter.toArrayBuffer(midiTracks, bpm, sequenceName);
+    const bytes = MidiWriter.toArrayBuffer(midiTracks, bpm, sequenceName, {
+      meter: this.engine.timeSignature?.() ?? { beats: 4, unit: 4 },
+      tempoChanges: this.tempoMap.markers(),
+      meterChanges: this.meterMap.markers(),
+    });
     return new Blob([bytes], { type: 'audio/midi' });
   }
 
