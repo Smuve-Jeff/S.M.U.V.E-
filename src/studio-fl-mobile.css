@@ -1922,7 +1922,7 @@ body .comp-shell .pr-precision-pill.active {
     border-radius: 12px;
   }
   body .comp-shell .ai-band-player {
-    min-height: 34px;
+    min-height: 44px;
     padding: 3px 10px;
     gap: 6px;
     border-radius: 9px;
@@ -2135,11 +2135,14 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
   body .comp-shell .ctb-position-readout {
     font-size: 11px;
   }
+  /* The topbar icons keep the 44px floor here too: 44px fits the 50px bar,
+     and this tier is also what a portrait phone uses while its keyboard is
+     open (the layout viewport turns landscape). */
   body .comp-shell .comp-icon-btn {
-    width: 36px;
-    min-width: 36px !important;
-    height: 36px;
-    min-height: 36px !important;
+    width: 44px;
+    min-width: 44px !important;
+    height: 44px;
+    min-height: 44px !important;
   }
   /* The landscape tier has no mobile drawer. Use its left slot for the
      project menu instead of showing a drawer button with nowhere to go. */

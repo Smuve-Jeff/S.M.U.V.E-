@@ -420,6 +420,51 @@ describe('Studio panel close targets', () => {
   });
 });
 
+/**
+ * The AI band component states a 44px minimum for its roster chips, but the
+ * phone tiers had shrunk the player to 36px to save chrome. That is the only
+ * reachable control in the top chrome under the floor, so these guards keep
+ * the tier rules at 44.
+ */
+describe('Studio chrome tap targets', () => {
+  it('never force an icon button below the touch floor with !important', () => {
+    const offenders: string[] = [];
+    for (const { file, css } of sheets()) {
+      for (const block of css.matchAll(
+        /[^{}]*\.comp-icon-btn[^{}]*\{([^}]*)\}/g,
+      )) {
+        for (const min of block[1].matchAll(
+          /min-(?:width|height):\s*(\d+)px\s*!important/g,
+        )) {
+          if (Number(min[1]) < 44) {
+            offenders.push(`${file}: ${min[0]}`);
+          }
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('keep the AI band roster chips at the touch floor on phones', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    expect(mobile).toMatch(
+      /body \.comp-shell \.ai-band-player \{\s*min-height: 44px/,
+    );
+    expect(surface).toMatch(
+      /\.comp-chrome-rail \.ai-band-player,[\s\S]{0,240}?min-height: 44px/,
+    );
+  });
+});
+
 describe('Studio phone chrome heights', () => {
   it('are declared only by the sheets that own a device tier', () => {
     const declarers = sheets()
