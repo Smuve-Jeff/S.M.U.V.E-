@@ -63,6 +63,55 @@ const BITWIG_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </Project>`;
 
 /** Sparse file: no transport, no channel, seconds lanes, unnamed clip. */
+const THREE_FOUR_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport>
+    <Tempo value="120" unit="bpm"/>
+    <TimeSignature numerator="3" denominator="4"/>
+  </Transport>
+  <Structure>
+    <Track contentType="notes" id="t1" name="Piano"/>
+  </Structure>
+  <Arrangement>
+    <Lanes id="l" timeUnit="beats">
+      <Lanes track="t1" timeUnit="beats">
+        <Clips>
+          <Clip time="3" duration="3" name="Bar 2">
+            <Notes>
+              <Note time="0" duration="1" key="60" vel="0.8"/>
+            </Notes>
+          </Clip>
+        </Clips>
+      </Lanes>
+    </Lanes>
+  </Arrangement>
+</Project>`;
+
+const SIX_EIGHT_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport>
+    <Tempo value="120" unit="bpm"/>
+    <TimeSignature numerator="6" denominator="8"/>
+  </Transport>
+  <Structure>
+    <Track contentType="notes" id="t1" name="Piano"/>
+  </Structure>
+  <Arrangement>
+    <Lanes id="l" timeUnit="beats">
+      <Lanes track="t1" timeUnit="beats">
+        <Clips>
+          <Clip time="3" duration="3" name="Bar 2">
+            <Notes>
+              <Note time="0" duration="1" key="60" vel="0.8"/>
+              <Note time="1" duration="0.5" key="64" vel="0.7"/>
+            </Notes>
+          </Clip>
+        </Clips>
+      </Lanes>
+    </Lanes>
+  </Arrangement>
+</Project>`;
+
 const SPARSE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <Project version="1.0">
   <Application name="Other" version="1"/>
@@ -171,6 +220,35 @@ describe("dawproject-import", () => {
 
     expect(warnings.join(" ")).toMatch(/Tempo automation/);
     expect(warnings.join(" ")).toMatch(/scenes/i);
+  });
+
+  it("places MIDI clips and notes on 3/4 bars", () => {
+    const { project } = parseDawprojectXml(THREE_FOUR_XML);
+
+    // Clip time 3 beats is bar 2 in 3/4: one bar in, 12 steps in.
+    expect(project.tracks[0].clips[0]).toMatchObject({
+      start: 1,
+      length: 1,
+    });
+    expect(project.tracks[0].notes[0]).toMatchObject({
+      step: 12,
+      length: 4,
+    });
+  });
+
+  it("places MIDI clips and notes on 6/8 bars", () => {
+    const { project } = parseDawprojectXml(SIX_EIGHT_XML);
+
+    // Three quarter notes are one 6/8 bar: clip on bar 2 starts 12 steps in.
+    expect(project.tracks[0].clips[0]).toMatchObject({
+      start: 1,
+      length: 1,
+    });
+    expect(project.tracks[0].notes).toEqual([
+      expect.objectContaining({ step: 12, length: 4, midi: 60 }),
+      // One quarter note into the clip is 4 steps after its bar start.
+      expect.objectContaining({ step: 16, length: 2, midi: 64 }),
+    ]);
   });
 
   it("tolerates sparse files with seconds lanes and missing sections", () => {

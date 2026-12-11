@@ -162,6 +162,7 @@ function parseClip(
   clip: Element,
   toContentSteps: (value: number) => number,
   toLaneBars: (value: number) => number,
+  stepsPerBar: number,
   newAudioId: () => string,
 ): { clip: DawprojectClip; audioPath: string | null; audioId: string | null } {
   const start = toLaneBars(num(attr(clip, "time"), 0));
@@ -177,7 +178,7 @@ function parseClip(
       // their events (the exporter clamps, other DAWs do not).
       notes.push({
         ...parsed,
-        step: parsed.step + start * 16,
+        step: parsed.step + start * stepsPerBar,
       });
     }
     return { clip: { name, start, length, notes }, audioPath: null, audioId: null };
@@ -213,7 +214,13 @@ export function parseDawprojectXml(xml: string): DawprojectImportResult {
   let tempo = num(attr(firstChild(transport, "Tempo"), "value"), 120);
   const meter = firstChild(transport, "TimeSignature");
   const numerator = Math.max(1, Math.round(num(attr(meter, "numerator"), 4)));
-  const denominator = num(attr(meter, "denominator"), 4);
+  const rawDenominator = Math.round(num(attr(meter, "denominator"), 4));
+  const denominator = [2, 4, 8, 16].includes(rawDenominator)
+    ? rawDenominator
+    : 4;
+  // Quarter-note beats and 16th-note steps in one bar of the header meter.
+  const beatsPerBar = numerator * (4 / denominator);
+  const stepsPerBar = beatsPerBar * STEPS_PER_BEAT;
 
   // The Arrangement carries the song title; Application names the DAW that
   // wrote the file (S.M.U.V.E. writes both, Bitwig the same way).
@@ -338,7 +345,8 @@ export function parseDawprojectXml(xml: string): DawprojectImportResult {
       const parsed = parseClip(
         clipEl,
         (value) => toBeats(value, contentUnit, tempo) * STEPS_PER_BEAT,
-        (value) => toBeats(value, laneUnit, tempo) / 4,
+        (value) => toBeats(value, laneUnit, tempo) / beatsPerBar,
+        stepsPerBar,
         newAudioId,
       );
       track.clips.push(parsed.clip);
