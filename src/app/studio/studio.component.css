@@ -3270,6 +3270,18 @@ button.comp-meta-state-pill:focus-visible {
     height: 44px;
     min-height: 44px;
   }
+  /* A 14px thumb on a 4px track is a pinch to grab. Give the trim and mix
+     sliders a 44px row and a thumb that matches a fingertip. */
+  .comp-import-slider-row {
+    min-height: 44px;
+  }
+  .comp-import-slider {
+    height: 6px;
+  }
+  .comp-import-slider::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
 }
 .comp-import-empty {
   display: flex;

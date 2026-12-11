@@ -362,6 +362,20 @@ describe('Studio import editor targets', () => {
     );
   });
 
+  it('give the import sliders a fingertip thumb on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,1200}?\.comp-import-slider-row \{\s*min-height: 44px/,
+    );
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,1400}?\.comp-import-slider::-webkit-slider-thumb \{\s*width: 22px;\s*height: 22px/,
+    );
+  });
+
   it('give the import BPM field and Enhance select a 44px height on phones', () => {
     const css = readFileSync(
       join(ROOT, 'src/app/studio/studio.component.css'),
