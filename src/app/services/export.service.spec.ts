@@ -82,6 +82,40 @@ describe('ExportService (Sprint A6)', () => {
     svc = TestBed.inject(ExportService);
   });
 
+  it('ends the interchange range on the audio clip bar under a meter map', () => {
+    const originalStepAtBar = mockEngine.stepAtBar;
+    const originalStepsForBars = (mockEngine as any).stepsForBars;
+    try {
+      jest.spyOn(mockEngine, 'stepAtBar').mockImplementation((bar: number) => {
+        const whole = Math.max(0, Math.floor(bar));
+        let step = 0;
+        for (let index = 0; index < whole; index++) step += index === 0 ? 16 : 12;
+        return step;
+      });
+      (mockEngine as any).stepsForBars = (_startBar: number, bars: number) =>
+        bars > 0 ? bars * 12 : 0;
+      jest.spyOn(mockMusicManager, 'tracks').mockReturnValueOnce([
+        {
+          id: 'audio_1',
+          name: 'Audio',
+          type: 'audio',
+          muted: false,
+          notes: [],
+          clips: [{ start: 1, length: 2 }],
+        } as any,
+      ]);
+      jest.spyOn(mockMusicManager, 'activeLoopBars').mockReturnValueOnce(1);
+
+      // Bar 0 is 4/4 (16 steps); bars 1-3 are 3/4 (12 steps).
+      // The clip starts at bar 1 and lasts two 3/4 bars, ending at step 40.
+      expect(svc.interchangeEndStep()).toBe(40);
+    } finally {
+      mockEngine.stepAtBar = originalStepAtBar;
+      if (originalStepsForBars === undefined) delete (mockEngine as any).stepsForBars;
+      else (mockEngine as any).stepsForBars = originalStepsForBars;
+    }
+  });
+
   it('exports real PCM WAV bytes through the offline path without rolling the live transport', async () => {
     jest.spyOn(svc, 'renderProjectOffline').mockResolvedValueOnce(fakeBuffer);
     const download = jest.spyOn(svc, 'downloadBlob').mockImplementation(() => {});

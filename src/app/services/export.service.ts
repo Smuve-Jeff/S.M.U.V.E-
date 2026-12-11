@@ -386,16 +386,27 @@ export class ExportService {
   /** Musical export duration, matching the offline mix (without its audio tail). */
   interchangeEndStep(): number {
     const tempo = Math.max(20, Math.min(300, this.engine.tempo()));
+    const stepSeconds = (60 / tempo) / 4;
     const lastStep = this.musicManager.tracks().reduce((end, track) => Math.max(end,
       ...(track.notes ?? [])
         .filter((note) => track.type !== 'drum' || !track.drumPatternLength || note.step < this.musicManager.drumPatternSpan(track))
         .map((note) => note.step + note.length),
-      ...(track.clips ?? []).map((clip) => {
-        const seconds = clip.clipLengthSeconds ?? clip.length * (60 / tempo) * 4;
-        return clip.start * 16 + seconds / ((60 / tempo) / 4);
+      ...(track.clips ?? []).map((clip: any) => {
+        const startBar = Math.max(0, Number(clip.start) || 0);
+        const startStep = this.stepAtBar(startBar);
+        const clipSteps = this.stepsForBars(startBar, Math.max(0, Number(clip.length) || 0));
+        const seconds = Number(clip.clipLengthSeconds);
+        const lengthSteps = Number.isFinite(seconds) && seconds >= 0
+          ? seconds / stepSeconds
+          : clipSteps;
+        return startStep + lengthSteps;
       }),
     ), 0);
-    return Math.max(16, this.musicManager.activeLoopBars() * 16, Math.ceil(lastStep / 16) * 16);
+    return Math.max(
+      this.stepAtBar(1),
+      this.stepAtBar(this.musicManager.activeLoopBars()),
+      this.stepAtBar(this.barCountForStep(lastStep)),
+    );
   }
 
   /** Flatten drum cycles, swing and ratchets for deterministic interchange notes. */
