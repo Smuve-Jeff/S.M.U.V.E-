@@ -10,11 +10,20 @@ const rendererStub = () => ({
 
 const camera = { scrollX: 0, scrollY: 0, zoom: 1 };
 
+/** Beat-line x positions between two bar edges, at 200 px per bar. */
+function beatLinesBetween(
+  fake: ReturnType<typeof rendererStub>,
+  from: number,
+  to: number,
+): number[] {
+  return fake.drawVLine.mock.calls
+    .filter(([x, y1, y2]) => x > from && x < to && y1 === 40 && y2 === 100)
+    .map(([x]) => Number(x.toFixed(2)));
+}
+
 /** Beat-line x positions inside the first bar, at 200 px per bar. */
 function firstBarBeatLines(fake: ReturnType<typeof rendererStub>): number[] {
-  return fake.drawVLine.mock.calls
-    .filter(([x, y1, y2]) => x > 0 && x < 200 && y1 === 40 && y2 === 100)
-    .map(([x]) => Number(x.toFixed(2)));
+  return beatLinesBetween(fake, 0, 200);
 }
 
 describe("TimelineRenderer", () => {
@@ -38,5 +47,19 @@ describe("TimelineRenderer", () => {
     expect(firstBarBeatLines(fake)).toEqual([
       33.33, 66.67, 100, 133.33, 166.67,
     ]);
+  });
+
+  it("changes from six to three beat lines at the change bar", () => {
+    const fake = rendererStub();
+    const timeline = new TimelineRenderer(fake as any);
+    timeline.setPixelsPerBar(200);
+
+    // Bar 1 is 6/8; bar 2 changes to 3/4.
+    timeline.render([], [], 0, 2, camera, 40, (bar) => (bar === 0 ? 6 : 3));
+
+    expect(firstBarBeatLines(fake)).toEqual([
+      33.33, 66.67, 100, 133.33, 166.67,
+    ]);
+    expect(beatLinesBetween(fake, 200, 400)).toEqual([266.67, 333.33]);
   });
 });
