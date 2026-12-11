@@ -246,6 +246,43 @@ describe('Studio phone top inset', () => {
   });
 });
 
+/**
+ * The side safe areas are paid once, by the shell, for the same reason as the
+ * top: every chrome row is an in-flow child. In landscape the notch sits on a
+ * side edge, and a row that adds the inset again double-pads the content.
+ */
+const shellSideInset = (css: string): boolean => {
+  const rule = /(?:^|[\s}])(?:body\s+)?\.comp-shell\s*\{([^}]*)\}/.exec(css);
+  if (!rule) return false;
+  const body = rule[1];
+  return (
+    /padding-left\s*:\s*env\(\s*safe-area-inset-left/.test(body) &&
+    /padding-right\s*:\s*env\(\s*safe-area-inset-right/.test(body)
+  );
+};
+
+const ROW_SIDE_INSET =
+  /\.comp-(?:topbar|topbar-tools|bottombar|footer)\s*\{[^}]*padding-(?:left|right)\s*:\s*max\([^;]*safe-area-inset-(?:left|right)/;
+
+describe('Studio phone side insets', () => {
+  it('are paid once, by the shell', () => {
+    const owners = sheets()
+      .filter(({ css }) => shellSideInset(css))
+      .map(({ file }) => file)
+      .sort();
+
+    expect(owners).toEqual(['src/app/studio/studio.component.css']);
+  });
+
+  it('are not added again by a shell row', () => {
+    const offenders = sheets()
+      .filter(({ css }) => ROW_SIDE_INSET.test(css))
+      .map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('Studio phone chrome heights', () => {
   it('are declared only by the sheets that own a device tier', () => {
     const declarers = sheets()

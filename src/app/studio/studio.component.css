@@ -128,12 +128,16 @@
   isolation: isolate;
   min-width: 0;
   min-height: 0;
-  /* The shell owns the top safe area. The status strip starts the flex column,
-     so padding here moves it below the notch/cutout once. The topbar used to
-     add the inset itself: with a 47px notch it padded 47px inside a fixed
-     50px bar and clipped 41px of its own controls. Panels and the drawer are
-     absolutely positioned, so they keep their own top padding. */
+  /* The shell owns the safe area on the top and both sides. Padding here
+     moves every chrome row (status, topbar, tools, band, rail, canvas, tab
+     bar) inside the notch once. The topbar used to add the top inset itself:
+     with a 47px notch it padded 47px inside a fixed 50px bar and clipped 41px
+     of its own controls. In landscape the brand, rail, band and right cluster
+     sat in the 44px side strips. Panels and the drawer are positioned against
+     the shell's padding box, so they keep their own padding. */
   padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   /* Hidden would still scroll programmatically to offscreen closed panels,
      shifting every open panel when focus/scrollIntoView runs. */
   overflow: clip;
@@ -1669,10 +1673,7 @@
 @media (min-width: 769px) and (max-width: 1023px) {
   .comp-topbar {
     height: 52px;
-    /* 769-1023px in landscape is often a phone, so keep the rail and status
-       bar clear of the notch / gesture strip. */
-    padding-left: max(12px, env(safe-area-inset-left, 0px));
-    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    /* Side insets are paid once, by `.comp-shell`. */
   }
 
   .comp-topbar-center {
@@ -1685,10 +1686,9 @@
     display: none;
   }
 
+  /* Side insets are paid once, by `.comp-shell`. */
   .comp-footer {
     height: 38px;
-    padding-left: max(12px, env(safe-area-inset-left, 0px));
-    padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
 }
 
@@ -1809,8 +1809,7 @@
   .comp-topbar {
     min-width: 0;
     gap: 6px;
-    padding-left: max(8px, env(safe-area-inset-left, 0px));
-    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    /* Side insets are paid once, by `.comp-shell`. */
   }
 
   .comp-topbar-left,
@@ -1859,10 +1858,8 @@
   }
 
   .comp-topbar-tools {
-    /* Landscape phones put the gesture bar / notch on a side edge, so the
-       tool row needs the same inset treatment as the topbar and dock. */
-    padding-left: max(8px, env(safe-area-inset-left, 0px));
-    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    /* Landscape phones put the gesture bar / notch on a side edge; the shell
+       pays that inset once for every chrome row. */
     gap: 3px;
   }
 
@@ -1902,8 +1899,7 @@
 
   .comp-bottombar {
     touch-action: manipulation;
-    padding-left: max(4px, env(safe-area-inset-left, 0px));
-    padding-right: max(4px, env(safe-area-inset-right, 0px));
+    /* Side insets are paid once, by `.comp-shell`. */
   }
 }
 
