@@ -16,6 +16,7 @@ import { Subject } from "rxjs";
 import { QuantizationService } from "../quantization.service";
 import { MidiImportService } from "../midi-import.service";
 import { StudioFocusService } from "../shared/studio-focus.service";
+import { MeterMapService } from "../meter-map.service";
 
 @Component({
   selector: "app-channel-rack",
@@ -120,6 +121,12 @@ describe("PianoRollComponent", () => {
     transposeNotes: jest.fn(() => true),
     selectedTrack: computed(() => mockTracks()[0] ?? null),
     engine: { scaleMode: signal("major"), scaleLock: signal(false) },
+  };
+
+  const mockMeterMap = {
+    markers: signal<
+      Array<{ id: string; step: number; beats: number; unit: number }>
+    >([]),
   };
 
   const mockAudioEngine = {
@@ -252,6 +259,7 @@ describe("PianoRollComponent", () => {
         { provide: HistoryService, useValue: mockHistory },
         { provide: QuantizationService, useValue: mockQuantization },
         { provide: MidiImportService, useValue: mockMidiImport },
+        { provide: MeterMapService, useValue: mockMeterMap },
       ],
     }).compileComponents();
 
@@ -282,6 +290,7 @@ describe("PianoRollComponent", () => {
     mockMidiImport.importFileToTrack.mockClear();
     mockAudioEngine.stepsPerBarAt.mockReturnValue(16);
     mockAudioEngine.stepsPerNotatedBeatAt.mockReturnValue(4);
+    mockMeterMap.markers.set([]);
   });
 
   it("routes a window keydown to both the shortcut and selection handlers", () => {
@@ -740,6 +749,23 @@ describe("PianoRollComponent", () => {
       "2.5",
       "2.6",
     ]);
+  });
+
+  it("redraws the grid when a mid-song meter marker is added or changed", () => {
+    const dirty = jest.spyOn(component as any, "markDirty");
+    dirty.mockClear();
+
+    mockMeterMap.markers.set([
+      { id: "meter-mid", step: 16, beats: 3, unit: 4 },
+    ]);
+    TestBed.flushEffects();
+    expect(dirty).toHaveBeenCalledTimes(1);
+
+    mockMeterMap.markers.update((markers) =>
+      markers.map((marker) => ({ ...marker, beats: 6, unit: 8 })),
+    );
+    TestBed.flushEffects();
+    expect(dirty).toHaveBeenCalledTimes(2);
   });
 
   it("draws the meter-aware beat labels on the grid", () => {

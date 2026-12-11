@@ -35,6 +35,7 @@ import {
   recordTempoChange,
 } from "../../services/tempo-history";
 import { TempoMapService } from "../tempo-map.service";
+import { MeterMapService } from "../meter-map.service";
 import { AutomationService } from "../automation.service";
 import { MidiImportService } from "../midi-import.service";
 import { SnackbarService } from "../../services/snackbar.service";
@@ -84,6 +85,8 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   public readonly audioEngine = inject(AudioEngineService);
   /** Song tempo map — the tempo chip follows what the song actually plays. */
   readonly tempoMap = inject(TempoMapService);
+  /** Song meter map — bar and beat lines follow its changes. */
+  private readonly meterMap = inject(MeterMapService);
   public readonly touchGestures = inject(EnhancedTouchGestureService);
   private readonly haptic = inject(HapticService);
   private readonly studioFocus = inject(StudioFocusService);
@@ -967,6 +970,7 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     // the previous 16-step spacing until the next edit dirtied the canvas.
     effect(() => {
       this.audioEngine.timeSignature?.();
+      this.meterMap.markers();
       this.markDirty();
     });
 
