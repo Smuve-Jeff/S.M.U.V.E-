@@ -400,7 +400,6 @@
   .comp-main {
     gap: var(--shell-gap);
     padding: var(--shell-gap);
-    padding-bottom: var(--transport-dock-height, 0px);
   }
 
   .comp-canvas {
@@ -408,9 +407,15 @@
     box-shadow: 0 8px 22px rgba(61, 53, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   }
 
+  /* The transport dock floats over the canvas on portrait phones. Let the
+     canvas run behind it and clear the dock inside the scroll content, so the
+     shell does not show an empty strip between the canvas and the dock. */
   .comp-view {
     padding: 7px;
-    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(
+      var(--transport-dock-height, 0px) + 12px +
+        env(safe-area-inset-bottom, 0px)
+    );
   }
 
   .comp-footer {

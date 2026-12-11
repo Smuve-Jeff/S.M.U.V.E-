@@ -261,6 +261,16 @@ export function buildDawprojectXml(project: DawprojectProject): string {
     lines.push(`      </Lanes>`);
   }
   lines.push(`    </Lanes>`);
+  const changes = (project.meter ?? []).filter((point) => point.step > 0);
+  if (changes.length > 0) {
+    lines.push(`    <TimeSignatureAutomation timeUnit="beats">`);
+    for (const point of changes) {
+      lines.push(
+        `      <TimeSignaturePoint time="${beats(point.step)}" numerator="${point.beats}" denominator="${point.unit}"/>`,
+      );
+    }
+    lines.push(`    </TimeSignatureAutomation>`);
+  }
   lines.push(`  </Arrangement>`);
   lines.push(`</Project>`);
   return lines.join("\n");
