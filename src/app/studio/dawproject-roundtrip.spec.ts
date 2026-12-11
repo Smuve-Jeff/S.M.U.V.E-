@@ -116,6 +116,23 @@ describe("dawproject round-trip", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("round-trips a two-bar 3/4 clip at the same length", async () => {
+    const project = fixtureProject();
+    project.numerator = 3;
+    project.denominator = 4;
+    project.meter = undefined;
+    const blob = buildDawproject(project);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+
+    const { project: imported, warnings } = await importDawprojectArchive(bytes);
+
+    expect(imported.numerator).toBe(3);
+    expect(imported.denominator).toBe(4);
+    const keys = imported.tracks.find((t) => t.name === "Keys & Pads")!;
+    expect(keys.clips[0].length).toBeCloseTo(2, 6);
+    expect(warnings).toEqual([]);
+  });
+
   it("documents the lossy edges: ids are namespaced, drum becomes midi", async () => {
     const blob = buildDawproject(fixtureProject());
     const bytes = new Uint8Array(await blob.arrayBuffer());
