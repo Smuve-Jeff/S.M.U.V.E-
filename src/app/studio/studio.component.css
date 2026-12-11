@@ -942,7 +942,9 @@
 .comp-drawer {
   position: fixed;
   top: 0;
-  left: 0;
+  /* Fixed, so the shell's side padding cannot move it. On a landscape phone
+     the drawer starts inside the notch strip unless it reads the inset. */
+  left: env(safe-area-inset-left, 0px);
   bottom: 0;
   width: min(82vw, 320px);
   background: var(--ivory-paper);

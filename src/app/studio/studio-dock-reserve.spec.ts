@@ -283,6 +283,33 @@ describe('Studio phone side insets', () => {
   });
 });
 
+/**
+ * Fixed and absolutely positioned overlays cannot inherit the shell's safe
+ * area: the drawer is fixed to the viewport, and panels sit against the
+ * shell's padding box. They must read the side insets themselves, or their
+ * close buttons and wide action rows sit in the notch strip.
+ */
+describe('Studio fixed overlays', () => {
+  it('inset the panel header and body for the side safe areas', () => {
+    const css = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+    expect(css).toMatch(
+      /\.comp-panel-body \{[^}]*padding-left: max\(16px, env\(safe-area-inset-left[^}]*padding-right: max\(16px, env\(safe-area-inset-right/,
+    );
+  });
+
+  it('start the drawer at the left safe area', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-drawer \{[^}]*left: env\(safe-area-inset-left, 0px\)/,
+    );
+  });
+});
+
 describe('Studio phone chrome heights', () => {
   it('are declared only by the sheets that own a device tier', () => {
     const declarers = sheets()

@@ -211,6 +211,17 @@ body .comp-shell .comp-drawer {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+/* Panels are positioned against the shell's padding box, so the shell's side
+   padding does not move them. Inset their header and body themselves: on a
+   landscape phone (44px notch) the close button and the wide action rows used
+   to reach 27px into the right strip. 16px stays the floor on screens with no
+   inset. */
+body .comp-shell .comp-panel-header,
+body .comp-shell .comp-panel-body {
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
 /* ----------------------------------------------------------------------------
    4. FALLBACKS
    `prefers-reduced-transparency` and `prefers-contrast: more` are owned by
