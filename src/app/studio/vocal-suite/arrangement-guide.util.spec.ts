@@ -49,6 +49,38 @@ describe("buildArrangementGuide", () => {
     expect(data[Math.round(4.1 * 1000)]).toBeCloseTo(-0.25, 5);
   });
 
+  it("places a clip after a meter change with the map", () => {
+    const first = makeBuffer(0.5);
+    first.getChannelData(0).fill(0.5);
+    const second = makeBuffer(0.5);
+    second.getChannelData(0).fill(-0.25);
+
+    const guide = buildArrangementGuide(
+      [
+        { startBar: 0, originSeconds: 0, lengthSeconds: null, buffer: first },
+        { startBar: 2, originSeconds: 0, lengthSeconds: null, buffer: second },
+      ],
+      {
+        secondsPerBar: 2,
+        // 4/4 bar 1 is 2 s; the 3/4 bar 2 starts at 3.5 s.
+        secondsAtBar: (bar) => (bar === 0 ? 0 : bar === 1 ? 2 : 3.5),
+        createBuffer: (channels, length, sampleRate) =>
+          new (globalThis as any).AudioBuffer({
+            length,
+            sampleRate,
+            numberOfChannels: channels,
+          }),
+      },
+    )!;
+
+    expect(guide.duration).toBeCloseTo(4, 3);
+    expect(guide.getChannelData(0)[Math.round(2.5 * 1000)]).toBe(0);
+    expect(guide.getChannelData(0)[Math.round(3.6 * 1000)]).toBeCloseTo(
+      -0.25,
+      5,
+    );
+  });
+
   it("honours a clip's read offset and length", () => {
     const source = makeBuffer(2);
     const data = source.getChannelData(0);

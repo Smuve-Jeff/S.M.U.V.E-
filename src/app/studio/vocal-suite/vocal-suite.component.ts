@@ -910,11 +910,22 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
    */
   readonly arrangementTracks = computed(() => {
     const meter = this.startMeter();
+    const tempo = Math.max(20, this.audioEngine.tempo());
     const secondsPerBar = secondsPerBarForTempo(
-      this.audioEngine.tempo(),
+      tempo,
       meter.beats,
       meter.unit,
     );
+    const stepAtBar = (this.audioEngine as Partial<AudioEngineService>)
+      .stepAtBar;
+    // A clip can start after a meter change, so resolve its own bar start.
+    const secondsAtBar = (bar: number): number => {
+      const step =
+        typeof stepAtBar === "function"
+          ? stepAtBar.call(this.audioEngine, bar)
+          : Math.max(0, bar) * 16;
+      return (Math.max(0, step) * (60 / tempo)) / 4;
+    };
     const options: Array<{
       id: string;
       name: string;
@@ -943,6 +954,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       if (clips.length === 0) continue;
       const buffer = buildArrangementGuide(clips, {
         secondsPerBar,
+        secondsAtBar,
         createBuffer: (channels, length, sampleRate) =>
           this.audioEngine.ctx.createBuffer(channels, length, sampleRate),
       });

@@ -392,11 +392,51 @@ describe("VocalSuiteComponent", () => {
       },
     ]);
     audioEngineMock.meterAtStep.mockReturnValueOnce({ beats: 3, unit: 4 });
+    audioEngineMock.stepAtBar.mockImplementation((bar: number) => bar * 12);
 
     const guide = component.arrangementTracks()[0];
 
     // 3/4 at 120 BPM: bar 3 starts at 3 s, and the second clip lasts 0.5 s.
     expect(guide.buffer.duration).toBeCloseTo(3.5, 2);
+  });
+
+  it("spaces the guide after a mid-song meter change", () => {
+    const first = new (globalThis as any).AudioBuffer({
+      length: 44100,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    const second = new (globalThis as any).AudioBuffer({
+      length: 22050,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    musicManagerMock.stemAudioCache.set("clip_a", first);
+    musicManagerMock.stemAudioCache.set("clip_b", second);
+    musicManagerMock.tracks.set([
+      {
+        id: "audio_2",
+        name: "Drums",
+        type: "audio",
+        clips: [
+          { id: "clip_a", audioRefId: "clip_a", start: 0 },
+          { id: "clip_b", audioRefId: "clip_b", start: 2 },
+        ],
+      },
+    ]);
+    audioEngineMock.meterAtStep.mockImplementation((step: number) =>
+      step >= 16 ? { beats: 3, unit: 4 } : { beats: 4, unit: 4 },
+    );
+    audioEngineMock.stepAtBar.mockImplementation((bar: number) => {
+      if (bar <= 0) return 0;
+      if (bar < 2) return 16;
+      return 16 + (bar - 1) * 12;
+    });
+
+    const guide = component.arrangementTracks()[0];
+
+    // Bar 2 starts at 3.5 s; the 0.5 s clip ends at 4 s.
+    expect(guide.buffer.duration).toBeCloseTo(4, 2);
   });
 
   it("labels a trimmed take with the song's 3/4 bar", () => {
