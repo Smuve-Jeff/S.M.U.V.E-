@@ -3300,6 +3300,13 @@ button.comp-meta-state-pill:focus-visible {
   min-width: 34px;
   padding: 0 6px;
 }
+/* Snap carries a word, not a symbol, so it keeps a real tap target
+   instead of shrinking to the width of "ON". */
+.comp-import-slider-row .comp-import-snap-btn {
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 0 12px;
+}
 .comp-import-slider-row .comp-import-detected-btn {
   flex: 0 0 auto;
   min-width: 46px;

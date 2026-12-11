@@ -321,6 +321,32 @@ describe('Studio fixed overlays', () => {
   });
 });
 
+/**
+ * `.comp-meta-action-btn` has no padding or width of its own, so the Snap
+toggle shrank to the width of "ON" beside its label. In the import editor
+on a 360px phone that was a 19px target. These guards keep the word button
+wide enough to tap and keep the class that widens it in the markup.
+ */
+describe('Studio import editor targets', () => {
+  it('give the Snap toggle a tap-sized target', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-import-slider-row \.comp-import-snap-btn \{[^}]*min-width: 64px/,
+    );
+    expect(html).toMatch(
+      /class="comp-meta-action-btn comp-import-snap-btn"[^>]*toggleImportSnap/,
+    );
+  });
+});
+
 describe('Studio phone chrome heights', () => {
   it('are declared only by the sheets that own a device tier', () => {
     const declarers = sheets()
