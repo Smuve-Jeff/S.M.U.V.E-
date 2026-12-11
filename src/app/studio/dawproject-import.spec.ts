@@ -112,6 +112,34 @@ const SIX_EIGHT_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </Arrangement>
 </Project>`;
 
+const METER_CHANGE_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0">
+  <Transport>
+    <Tempo value="120" unit="bpm"/>
+    <TimeSignature numerator="4" denominator="4"/>
+  </Transport>
+  <Structure>
+    <Track contentType="notes" id="t1" name="Piano"/>
+  </Structure>
+  <Arrangement>
+    <Lanes id="l" timeUnit="beats">
+      <Lanes track="t1" timeUnit="beats">
+        <Clips>
+          <Clip time="4" duration="6" name="Bars 2-3">
+            <Notes>
+              <Note time="0" duration="1" key="60" vel="0.8"/>
+              <Note time="3" duration="1" key="64" vel="0.8"/>
+            </Notes>
+          </Clip>
+        </Clips>
+      </Lanes>
+    </Lanes>
+    <TimeSignatureAutomation timeUnit="beats">
+      <TimeSignaturePoint time="4" numerator="3" denominator="4"/>
+    </TimeSignatureAutomation>
+  </Arrangement>
+</Project>`;
+
 const SPARSE_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <Project version="1.0">
   <Application name="Other" version="1"/>
@@ -249,6 +277,26 @@ describe("dawproject-import", () => {
       // One quarter note into the clip is 4 steps after its bar start.
       expect.objectContaining({ step: 16, length: 2, midi: 64 }),
     ]);
+  });
+
+  it("applies a time-signature change to later clips and notes", () => {
+    const { project, warnings } = parseDawprojectXml(METER_CHANGE_XML);
+
+    expect(project.meter).toEqual([
+      { step: 0, beats: 4, unit: 4 },
+      { step: 16, beats: 3, unit: 4 },
+    ]);
+    // The clip starts on bar 2 and spans two 3/4 bars (six beats).
+    expect(project.tracks[0].clips[0]).toMatchObject({
+      start: 1,
+      length: 2,
+    });
+    expect(project.tracks[0].notes).toEqual([
+      expect.objectContaining({ step: 16, midi: 60 }),
+      // Three beats into the clip is 12 steps after its bar start.
+      expect.objectContaining({ step: 28, midi: 64 }),
+    ]);
+    expect(warnings).toEqual([]);
   });
 
   it("tolerates sparse files with seconds lanes and missing sections", () => {
