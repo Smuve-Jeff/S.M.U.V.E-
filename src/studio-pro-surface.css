@@ -810,11 +810,8 @@ body .comp-shell .playlist-container .playlist-header .mini-btn {
     --studio-mobile-dock-height: 56px;
   }
 
-  /* The transport dock is `position: fixed` above the tab bar, and `.comp-main`
-     reserves exactly its footprint. */
-  body .comp-shell.comp-shell .comp-main {
-    padding-bottom: var(--transport-dock-height);
-  }
+  /* The dock's footprint is reserved in one place, the `max-width: 768px`
+     pass in studio-fl-mobile.css; it reads the 56px variable set above. */
 
   /* The dock's height is stated, not implied. With `min-height` alone the
      transport inside decided it: `.ctb-shell` added 4px above and below its

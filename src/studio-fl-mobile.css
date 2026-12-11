@@ -1569,6 +1569,11 @@ body .comp-shell :is(
    layout), while phones go full-bleed.
    -------------------------------------------------------------------------- */
 @media (max-width: 768px) {
+  /* The one place that reserves the fixed transport dock. The dock sits above
+     the tab bar on portrait phones and `.comp-main` pays for its footprint, so
+     the canvas ends exactly at the dock's top edge. Keep this the only copy: a
+     second reserve in a component sheet can drift from this one and then show
+     either an empty strip above the dock or a view's last row behind it. */
   body .comp-shell .comp-main {
     padding: 0;
     gap: 0;

@@ -397,10 +397,10 @@
     font-size: 8px;
   }
 
+  /* No dock reserve here: studio-fl-mobile.css owns it for phones. */
   .comp-main {
     gap: var(--shell-gap);
     padding: var(--shell-gap);
-    padding-bottom: var(--transport-dock-height, 0px);
   }
 
   .comp-canvas {

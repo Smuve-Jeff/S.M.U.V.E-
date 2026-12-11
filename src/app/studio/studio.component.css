@@ -1520,10 +1520,8 @@
     display: none;
   }
 
-  /* Reserve the dock's footprint so no view's bottom row hides behind it. */
-  .comp-main {
-    padding-bottom: var(--transport-dock-height);
-  }
+  /* The dock's footprint is reserved once, in studio-fl-mobile.css
+     (`body .comp-shell .comp-main`), which outranks this sheet. */
 
   /* Decorative marquee: hidden on portrait phones, where the 24px buys real
      canvas and nothing in it is interactive (aria-hidden decoration). */
