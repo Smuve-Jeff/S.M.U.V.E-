@@ -134,6 +134,7 @@ describe("PianoRollComponent", () => {
     visualStep: signal(0),
     stepsPerBarAt: jest.fn((_step: number) => 16),
     stepsPerNotatedBeatAt: jest.fn((_step: number) => 4),
+    stepAtBar: jest.fn((bar: number) => bar * 16),
     metronomeEnabled: signal(false),
     resume: jest.fn(),
     toggleMetronome: jest.fn(() => {
@@ -290,6 +291,7 @@ describe("PianoRollComponent", () => {
     mockMidiImport.importFileToTrack.mockClear();
     mockAudioEngine.stepsPerBarAt.mockReturnValue(16);
     mockAudioEngine.stepsPerNotatedBeatAt.mockReturnValue(4);
+    mockAudioEngine.stepAtBar.mockImplementation((bar: number) => bar * 16);
     mockMeterMap.markers.set([]);
   });
 
@@ -778,6 +780,24 @@ describe("PianoRollComponent", () => {
     ).map((label) => (label as HTMLElement).textContent?.trim());
 
     expect(labels).toEqual(["1.1", "1.2", "1.3", "2.1", "2.2", "2.3"]);
+  });
+
+  it("fits the page using the meter-aware clip end", () => {
+    mockAudioEngine.stepsPerBarAt.mockReturnValue(12);
+    mockAudioEngine.stepAtBar.mockImplementation((bar: number) => bar * 12);
+    mockTracks.update((t) => [
+      {
+        ...t[0],
+        notes: [],
+        clips: [{ id: "c1", start: 2, length: 1 } as any],
+      },
+    ]);
+    const zoom = jest.spyOn(component as any, "applyZoom");
+
+    component.fitToPage();
+
+    // Bar 3 ends at step 36; one 12-step pad gives 48 → 200%.
+    expect(zoom).toHaveBeenCalledWith(2);
   });
 
   it("expands the grid by one meter-aware bar", () => {

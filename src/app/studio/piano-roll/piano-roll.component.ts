@@ -2096,19 +2096,22 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   fitToPage(): void {
-    const totalSteps =
-      this.musicManager.tracks().reduce((max, track: any) => {
+    const contentSteps = this.musicManager.tracks().reduce(
+      (max, track: any) => {
         const length = (track.notes ?? []).reduce(
           (m: number, n: any) => Math.max(m, (n.step ?? 0) + (n.length ?? 0)),
           0,
         );
         const clipLength = (track.clips ?? []).reduce(
           (m: number, c: any) =>
-            Math.max(m, ((c.start ?? 0) + (c.length ?? 0)) * 16),
+            Math.max(m, this.stepAtBarPosition((c.start ?? 0) + (c.length ?? 0))),
           0,
         );
         return Math.max(max, length, clipLength);
-      }, 0) + 16;
+      },
+      0,
+    );
+    const totalSteps = contentSteps + this.stepsPerBarAt(contentSteps);
     const targetZoom = Math.max(
       0.25,
       Math.min(3, 96 / Math.max(1, totalSteps)),
@@ -2430,6 +2433,26 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
    * 3/4 and 6/8 are 12, 2/2 is 32. Reading the engine's meter keeps "one bar
    * later" on the same beat the metronome accents.
    */
+  /** Absolute step for a fractional bar, following the meter map. */
+  private stepAtBarPosition(bar: number): number {
+    const safeBar = Math.max(0, Number.isFinite(bar) ? bar : 0);
+    const whole = Math.floor(safeBar);
+    const engine = this.audioEngine as {
+      stepAtBar?: (bar: number) => number;
+    };
+    const start = engine.stepAtBar?.(whole);
+    const next = engine.stepAtBar?.(whole + 1);
+    if (
+      typeof start === "number" &&
+      typeof next === "number" &&
+      Number.isFinite(start) &&
+      Number.isFinite(next)
+    ) {
+      return start + (safeBar - whole) * Math.max(1, next - start);
+    }
+    return safeBar * STEPS_PER_BAR;
+  }
+
   private stepsPerBarAt(step: number): number {
     const engine = this.audioEngine as {
       stepsPerBarAt?: (step: number) => number;
