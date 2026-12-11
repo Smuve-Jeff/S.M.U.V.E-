@@ -18,12 +18,20 @@ export interface FrozenTrackBackup {
   clipId: string;
 }
 
+export interface FreezeMeter {
+  beats: number;
+  /** Beat unit: 4 for a quarter note, 8 for an eighth. */
+  unit: number;
+}
+
 export interface FreezeOptions {
   clipId: string;
   /** Rendered audio length in seconds (the bounce already includes its tail). */
   durationSeconds: number;
   /** Tempo at bake time — the clip is placed on that tempo's bar grid. */
   tempo: number;
+  /** Meter at the clip start. Defaults to 4/4. */
+  meter?: FreezeMeter;
   now: number;
   /** Name to show on the rendered clip. */
   clipName?: string;
@@ -32,10 +40,21 @@ export interface FreezeOptions {
 /**
  * Bars for a rendered clip, rounded UP to a quarter bar because arrangement
  * clips snap to quarter bars — a 3.02-bar render must not be truncated.
+ *
+ * The bar length follows the song meter: a 3/4 or 6/8 render is not four
+ * quarter notes long.
  */
-export function frozenClipBars(durationSeconds: number, tempo: number): number {
+export function frozenClipBars(
+  durationSeconds: number,
+  tempo: number,
+  meter: FreezeMeter = { beats: 4, unit: 4 },
+): number {
   const safeTempo = Number.isFinite(tempo) && tempo > 0 ? tempo : 120;
-  const secondsPerBar = (60 / safeTempo) * 4;
+  const beats =
+    Number.isFinite(meter?.beats) && meter.beats > 0 ? meter.beats : 4;
+  const roundedUnit = Math.round(meter?.unit ?? 4);
+  const unit = [2, 4, 8, 16].includes(roundedUnit) ? roundedUnit : 4;
+  const secondsPerBar = (60 / safeTempo) * beats * (4 / unit);
   const rawBars = Math.max(0, durationSeconds) / secondsPerBar;
   return Math.max(0.25, Math.ceil(rawBars * 4) / 4);
 }
@@ -71,7 +90,11 @@ export function buildFrozenTrack(
   options: FreezeOptions,
 ): TrackModel {
   if (track.frozenBackup) return track;
-  const bars = frozenClipBars(options.durationSeconds, options.tempo);
+  const bars = frozenClipBars(
+    options.durationSeconds,
+    options.tempo,
+    options.meter,
+  );
   const backup: FrozenTrackBackup = {
     notes: track.notes ?? [],
     steps: track.steps ?? [],

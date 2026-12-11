@@ -33,11 +33,27 @@ function makeTrack(overrides: Partial<TrackModel> = {}): TrackModel {
 
 describe("track freeze helpers", () => {
   it("rounds clip length up to a quarter bar", () => {
-    // 120 BPM → 2 s per bar.
+    // 120 BPM → 2 s per bar in 4/4.
     expect(frozenClipBars(2, 120)).toBe(1);
     expect(frozenClipBars(2.1, 120)).toBe(1.25);
     expect(frozenClipBars(3.9, 120)).toBe(2);
     expect(frozenClipBars(0, 120)).toBe(0.25);
+  });
+
+  it("follows a 3/4 meter", () => {
+    // 1.5 s per bar: a 2 s render needs 1.5 bars, not 1.
+    expect(frozenClipBars(2, 120, { beats: 3, unit: 4 })).toBe(1.5);
+    expect(frozenClipBars(1.5, 120, { beats: 3, unit: 4 })).toBe(1);
+  });
+
+  it("follows a 6/8 meter", () => {
+    // Six eighths are also 1.5 s at 120 BPM.
+    expect(frozenClipBars(2, 120, { beats: 6, unit: 8 })).toBe(1.5);
+    expect(frozenClipBars(1.5, 120, { beats: 6, unit: 8 })).toBe(1);
+  });
+
+  it("falls back to 4/4 for an unusable meter", () => {
+    expect(frozenClipBars(2, 120, { beats: 0, unit: 3 })).toBe(1);
   });
 
   it("compensates the fader so a baked track is not gained twice", () => {
@@ -54,6 +70,7 @@ describe("track freeze helpers", () => {
       clipId: "frozen_1",
       durationSeconds: 2,
       tempo: 120,
+      meter: { beats: 3, unit: 4 },
       now: 1000,
     });
 
@@ -65,7 +82,7 @@ describe("track freeze helpers", () => {
       id: "frozen_1",
       type: "audio",
       start: 0,
-      length: 1,
+      length: 1.5,
       audioRefId: "frozen_1",
       clipGain: 2,
     });
