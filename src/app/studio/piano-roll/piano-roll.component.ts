@@ -1179,7 +1179,14 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     const totalSteps = this.gridSteps();
 
     this.glRenderer.clear(0.03, 0.05, 0.1, 1.0);
-    this.prRenderer.render(prNotes, playheadStep, totalSteps, camera, MAX_MIDI);
+    this.prRenderer.render(
+      prNotes,
+      playheadStep,
+      totalSteps,
+      camera,
+      MAX_MIDI,
+      this.gridMeter(),
+    );
 
     // Velocity lane
     const velCanvas = this.glVelocityCanvas?.nativeElement;
@@ -1308,7 +1315,8 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
         this.snackbar.info("That MIDI file has no notes to import");
         return;
       }
-      const needed = Math.ceil((summary.lastStep + 1) / STEPS_PER_BAR) * STEPS_PER_BAR;
+      const barSteps = this.stepsPerBarAt(summary.lastStep);
+      const needed = Math.ceil((summary.lastStep + 1) / barSteps) * barSteps;
       if (needed > this.gridSteps()) {
         this.gridSteps.update((steps) =>
           Math.min(256, Math.max(steps, needed)),
@@ -2097,7 +2105,8 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   expandGrid() {
-    this.gridSteps.update((v) => Math.min(256, v + 16));
+    const barSteps = this.stepsPerBarAt(this.gridSteps());
+    this.gridSteps.update((v) => Math.min(256, v + barSteps));
     this.markDirty();
   }
 
@@ -2275,14 +2284,45 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     const cw = this.cellWidth();
     const steps = this.gridSteps();
     const labels: { label: string; pos: number }[] = [];
-    for (let i = 0; i < steps; i += 4) {
-      labels.push({
-        label: String(Math.floor(i / 16) + 1) + "." + ((i % 16) / 4 + 1),
-        pos: i * cw,
-      });
+    let bar = 1;
+    let step = 0;
+    while (step < steps) {
+      const barSteps = Math.max(1, this.stepsPerBarAt(step));
+      const beatSteps = Math.max(1, this.stepsPerNotatedBeatAt(step));
+      for (
+        let offset = 0, beat = 1;
+        offset < barSteps && step + offset < steps;
+        offset += beatSteps, beat++
+      ) {
+        labels.push({ label: `${bar}.${beat}`, pos: (step + offset) * cw });
+      }
+      step += barSteps;
+      bar++;
     }
     return labels;
   });
+
+  /** Step positions for the bar and beat lines the renderer draws. */
+  private gridMeter(): { barStarts: number[]; beatStarts: number[] } {
+    const total = Math.max(1, this.gridSteps());
+    const barStarts: number[] = [];
+    const beatStarts: number[] = [];
+    let step = 0;
+    while (step < total) {
+      barStarts.push(step);
+      const barSteps = Math.max(1, this.stepsPerBarAt(step));
+      const beatSteps = Math.max(1, this.stepsPerNotatedBeatAt(step));
+      for (
+        let offset = 0;
+        offset < barSteps && step + offset < total;
+        offset += beatSteps
+      ) {
+        beatStarts.push(step + offset);
+      }
+      step += barSteps;
+    }
+    return { barStarts, beatStarts };
+  }
 
   keyOptions = [
     "C",
@@ -2387,6 +2427,18 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
         ? engine.stepsPerBarAt(step)
         : NaN;
     return Number.isFinite(steps) && steps > 0 ? steps : STEPS_PER_BAR;
+  }
+
+  /** Steps in one notated beat at a song position (4 in 4/4, 2 in 6/8). */
+  private stepsPerNotatedBeatAt(step: number): number {
+    const engine = this.audioEngine as {
+      stepsPerNotatedBeatAt?: (step: number) => number;
+    };
+    const steps =
+      typeof engine.stepsPerNotatedBeatAt === "function"
+        ? engine.stepsPerNotatedBeatAt(step)
+        : NaN;
+    return Number.isFinite(steps) && steps > 0 ? steps : 4;
   }
 
   legatoSelection(): void {

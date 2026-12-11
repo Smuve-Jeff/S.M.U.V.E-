@@ -126,6 +126,7 @@ describe("PianoRollComponent", () => {
     tempo: signal(120),
     visualStep: signal(0),
     stepsPerBarAt: jest.fn((_step: number) => 16),
+    stepsPerNotatedBeatAt: jest.fn((_step: number) => 4),
     metronomeEnabled: signal(false),
     resume: jest.fn(),
     toggleMetronome: jest.fn(() => {
@@ -280,6 +281,7 @@ describe("PianoRollComponent", () => {
     mockMusicManager.currentStep.set(0);
     mockMidiImport.importFileToTrack.mockClear();
     mockAudioEngine.stepsPerBarAt.mockReturnValue(16);
+    mockAudioEngine.stepsPerNotatedBeatAt.mockReturnValue(4);
   });
 
   it("routes a window keydown to both the shortcut and selection handlers", () => {
@@ -705,6 +707,50 @@ describe("PianoRollComponent", () => {
     );
   });
 
+  it("labels 3/4 bars with three beats", () => {
+    mockAudioEngine.stepsPerBarAt.mockReturnValue(12);
+    component.gridSteps.set(24);
+
+    expect(component.beatLabels().map((label) => label.label)).toEqual([
+      "1.1",
+      "1.2",
+      "1.3",
+      "2.1",
+      "2.2",
+      "2.3",
+    ]);
+  });
+
+  it("labels 6/8 bars with six eighth-note beats", () => {
+    mockAudioEngine.stepsPerBarAt.mockReturnValue(12);
+    mockAudioEngine.stepsPerNotatedBeatAt.mockReturnValue(2);
+    component.gridSteps.set(24);
+
+    expect(component.beatLabels().map((label) => label.label)).toEqual([
+      "1.1",
+      "1.2",
+      "1.3",
+      "1.4",
+      "1.5",
+      "1.6",
+      "2.1",
+      "2.2",
+      "2.3",
+      "2.4",
+      "2.5",
+      "2.6",
+    ]);
+  });
+
+  it("expands the grid by one meter-aware bar", () => {
+    mockAudioEngine.stepsPerBarAt.mockReturnValue(12);
+    component.gridSteps.set(24);
+
+    component.expandGrid();
+
+    expect(component.gridSteps()).toBe(36);
+  });
+
   it("scopes Humanize, Strum and Arp to the selected notes", () => {
     component.selectedNoteIds.set(new Set(["n1", "n2"]));
 
@@ -924,6 +970,28 @@ describe("PianoRollComponent", () => {
     );
     expect(component.selectedNoteIds()).toEqual(new Set(["m1", "m2"]));
     expect(component.gridSteps()).toBe(96);
+  });
+
+  it("pads a dropped MIDI import to a whole 3/4 bar", async () => {
+    mockAudioEngine.stepsPerBarAt.mockReturnValue(12);
+    mockMidiImport.importFileToTrack.mockResolvedValueOnce({
+      trackCount: 1,
+      noteCount: 2,
+      skippedNotes: 0,
+      noteIds: ["m1", "m2"],
+      lastStep: 100,
+    });
+    component.gridSteps.set(64);
+
+    await component.onGridDrop({
+      preventDefault: jest.fn(),
+      dataTransfer: {
+        files: [{ name: "phrase.mid", type: "audio/midi" } as File],
+      },
+    } as unknown as DragEvent);
+
+    // 101 steps need nine 12-step bars, not seven 16-step bars.
+    expect(component.gridSteps()).toBe(108);
   });
 
   it("rejects a non-MIDI file dropped on the roll", async () => {
