@@ -222,6 +222,19 @@ body .comp-shell .comp-panel-body {
   padding-right: max(16px, env(safe-area-inset-right, 0px));
 }
 
+/* The phone tiers shrink `.comp-icon-btn` to 36px to save chrome. A panel
+   close button is the only way out of a full-height panel, so it stays at the
+   44px touch floor: this selector out-specifies the 36px tier rules. */
+@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) {
+  body .comp-shell .comp-panel-header .comp-icon-btn,
+  body .comp-shell .comp-drawer-header .comp-icon-btn {
+    width: 44px;
+    min-width: 44px !important;
+    height: 44px;
+    min-height: 44px !important;
+  }
+}
+
 /* ----------------------------------------------------------------------------
    4. FALLBACKS
    `prefers-reduced-transparency` and `prefers-contrast: more` are owned by

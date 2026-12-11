@@ -347,6 +347,27 @@ describe('Studio import editor targets', () => {
   });
 });
 
+/**
+ * The phone tiers shrink every `.comp-icon-btn` to 36px. A panel or drawer
+ * close button is the only way out of a full-height overlay, so it keeps the
+ * 44px touch floor. This guard keeps a rule that out-specifies those tiers,
+ * because the button is 36px again the moment it loses that specificity.
+ */
+describe('Studio panel close targets', () => {
+  it('keep the panel and drawer close buttons at the touch floor on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    const rule = css.match(
+      /\.comp-panel-header \.comp-icon-btn,[\s\S]{0,160}?\.comp-drawer-header \.comp-icon-btn \{[^}]*\}/,
+    );
+
+    expect(rule?.[0]).toMatch(/min-width: 44px !important/);
+    expect(rule?.[0]).toMatch(/min-height: 44px !important/);
+  });
+});
+
 describe('Studio phone chrome heights', () => {
   it('are declared only by the sheets that own a device tier', () => {
     const declarers = sheets()
