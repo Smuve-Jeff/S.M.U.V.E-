@@ -1520,6 +1520,11 @@
     display: none;
   }
 
+  /* Reserve the dock's footprint so no view's bottom row hides behind it. */
+  .comp-main {
+    padding-bottom: var(--transport-dock-height);
+  }
+
   /* Decorative marquee: hidden on portrait phones, where the 24px buys real
      canvas and nothing in it is interactive (aria-hidden decoration). */
   .comp-stage-marquee {
