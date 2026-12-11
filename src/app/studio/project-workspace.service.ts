@@ -2701,6 +2701,9 @@ export class ProjectWorkspaceService {
     // the previous set's 4/4 metronome and position readout.
     const meter = this.normalizeMeter(bundle.metadata?.timeSignature);
     this.musicManager.engine?.setTimeSignature?.(meter[0], meter[1]);
+    // Apply the saved meter map before measuring the song, so bar lengths use
+    // the meter that belongs to this set rather than the previous set's map.
+    this.meterMap.replaceAll(bundle.meterMap ?? []);
     // The structure effect that normally pushes song length runs after this
     // method, but the loop region is validated against it below. Set it now so
     // a saved loop near the end of the song is not rejected on restore.
@@ -2844,7 +2847,6 @@ export class ProjectWorkspaceService {
   /** Apply saved tempo/markers/VCA/sidechain/loop, resetting when absent. */
   private applyPerformanceState(bundle: ProjectBundle): void {
     this.tempoMap.replaceAll(bundle.tempoMap ?? []);
-    this.meterMap.replaceAll(bundle.meterMap ?? []);
     this.markers.replaceAll(bundle.markers ?? []);
 
     const vca = bundle.vca ?? { buses: [], assignments: {} };
@@ -2976,6 +2978,13 @@ export class ProjectWorkspaceService {
       this.musicManager.activeLoopBars?.() ?? 0,
       (this.musicManager.arrangementEndBar?.() ?? 0) + 1,
     );
+    const stepAtBar = (this.musicManager.engine as any).stepAtBar;
+    if (typeof stepAtBar === "function") {
+      const steps = stepAtBar.call(this.musicManager.engine, bars);
+      if (typeof steps === "number" && Number.isFinite(steps)) {
+        return Math.max(16, Math.round(steps));
+      }
+    }
     return bars * 16;
   }
 
