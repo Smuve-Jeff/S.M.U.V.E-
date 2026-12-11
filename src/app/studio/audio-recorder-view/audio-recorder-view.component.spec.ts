@@ -49,6 +49,10 @@ describe("AudioRecorderViewComponent", () => {
   };
   const mockAudioEngine = {
     resume: jest.fn(),
+    tempo: signal(120),
+    tempoAtStep: jest.fn(() => 120),
+    timeSignature: signal({ beats: 4, unit: 4 }),
+    meterAtStep: jest.fn(() => ({ beats: 4, unit: 4 })),
     ctx: new (window as any).AudioContext(),
   };
 
@@ -151,6 +155,32 @@ describe("AudioRecorderViewComponent", () => {
     await expect(run).resolves.toBe(true);
     expect(component.countInRemaining()).toBeNull();
     jest.useRealTimers();
+  });
+
+  it("clicks the opening 3/4 meter at the mapped tempo", async () => {
+    jest.useFakeTimers();
+    try {
+      (component as any).audioContext = mockAudioEngine.ctx;
+      mockAudioEngine.tempoAtStep.mockReturnValueOnce(60);
+      mockAudioEngine.meterAtStep.mockReturnValueOnce({ beats: 3, unit: 4 });
+
+      const run = (component as any).runCountIn();
+
+      expect(component.captureState()).toBe("counting");
+      expect(component.countInRemaining()).toBe(3);
+      expect(mockAudioEngine.ctx.createOscillator).toHaveBeenCalledTimes(3);
+
+      // Three beats at 60 BPM take 3 s, not the 2 s a 4/4 count at the
+      // session tempo would take.
+      jest.advanceTimersByTime(2100);
+      expect(component.countInRemaining()).toBe(3);
+
+      jest.advanceTimersByTime(1000);
+      await expect(run).resolves.toBe(true);
+      expect(component.countInRemaining()).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("cancels a running count-in instead of arming over the click", async () => {

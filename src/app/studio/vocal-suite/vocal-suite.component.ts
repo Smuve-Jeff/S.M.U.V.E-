@@ -38,9 +38,8 @@ import {
   trimSilenceEdgesWithRange,
 } from "../take-edit.util";
 import {
-  countInBeats,
   countInBeatSeconds,
-  countInDurationSeconds,
+  countInPlan,
   scheduleCountInClicks,
 } from "../count-in.util";
 import { SmartRecordingService } from "../smart-recording.service";
@@ -659,10 +658,23 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
   private async runCountIn(): Promise<boolean> {
     if (!this.countInEnabled()) return true;
     const ctx = this.audioEngine.ctx;
-    const tempo = this.audioEngine.tempo();
-    const beats = countInBeats(1);
-    const beatSeconds = countInBeatSeconds(tempo);
-    const totalSeconds = countInDurationSeconds(1, tempo);
+    // The guide restarts from the top, so the count-in follows the opening
+    // meter and tempo — including a map marker on step 0.
+    const engine = this.audioEngine as Partial<AudioEngineService>;
+    const tempoAtStep = engine.tempoAtStep;
+    const meterAtStep = engine.meterAtStep;
+    const tempo =
+      typeof tempoAtStep === "function"
+        ? tempoAtStep.call(this.audioEngine, 0)
+        : this.audioEngine.tempo();
+    const meter =
+      typeof meterAtStep === "function"
+        ? meterAtStep.call(this.audioEngine, 0)
+        : this.audioEngine.timeSignature?.() ?? { beats: 4, unit: 4 };
+    const plan = countInPlan(1, tempo, meter);
+    const beats = plan.beats;
+    const beatSeconds = plan.beatSeconds;
+    const totalSeconds = plan.totalSeconds;
     if (!(totalSeconds > 0)) return true;
 
     const token = ++this.countInToken;

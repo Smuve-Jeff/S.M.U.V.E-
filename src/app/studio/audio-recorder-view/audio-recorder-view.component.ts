@@ -26,9 +26,7 @@ import { RecordingStatusService } from "../recording-status.service";
 import { PermissionService } from "../../services/permission.service";
 import { VocalBackingTrackService } from "../backing-track.service";
 import {
-  countInBeats,
-  countInBeatSeconds,
-  countInDurationSeconds,
+  countInPlan,
   scheduleCountInClicks,
 } from "../count-in.util";
 import { MicPermissionState, micPermissionNotice } from "./mic-permission";
@@ -524,6 +522,34 @@ export class AudioRecorderViewComponent
       : 120;
   }
 
+  /** Tempo at the opening step, from the song tempo map when available. */
+  private countInTempoAtStart(): number {
+    const atStep = (this.audioEngine as Partial<AudioEngineService>).tempoAtStep;
+    if (typeof atStep === "function") {
+      const value = atStep.call(this.audioEngine, 0);
+      if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+        return value;
+      }
+    }
+    return this.tempoBpm();
+  }
+
+  /** Meter at the opening step, from the song meter map when available. */
+  private countInMeterAtStart(): { beats: number; unit: number } {
+    const atStep = (this.audioEngine as Partial<AudioEngineService>).meterAtStep;
+    if (typeof atStep === "function") {
+      const meter = atStep.call(this.audioEngine, 0);
+      if (meter && Number.isFinite(meter.beats) && Number.isFinite(meter.unit)) {
+        return meter;
+      }
+    }
+    const signature = (this.audioEngine as Partial<AudioEngineService>)
+      .timeSignature;
+    return typeof signature === "function"
+      ? signature()
+      : { beats: 4, unit: 4 };
+  }
+
   /** Stop a running count-in without arming anything. */
   private cancelCountIn(): void {
     this.countInToken += 1;
@@ -537,10 +563,16 @@ export class AudioRecorderViewComponent
   private async runCountIn(): Promise<boolean> {
     const ctx = this.audioContext;
     if (!this.countInEnabled() || !ctx) return true;
-    const tempo = this.tempoBpm();
-    const beats = countInBeats(1);
-    const beatSeconds = countInBeatSeconds(tempo);
-    const totalSeconds = countInDurationSeconds(1, tempo);
+    // The take and guide start from the top, so the count-in follows the
+    // opening meter and tempo — including a map marker on step 0.
+    const plan = countInPlan(
+      1,
+      this.countInTempoAtStart(),
+      this.countInMeterAtStart(),
+    );
+    const beats = plan.beats;
+    const beatSeconds = plan.beatSeconds;
+    const totalSeconds = plan.totalSeconds;
     if (!(totalSeconds > 0)) return true;
 
     const token = ++this.countInToken;

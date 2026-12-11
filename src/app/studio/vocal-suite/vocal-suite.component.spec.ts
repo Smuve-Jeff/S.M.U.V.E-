@@ -141,6 +141,9 @@ describe("VocalSuiteComponent", () => {
     backingMock.useBuffer = jest.fn(() => true);
     audioEngineMock = {
       tempo: signal(120),
+      tempoAtStep: jest.fn(() => 120),
+      timeSignature: signal({ beats: 4, unit: 4 }),
+      meterAtStep: jest.fn(() => ({ beats: 4, unit: 4 })),
       isPlaying: signal(false),
       seekToStep: jest.fn(() => 0),
       stepsPerBar: jest.fn(() => 16),
@@ -373,6 +376,34 @@ describe("VocalSuiteComponent", () => {
       jest.advanceTimersByTime(2100);
       await promise;
 
+      expect(component.countingTake()).toBe(false);
+      expect(microphoneServiceMock.startRecording).toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("clicks the opening 3/4 meter at the mapped tempo", async () => {
+    jest.useFakeTimers();
+    try {
+      microphoneServiceMock.isInitialized.set(true);
+      component.countInEnabled.set(true);
+      audioEngineMock.tempoAtStep.mockReturnValueOnce(60);
+      audioEngineMock.meterAtStep.mockReturnValueOnce({ beats: 3, unit: 4 });
+
+      const promise = component.toggleRecording();
+      expect(component.countingTake()).toBe(true);
+      expect(component.countInRemaining()).toBe(3);
+
+      // Three beats at 60 BPM take 3 s, not the 2 s a 4/4 count at the
+      // session tempo would take.
+      jest.advanceTimersByTime(2100);
+      await Promise.resolve();
+      expect(component.countingTake()).toBe(true);
+      expect(microphoneServiceMock.startRecording).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(1000);
+      await promise;
       expect(component.countingTake()).toBe(false);
       expect(microphoneServiceMock.startRecording).toHaveBeenCalled();
     } finally {
