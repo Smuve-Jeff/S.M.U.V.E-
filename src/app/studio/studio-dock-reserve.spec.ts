@@ -308,6 +308,17 @@ describe('Studio fixed overlays', () => {
       /\.comp-drawer \{[^}]*left: env\(safe-area-inset-left, 0px\)/,
     );
   });
+
+  it('inset the tools sheet for the side safe areas', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-tools-sheet \{[^}]*padding-left: env\(safe-area-inset-left, 0px\)[^}]*padding-right: env\(safe-area-inset-right, 0px\)/,
+    );
+  });
 });
 
 describe('Studio phone chrome heights', () => {
