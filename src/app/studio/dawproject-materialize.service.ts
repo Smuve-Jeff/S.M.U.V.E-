@@ -101,6 +101,14 @@ export class DawprojectMaterializeService {
       if (!audioByRef.has(ref.path)) audioByRef.set(ref.path, ref);
     }
     const stamp = Date.now().toString(36);
+    // The header meter travels with the import; meter automation is not
+    // applied, so this is the song's meter at the first bar.
+    const meter = {
+      beats: Math.max(1, Math.round(result.project.numerator ?? 4)),
+      unit: [2, 4, 8, 16].includes(result.project.denominator ?? 4)
+        ? result.project.denominator ?? 4
+        : 4,
+    };
 
     for (const [trackIndex, parsed] of result.project.tracks.entries()) {
       if (summary.trackCount >= MAX_IMPORT_TRACKS) {
@@ -157,6 +165,7 @@ export class DawprojectMaterializeService {
           audioByRef,
           decodeAudio,
           streamAudio,
+          meter,
           summary,
         );
         if (made === 0) {
@@ -260,11 +269,14 @@ export class DawprojectMaterializeService {
     audioByRef: Map<string, DawprojectAudio>,
     decodeAudio: DawprojectAudioDecoder,
     streamAudio: DawprojectAudioStreamer,
+    meter: { beats: number; unit: number },
     summary: DawprojectMaterializeSummary,
   ): Promise<number> {
     let made = 0;
     const tempo = this.currentTempo();
-    const secondsPerBar = (60 / Math.max(1, tempo)) * 4;
+    // A 3/4 or 6/8 bar is not four quarter notes.
+    const secondsPerBar =
+      (60 / Math.max(1, tempo)) * meter.beats * (4 / meter.unit);
     for (const [clipIndex, clip] of parsed.clips.entries()) {
       const ref = clip.audioId
         ? audioByRef.get(clip.audioId)
