@@ -91,6 +91,46 @@ const rules = (css: string): { selector: string; body: string }[] => {
   return found;
 };
 
+/** The pixel values the chrome heights currently resolve to, per tier. */
+const chromeHeightPixels = (): number[] => {
+  const values = new Set<number>();
+  const pattern = new RegExp(
+    `--(?:${CHROME_HEIGHTS.join('|')})\\s*:\\s*(\\d+)px`,
+    'g',
+  );
+  for (const { css } of sheets()) {
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(css)) !== null) {
+      values.add(Number(match[1]));
+    }
+  }
+  return [...values].sort((a, b) => a - b);
+};
+
+/**
+ * Tab-bar rules that pin `height`/`min-height` to a pixel value the chrome
+ * heights already use. A compact bar may legitimately be shorter (the drum
+ * view's 40px bar, the 44px short tier), so only a copy of a tier height fails.
+ */
+const copiedTabBarHeights = (): string[] => {
+  const tierValues = new Set(chromeHeightPixels());
+  const offences: string[] = [];
+
+  for (const { file, css } of sheets()) {
+    for (const { selector, body } of rules(css)) {
+      if (!selector.includes('.comp-bottombar')) continue;
+      const heights = /(?:^|[;{])\s*(?:min-)?height\s*:\s*(\d+)px/g;
+      let match: RegExpExecArray | null;
+      while ((match = heights.exec(body)) !== null) {
+        if (tierValues.has(Number(match[1]))) {
+          offences.push(`${file} — ${selector} — ${match[1]}px`);
+        }
+      }
+    }
+  }
+  return offences;
+};
+
 /** FAB rules that clear the gesture bar but copy the chrome height as a number. */
 const copiedFabOffsets = (): string[] => {
   const offences: string[] = [];
@@ -136,5 +176,9 @@ describe('Studio phone chrome heights', () => {
 
   it('keep the FAB offset derived from the height, not copied as a number', () => {
     expect(copiedFabOffsets()).toEqual([]);
+  });
+
+  it('do not pin the tab bar with a copied height', () => {
+    expect(copiedTabBarHeights()).toEqual([]);
   });
 });
