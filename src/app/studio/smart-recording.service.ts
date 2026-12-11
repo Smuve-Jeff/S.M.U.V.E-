@@ -611,15 +611,11 @@ export class SmartRecordingService {
     this.ownedTakeUrls.add(url);
 
     // Bars are derived from the measured length at the current tempo so the
-    // region is real rather than a placeholder span.
-    const beatsPerBar = 4;
-    const bpm = this.tempo() || 120;
-    const secondsPerBar = (beatsPerBar * 60) / bpm;
-    const bars = Math.max(
-      1,
-      Math.ceil(measured.durationMs / 1000 / secondsPerBar),
-    );
+    // region is real rather than a placeholder span. The bar length follows
+    // the song meter at the take's start, so a 3/4 or 6/8 take is not sized
+    // as four quarter notes.
     const regionStartBar = Math.max(1, input.regionStartBar ?? 1);
+    const bars = this.barsForDuration(measured.durationMs, regionStartBar);
 
     const take: CompTake = {
       id: `take_${now}_${takeNumber}`,
@@ -656,6 +652,24 @@ export class SmartRecordingService {
       `SmartRecording: ${take.label} added to comp group "${input.sectionLabel ?? "active"}".`,
     );
     return take;
+  }
+
+  /** Whole bars a measured take spans, using the meter at its start bar. */
+  private barsForDuration(durationMs: number, startBar: number): number {
+    const engine = this.audioEngine as Partial<AudioEngineService>;
+    const stepAtBar = engine.stepAtBar;
+    const stepsPerBarAt = engine.stepsPerBarAt;
+    const startStep =
+      typeof stepAtBar === "function"
+        ? Math.max(0, stepAtBar.call(this.audioEngine, Math.max(0, startBar - 1)))
+        : Math.max(0, startBar - 1) * 16;
+    const stepsPerBar =
+      typeof stepsPerBarAt === "function"
+        ? Math.max(1, stepsPerBarAt.call(this.audioEngine, startStep))
+        : 16;
+    // One step is a 16th note, so four steps make one quarter-note beat.
+    const secondsPerBar = (stepsPerBar * (60 / this.tempo())) / 4;
+    return Math.max(1, Math.ceil(durationMs / 1000 / secondsPerBar));
   }
 
   /** Current project tempo, defaulting to 120 when the engine cannot answer. */
