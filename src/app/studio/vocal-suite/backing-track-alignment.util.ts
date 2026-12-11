@@ -12,12 +12,23 @@
  * starts (see `takePlacementFor`), and rounding to a 16th would move a take by
  * up to half a step.
  */
-/** Length of one bar in seconds at `tempo` (4/4 unless told otherwise). */
-export function secondsPerBarForTempo(tempo: number, beatsPerBar = 4): number {
+/**
+ * Length of one bar in seconds at `tempo` (4/4 unless a meter is given).
+ *
+ * `beatUnit` is the note value of one beat: 4 for a quarter note, 8 for an
+ * eighth. Six eighth notes in 6/8 take the same time as three quarters in 3/4.
+ */
+export function secondsPerBarForTempo(
+  tempo: number,
+  beatsPerBar = 4,
+  beatUnit = 4,
+): number {
   const beats =
     Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : 4;
+  const roundedUnit = Math.round(beatUnit);
+  const unit = [2, 4, 8, 16].includes(roundedUnit) ? roundedUnit : 4;
   const bpm = Number.isFinite(tempo) && tempo > 0 ? tempo : 120;
-  return (60 / bpm) * beats;
+  return (60 / bpm) * beats * (4 / unit);
 }
 
 export function clipStartBarForHeadTrim(options: {
@@ -27,9 +38,15 @@ export function clipStartBarForHeadTrim(options: {
   tempo: number;
   /** Beats in a bar (4 for 4/4). */
   beatsPerBar?: number;
+  /** Note value of one beat: 4 for a quarter note, 8 for an eighth. */
+  beatUnit?: number;
 }): number {
   const trim = Number.isFinite(options.headTrimSeconds)
     ? Math.max(0, options.headTrimSeconds)
     : 0;
-  return trim / secondsPerBarForTempo(options.tempo, options.beatsPerBar);
+  return trim / secondsPerBarForTempo(
+    options.tempo,
+    options.beatsPerBar,
+    options.beatUnit,
+  );
 }

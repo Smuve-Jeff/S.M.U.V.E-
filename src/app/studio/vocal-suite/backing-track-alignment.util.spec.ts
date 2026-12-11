@@ -1,4 +1,7 @@
-import { clipStartBarForHeadTrim } from "./backing-track-alignment.util";
+import {
+  clipStartBarForHeadTrim,
+  secondsPerBarForTempo,
+} from "./backing-track-alignment.util";
 
 describe("clipStartBarForHeadTrim", () => {
   it("starts an untrimmed take at the beginning of the arrangement", () => {
@@ -34,6 +37,32 @@ describe("clipStartBarForHeadTrim", () => {
   it("falls back to 120 BPM for an unusable tempo", () => {
     expect(
       clipStartBarForHeadTrim({ headTrimSeconds: 2, tempo: 0 }),
+    ).toBeCloseTo(1, 6);
+  });
+
+  it("follows a 3/4 bar", () => {
+    // 120 BPM: three quarter notes are 1.5 s.
+    expect(secondsPerBarForTempo(120, 3, 4)).toBeCloseTo(1.5, 6);
+    expect(
+      clipStartBarForHeadTrim({
+        headTrimSeconds: 1.5,
+        tempo: 120,
+        beatsPerBar: 3,
+        beatUnit: 4,
+      }),
+    ).toBeCloseTo(1, 6);
+  });
+
+  it("follows a 6/8 bar", () => {
+    // 120 BPM: six eighth notes are also 1.5 s.
+    expect(secondsPerBarForTempo(120, 6, 8)).toBeCloseTo(1.5, 6);
+    expect(
+      clipStartBarForHeadTrim({
+        headTrimSeconds: 1.5,
+        tempo: 120,
+        beatsPerBar: 6,
+        beatUnit: 8,
+      }),
     ).toBeCloseTo(1, 6);
   });
 });

@@ -221,14 +221,31 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       ? !canSwitch()
       : this.captureActive();
   });
+  /** The song's opening meter, from the meter map when the engine has one. */
+  private startMeter(): { beats: number; unit: number } {
+    const engine = this.audioEngine as Partial<AudioEngineService>;
+    const signature = engine.timeSignature?.() ?? { beats: 4, unit: 4 };
+    const meterAtStep = engine.meterAtStep;
+    if (typeof meterAtStep === "function") {
+      const meter = meterAtStep.call(this.audioEngine, 0);
+      if (meter && Number.isFinite(meter.beats) && Number.isFinite(meter.unit)) {
+        return meter;
+      }
+    }
+    return signature;
+  }
+
   /** Where the next routed take starts, so it stays behind the backing track. */
   readonly takeStartBarLabel = computed(() => {
     const buffer = this.editedTake;
+    const meter = this.startMeter();
     const bars = clipStartBarForHeadTrim({
       headTrimSeconds:
         this.headTrimSeconds() +
         (buffer ? this.visualHeadTrimSeconds(buffer) : 0),
       tempo: this.audioEngine.tempo(),
+      beatsPerBar: meter.beats,
+      beatUnit: meter.unit,
     });
     return bars > 0
       ? `Take starts at bar ${(bars + 1).toFixed(2)} to stay on the backing track`
@@ -794,11 +811,15 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     // the timeline so the vocal lines up with the imported instrumental.
     const compensated = this.engineLatency.trimAudioBuffer(region);
     // A trimmed take starts at the bar its first kept sample was sung on, not
-    // at bar 1 — otherwise the vocal slides earlier than the backing.
+    // at bar 1 — otherwise the vocal slides earlier than the backing. The bar
+    // length follows the song meter, not a fixed four beats.
+    const meter = this.startMeter();
     const startBar = clipStartBarForHeadTrim({
       headTrimSeconds:
         this.headTrimSeconds() + this.visualHeadTrimSeconds(buffer),
       tempo: this.audioEngine.tempo(),
+      beatsPerBar: meter.beats,
+      beatUnit: meter.unit,
     });
     this.musicManager.addAudioTrack({
       id: `vocal_take_${Date.now()}`,
@@ -863,7 +884,12 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
    * file twice; the buffer is read from the shared stem cache.
    */
   readonly arrangementTracks = computed(() => {
-    const secondsPerBar = secondsPerBarForTempo(this.audioEngine.tempo());
+    const meter = this.startMeter();
+    const secondsPerBar = secondsPerBarForTempo(
+      this.audioEngine.tempo(),
+      meter.beats,
+      meter.unit,
+    );
     const options: Array<{
       id: string;
       name: string;
@@ -1133,12 +1159,24 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
         end: engine.playbackLoopEnd?.() ?? null,
         enabled: engine.playbackLoopEnabled?.() ?? false,
       };
+      const meter = this.startMeter();
       const bars = clipStartBarForHeadTrim({
         headTrimSeconds,
         tempo: this.audioEngine.tempo(),
+        beatsPerBar: meter.beats,
+        beatUnit: meter.unit,
       });
-      const stepsPerBar = Math.max(1, this.audioEngine.stepsPerBar?.() ?? 16);
-      const secondsPerBar = secondsPerBarForTempo(this.audioEngine.tempo());
+      const stepsPerBarAt = (this.audioEngine as Partial<AudioEngineService>)
+        .stepsPerBarAt;
+      const stepsPerBar =
+        typeof stepsPerBarAt === "function"
+          ? Math.max(1, stepsPerBarAt.call(this.audioEngine, 0))
+          : Math.max(1, this.audioEngine.stepsPerBar?.() ?? 16);
+      const secondsPerBar = secondsPerBarForTempo(
+        this.audioEngine.tempo(),
+        meter.beats,
+        meter.unit,
+      );
       const takeStep = Math.max(0, Math.round(bars * stepsPerBar));
       // Song-only lead-in before the vocal enters, capped by how much song is
       // actually in front of the take.
@@ -1164,6 +1202,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
           seekStep,
           regionSeconds + preRollSeconds,
           stepsPerBar,
+          secondsPerBar,
         );
       }
       // start() is synchronous once the context is running; the anchor it just
@@ -1186,6 +1225,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     startStep: number,
     regionSeconds: number,
     stepsPerBar: number,
+    secondsPerBar: number,
   ): void {
     const engine = this.audioEngine as any;
     if (
@@ -1194,8 +1234,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     ) {
       return;
     }
-    const secondsPerStep =
-      secondsPerBarForTempo(this.audioEngine.tempo()) / Math.max(1, stepsPerBar);
+    const secondsPerStep = secondsPerBar / Math.max(1, stepsPerBar);
     const endStep =
       startStep + Math.max(1, Math.round(regionSeconds / secondsPerStep));
     if (!engine.setPlaybackLoop(startStep, endStep)) return;

@@ -364,6 +364,63 @@ describe("VocalSuiteComponent", () => {
     expect(guide.buffer.duration).toBeCloseTo(4.5, 2);
   });
 
+  it("spaces the guide with the song's 3/4 bar", () => {
+    const first = new (globalThis as any).AudioBuffer({
+      length: 44100,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    const second = new (globalThis as any).AudioBuffer({
+      length: 22050,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    musicManagerMock.stemAudioCache.set("clip_a", first);
+    musicManagerMock.stemAudioCache.set("clip_b", second);
+    musicManagerMock.tracks.set([
+      {
+        id: "audio_2",
+        name: "Drums",
+        type: "audio",
+        clips: [
+          { id: "clip_a", audioRefId: "clip_a", start: 0 },
+          { id: "clip_b", audioRefId: "clip_b", start: 2 },
+        ],
+      },
+    ]);
+    audioEngineMock.meterAtStep.mockReturnValueOnce({ beats: 3, unit: 4 });
+
+    const guide = component.arrangementTracks()[0];
+
+    // 3/4 at 120 BPM: bar 3 starts at 3 s, and the second clip lasts 0.5 s.
+    expect(guide.buffer.duration).toBeCloseTo(3.5, 2);
+  });
+
+  it("labels a trimmed take with the song's 3/4 bar", () => {
+    audioEngineMock.meterAtStep.mockReturnValueOnce({ beats: 3, unit: 4 });
+    component.headTrimSeconds.set(1.5);
+
+    // One 3/4 bar at 120 BPM is 1.5 s, so the take starts on bar 2.
+    expect(component.takeStartBarLabel()).toContain("bar 2.00");
+  });
+
+  it("routes a trimmed take at the song's 3/4 bar", async () => {
+    const buffer = new (globalThis as any).AudioBuffer({
+      length: 48000,
+      sampleRate: 48000,
+      numberOfChannels: 1,
+    });
+    (component as any).editedTake = buffer;
+    component.headTrimSeconds.set(1.5);
+    audioEngineMock.meterAtStep.mockReturnValueOnce({ beats: 3, unit: 4 });
+
+    await component.routeTakeToArrangement();
+
+    expect(musicManagerMock.addAudioTrack).toHaveBeenCalledWith(
+      expect.objectContaining({ offset: 1 }),
+    );
+  });
+
   it("clicks a bar before arming when the count-in is on", async () => {
     jest.useFakeTimers();
     try {
