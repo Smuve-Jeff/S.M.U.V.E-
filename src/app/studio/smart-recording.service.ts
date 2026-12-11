@@ -654,6 +654,28 @@ export class SmartRecordingService {
     return take;
   }
 
+  /** Frames in one 0-based bar, using the meter and tempo at that bar. */
+  private framesPerBarAt(zeroBasedBar: number, sampleRate: number): number {
+    const engine = this.audioEngine as Partial<AudioEngineService>;
+    const stepAtBar = engine.stepAtBar;
+    const stepsPerBarAt = engine.stepsPerBarAt;
+    const step =
+      typeof stepAtBar === "function"
+        ? Math.max(0, stepAtBar.call(this.audioEngine, zeroBasedBar))
+        : Math.max(0, zeroBasedBar) * 16;
+    const stepsPerBar =
+      typeof stepsPerBarAt === "function"
+        ? Math.max(1, stepsPerBarAt.call(this.audioEngine, step))
+        : 16;
+    const tempoAtStep = engine.tempoAtStep;
+    const bpm =
+      typeof tempoAtStep === "function"
+        ? Math.max(1, tempoAtStep.call(this.audioEngine, step))
+        : this.tempo();
+    // One step is a 16th note, so four steps make one quarter-note beat.
+    return ((stepsPerBar * (60 / bpm)) / 4) * sampleRate;
+  }
+
   /** Whole bars a measured take spans, using the meter at its start bar. */
   private barsForDuration(durationMs: number, startBar: number): number {
     const engine = this.audioEngine as Partial<AudioEngineService>;
@@ -1066,7 +1088,33 @@ export class SmartRecordingService {
     if (plan.length === 0) return null;
 
     const sampleRate = this.audioEngine.ctx.sampleRate;
-    const framesPerBar = ((4 * 60) / this.tempo()) * sampleRate;
+
+    // Bar positions in frames, following the song meter (and tempo map) at
+    // each bar. A 3/4 or 6/8 bar is shorter than four quarter notes, so one
+    // fixed frames-per-bar value would stretch the comp.
+    const barFrames = new Map<number, number>();
+    const framesPerBarAt = (bar: number): number => {
+      const key = Math.max(0, Math.floor(bar));
+      let frames = barFrames.get(key);
+      if (frames === undefined) {
+        frames = this.framesPerBarAt(key, sampleRate);
+        barFrames.set(key, frames);
+      }
+      return frames;
+    };
+    /** Frames before a 1-based bar; a fraction stays inside that bar. */
+    const framesAtBar = (bar: number): number => {
+      const whole = Math.max(0, Math.floor(bar));
+      const fraction = Math.max(0, bar - whole);
+      let frames = 0;
+      for (let index = 0; index < whole - 1; index++) {
+        frames += framesPerBarAt(index);
+      }
+      if (whole > 0 && fraction > 0) {
+        frames += fraction * framesPerBarAt(whole - 1);
+      }
+      return frames;
+    };
 
     // The render spans exactly what the plan plays: an unsplit group renders
     // its comp take over that take's own region, a split group over the
@@ -1075,18 +1123,18 @@ export class SmartRecordingService {
     const spanEndBar = Math.max(...plan.map((s) => s.endBar));
     const totalFrames = Math.max(
       1,
-      Math.round((spanEndBar - spanStartBar) * framesPerBar),
+      Math.round(framesAtBar(spanEndBar) - framesAtBar(spanStartBar)),
     );
 
     const spans = plan.map((span) => ({
       span,
       start: Math.max(
         0,
-        Math.round((span.startBar - spanStartBar) * framesPerBar),
+        Math.round(framesAtBar(span.startBar) - framesAtBar(spanStartBar)),
       ),
       end: Math.min(
         totalFrames,
-        Math.round((span.endBar - spanStartBar) * framesPerBar),
+        Math.round(framesAtBar(span.endBar) - framesAtBar(spanStartBar)),
       ),
     }));
 
@@ -1143,7 +1191,7 @@ export class SmartRecordingService {
 
       // Where the segment's first frame comes from inside the take.
       const base = Math.round(
-        (span.startBar - take.regionStartBar) * framesPerBar,
+        framesAtBar(span.startBar) - framesAtBar(take.regionStartBar),
       );
       // A take can be shorter than the segment it plays, or start after that
       // segment does. Only the frames it actually holds are written: the rest

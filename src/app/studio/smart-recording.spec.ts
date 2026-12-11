@@ -830,6 +830,27 @@ describe("SmartRecordingService", () => {
       expect(Math.abs(left[join] - left[join - 1])).toBeLessThan(0.05);
     });
 
+    it("renders 3/4 bars at three quarter notes each", async () => {
+      audioEngineMock.setMeterForTest({ beats: 3, unit: 4 });
+      // 120 BPM in 3/4: 1.5 s per bar at 48 kHz.
+      const framesPerBar34 = 72000;
+      installDecoder({
+        1: new Float32Array(4 * framesPerBar34).fill(0.5),
+      });
+      service.compGroups.set([
+        makeGroup(
+          [makeTake("a", 1, 1, 5)],
+          [{ id: "s1", startBar: 1, endBar: 5, takeId: "a" }],
+        ),
+      ]);
+
+      const { channels } = await renderChannels();
+
+      // Four 3/4 bars are 288 000 frames, not four 4/4 bars (384 000).
+      expect(channels[0].length).toBe(4 * framesPerBar34);
+      expect(channels[0][framesPerBar34 + 1000]).toBeCloseTo(0.5, 3);
+    });
+
     it("renders the selected comp take over its own region when the group is unsplit", async () => {
       installDecoder({ 1: 0.5, 2: 0.25 });
       service.compGroups.set([
