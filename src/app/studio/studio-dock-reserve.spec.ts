@@ -362,6 +362,17 @@ describe('Studio import editor targets', () => {
     );
   });
 
+  it('give the import BPM field and Enhance select a 44px height on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,400}?\.comp-import-number,[\s\S]{0,80}?\.comp-import-select \{[\s\S]{0,120}?height: 44px/,
+    );
+  });
+
   it('keep the import remove chip at the touch floor on phones', () => {
     const css = readFileSync(
       join(ROOT, 'src/app/studio/studio.component.css'),

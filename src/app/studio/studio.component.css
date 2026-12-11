@@ -3263,6 +3263,13 @@ button.comp-meta-state-pill:focus-visible {
     min-height: 44px;
     font-size: 14px;
   }
+  /* The BPM field and the Enhance select were 32-34px tall: typing or
+     opening a picker from a thumb needs the same 44px floor as the buttons. */
+  .comp-import-number,
+  .comp-import-select {
+    height: 44px;
+    min-height: 44px;
+  }
 }
 .comp-import-empty {
   display: flex;
