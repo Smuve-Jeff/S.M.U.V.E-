@@ -707,6 +707,55 @@ describe("VocalSuiteComponent", () => {
     }
   });
 
+  it("counts a two-bar pre-roll across a meter change with each bar's beat unit", async () => {
+    jest.useFakeTimers();
+    try {
+      useSixEightUntilBarTwo();
+      const take = new (globalThis as any).AudioBuffer({
+        length: 44100,
+        sampleRate: 44100,
+        numberOfChannels: 1,
+      });
+      microphoneServiceMock.recordedBlob.set(new Blob([new Uint8Array([1])]));
+      audioEngineMock.ctx.decodeAudioData = jest.fn().mockResolvedValue(take);
+      // 3 s is the start of bar 3: one 6/8 bar plus one 3/4 bar.
+      component.headTrimSeconds.set(3);
+      component.auditionPreRollBars.set(2);
+
+      await component.auditionTake();
+
+      // Six eighth-note ticks, then three quarter-note ticks.
+      expect(component.auditionPreRollRemaining()).toBe(9);
+      jest.advanceTimersByTime(250 * 6);
+      expect(component.auditionPreRollRemaining()).toBe(3);
+      jest.advanceTimersByTime(500 * 3);
+      expect(component.auditionPreRollRemaining()).toBeNull();
+      component.stopAudition();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("sums each pre-roll bar's length across a meter change", async () => {
+    useThreeFourFromBarTwo();
+    const take = new (globalThis as any).AudioBuffer({
+      length: 44100,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    microphoneServiceMock.recordedBlob.set(new Blob([new Uint8Array([1])]));
+    audioEngineMock.ctx.decodeAudioData = jest.fn().mockResolvedValue(take);
+    // 3.5 s is the start of bar 3: one 4/4 bar plus one 3/4 bar.
+    component.headTrimSeconds.set(3.5);
+    component.auditionPreRollBars.set(2);
+    component.loopAudition.set(true);
+
+    await component.auditionTake();
+
+    // 2 s + 1.5 s of pre-roll, plus the 1 s take: 36 steps at 0.125 s.
+    expect(audioEngineMock.setPlaybackLoop).toHaveBeenCalledWith(0, 36);
+  });
+
   it("uses the previous bar's length for a pre-roll at a meter change", async () => {
     useThreeFourFromBarTwo();
     const take = new (globalThis as any).AudioBuffer({
