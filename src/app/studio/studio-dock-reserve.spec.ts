@@ -346,6 +346,22 @@ describe('Studio import editor targets', () => {
     );
   });
 
+  it('let the Normalize row toggle from its label', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+
+    expect(css).toMatch(/\.comp-import-toggle-row \{[^}]*min-height: 44px/);
+    expect(html).toMatch(
+      /<label class="comp-import-slider-row comp-import-toggle-row">[\s\S]{0,400}?type="checkbox"[\s\S]{0,200}?toggleNormalize/,
+    );
+  });
+
   it('keep the import remove chip at the touch floor on phones', () => {
     const css = readFileSync(
       join(ROOT, 'src/app/studio/studio.component.css'),

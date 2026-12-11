@@ -3426,14 +3426,14 @@
           />
           <span class="comp-import-slider-val">{{ (selAudio.fadeOut * 100).toFixed(0) }}%</span>
         </div>
-        <div class="comp-import-slider-row">
-          <label class="comp-import-slider-label">Normalize</label>
+        <label class="comp-import-slider-row comp-import-toggle-row">
+          <span class="comp-import-slider-label">Normalize</span>
           <input
             type="checkbox"
             [checked]="selAudio.normalize"
             (change)="audioImport.toggleNormalize($any($event.target).checked)"
           />
-        </div>
+        </label>
         <!-- Quality enhancement (offline, non-destructive) -->
         <div class="comp-import-slider-row">
           <label class="comp-import-slider-label">Enhance</label>
