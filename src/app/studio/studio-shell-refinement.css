@@ -409,8 +409,9 @@
   }
 
   .comp-view {
+    /* The phone tier in studio-fl-mobile.css owns this padding; the tab bar
+       owns the bottom safe area, so no inset is added inside the canvas. */
     padding: 7px;
-    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
 
   .comp-footer {
@@ -733,9 +734,10 @@
     flex-shrink: 0;
   }
 
-  .comp-shell {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
+  /* No bottom inset on the shell: the tab bar already pays the gesture bar in
+     its own height, and the transport dock is fixed to the viewport. Padding
+     the shell lifted the bar by the inset while the dock stayed put, so the
+     dock covered the top 34px of the tab row on a notched phone. */
 
   .comp-canvas {
     scroll-padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));

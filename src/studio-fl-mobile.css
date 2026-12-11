@@ -1583,9 +1583,11 @@ body .comp-shell :is(
     border-radius: 0;
     box-shadow: none;
   }
+  /* No bottom inset here: the tab bar pays the gesture bar in its own height,
+     and the fixed dock sits above it. A second inset here was visible as an
+     empty band at the end of every view on a notched phone. */
   body .comp-shell .comp-view {
     padding: 0;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   /* Panels sit flush against the toolbar: hairline instead of a soft shadow */
   body .comp-shell .comp-canvas::before {

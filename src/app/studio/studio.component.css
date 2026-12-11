@@ -806,11 +806,15 @@
 
 /* ── Mobile panel safe-area adjustment ── */
 @media (max-width: 768px) {
-  /* Keep the full-screen Studio usable beneath Android's gesture/navigation bar. */
+  /* Keep the full-screen Studio usable beneath Android's gesture/navigation bar.
+     The tab bar already states `--mobile-nav-height + env(safe-area-inset-bottom)`
+     as its height and pads its own bottom, so the gesture bar is paid for there.
+     Padding the host as well raised the shell by the inset while the fixed dock
+     stayed anchored to the viewport: on a notched phone (34px inset) the dock
+     landed 34px over the tab row and an empty band sat under the bar. */
   :host {
     height: 100svh;
     height: 100dvh;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .comp-shell {

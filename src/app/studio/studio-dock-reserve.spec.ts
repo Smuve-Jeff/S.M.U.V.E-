@@ -164,6 +164,58 @@ describe('Studio phone dock reserve', () => {
   });
 });
 
+/**
+ * The bottom safe area has one owner: the tab bar. Its height is
+ * `--mobile-nav-height + env(safe-area-inset-bottom)` and its own bottom
+ * padding carries the inset, so its content always ends above the gesture
+ * strip. The shell host and `.comp-view` used to pad for the same inset too:
+ * on a notched phone that lifted the whole shell by the inset (an empty band
+ * under the bar) and left a second band at the end of every view above the
+ * dock — 2 × inset of canvas lost to one gesture bar.
+ */
+const HOST_BOTTOM_INSET =
+  /:host\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+const SHELL_BOTTOM_INSET =
+  /\.comp-shell\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+const VIEW_BOTTOM_INSET =
+  /\.comp-view\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+
+const bottomInsetCopies = (): string[] => {
+  const studio = readFileSync(
+    join(ROOT, 'src/app/studio/studio.component.css'),
+    'utf8',
+  );
+  const copies = sheets()
+    .filter(({ css }) => VIEW_BOTTOM_INSET.test(css))
+    .map(({ file }) => file);
+  if (HOST_BOTTOM_INSET.test(studio)) {
+    copies.push('src/app/studio/studio.component.css — shell :host');
+  }
+  for (const { file, css } of sheets()) {
+    if (SHELL_BOTTOM_INSET.test(css) && !copies.includes(`${file} — .comp-shell`)) {
+      copies.push(`${file} — .comp-shell`);
+    }
+  }
+  return copies;
+};
+
+describe('Studio phone bottom inset', () => {
+  it('is paid by the tab bar only, not by the host or the view', () => {
+    expect(bottomInsetCopies()).toEqual([]);
+  });
+
+  it('stays in the tab-bar height, so the bar reaches the gesture strip', () => {
+    const refinement = readFileSync(
+      join(ROOT, 'src/app/studio/studio-shell-refinement.css'),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+
+    expect(refinement).toMatch(
+      /\.comp-bottombar \{[^}]*height: calc\( var\(--mobile-nav-height[^}]*env\(safe-area-inset-bottom/,
+    );
+  });
+});
+
 describe('Studio phone chrome heights', () => {
   it('are declared only by the sheets that own a device tier', () => {
     const declarers = sheets()
