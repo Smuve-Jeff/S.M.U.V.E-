@@ -1356,6 +1356,20 @@ describe("ArrangementViewComponent", () => {
     expect(mockMeterMap.addMarker).toHaveBeenCalledWith(512, 4, 4);
   });
 
+  it("shows the saved signature in each meter select", () => {
+    meterMarkers.set([
+      { id: "meter-1", step: 0, beats: 3, unit: 4 },
+      { id: "meter-2", step: 48, beats: 6, unit: 8 },
+    ]);
+    fixture.detectChanges();
+
+    const selects = fixture.nativeElement.querySelectorAll(
+      ".arrangement-meter-select",
+    ) as NodeListOf<HTMLSelectElement>;
+    expect(selects[0].value).toBe("3/4");
+    expect(selects[1].value).toBe("6/8");
+  });
+
   it("edits a meter point inline", () => {
     component.setMeterMarkerSignature(
       { id: "meter-1", step: 0, beats: 4, unit: 4 },
