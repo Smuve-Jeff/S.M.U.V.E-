@@ -201,10 +201,13 @@ body .comp-shell .comp-fab {
 }
 
 /* Never let a side overlay or the marquee intrude into the notch / camera
-   housing when the app runs full-bleed (viewport-fit=cover). */
+   housing when the app runs full-bleed (viewport-fit=cover). Panels and the
+   drawer are positioned against the shell's padding box, so they pay the inset
+   themselves. The topbar does not: it is an in-flow child of the shell, which
+   already pads its top. Padding the bar as well crushed a 50px bar to 3px of
+   content on a 47px notch. */
 body .comp-shell .comp-panel,
-body .comp-shell .comp-drawer,
-body .comp-shell .comp-topbar {
+body .comp-shell .comp-drawer {
   padding-top: env(safe-area-inset-top, 0px);
 }
 

@@ -216,6 +216,36 @@ describe('Studio phone bottom inset', () => {
   });
 });
 
+/**
+ * The top safe area has one owner: the shell. Its first in-flow child is the
+ * status strip, so a top pad on the shell moves the whole chrome below the
+ * notch once. The topbar used to add the same inset to itself, inside a fixed
+ * 50px height: a 47px notch left 3px of content and clipped the rest.
+ */
+const SHELL_TOP_INSET =
+  /(?:^|[\s}])(?:body\s+)?\.comp-shell\s*\{[^}]*padding-top\s*:\s*env\(\s*safe-area-inset-top/;
+const TOPBAR_TOP_INSET =
+  /\.comp-topbar\s*\{[^}]*padding-top\s*:\s*env\(\s*safe-area-inset-top/;
+
+describe('Studio phone top inset', () => {
+  it('is paid once, by the shell', () => {
+    const owners = sheets()
+      .filter(({ css }) => SHELL_TOP_INSET.test(css))
+      .map(({ file }) => file)
+      .sort();
+
+    expect(owners).toEqual(['src/app/studio/studio.component.css']);
+  });
+
+  it('is not added again to the topbar', () => {
+    const offenders = sheets()
+      .filter(({ css }) => TOPBAR_TOP_INSET.test(css))
+      .map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('Studio phone chrome heights', () => {
   it('are declared only by the sheets that own a device tier', () => {
     const declarers = sheets()
