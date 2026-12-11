@@ -345,6 +345,17 @@ describe('Studio import editor targets', () => {
       /class="comp-meta-action-btn comp-import-snap-btn"[^>]*toggleImportSnap/,
     );
   });
+
+  it('keep the import remove chip at the touch floor on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,80}?\.comp-import-remove \{[\s\S]{0,200}?min-width: 44px/,
+    );
+  });
 });
 
 /**

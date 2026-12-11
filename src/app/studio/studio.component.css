@@ -3252,6 +3252,18 @@ button.comp-meta-state-pill:focus-visible {
   background: rgba(220, 38, 38, 0.1);
   color: #dc2626;
 }
+/* The remove chip sits inside a row that selects the file on tap, so a miss
+   changes the selection instead of removing the file. On a phone it keeps the
+   44px touch floor instead of the 18px desktop chip. */
+@media (max-width: 768px) {
+  .comp-import-remove {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
 .comp-import-empty {
   display: flex;
   flex-direction: column;
