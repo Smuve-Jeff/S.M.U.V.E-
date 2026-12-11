@@ -235,18 +235,48 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     return signature;
   }
 
-  /** Where the next routed take starts, so it stays behind the backing track. */
-  readonly takeStartBarLabel = computed(() => {
-    const buffer = this.editedTake;
+  /**
+   * Bar where a take starts. The meter map decides how many seconds each bar
+   * takes, so a take after a mid-song change does not use the opening meter.
+   */
+  private takeStartBar(headTrimSeconds: number): number {
+    const engine = this.audioEngine as Partial<AudioEngineService>;
+    const tempo = Math.max(1, this.audioEngine.tempo());
+    const step = Math.max(0, headTrimSeconds) * (tempo / 60) * 4;
+    const barPositionAtStep = engine.barPositionAtStep;
+    if (typeof barPositionAtStep === "function") {
+      const position = barPositionAtStep.call(this.audioEngine, step);
+      if (Number.isFinite(position)) return Math.max(0, position);
+    }
     const meter = this.startMeter();
-    const bars = clipStartBarForHeadTrim({
-      headTrimSeconds:
-        this.headTrimSeconds() +
-        (buffer ? this.visualHeadTrimSeconds(buffer) : 0),
-      tempo: this.audioEngine.tempo(),
+    return clipStartBarForHeadTrim({
+      headTrimSeconds,
+      tempo,
       beatsPerBar: meter.beats,
       beatUnit: meter.unit,
     });
+  }
+
+  /** Meter that governs a step, falling back to the opening meter. */
+  private meterAtStep(step: number): { beats: number; unit: number } {
+    const engine = this.audioEngine as Partial<AudioEngineService>;
+    const meterAtStep = engine.meterAtStep;
+    if (typeof meterAtStep === "function") {
+      const meter = meterAtStep.call(this.audioEngine, step);
+      if (meter && Number.isFinite(meter.beats) && Number.isFinite(meter.unit)) {
+        return meter;
+      }
+    }
+    return this.startMeter();
+  }
+
+  /** Where the next routed take starts, so it stays behind the backing track. */
+  readonly takeStartBarLabel = computed(() => {
+    const buffer = this.editedTake;
+    const bars = this.takeStartBar(
+      this.headTrimSeconds() +
+        (buffer ? this.visualHeadTrimSeconds(buffer) : 0),
+    );
     return bars > 0
       ? `Take starts at bar ${(bars + 1).toFixed(2)} to stay on the backing track`
       : "Take starts at bar 1";
@@ -812,15 +842,10 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     const compensated = this.engineLatency.trimAudioBuffer(region);
     // A trimmed take starts at the bar its first kept sample was sung on, not
     // at bar 1 — otherwise the vocal slides earlier than the backing. The bar
-    // length follows the song meter, not a fixed four beats.
-    const meter = this.startMeter();
-    const startBar = clipStartBarForHeadTrim({
-      headTrimSeconds:
-        this.headTrimSeconds() + this.visualHeadTrimSeconds(buffer),
-      tempo: this.audioEngine.tempo(),
-      beatsPerBar: meter.beats,
-      beatUnit: meter.unit,
-    });
+    // length follows the meter map, not the opening meter.
+    const startBar = this.takeStartBar(
+      this.headTrimSeconds() + this.visualHeadTrimSeconds(buffer),
+    );
     this.musicManager.addAudioTrack({
       id: `vocal_take_${Date.now()}`,
       name: `Vocal Take ${take}`,
@@ -1159,34 +1184,51 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
         end: engine.playbackLoopEnd?.() ?? null,
         enabled: engine.playbackLoopEnabled?.() ?? false,
       };
-      const meter = this.startMeter();
-      const bars = clipStartBarForHeadTrim({
-        headTrimSeconds,
-        tempo: this.audioEngine.tempo(),
-        beatsPerBar: meter.beats,
-        beatUnit: meter.unit,
-      });
-      const stepsPerBarAt = (this.audioEngine as Partial<AudioEngineService>)
-        .stepsPerBarAt;
-      const stepsPerBar =
+      const takeBar = this.takeStartBar(headTrimSeconds);
+      const stepAtBar = engine.stepAtBar;
+      const stepsPerBarAt = engine.stepsPerBarAt;
+      const fallbackStepsPerBar = Math.max(
+        1,
+        this.audioEngine.stepsPerBar?.() ?? 16,
+      );
+      const takeStep = Math.max(
+        0,
+        Math.round(
+          typeof stepAtBar === "function"
+            ? stepAtBar.call(this.audioEngine, takeBar)
+            : takeBar * fallbackStepsPerBar,
+        ),
+      );
+      const meter = this.meterAtStep(takeStep);
+      const stepsPerBar = Math.max(
+        1,
         typeof stepsPerBarAt === "function"
-          ? Math.max(1, stepsPerBarAt.call(this.audioEngine, 0))
-          : Math.max(1, this.audioEngine.stepsPerBar?.() ?? 16);
+          ? stepsPerBarAt.call(this.audioEngine, takeStep)
+          : fallbackStepsPerBar,
+      );
       const secondsPerBar = secondsPerBarForTempo(
         this.audioEngine.tempo(),
         meter.beats,
         meter.unit,
       );
-      const takeStep = Math.max(0, Math.round(bars * stepsPerBar));
       // Song-only lead-in before the vocal enters, capped by how much song is
       // actually in front of the take.
       const preRollBars = Math.min(
         Math.max(0, this.auditionPreRollBars()),
-        Math.floor(takeStep / stepsPerBar),
+        Math.floor(takeBar),
       );
-      const preRollSteps = preRollBars * stepsPerBar;
+      const preRollStartBar = Math.max(0, takeBar - preRollBars);
+      const preRollStartStep = Math.max(
+        0,
+        Math.round(
+          typeof stepAtBar === "function"
+            ? stepAtBar.call(this.audioEngine, preRollStartBar)
+            : takeStep - preRollBars * stepsPerBar,
+        ),
+      );
+      const preRollSteps = Math.max(0, takeStep - preRollStartStep);
       const preRollSeconds = (preRollSteps / stepsPerBar) * secondsPerBar;
-      const seekStep = takeStep - preRollSteps;
+      const seekStep = preRollStartStep;
       // seekToStep clamps into an active A/B loop, so the artist's loop is
       // lifted for the seek and put back when the preview ends.
       if (saved.enabled && typeof engine.togglePlaybackLoop === "function") {

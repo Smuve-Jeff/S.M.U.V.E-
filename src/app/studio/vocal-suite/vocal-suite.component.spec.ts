@@ -144,6 +144,9 @@ describe("VocalSuiteComponent", () => {
       tempoAtStep: jest.fn(() => 120),
       timeSignature: signal({ beats: 4, unit: 4 }),
       meterAtStep: jest.fn(() => ({ beats: 4, unit: 4 })),
+      barPositionAtStep: jest.fn((step: number) => step / 16),
+      stepAtBar: jest.fn((bar: number) => Math.round(bar * 16)),
+      stepsPerBarAt: jest.fn(() => 16),
       isPlaying: signal(false),
       seekToStep: jest.fn(() => 0),
       stepsPerBar: jest.fn(() => 16),
@@ -398,6 +401,8 @@ describe("VocalSuiteComponent", () => {
 
   it("labels a trimmed take with the song's 3/4 bar", () => {
     audioEngineMock.meterAtStep.mockReturnValueOnce({ beats: 3, unit: 4 });
+    // 1.5 s is 12 steps, one 3/4 bar.
+    audioEngineMock.barPositionAtStep.mockReturnValueOnce(1);
     component.headTrimSeconds.set(1.5);
 
     // One 3/4 bar at 120 BPM is 1.5 s, so the take starts on bar 2.
@@ -413,6 +418,7 @@ describe("VocalSuiteComponent", () => {
     (component as any).editedTake = buffer;
     component.headTrimSeconds.set(1.5);
     audioEngineMock.meterAtStep.mockReturnValueOnce({ beats: 3, unit: 4 });
+    audioEngineMock.barPositionAtStep.mockReturnValueOnce(1);
 
     await component.routeTakeToArrangement();
 
@@ -498,6 +504,30 @@ describe("VocalSuiteComponent", () => {
     expect(component.guideHint()).toContain("no cached audio");
   });
 
+  /** 4/4 until bar 2, then 3/4 for the rest of the song. */
+  const useThreeFourFromBarTwo = () => {
+    audioEngineMock.meterAtStep.mockImplementation((step: number) =>
+      step >= 16 ? { beats: 3, unit: 4 } : { beats: 4, unit: 4 },
+    );
+    audioEngineMock.stepsPerBarAt.mockImplementation((step: number) =>
+      step >= 16 ? 12 : 16,
+    );
+    audioEngineMock.stepAtBar.mockImplementation((bar: number) => {
+      if (bar <= 0) return 0;
+      const whole = Math.floor(bar);
+      let step = 0;
+      for (let index = 0; index < whole; index++) {
+        step += index === 0 ? 16 : 12;
+      }
+      return step + (bar - whole) * (whole === 0 ? 16 : 12);
+    });
+    audioEngineMock.barPositionAtStep.mockImplementation((step: number) => {
+      if (step < 16) return step / 16;
+      if (step < 28) return 1 + (step - 16) / 12;
+      return 2 + (step - 28) / 12;
+    });
+  };
+
   it("auditions a take over the song's transport", async () => {
     const take = new (globalThis as any).AudioBuffer({
       length: 2048,
@@ -537,6 +567,41 @@ describe("VocalSuiteComponent", () => {
     // The session's own loop comes back untouched.
     expect(audioEngineMock.setPlaybackLoop).toHaveBeenLastCalledWith(null, null);
     expect(audioEngineMock.togglePlaybackLoop).toHaveBeenLastCalledWith(false);
+  });
+
+  it("places a take after a mid-song meter change", async () => {
+    useThreeFourFromBarTwo();
+    const take = new (globalThis as any).AudioBuffer({
+      length: 4800,
+      sampleRate: 48000,
+      numberOfChannels: 1,
+    });
+    microphoneServiceMock.recordedBlob.set(new Blob([new Uint8Array([1])]));
+    audioEngineMock.ctx.decodeAudioData = jest.fn().mockResolvedValue(take);
+    // 5 s at 120 BPM is bar 4 once bar 2 changes to 3/4.
+    component.headTrimSeconds.set(5);
+
+    await component.routeTakeToArrangement();
+
+    const routed = musicManagerMock.addAudioTrack.mock.calls[0][0];
+    expect(routed.offset).toBeCloseTo(3, 5);
+  });
+
+  it("starts the audition at the take's bar after a mid-song meter change", async () => {
+    useThreeFourFromBarTwo();
+    const take = new (globalThis as any).AudioBuffer({
+      length: 44100,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+    });
+    microphoneServiceMock.recordedBlob.set(new Blob([new Uint8Array([1])]));
+    audioEngineMock.ctx.decodeAudioData = jest.fn().mockResolvedValue(take);
+    component.headTrimSeconds.set(5);
+
+    await component.auditionTake();
+
+    // One 3/4 bar of pre-roll starts at bar 3, step 28.
+    expect(audioEngineMock.seekToStep).toHaveBeenCalledWith(28);
   });
 
   it("starts a bar early so the singer hears the song before the take", async () => {
