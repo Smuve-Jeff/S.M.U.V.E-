@@ -1004,6 +1004,102 @@ describe('Studio small controls clear the assistant button', () => {
   });
 });
 
+/**
+ * The assistant chip shows from 933px, but the views only carry their own side
+ * reserves from 1025px. At 933–1024 the chip therefore sat on the last small
+ * control of any row that scrolled sideways: the session Q badge, the channel
+ * rack's Next bar, the sound browser's row buttons and the drum machine's step
+ * cells among them. The canvas now reserves the chip's footprint for the whole
+ * band, so the ceiling and floor both matter: start too late and the band is
+ * bare, stop too late and the desktop views pay the reserve twice.
+ */
+describe('Studio canvas reserves the assistant button from 933 to 1024', () => {
+  const surface = (): string =>
+    readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  /** The body of the 933–1024 canvas tier. */
+  const band = (): string => {
+    const css = surface();
+    const start = css.indexOf('@media (min-width: 933px) and (max-width: 1024px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(start, i + 1);
+      }
+    }
+    throw new Error('unclosed canvas band tier');
+  };
+
+  it('reserves the chip footprint plus daylight inside the canvas', () => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const width = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    const right = px(
+      surface().match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    const reserve = px(
+      band().match(
+        /\.studio-primary-canvas \{\s*padding-right: (\d+)px/,
+      ) ?? null,
+      'the canvas reserve',
+    );
+
+    // The canvas ends 10px from the window edge, so the chip reaches
+    // `width + right - 10` into it; a control needs 8px of daylight past that.
+    const needed = width + right - 10 + 8;
+    expect(needed).toBeGreaterThan(0);
+    expect(reserve).toBeGreaterThanOrEqual(needed);
+  });
+
+  it('covers the band the chip shows in and stops where the views take over', () => {
+    // The chip is hidden at 932 and below, and every view's own reserve starts
+    // at 1025, so 933–1024 is the only gap this rule may fill.
+    const css = surface();
+    expect(css).toMatch(
+      /@media \(min-width: 933px\) and \(max-width: 1024px\) \{\s*body \.comp-shell \.studio-primary-canvas \{\s*padding-right: \d+px;/,
+    );
+    expect(css).not.toMatch(
+      /@media \(min-width: 933px\) and \(max-width: 1025px\)/,
+    );
+  });
+
+  it('leaves the phone and desktop tiers without the side reserve', () => {
+    const css = surface();
+    // The phone tier's canvas rule only reserves height.
+    const phone = css.match(
+      /@media \(max-width: 932px\), \(pointer: coarse\) \{\s*body \.comp-shell \.studio-primary-canvas \{[^}]*\}/,
+    );
+    expect(phone).not.toBeNull();
+    expect(phone?.[0]).not.toContain('padding-right');
+    // A second canvas rule outside the band would reserve space where the
+    // views already do it.
+    const canvasRules = css.match(
+      /\.studio-primary-canvas \{[^}]*\}/g,
+    ) ?? [];
+    const withSideReserve = canvasRules.filter((rule) =>
+      rule.includes('padding-right'),
+    );
+    expect(withSideReserve).toHaveLength(1);
+  });
+});
+
 describe('Studio transport strip width', () => {
   const tier = (): string => {
     const css = readFileSync(

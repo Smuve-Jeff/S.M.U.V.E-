@@ -927,6 +927,25 @@ body .comp-shell .playlist-container .playlist-header .mini-btn {
 }
 
 /* ----------------------------------------------------------------------------
+   9b. THE 933–1024 BAND RESERVES THE CHIP'S SIDE FOOTPRINT
+   ----------------------------------------------------------------------------
+   The chip shows from 933px, but the per-control side reserves in the views
+   start at 1025px, so the narrow desktop band had no reserve at all. Rows that
+   scrolled sideways put their last small control under the chip: the session Q
+   badge, the channel rack's Next bar, the sound browser's row buttons, the
+   drum machine's step cells and twelve other views did it at 933–1024.
+
+   One reserve on the canvas covers every view in the band. The chip is 56px
+   wide and 14px from the window edge, and the canvas ends 10px in, so it
+   reaches 60px into the canvas; 68px leaves 8px of daylight. From 1025px the
+   views carry their own reserves, so this tier stops there. */
+@media (min-width: 933px) and (max-width: 1024px) {
+  body .comp-shell .studio-primary-canvas {
+    padding-right: 68px;
+  }
+}
+
+/* ----------------------------------------------------------------------------
    10. THE DURABILITY PILL KEEPS THE STRIP'S HEIGHT ON EVERY PHONE
    ----------------------------------------------------------------------------
    The pill is a `<button>`, so the shell's blanket phone rule
