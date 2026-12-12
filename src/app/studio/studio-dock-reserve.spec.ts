@@ -588,8 +588,14 @@ describe('Studio chrome tap targets', () => {
       'glow-active',
       'perf-mode-active',
     ];
+    // `.dark-mode .x` and `body.dark-mode .x` both start on <body>, which gets a
+    // scope attribute, so both are dead. A bare `body .x` is dead for the same
+    // reason, whatever the class on it.
     const dead = new RegExp(
-      `(^|\\n)[ \\t]*\\.(${bodyClasses.join('|')})[\\s,{]`,
+      '(^|\\n)[ \\t]*(?:' +
+        `\\.(${bodyClasses.join('|')})` +
+        '|(?:body|html|:root)(?![\\w-])' +
+        ')[\\s,{:.#\\[]',
       'g',
     );
     const offenders: string[] = [];
@@ -597,7 +603,8 @@ describe('Studio chrome tap targets', () => {
       recursive: true,
     }) as string[]) {
       if (!file.endsWith('.css')) continue;
-      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8');
+      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '');
       for (const hit of css.match(dead) ?? []) {
         offenders.push(`${file}: ${hit.trim()}`);
       }
