@@ -2059,27 +2059,25 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     gap: 3px;
     flex: 0 0 auto;
   }
-  /* 38px transport buttons: the component's 44px touch floor (and the
-     global !important floor) is what made the strip 63px tall inside a
-     50px bar; 38px still exceeds a fingertip and fits the bar. The
-     !important is required — styles.css pins the chips/toggles/nudges to
-     44px !important, which is exactly what overflowed the bar. */
+  /* Transport buttons keep the 44px touch floor. The old 38px came from a
+     fixed 63px chain inside a 50px bar; the chain is content-sized now, so
+     44px + the 2px padding fits the bar and a thumb hits play. */
   body .comp-shell .ctb-btn {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    min-height: 38px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     flex: 0 0 auto;
   }
   body .comp-shell .ctb-play {
-    width: 42px;
+    width: 46px;
   }
   body .comp-shell .ctb-toggle,
   body .comp-shell .ctb-nudge {
-    width: 32px;
-    height: 32px;
-    min-width: 32px !important;
-    min-height: 32px !important;
+    width: 44px;
+    height: 44px;
+    min-width: 44px !important;
+    min-height: 44px !important;
     flex: 0 0 auto;
   }
   /* The loop + Click pair is the phone metronome; keep the 44px touch floor

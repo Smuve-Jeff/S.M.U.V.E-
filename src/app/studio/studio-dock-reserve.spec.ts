@@ -446,6 +446,23 @@ describe('Studio chrome tap targets', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('keep the short-landscape transport buttons at the touch floor', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = css.slice(
+      css.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    expect(tier).toMatch(/\.ctb-btn \{\s*width: 44px;\s*height: 44px/);
+    expect(tier).toMatch(
+      /\.ctb-toggle,[\s\S]{0,80}?\.ctb-nudge \{\s*width: 44px;\s*height: 44px;[\s\S]{0,80}?min-width: 44px !important/,
+    );
+  });
+
   it('keep the AI band roster chips at the touch floor on phones', () => {
     const mobile = readFileSync(
       join(ROOT, 'src/studio-fl-mobile.css'),
