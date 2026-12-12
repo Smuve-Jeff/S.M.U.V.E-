@@ -602,11 +602,12 @@
 }
 
 /* The floating assistant button is fixed to the bottom-right of the studio: 56px
-   wide, 14px from the window edge, while the workspace ends 48px in, so it always
-   sits 22px inside the canvas's right edge. At 1025x768 the bottom scene row's
-   launch-quantization badge (right: 4px of a cell that ends at the canvas edge)
-   fell under it, and its centre click went to the assistant instead of the badge.
-   A 30px gutter keeps every badge left of the button at 1025 and at 1366. */
+   wide and 14px from the window edge, so its left edge is 70px in. With no
+   gutter the last badge's right edge is 52px in, so the button covers the last
+   18px of the cell. At 1025x768 the bottom scene row's launch-quantization badge
+   (right: 4px of a cell that ends at the canvas edge) fell under it, and its
+   centre click went to the assistant instead of the badge. A 30px gutter keeps
+   every badge left of the button at 1025 and at 1366. */
 @media (min-width: 1025px) {
   .sv-grid {
     padding-right: 30px;
