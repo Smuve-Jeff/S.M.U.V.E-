@@ -121,6 +121,25 @@ jest.mock("@/services/studio-collab.service", () => ({
   getStudioMember: jest.fn(async () => ({ status: "active" })),
 }));
 
+// In-memory stand-in for the durable room store. A fresh setupSocketIO call
+// reads the same map, which is exactly what a server restart looks like.
+jest.mock("@/services/stage-room-settings.service", () => {
+  const store = new Map<string, unknown>();
+  return {
+    __store: store,
+    STAGE_ROOM_SETTINGS_MAX_AGE_MS: 86_400_000,
+    loadStageRoomSettings: jest.fn(async (roomId: string) =>
+      store.get(roomId) ?? null,
+    ),
+    saveStageRoomSettings: jest.fn(async (settings: any) => {
+      store.set(settings.roomId, {
+        ...settings,
+        muted: [...settings.muted],
+      });
+    }),
+  };
+});
+
 jest.mock("@/services/live-stream.service", () => ({
   LIVE_STREAM_PLATFORMS: ["smuve", "twitch", "kick", "facebook", "youtube"],
   LIVE_GO_LIVE_PLATFORMS: ["smuve", "twitch", "kick", "facebook"],
@@ -1893,7 +1912,358 @@ describe("socket.io handshake + JWT auth", () => {
       "tok_live",
       "guest:shared-guest",
     );
-  });});
+  });
+
+  // ── Live room settings: host lock, mute, remove, audience, clock, voice ──
+  const joinStage = (client: ReturnType<typeof mk>, roomId: string) =>
+    new Promise<void>((resolve) => {
+      client.once("room_history", () => resolve());
+      client.emit("join_room", roomId);
+    });
+  const onceFrom = <T,>(client: ReturnType<typeof mk>, event: string) =>
+    new Promise<T>((resolve) => client.once(event, resolve));
+  const settle = (ms = 250) => new Promise((r) => setTimeout(r, ms));
+  const emitAck = <T,>(
+    client: ReturnType<typeof mk>,
+    event: string,
+    payload: unknown,
+  ) =>
+    new Promise<T>((resolve) => {
+      client.emit(event, payload, resolve);
+    });
+
+  it("lets the host lock a room and refuses other artists until unlock", async () => {
+    const host = mk(1001);
+    const guest = mk(1002);
+    await Promise.all([connect(host), connect(guest)]);
+    await joinStage(host, "stage-locked");
+
+    const stateP = onceFrom<any>(host, "stage_room_state");
+    await expect(
+      emitAck(host, "stage_room_lock", { locked: true }),
+    ).resolves.toEqual({ ok: true });
+    expect((await stateP).locked).toBe(true);
+
+    const deniedP = onceFrom<any>(guest, "stage_room_denied");
+    const history = jest.fn();
+    guest.on("room_history", history);
+    guest.emit("join_room", "stage-locked");
+    await expect(deniedP).resolves.toEqual({
+      roomId: "stage-locked",
+      reason: "locked",
+    });
+    await settle(150);
+    expect(history).not.toHaveBeenCalled();
+
+    // The host can still re-join their own locked room.
+    const hostAgain = mk(1001);
+    await connect(hostAgain);
+    const stateAgain = onceFrom<any>(hostAgain, "stage_room_state");
+    await joinStage(hostAgain, "stage-locked");
+    expect((await stateAgain).hostId).toBe("1001");
+
+    await emitAck(host, "stage_room_lock", { locked: false });
+    await joinStage(guest, "stage-locked");
+    expect(guest.connected).toBe(true);
+  });
+
+  it("keeps a muted artist's chat out of the room", async () => {
+    const host = mk(1003);
+    const guest = mk(1004);
+    await Promise.all([connect(host), connect(guest)]);
+    await joinStage(host, "stage-mute");
+    await joinStage(guest, "stage-mute");
+
+    const muteNotice = onceFrom<any>(guest, "stage_room_muted");
+    await expect(
+      emitAck(host, "stage_room_mute", { userId: "1004", muted: true }),
+    ).resolves.toEqual({ ok: true });
+    await expect(muteNotice).resolves.toEqual({
+      roomId: "stage-mute",
+      muted: true,
+    });
+
+    const heard = jest.fn();
+    host.on("room_message", heard);
+    guest.emit("send_room_message", {
+      roomId: "stage-mute",
+      message: "can anyone hear me",
+    });
+    await settle(300);
+    expect(heard).not.toHaveBeenCalled();
+
+    await emitAck(host, "stage_room_mute", { userId: "1004", muted: false });
+    // Drop any one-shot mock row left in the queue by an earlier test.
+    jest.mocked(persistRoomMessage).mockReset();
+    jest.mocked(persistRoomMessage).mockImplementation(async (input: any) => ({
+      id: 77,
+      roomId: input.roomId,
+      userId: input.userId,
+      userName: input.userName ?? input.userId,
+      message: input.message,
+      timestamp: Date.now(),
+    }));
+    const delivered = onceFrom<any>(host, "room_message");
+    guest.emit("send_room_message", {
+      roomId: "stage-mute",
+      message: "back again",
+    });
+    await expect(delivered).resolves.toEqual(
+      expect.objectContaining({ message: "back again" }),
+    );
+  });
+
+  it("removes an artist on host command and stops their relays", async () => {
+    const host = mk(1005);
+    const guest = mk(1006);
+    await Promise.all([connect(host), connect(guest)]);
+    await joinStage(host, "stage-remove");
+    await joinStage(guest, "stage-remove");
+
+    const removedP = onceFrom<any>(guest, "stage_room_removed");
+    await expect(
+      emitAck(host, "stage_room_remove", { userId: "1006" }),
+    ).resolves.toEqual({ ok: true });
+    await expect(removedP).resolves.toEqual({ roomId: "stage-remove" });
+
+    const hostPose = jest.fn();
+    host.on("stage_room_pose", hostPose);
+    guest.emit("stage_room_pose", {
+      x: 1,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 1,
+    });
+    await settle(200);
+    expect(hostPose).not.toHaveBeenCalled();
+  });
+
+  it("keeps an audience tab off the floor while it still watches", async () => {
+    const performer = mk(1007);
+    const viewer = mk(1008);
+    await Promise.all([connect(performer), connect(viewer)]);
+    await joinStage(performer, "stage-audience");
+    await joinStage(viewer, "stage-audience");
+
+    await expect(
+      emitAck(viewer, "stage_room_mode", { audience: true }),
+    ).resolves.toEqual({ ok: true, audience: true });
+
+    const fromViewer = jest.fn();
+    performer.on("stage_room_pose", fromViewer);
+    viewer.emit("stage_room_pose", {
+      x: 2,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 1,
+    });
+    await settle(200);
+    expect(fromViewer).not.toHaveBeenCalled();
+
+    const seenP = onceFrom<any>(viewer, "stage_room_pose");
+    performer.emit("stage_room_pose", {
+      x: -2,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 5,
+    });
+    await expect(seenP).resolves.toEqual(
+      expect.objectContaining({ userId: "1007", x: -2 }),
+    );
+  });
+
+  it("lists live rooms and reports the sender's own room settings", async () => {
+    const host = mk(1009);
+    await connect(host);
+    await joinStage(host, "stage-directory");
+
+    const info = await emitAck<any>(host, "stage_room_info", {});
+    expect(info.room).toEqual(
+      expect.objectContaining({
+        roomId: "stage-directory",
+        hostId: "1009",
+        locked: false,
+      }),
+    );
+    const listed = info.rooms.find(
+      (room: any) => room.roomId === "stage-directory",
+    );
+    expect(listed).toEqual(
+      expect.objectContaining({ artists: 1, locked: false }),
+    );
+  });
+
+  it("answers a room clock sample with the server time", async () => {
+    const client = mk(1010);
+    await connect(client);
+    const sample = await emitAck<any>(client, "stage_room_clock", {
+      t0: 123456,
+    });
+    expect(sample.t0).toBe(123456);
+    expect(sample.t1).toEqual(expect.any(Number));
+    expect(Math.abs(Date.now() - sample.t1)).toBeLessThan(5_000);
+  });
+
+  it("relays voice signaling only between opted-in sockets", async () => {
+    const a = mk(1011);
+    const b = mk(1012);
+    const outsider = mk(1013);
+    await Promise.all([connect(a), connect(b), connect(outsider)]);
+    await joinStage(a, "stage-voice");
+    await joinStage(b, "stage-voice");
+    await joinStage(outsider, "stage-voice");
+
+    const aJoined = await emitAck<any>(a, "stage_voice_join", {});
+    expect(aJoined).toEqual({ ok: true, socketId: a.id, peers: [] });
+
+    const joinedNotice = onceFrom<any>(a, "stage_voice_peer_joined");
+    const bJoined = await emitAck<any>(b, "stage_voice_join", {});
+    expect(bJoined.peers).toEqual([a.id]);
+    await expect(joinedNotice).resolves.toEqual({
+      socketId: b.id,
+      userId: "1012",
+    });
+
+    const leaked = jest.fn();
+    outsider.on("stage_voice_signal", leaked);
+    const signalP = onceFrom<any>(b, "stage_voice_signal");
+    a.emit("stage_voice_signal", {
+      toSocketId: b.id,
+      signal: { description: { type: "offer", sdp: "v=0 test" } },
+    });
+    const signal = await signalP;
+    expect(signal.fromSocketId).toBe(a.id);
+    expect(signal.signal.description.type).toBe("offer");
+
+    // A non-voice socket cannot target a voice peer and gets nothing.
+    a.emit("stage_voice_signal", {
+      toSocketId: outsider.id,
+      signal: { description: { type: "offer", sdp: "v=0 leak" } },
+    });
+    await settle(150);
+    expect(leaked).not.toHaveBeenCalled();
+  });
+
+  it("gives two tabs of one artist separate pose budgets", async () => {
+    const tabA = mk(1014);
+    const tabB = mk(1014);
+    const peer = mk(1015);
+    await Promise.all([connect(tabA), connect(tabB), connect(peer)]);
+    await joinStage(peer, "stage-two-budgets");
+    await joinStage(tabA, "stage-two-budgets");
+    await joinStage(tabB, "stage-two-budgets");
+
+    const received: any[] = [];
+    peer.on("stage_room_pose", (pose: any) => received.push(pose));
+    // A shared per-user allowance is 120 packets; 90 each must all land.
+    for (let seq = 1; seq <= 90; seq += 1) {
+      tabA.emit("stage_room_pose", { x: 1, z: 0, heading: 0, speed: 1, seq });
+      tabB.emit("stage_room_pose", { x: -1, z: 0, heading: 0, speed: 1, seq });
+    }
+    await settle(800);
+    expect(received).toHaveLength(180);
+  });
+
+  it("sends room settings to a joiner", async () => {
+    const host = mk(1016);
+    await connect(host);
+    const stateP = onceFrom<any>(host, "stage_room_state");
+    host.emit("join_room", "stage-state-on-join");
+    await expect(stateP).resolves.toEqual(
+      expect.objectContaining({
+        roomId: "stage-state-on-join",
+        hostId: "1016",
+        locked: false,
+        audience: 0,
+      }),
+    );
+  });
+
+  it("restores the host, lock and mute list after a server restart", async () => {
+    const settingsStore = (
+      jest.requireMock("@/services/stage-room-settings.service") as any
+    ).__store as Map<string, any>;
+    settingsStore.clear();
+    const roomId = "stage-persist";
+
+    const host = mk(1101);
+    const guest = mk(1102);
+    await Promise.all([connect(host), connect(guest)]);
+    await joinStage(host, roomId);
+    await joinStage(guest, roomId);
+    await emitAck(host, "stage_room_lock", { locked: true });
+    await emitAck(host, "stage_room_mute", { userId: "1102", muted: true });
+    await settle(200);
+    expect(settingsStore.get(roomId)).toEqual(
+      expect.objectContaining({
+        hostId: "1101",
+        locked: true,
+        muted: ["1102"],
+      }),
+    );
+
+    // Restart: a new socket server, no in-memory settings, same store.
+    const restarted = createServer();
+    setupSocketIO(restarted);
+    await new Promise<void>((resolve) => restarted.listen(0, resolve));
+    const newPort = (restarted.address() as AddressInfo).port;
+    const reconnect = (id: number) =>
+      ioClient(`http://localhost:${newPort}`, {
+        auth: {
+          token: jwt.sign({ userId: id, role: "user" }, process.env.JWT_SECRET!),
+        },
+        transports: ["websocket", "polling"],
+      });
+    const waitConnect = (client: ReturnType<typeof reconnect>) =>
+      new Promise<void>((resolve, reject) => {
+        client.once("connect", () => resolve());
+        client.once("connect_error", reject);
+      });
+
+    const newHost = reconnect(1101);
+    const newcomer = reconnect(1103);
+    const returningGuest = reconnect(1102);
+    try {
+      await Promise.all([
+        waitConnect(newHost),
+        waitConnect(newcomer),
+        waitConnect(returningGuest),
+      ]);
+
+      // The lock outlived the restart: a new artist is still refused.
+      const denied = onceFrom<any>(newcomer, "stage_room_denied");
+      newcomer.emit("join_room", roomId);
+      await expect(denied).resolves.toEqual({ roomId, reason: "locked" });
+
+      // The saved host comes back as host even though they are not first in.
+      const stateP = onceFrom<any>(newHost, "stage_room_state");
+      newHost.emit("join_room", roomId);
+      const state = await stateP;
+      expect(state).toEqual(
+        expect.objectContaining({ hostId: "1101", locked: true }),
+      );
+      expect(state.muted).toEqual(["1102"]);
+
+      // The saved mute still silences that artist after the restart.
+      await emitAck(newHost, "stage_room_lock", { locked: false });
+      await joinStage(returningGuest, roomId);
+      const heard = jest.fn();
+      newHost.on("room_message", heard);
+      returningGuest.emit("send_room_message", {
+        roomId,
+        message: "still muted",
+      });
+      await settle(250);
+      expect(heard).not.toHaveBeenCalled();
+    } finally {
+      [newHost, newcomer, returningGuest].forEach((client) => client.close());
+      await new Promise<void>((resolve) => restarted.close(() => resolve()));
+    }
+  });
+});
 
 describe("resolved-match lobby provisioning + in-match relays", () => {
   let httpServer: ReturnType<typeof createServer>;

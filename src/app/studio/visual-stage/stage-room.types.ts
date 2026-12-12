@@ -62,6 +62,64 @@ export interface StageRoomPresence {
   ts?: number;
 }
 
+/** Whether this tab performs on the stage or only watches it. */
+export type StageRoomRole = "performer" | "audience";
+
+/** Server-owned settings for one live room. */
+export interface StageRoomState {
+  roomId: string;
+  /** First artist in the room; only the host can lock, mute or remove. */
+  hostId: string;
+  /** A locked room refuses new artists until the host unlocks it. */
+  locked: boolean;
+  /** Artists the host has muted; their chat is dropped by the server. */
+  muted: string[];
+  /** How many tabs are watching without performing. */
+  audience: number;
+}
+
+/** One room in the public room list. */
+export interface StageRoomListing {
+  roomId: string;
+  /** Artists standing on the floor. */
+  artists: number;
+  audience: number;
+  locked: boolean;
+}
+
+/** Measured health of the live room connection. */
+export interface StageRoomStats {
+  /** Round trip to the server in milliseconds; null before the first sample. */
+  rttMs: number | null;
+  /** Pose packets that arrived from peers. */
+  received: number;
+  /** Pose packets that moved a performer. */
+  applied: number;
+  /** Packets dropped as stale, from a blocked artist, or for an unknown row. */
+  dropped: number;
+}
+
+/** The room's shared beat, so every tab dances on the same count. */
+export interface StageRoomBeat {
+  bpm: number;
+  /** Position inside the current beat, 0 up to 1. */
+  phase: number;
+  /** False until a clock sample lands; the stage then uses its local clock. */
+  synced: boolean;
+}
+
+/** One opt-in voice peer in a live room. */
+export interface StageVoicePeer {
+  socketId: string;
+  userId?: string;
+}
+
+/** Relay envelope for the room voice mesh. */
+export type StageVoiceEvent =
+  | { kind: "joined"; socketId: string; userId?: string }
+  | { kind: "left"; socketId: string }
+  | { kind: "signal"; fromSocketId: string; signal: unknown };
+
 /** A peer performer currently standing on this artist's stage. */
 export interface StageRemoteArtist {
   userId: string;

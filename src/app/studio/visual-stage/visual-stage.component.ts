@@ -44,8 +44,12 @@ import {
   clampStagePosition,
   defaultStagePose,
   interpolateStagePose,
+  STAGE_EXTRAPOLATION_SECONDS,
+  extrapolateStagePose,
   isStagePoseMoving,
 } from "./stage-motion";
+import { StageVoiceService } from "./stage-voice.service";
+import { StageSessionRecorderService } from "./stage-session-recorder.service";
 import {
   BAR_RING_RADIUS,
   BASE_FLOOR_RADIUS,
@@ -163,6 +167,49 @@ const GESTURE_LABELS: Record<StageMove, string> = {
   jump: "Jumping",
 };
 
+/** Where this device remembers the stage look between visits. */
+const STAGE_VIEW_KEY = "smuve.stage.view";
+
+interface StoredStageView {
+  mood?: StageMood;
+  palette?: StagePalette;
+  autoOrbit?: boolean;
+  particles?: boolean;
+}
+
+const readStageView = (): StoredStageView => {
+  try {
+    const raw =
+      typeof localStorage === "undefined"
+        ? ""
+        : localStorage.getItem(STAGE_VIEW_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const view: StoredStageView = {};
+    if (MOODS.includes(parsed.mood as StageMood)) {
+      view.mood = parsed.mood as StageMood;
+    }
+    if (["teal", "violet", "ember"].includes(String(parsed.palette))) {
+      view.palette = parsed.palette as StagePalette;
+    }
+    if (typeof parsed.autoOrbit === "boolean") view.autoOrbit = parsed.autoOrbit;
+    if (typeof parsed.particles === "boolean") view.particles = parsed.particles;
+    return view;
+  } catch {
+    return {};
+  }
+};
+
+const saveStageView = (view: StoredStageView): void => {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STAGE_VIEW_KEY, JSON.stringify(view));
+    }
+  } catch {
+    /* Blocked storage must not stop the stage. */
+  }
+};
+
 const MAX_CHARACTER_BYTES = 30 * 1024 * 1024;
 const CHARACTER_HEIGHT = 2.65;
 /** Square side of the portrait rendered for each saved performer. */
@@ -258,8 +305,14 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   private readonly avatars = inject(AvatarDesignService);
   /** Live-room layer: join other artists' stages and perform together. */
   readonly room = inject(StageRoomService);
+  /** Opt-in microphone mesh for the room. */
+  readonly voice = inject(StageVoiceService);
+  /** Records the room and replays the movement on this stage. */
+  readonly recorder = inject(StageSessionRecorderService);
 
   /** The saved performer look, edited live by the designer panel. */
+  /** Look settings this device kept from the previous visit. */
+  private readonly storedView = readStageView();
   readonly design = this.avatars.design;
   readonly presets = AVATAR_PRESETS;
   readonly accessories = AVATAR_ACCESSORIES;
@@ -277,10 +330,10 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   readonly playing = this.music.engine.isPlaying;
   readonly bpm = computed(() => Math.round(this.music.engine.tempo()));
-  readonly mood = signal<StageMood>("groove");
-  readonly palette = signal<StagePalette>("teal");
+  readonly mood = signal<StageMood>(this.storedView.mood ?? "groove");
+  readonly palette = signal<StagePalette>(this.storedView.palette ?? "teal");
   readonly autoOrbit = signal(true);
-  readonly particlesOn = signal(true);
+  readonly particlesOn = signal(this.storedView.particles ?? true);
   readonly ready = signal(false);
   readonly fallbackReason = signal("");
   readonly energyPct = signal(0);
@@ -393,6 +446,9 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   private resizeObserver: ResizeObserver | null = null;
   private intersectionObserver: IntersectionObserver | null = null;
+  /** Drawing-buffer size from the last resize, for drift detection. */
+  private lastCanvasWidth = 0;
+  private lastCanvasHeight = 0;
   private frameId = 0;
   private destroyed = false;
   private inView = true;
@@ -448,7 +504,17 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   private pinchDistance = 0;
 
   constructor() {
-    this.autoOrbit.set(!this.reducedMotion);
+    this.autoOrbit.set(this.storedView.autoOrbit ?? !this.reducedMotion);
+    // Remember the look and the motion toggles, so reopening the stage on this
+    // device keeps the artist's chosen mood, colour, orbit and particles.
+    effect(() => {
+      saveStageView({
+        mood: this.mood(),
+        palette: this.palette(),
+        autoOrbit: this.autoOrbit(),
+        particles: this.particlesOn(),
+      });
+    });
     this.pageVisible =
       typeof document === "undefined" || document.visibilityState !== "hidden";
     // The designer edits the saved look; the stage repaints as the artist
@@ -472,11 +538,35 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.observeLayout();
     void this.library.refresh();
     void this.initialize3d();
+    this.joinFromLinkOrResume();
+  }
+
+  /**
+   * A shared invite link carries `?room=code`. Open it, or resume the room
+   * this device was in before the page reloaded, so nobody has to retype a
+   * code or lose a session to a refresh.
+   */
+  private joinFromLinkOrResume(): void {
+    if (this.room.joined()) return;
+    let code = "";
+    try {
+      code = new URLSearchParams(window.location.search).get("room") ?? "";
+    } catch {
+      code = "";
+    }
+    if (code) {
+      this.joinRoom(code);
+      return;
+    }
+    this.room.resumeLastRoom();
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
     this.importToken += 1;
+    this.voice.disable();
+    this.recorder.stop();
+    this.recorder.endReplay();
     if (this.characterStatusTimer) clearTimeout(this.characterStatusTimer);
     this.removeImportedModel();
     for (const performer of this.remotePerformers.values()) {
@@ -494,6 +584,10 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.intersectionObserver?.disconnect();
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this.onWindowResize);
+      window.removeEventListener("orientationchange", this.onWindowResize);
     }
     this.renderer?.dispose();
     this.renderer?.forceContextLoss();
@@ -966,7 +1060,11 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   toggleRoom(): void {
     this.roomOpen.update((open) => !open);
-    if (this.roomOpen()) this.designerOpen.set(false);
+    if (this.roomOpen()) {
+      this.designerOpen.set(false);
+      // Open the room panel with a current directory, not the last list.
+      this.room.refreshRooms();
+    }
   }
 
   setDesignName(value: string): void {
@@ -998,15 +1096,21 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   // ── Live rooms ──────────────────────────────────────────
 
-  joinRoom(code: string): void {
-    if (!this.room.join(code)) return;
+  joinRoom(code: string, audience = false): void {
+    if (!this.room.join(code, { audience })) return;
     this.resetLocalMovement();
     this.room.setLocalPose(this.localPose, true);
     // Hand the keyboard back to the stage so WASD walks without a second click.
     this.surfaceRef?.nativeElement.focus({ preventScroll: true });
   }
 
+  joinRoomAsAudience(code: string): void {
+    this.joinRoom(code, true);
+  }
+
   leaveRoom(): void {
+    this.voice.disable();
+    this.recorder.stop();
     this.room.leave();
     this.resetLocalMovement();
   }
@@ -1021,6 +1125,61 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   sendRoomChat(value: string): void {
     this.room.sendChat(value);
+  }
+
+  /** Switch between performing on the floor and watching from the edge. */
+  toggleAudience(): void {
+    this.room.setAudience(!this.room.audience());
+    this.resetLocalMovement();
+  }
+
+  toggleVoice(): void {
+    if (this.voice.enabled() || this.voice.busy()) {
+      this.voice.disable();
+      return;
+    }
+    void this.voice.enable();
+  }
+
+  toggleRecording(): void {
+    if (this.recorder.recording()) {
+      this.recorder.stop();
+      return;
+    }
+    this.recorder.start();
+  }
+
+  exportRecording(): void {
+    this.recorder.exportRecording();
+  }
+
+  toggleReplay(): void {
+    if (this.recorder.replayRunning()) this.recorder.endReplay();
+    else this.recorder.beginReplay();
+  }
+
+  copyInvite(): void {
+    void this.room.copyInviteLink();
+  }
+
+  refreshRooms(): void {
+    this.room.refreshRooms();
+  }
+
+  setRoomLocked(locked: boolean): void {
+    this.room.setLocked(locked);
+  }
+
+  toggleArtistMuted(userId: string, muted: boolean): void {
+    this.room.setMuted(userId, !muted);
+  }
+
+  removeArtist(userId: string): void {
+    this.room.removeArtist(userId);
+  }
+
+  isBlockedArtist(userId: string): boolean {
+    return this.room.isBlocked(userId);
   }
 
   /** Paint the saved design onto the built-in performer. */
@@ -1355,14 +1514,31 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
           (this.elapsed - performer.poseStart) / STAGE_INTERPOLATION_SECONDS,
         ),
       );
-      const pose =
-        progress >= 1
-          ? performer.poseTo
-          : interpolateStagePose(
-              performer.poseFrom,
-              performer.poseTo,
-              progress,
-            );
+      let pose: StagePose;
+      const replayed = this.recorder.replayRunning()
+        ? this.recorder.poseAt(performer.userId, this.recorder.replayNow())
+        : null;
+      if (replayed) {
+        // Replay replaces the live packet with the recorded sample, so the
+        // same stage shows the session again without a second room.
+        pose = { ...performer.poseTo, ...replayed };
+      } else if (progress >= 1) {
+        // Late relay: keep the walk moving for a short, decaying moment
+        // instead of freezing and then jumping to the next packet.
+        const age =
+          (Date.now() - (performer.poseTo.ts ?? Date.now())) / 1000 -
+          STAGE_INTERPOLATION_SECONDS;
+        pose = extrapolateStagePose(
+          performer.poseTo,
+          Math.min(STAGE_EXTRAPOLATION_SECONDS, Math.max(0, age)),
+        );
+      } else {
+        pose = interpolateStagePose(
+          performer.poseFrom,
+          performer.poseTo,
+          progress,
+        );
+      }
       performer.pose = pose;
       performer.group.position.set(pose.x, 0, pose.z);
       performer.group.rotation.y = pose.heading;
@@ -2552,13 +2728,22 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     ) {
       return;
     }
+    // A dialog resize, a phone rotation or a late CSS change can move the
+    // canvas without the observer firing. A stale 300×150 drawing buffer
+    // renders a black stage, so check the real size every frame.
+    this.ensureCanvasSize();
 
     const delta = Math.min(Math.max((now - this.lastFrame) / 1000, 0), 0.05);
     this.lastFrame = now;
     if (!this.inView || !this.pageVisible) return;
 
     this.elapsed += delta;
-    this.beatClock += delta * (this.music.engine.tempo() / 60);
+    // A synced room owns the beat, so every tab dances on the same count.
+    if (this.room.joined() && this.room.beat().synced) {
+      this.beatClock = this.room.beatPosition();
+    } else {
+      this.beatClock += delta * (this.music.engine.tempo() / 60);
+    }
     this.readAudio(delta);
     this.updateLocalMovement(delta);
     this.updateOrbit(delta);
@@ -3074,11 +3259,30 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChange);
     }
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", this.onWindowResize);
+      window.addEventListener("orientationchange", this.onWindowResize);
+    }
   }
 
   private readonly onVisibilityChange = (): void => {
     this.pageVisible = document.visibilityState !== "hidden";
   };
+
+  private readonly onWindowResize = (): void => this.ensureCanvasSize();
+
+  /** Resize only when the canvas box no longer matches the drawing buffer. */
+  private ensureCanvasSize(): void {
+    if (!this.renderer) return;
+    const canvas = this.surfaceRef.nativeElement;
+    const width = Math.max(1, Math.floor(canvas.clientWidth || 0));
+    const height = Math.max(1, Math.floor(canvas.clientHeight || 0));
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    if (width === this.lastCanvasWidth && height === this.lastCanvasHeight) {
+      return;
+    }
+    this.resize();
+  }
 
   private resize(): void {
     if (!this.renderer || !this.camera) return;
@@ -3088,6 +3292,8 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.lastCanvasWidth = width;
+    this.lastCanvasHeight = height;
     this.refitStageToViewport();
   }
 

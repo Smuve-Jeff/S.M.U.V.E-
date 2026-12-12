@@ -16,6 +16,7 @@ import { CreateLiveStreamDestinations1786243200016 } from "./1786243200016-Creat
 import { AddStreamingDestinationLabel1786243200017 } from "./1786243200017-AddStreamingDestinationLabel";
 import { AddStreamingAccountPageColumns1786243200018 } from "./1786243200018-AddStreamingAccountPageColumns";
 import { AddStreamingDestinationVerification1786243200019 } from "./1786243200019-AddStreamingDestinationVerification";
+import { CreateStageRoomSettings1786243200020 } from "./1786243200020-CreateStageRoomSettings";
 
 /**
  * Metadata per migration drives dialect assertions:
@@ -48,6 +49,7 @@ const migrations: MigrationEntry[] = [
   { migration: new AddStreamingDestinationLabel1786243200017(), hasSerialColumn: false, hasJson: false },
   { migration: new AddStreamingAccountPageColumns1786243200018(), hasSerialColumn: false, hasJson: false },
   { migration: new AddStreamingDestinationVerification1786243200019(), hasSerialColumn: false, hasJson: false },
+  { migration: new CreateStageRoomSettings1786243200020(), hasSerialColumn: false, hasJson: false },
 ];
 
 const migrationNames = [
@@ -68,6 +70,7 @@ const migrationNames = [
   "AddStreamingDestinationLabel1786243200017",
   "AddStreamingAccountPageColumns1786243200018",
   "AddStreamingDestinationVerification1786243200019",
+  "CreateStageRoomSettings1786243200020",
 ];
 
 /** Stand-in QueryRunner that records every statement it is asked to run. */

@@ -2,13 +2,38 @@ import {
   STAGE_PLAY_RADIUS,
   clampStagePosition,
   clampStagePose,
+  STAGE_EXTRAPOLATION_SECONDS,
   defaultStagePose,
+  extrapolateStagePose,
   interpolateStagePose,
   sanitizeStagePose,
   wrapStageAngle,
 } from "./stage-motion";
 
 describe("stage motion", () => {
+  it("projects a walking peer a short, bounded way past its last packet", () => {
+    const pose = { x: 0, z: 0, heading: Math.PI / 2, speed: 2, seq: 1 };
+    const ahead = extrapolateStagePose(pose, 0.2);
+    expect(ahead.x).toBeGreaterThan(0);
+    expect(ahead.z).toBeCloseTo(0, 6);
+    expect(ahead.seq).toBe(1);
+
+    // A standing peer never drifts, and a long gap stays bounded.
+    expect(
+      extrapolateStagePose({ ...pose, speed: 0 }, 0.3),
+    ).toEqual({ ...pose, speed: 0 });
+    const capped = extrapolateStagePose(pose, 9);
+    const atLimit = extrapolateStagePose(
+      { ...pose, x: STAGE_PLAY_RADIUS - 0.01, z: 0, heading: 0 },
+      9,
+    );
+    expect(Math.hypot(atLimit.x, atLimit.z)).toBeLessThanOrEqual(
+      STAGE_PLAY_RADIUS,
+    );
+    expect(capped.x).toBeLessThanOrEqual(STAGE_PLAY_RADIUS);
+    expect(STAGE_EXTRAPOLATION_SECONDS).toBeGreaterThan(0.18);
+  });
+
   it("clamps a position onto the playable disc without changing direction", () => {
     const bounded = clampStagePosition(30, 40);
     expect(Math.hypot(bounded.x, bounded.z)).toBeCloseTo(STAGE_PLAY_RADIUS);

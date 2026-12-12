@@ -23,6 +23,7 @@ import { LiveStreamDestination } from "@/entities/LiveStreamDestination";
 import { LiveStreamViewerJoin } from "@/entities/LiveStreamViewerJoin";
 import { UserBlock } from "@/entities/UserBlock";
 import { RoomMessage } from "@/entities/RoomMessage";
+import { StageRoomSetting } from "@/entities/StageRoomSetting";
 import { AccountToken } from "@/entities/AccountToken";
 import { CloudProjectSnapshot } from "@/entities/CloudProjectSnapshot";
 import { AiUsageLedger } from "@/entities/AiUsageLedger";
@@ -62,6 +63,7 @@ export const AppDataSource = new DataSource({
     LiveStreamViewerJoin,
     UserBlock,
     RoomMessage,
+    StageRoomSetting,
     AccountToken,
     CloudProjectSnapshot,
     AiUsageLedger,

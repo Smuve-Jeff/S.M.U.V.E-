@@ -12,6 +12,8 @@ import {
   defaultStagePose,
 } from "./stage-motion";
 import { StageRoomService } from "./stage-room.service";
+import { StageVoiceService } from "./stage-voice.service";
+import { StageSessionRecorderService } from "./stage-session-recorder.service";
 import { VisualStageComponent } from "./visual-stage.component";
 
 describe("VisualStageComponent", () => {
@@ -55,6 +57,54 @@ describe("VisualStageComponent", () => {
     sendChat: jest.fn(),
     setMood: jest.fn(),
     shareGesture: jest.fn(),
+    role: signal("performer"),
+    audience: signal(false),
+    roomState: signal(null),
+    locked: signal(false),
+    isHost: signal(false),
+    muted: signal(false),
+    rooms: signal([]),
+    recentRooms: signal([]),
+    stats: signal({ rttMs: null, received: 0, applied: 0, dropped: 0 }),
+    beat: signal({ bpm: 120, phase: 0, synced: false }),
+    announcement: signal({ text: "", at: 0 }),
+    reconnecting: signal(false),
+    inviteLink: signal(""),
+    visibleMessages: signal([]),
+    isBlocked: jest.fn(() => false),
+    resumeLastRoom: jest.fn(() => false),
+    refreshRooms: jest.fn(),
+    setAudience: jest.fn(),
+    setLocked: jest.fn(),
+    setMuted: jest.fn(),
+    removeArtist: jest.fn(),
+    copyInviteLink: jest.fn().mockResolvedValue(false),
+    beatPosition: jest.fn(() => 0),
+  };
+  const voice = {
+    enabled: signal(false),
+    busy: signal(false),
+    peers: signal(0),
+    muted: signal(false),
+    error: signal(""),
+    enable: jest.fn().mockResolvedValue(undefined),
+    disable: jest.fn(),
+    toggleMute: jest.fn(),
+  };
+  const recorder = {
+    recording: signal(false),
+    replayRunning: signal(false),
+    frameCount: signal(0),
+    hasRecording: signal(false),
+    replayMessage: signal(""),
+    replayMessages: signal([]),
+    start: jest.fn(),
+    stop: jest.fn(),
+    exportRecording: jest.fn(),
+    beginReplay: jest.fn(),
+    endReplay: jest.fn(),
+    replayNow: jest.fn(() => 0),
+    poseAt: jest.fn(() => null),
   };
 
   beforeEach(async () => {
@@ -80,6 +130,8 @@ describe("VisualStageComponent", () => {
         },
         { provide: AvatarDesignService, useValue: avatarDesign },
         { provide: StageRoomService, useValue: room },
+        { provide: StageVoiceService, useValue: voice },
+        { provide: StageSessionRecorderService, useValue: recorder },
       ],
     }).compileComponents();
 
@@ -113,6 +165,73 @@ describe("VisualStageComponent", () => {
     component.triggerMove("spin");
     expect(component.lastGesture()).toBe("spin");
     expect(component.gestureLabel()).toBe("Spinning");
+  });
+
+  it("resizes the drawing buffer when the canvas box changes", () => {
+    const stage = component as unknown as {
+      surfaceRef: { nativeElement: HTMLCanvasElement };
+      renderer: { setSize: jest.Mock };
+      camera: { aspect: number; updateProjectionMatrix: jest.Mock };
+      refitStageToViewport: jest.Mock;
+      lastCanvasWidth: number;
+      lastCanvasHeight: number;
+      ensureCanvasSize: () => void;
+    };
+    const canvas = stage.surfaceRef.nativeElement;
+    stage.renderer = {
+      setSize: jest.fn(),
+      dispose: jest.fn(),
+      forceContextLoss: jest.fn(),
+    };
+    stage.camera = { aspect: 1, updateProjectionMatrix: jest.fn() };
+    stage.refitStageToViewport = jest.fn();
+    stage.lastCanvasWidth = 0;
+    stage.lastCanvasHeight = 0;
+
+    Object.defineProperty(canvas, "clientWidth", {
+      configurable: true,
+      value: 300,
+    });
+    Object.defineProperty(canvas, "clientHeight", {
+      configurable: true,
+      value: 150,
+    });
+    stage.ensureCanvasSize();
+    expect(stage.renderer.setSize).toHaveBeenCalledWith(300, 150, false);
+
+    // A phone rotation or a dialog resize must update the buffer, not leave
+    // the 300×150 default that renders a black stage.
+    Object.defineProperty(canvas, "clientWidth", {
+      configurable: true,
+      value: 1440,
+    });
+    Object.defineProperty(canvas, "clientHeight", {
+      configurable: true,
+      value: 900,
+    });
+    stage.ensureCanvasSize();
+    expect(stage.renderer.setSize).toHaveBeenLastCalledWith(1440, 900, false);
+  });
+
+  it("remembers the stage look settings for the next visit", () => {
+    localStorage.removeItem("smuve.stage.view");
+    const particles = component.particlesOn();
+    const orbit = component.autoOrbit();
+    component.cycleMood();
+    component.cyclePalette();
+    component.toggleParticles();
+    component.toggleAutoOrbit();
+    TestBed.tick();
+
+    const saved = JSON.parse(
+      localStorage.getItem("smuve.stage.view") ?? "{}",
+    );
+    expect(saved).toEqual({
+      mood: component.mood(),
+      palette: component.palette(),
+      autoOrbit: !orbit,
+      particles: !particles,
+    });
   });
 
   it("rejects non-GLB files with guidance before loading", async () => {

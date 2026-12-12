@@ -138,6 +138,33 @@ export function interpolateStagePose(
   };
 }
 
+/** How far a peer may be projected past its last packet. */
+export const STAGE_EXTRAPOLATION_SECONDS = 0.4;
+
+/**
+ * Project a peer a short way past its last packet.
+ *
+ * Relay arrives at ~8 Hz and the ease covers 0.18 s. When packets are late the
+ * performer used to freeze at the target and then jump; a small, decaying
+ * projection keeps a walk moving through the gap. It stops at the playable
+ * edge and never invents motion for an artist who is standing still.
+ */
+export function extrapolateStagePose(
+  pose: StagePose,
+  ageSeconds: number,
+): StagePose {
+  const age = Number.isFinite(ageSeconds)
+    ? Math.max(0, Math.min(STAGE_EXTRAPOLATION_SECONDS, ageSeconds))
+    : 0;
+  if (age <= 0 || pose.speed <= 0.05) return pose;
+  const fade = 1 - age / STAGE_EXTRAPOLATION_SECONDS;
+  const distance = pose.speed * age * Math.max(0.2, fade);
+  const x = pose.x + Math.sin(pose.heading) * distance;
+  const z = pose.z + Math.cos(pose.heading) * distance;
+  const bounded = clampStagePosition(x, z);
+  return { ...pose, x: bounded.x, z: bounded.z };
+}
+
 /**
  * A stable spot on the fallback ring for an artist who has not moved yet, so
  * early peers never pile up at the centre of the stage.

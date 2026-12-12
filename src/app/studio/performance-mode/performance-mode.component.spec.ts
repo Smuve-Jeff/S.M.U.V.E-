@@ -3,6 +3,7 @@ import {
   PerformanceModeComponent,
   PerformancePad,
 } from "./performance-mode.component";
+import { ActivatedRoute } from "@angular/router";
 import { HapticService } from "../../services/haptic.service";
 import { HardwareService } from "../../services/hardware.service";
 
@@ -47,6 +48,10 @@ describe("PerformanceModeComponent", () => {
       providers: [
         { provide: HapticService, useValue: haptic },
         { provide: HardwareService, useValue: hardware },
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: { get: () => null } } },
+        },
       ],
     }).compileComponents();
 

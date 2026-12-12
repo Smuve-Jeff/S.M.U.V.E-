@@ -28,7 +28,10 @@ import {
 } from './live-capture-compositor.service';
 import type {
   StagePose,
+  StageRoomListing,
   StageRoomPresence,
+  StageRoomState,
+  StageVoiceEvent,
 } from '../studio/visual-stage/stage-room.types';
 
 export interface OnlineUser {
@@ -527,6 +530,23 @@ export class SocialNetworkingService {
   private readonly stagePresenceResultHandlers = new Set<
     (delivered: boolean, reason?: string) => void
   >();
+  /** Consumers of the room's server-owned settings (host, lock, mute, mode). */
+  private readonly stageRoomStateHandlers = new Set<
+    (state: StageRoomState) => void
+  >();
+  private readonly stageRoomDeniedHandlers = new Set<
+    (event: { roomId?: string; reason?: string }) => void
+  >();
+  private readonly stageRoomRemovedHandlers = new Set<
+    (event: { roomId?: string }) => void
+  >();
+  private readonly stageRoomMutedHandlers = new Set<
+    (event: { roomId?: string; muted: boolean }) => void
+  >();
+  /** Consumers of the room voice relay (join, leave and signals). */
+  private readonly stageVoiceHandlers = new Set<
+    (event: StageVoiceEvent) => void
+  >();
   /** Token the server rejected — prevents an immediate rebuild hot-loop. */
   private lastRejectedToken: string | null | undefined;
   private wakeHooksInstalled = false;
@@ -641,6 +661,53 @@ export class SocialNetworkingService {
     this.socket = sock;
     sock.on('stage_room_presence', this.relayStageRoomPresence);
     sock.on('stage_room_pose', this.relayStageRoomPose);
+    sock.on('stage_room_state', (state: StageRoomState) => {
+      for (const handler of [...this.stageRoomStateHandlers]) handler(state);
+    });
+    sock.on(
+      'stage_room_denied',
+      (event: { roomId?: string; reason?: string }) => {
+        for (const handler of [...this.stageRoomDeniedHandlers]) handler(event);
+      },
+    );
+    sock.on('stage_room_removed', (event: { roomId?: string }) => {
+      for (const handler of [...this.stageRoomRemovedHandlers]) handler(event);
+    });
+    sock.on(
+      'stage_room_muted',
+      (event: { roomId?: string; muted: boolean }) => {
+        for (const handler of [...this.stageRoomMutedHandlers]) handler(event);
+      },
+    );
+    sock.on('stage_voice_peer_joined', (event: { socketId?: string; userId?: string }) => {
+      if (!event?.socketId) return;
+      for (const handler of [...this.stageVoiceHandlers]) {
+        handler({
+          kind: 'joined',
+          socketId: event.socketId,
+          userId: event.userId,
+        });
+      }
+    });
+    sock.on('stage_voice_peer_left', (event: { socketId?: string }) => {
+      if (!event?.socketId) return;
+      for (const handler of [...this.stageVoiceHandlers]) {
+        handler({ kind: 'left', socketId: event.socketId });
+      }
+    });
+    sock.on(
+      'stage_voice_signal',
+      (event: { fromSocketId?: string; signal?: unknown }) => {
+        if (!event?.fromSocketId) return;
+        for (const handler of [...this.stageVoiceHandlers]) {
+          handler({
+            kind: 'signal',
+            fromSocketId: event.fromSocketId,
+            signal: event.signal,
+          });
+        }
+      },
+    );
     this.installWakeHooks();
     // The socket is a plain field, not a signal: binding in an Angular effect
     // never reacts when it is created after the initial login.
@@ -1154,6 +1221,157 @@ export class SocialNetworkingService {
       ...data,
       roomId: this.currentRoomId,
     });
+  }
+
+  /** Listen for the room's host, lock, mute and audience settings. */
+  subscribeStageRoomState(
+    handler: (state: StageRoomState) => void,
+  ): () => void {
+    this.stageRoomStateHandlers.add(handler);
+    return () => {
+      this.stageRoomStateHandlers.delete(handler);
+    };
+  }
+
+  /** Listen for a join the server refused (locked or full room). */
+  subscribeStageRoomDenied(
+    handler: (event: { roomId?: string; reason?: string }) => void,
+  ): () => void {
+    this.stageRoomDeniedHandlers.add(handler);
+    return () => {
+      this.stageRoomDeniedHandlers.delete(handler);
+    };
+  }
+
+  /** Listen for the host removing this artist from the room. */
+  subscribeStageRoomRemoved(
+    handler: (event: { roomId?: string }) => void,
+  ): () => void {
+    this.stageRoomRemovedHandlers.add(handler);
+    return () => {
+      this.stageRoomRemovedHandlers.delete(handler);
+    };
+  }
+
+  /** Listen for the host muting or unmuting this artist. */
+  subscribeStageRoomMuted(
+    handler: (event: { roomId?: string; muted: boolean }) => void,
+  ): () => void {
+    this.stageRoomMutedHandlers.add(handler);
+    return () => {
+      this.stageRoomMutedHandlers.delete(handler);
+    };
+  }
+
+  /** Ask for the public room list and this room's settings. */
+  requestStageRoomInfo(
+    handler: (info: {
+      rooms?: StageRoomListing[];
+      room?: StageRoomState | null;
+    }) => void,
+  ): void {
+    this.socket?.emit(
+      'stage_room_info',
+      {},
+      (info?: { rooms?: StageRoomListing[]; room?: StageRoomState | null }) =>
+        handler(info ?? {}),
+    );
+  }
+
+  /** Take one round-trip sample so the room can share one clock. */
+  requestStageClock(handler: (sample: { rttMs: number }) => void): void {
+    const socket = this.socket;
+    if (!socket?.connected) return;
+    const sentAt = Date.now();
+    let answered = false;
+    const timer = setTimeout(() => {
+      if (!answered) handler({ rttMs: Number.POSITIVE_INFINITY });
+    }, 5_000);
+    socket.emit(
+      'stage_room_clock',
+      { t0: sentAt },
+      (result?: { t0?: number; t1?: number }) => {
+        answered = true;
+        clearTimeout(timer);
+        const receivedAt = Date.now();
+        if (!result || result.t0 !== sentAt || typeof result.t1 !== 'number') {
+          handler({ rttMs: Number.POSITIVE_INFINITY });
+          return;
+        }
+        // Midpoint estimate absorbs the path in both directions; the offset
+        // from the server clock is what lets every tab agree on the beat.
+        const rtt = Math.max(0, receivedAt - sentAt);
+        const offset = result.t1 - (sentAt + receivedAt) / 2;
+        this.stageClockOffset = offset;
+        handler({ rttMs: rtt });
+      },
+    );
+  }
+
+  /** Estimated difference between the server clock and this device. */
+  stageClockOffset = 0;
+
+  /** Lock or unlock the room; only the host is allowed. */
+  setStageRoomLocked(
+    locked: boolean,
+    handler?: (result: { ok?: boolean; reason?: string }) => void,
+  ): void {
+    this.socket?.emit('stage_room_lock', { locked }, handler);
+  }
+
+  /** Mute or unmute one artist's chat; only the host is allowed. */
+  setStageRoomMuted(
+    userId: string,
+    muted: boolean,
+    handler?: (result: { ok?: boolean; reason?: string }) => void,
+  ): void {
+    this.socket?.emit('stage_room_mute', { userId, muted }, handler);
+  }
+
+  /** Remove one artist from the room; only the host is allowed. */
+  removeStageRoomArtist(
+    userId: string,
+    handler?: (result: { ok?: boolean; reason?: string }) => void,
+  ): void {
+    this.socket?.emit('stage_room_remove', { userId }, handler);
+  }
+
+  /** Watch the room without taking a spot on the stage floor. */
+  setStageRoomMode(
+    audience: boolean,
+    handler?: (result: { ok?: boolean; audience?: boolean }) => void,
+  ): void {
+    this.socket?.emit('stage_room_mode', { audience }, handler);
+  }
+
+  /** Opt this tab into the room voice mesh. */
+  sendStageVoiceJoin(
+    handler?: (result: {
+      ok?: boolean;
+      socketId?: string;
+      peers?: string[];
+    }) => void,
+  ): void {
+    this.socket?.emit('stage_voice_join', {}, handler);
+  }
+
+  /** Leave the room voice mesh. */
+  sendStageVoiceLeave(): void {
+    this.socket?.emit('stage_voice_leave', {});
+  }
+
+  /** Relay one WebRTC offer, answer or ICE candidate to a voice peer. */
+  sendStageVoiceSignal(toSocketId: string, signal: unknown): void {
+    if (!toSocketId) return;
+    this.socket?.emit('stage_voice_signal', { toSocketId, signal });
+  }
+
+  /** Listen for voice peers joining, leaving and signalling. */
+  subscribeStageVoice(handler: (event: StageVoiceEvent) => void): () => void {
+    this.stageVoiceHandlers.add(handler);
+    return () => {
+      this.stageVoiceHandlers.delete(handler);
+    };
   }
 
   /** Leave the current room entirely (chat and live-stage presence). */

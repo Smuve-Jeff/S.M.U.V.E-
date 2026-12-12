@@ -13,6 +13,7 @@ import {
 } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
+import { ActivatedRoute } from "@angular/router";
 import { HapticService } from "../../services/haptic.service";
 import { HardwareService } from "../../services/hardware.service";
 import { VisualStageComponent } from "../visual-stage/visual-stage.component";
@@ -48,6 +49,7 @@ const VELOCITY_ZONES: {
 export class PerformanceModeComponent implements OnInit, OnDestroy {
   private haptic = inject(HapticService);
   private hardware = inject(HardwareService);
+  private route = inject(ActivatedRoute);
 
   /** Sustain pedal state (CC64) surfaced from the hardware layer. */
   readonly sustainActive = this.hardware.sustainActive;
@@ -328,6 +330,14 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
   // ── Lifecycle ─────────────────────────────────────────────
   ngOnInit(): void {
     this.initDefaultMidiMap();
+    // An invite link (`?room=code`) opens the stage directly, so the guest
+    // lands in the room instead of the pad grid with a code to retype.
+    if (this.route.snapshot.queryParamMap.get("room")) {
+      this.stageOpen.set(true);
+      setTimeout(() => {
+        if (this.stageOpen()) this.syncStageDialog(true);
+      }, 0);
+    }
     // Wire hardware MIDI input to pad triggers
     const existingOnNote = this.hardware.onMidiNoteOn;
     this.hardware.onMidiNoteOn = (note: number, velocity: number) => {
