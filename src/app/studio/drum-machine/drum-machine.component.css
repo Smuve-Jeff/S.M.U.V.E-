@@ -2853,6 +2853,8 @@ which parameter the step graph edits and needs a real thumb target. */
     width: 100%;
     min-width: 0;
     max-width: 100%;
+    /* A long kit name was cut mid-word against the arrow. */
+    text-overflow: ellipsis;
   }
   .dm-metronome-toggle {
     grid-area: click;
@@ -3174,6 +3176,14 @@ which parameter the step graph edits and needs a real thumb target. */
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+}
+:host-context(.dark-mode) .dm-channel-readout select {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #ececf0;
+}
+:host-context(.dark-mode) .dm-takes-empty {
+  color: rgba(236, 236, 240, 0.6);
 }
 :host-context(.dark-mode) .dm-takes-bar {
   background: rgba(255, 253, 246, 0.06);
