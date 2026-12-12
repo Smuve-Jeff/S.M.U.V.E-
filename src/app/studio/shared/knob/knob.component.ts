@@ -420,7 +420,10 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
       this.isFineMode() ||
       (event as MouseEvent).shiftKey === true ||
       this.isMultiTouch(event);
-    const sensitivity = isFine ? (isMobile ? 1200 : 800) : isMobile ? 300 : 180;
+    // A sideways finger has less travel to spend than a vertical mouse drag, so
+    // the knob turns sooner: a 100px swipe covers half the range.
+    const coarse = this.sideways ? 200 : isMobile ? 300 : 180;
+    const sensitivity = isFine ? (isMobile ? 1200 : 800) : coarse;
 
     // Track drag velocity for velocity-sensitive throw
     const now = Date.now();

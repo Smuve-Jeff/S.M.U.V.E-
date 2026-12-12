@@ -1843,3 +1843,18 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
 :host-context(.dark-mode) .sb-pack-chip {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
+
+:host-context(.dark-mode) .sb-phone-filters {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #7dd3cf;
+}
+:host-context(.dark-mode) .sb-phone-filters.active {
+  border-color: rgba(43, 160, 156, 0.7);
+  background: rgba(43, 160, 156, 0.24);
+  color: #a7f3e8;
+}
+:host-context(.dark-mode) .sb-card-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  color: #7dd3cf;
+}
