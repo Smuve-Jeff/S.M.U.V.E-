@@ -576,6 +576,20 @@ describe('Studio chrome tap targets', () => {
     );
   });
 
+  it('never style the dark theme from a body class in the component sheet', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    // Angular stamps a scope attribute on every compound, so `.dark-mode …`
+    // (the class lives on <body>) could never match. It must use host-context.
+    const dead = css.match(/(^|\n)[ \t]*\.dark-mode[\s,{]/g) ?? [];
+    expect(dead).toEqual([]);
+    expect((css.match(/:host-context\(\.dark-mode\)/g) ?? []).length)
+      .toBeGreaterThanOrEqual(30);
+  });
+
   it('keep the narrow-desktop tool row inside the bar', () => {
     const css = readFileSync(
       join(ROOT, 'src/app/studio/studio.component.css'),

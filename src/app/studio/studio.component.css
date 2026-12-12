@@ -35,7 +35,7 @@
 }
 
 :host-context(.dark-mode) .comp-canvas::before,
-.dark-mode .comp-canvas::before {
+:host-context(.dark-mode) .comp-canvas::before {
   opacity: 0.25;
   background:
     radial-gradient(ellipse 80% 40% at 20% 50%, rgba(0, 229, 255, 0.06) 0%, transparent 60%),
@@ -692,7 +692,7 @@
 
 /* Dark mode rail widget */
 :host-context(.dark-mode) .comp-rail-widget .midi-widget,
-.dark-mode .comp-rail-widget .midi-widget {
+:host-context(.dark-mode) .comp-rail-widget .midi-widget {
   background: transparent !important;
 }
 
@@ -744,7 +744,7 @@
   -webkit-overflow-scrolling: touch;
 }
 :host-context(.dark-mode) .comp-canvas,
-.dark-mode .comp-canvas {
+:host-context(.dark-mode) .comp-canvas {
   background:
     linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px),
@@ -825,7 +825,7 @@
 
 /* ── Studio shell dark mode canvas ── */
 :host-context(.dark-mode) .comp-canvas,
-.dark-mode .comp-canvas {
+:host-context(.dark-mode) .comp-canvas {
   background: #14110b;
 }
 
@@ -866,7 +866,7 @@
   -webkit-backdrop-filter: blur(18px);
 }
 :host-context(.dark-mode) .comp-panel,
-.dark-mode .comp-panel {
+:host-context(.dark-mode) .comp-panel {
   background: rgba(20, 17, 11, 0.88);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -1455,7 +1455,7 @@
    DARK MODE — Hardware badge visibility boost
    ================================================ */
 :host-context(.dark-mode) .comp-hw-badge,
-.dark-mode .comp-hw-badge {
+:host-context(.dark-mode) .comp-hw-badge {
   background: linear-gradient(135deg, rgba(93, 196, 194, 0.18), transparent);
   color: var(--teal-300);
 }
@@ -1727,45 +1727,45 @@
   background-color: #14110b;
 }
 
-.dark-mode .comp-topbar,
+:host-context(.dark-mode) .comp-topbar,
 :host-context(.dark-mode) .comp-topbar {
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.04),
     0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
-.dark-mode .comp-fab,
+:host-context(.dark-mode) .comp-fab,
 :host-context(.dark-mode) .comp-fab {
   box-shadow:
     0 8px 24px rgba(14, 124, 123, 0.4),
     0 0 0 4px rgba(31, 26, 18, 0.8);
 }
 
-.dark-mode .comp-bottombar,
+:host-context(.dark-mode) .comp-bottombar,
 :host-context(.dark-mode) .comp-bottombar {
   box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.35);
 }
 
-.dark-mode .comp-drawer,
+:host-context(.dark-mode) .comp-drawer,
 :host-context(.dark-mode) .comp-drawer {
   box-shadow: 2px 0 24px rgba(0, 0, 0, 0.5);
 }
 
-.dark-mode .comp-backdrop,
+:host-context(.dark-mode) .comp-backdrop,
 :host-context(.dark-mode) .comp-backdrop {
   background: rgba(0, 0, 0, 0.55);
 }
 
-.dark-mode .comp-icon-btn:hover,
 :host-context(.dark-mode) .comp-icon-btn:hover,
-.dark-mode .comp-rail-item:hover,
+:host-context(.dark-mode) .comp-icon-btn:hover,
+:host-context(.dark-mode) .comp-rail-item:hover,
 :host-context(.dark-mode) .comp-rail-item:hover {
   background: rgba(93, 196, 194, 0.12);
 }
 
-.dark-mode .comp-rail-item:active,
 :host-context(.dark-mode) .comp-rail-item:active,
-.dark-mode .comp-rail-item.comp-rail-active,
+:host-context(.dark-mode) .comp-rail-item:active,
+:host-context(.dark-mode) .comp-rail-item.comp-rail-active,
 :host-context(.dark-mode) .comp-rail-item.comp-rail-active {
   background: linear-gradient(
     180deg,
@@ -1775,9 +1775,9 @@
   color: var(--teal-300);
 }
 
-.dark-mode .comp-drawer-item:hover,
 :host-context(.dark-mode) .comp-drawer-item:hover,
-.dark-mode .comp-brand:hover,
+:host-context(.dark-mode) .comp-drawer-item:hover,
+:host-context(.dark-mode) .comp-brand:hover,
 :host-context(.dark-mode) .comp-brand:hover {
   background: rgba(93, 196, 194, 0.12);
 }
@@ -2036,7 +2036,7 @@
 
 /* ── Dark mode panel backdrop ── */
 :host-context(.dark-mode) .comp-panel-backdrop,
-.dark-mode .comp-panel-backdrop {
+:host-context(.dark-mode) .comp-panel-backdrop {
   background: rgba(0, 0, 0, 0.55);
 }
 
@@ -3726,11 +3726,11 @@ button.comp-meta-state-pill:focus-visible {
 
 /* ── Dark mode canvas background consistency ── */
 :host-context(.dark-mode) .comp-canvas,
-.dark-mode .comp-canvas {
+:host-context(.dark-mode) .comp-canvas {
   background: #14110b;
 }
 :host-context(.dark-mode) .comp-view,
-.dark-mode .comp-view {
+:host-context(.dark-mode) .comp-view {
   background: transparent;
 }
 
@@ -4236,17 +4236,17 @@ button.comp-meta-state-pill:focus-visible {
 }
 
 :host-context(.dark-mode) .comp-insights-metric,
-.dark-mode .comp-insights-metric {
+:host-context(.dark-mode) .comp-insights-metric {
   background: rgba(93, 196, 194, 0.08);
 }
 
 :host-context(.dark-mode) .comp-insights-events li,
-.dark-mode .comp-insights-events li {
+:host-context(.dark-mode) .comp-insights-events li {
   background: rgba(255, 255, 255, 0.04);
 }
 
 :host-context(.dark-mode) .comp-insights-coach,
-.dark-mode .comp-insights-coach {
+:host-context(.dark-mode) .comp-insights-coach {
   background: linear-gradient(
     135deg,
     rgba(93, 196, 194, 0.12),
@@ -4644,7 +4644,7 @@ button.comp-meta-state-pill:focus-visible {
   background: rgba(255, 255, 255, 0.55);
 }
 :host-context(.dark-mode) .comp-versions-row,
-.dark-mode .comp-versions-row {
+:host-context(.dark-mode) .comp-versions-row {
   background: rgba(255, 255, 255, 0.04);
 }
 .comp-versions-meta {
@@ -5066,9 +5066,9 @@ button.comp-meta-state-pill:focus-visible {
 :host-context(.dark-mode) .comp-sets-action,
 :host-context(.dark-mode) .comp-sets-open,
 :host-context(.dark-mode) .comp-sets-delete,
-.dark-mode .comp-sets-action,
-.dark-mode .comp-sets-open,
-.dark-mode .comp-sets-delete {
+:host-context(.dark-mode) .comp-sets-action,
+:host-context(.dark-mode) .comp-sets-open,
+:host-context(.dark-mode) .comp-sets-delete {
   background: rgba(255, 255, 255, 0.04);
 }
 
@@ -5321,24 +5321,24 @@ button.comp-meta-state-pill:focus-visible {
 }
 
 :host-context(.dark-mode) .comp-mobile-start,
-.dark-mode .comp-mobile-start {
+:host-context(.dark-mode) .comp-mobile-start {
   background: linear-gradient(160deg, rgba(26, 22, 14, 0.98), #14110b);
   border-color: rgba(255, 255, 255, 0.08);
 }
 :host-context(.dark-mode) .comp-mobile-start-action,
 :host-context(.dark-mode) .comp-mobile-quick-chip,
 :host-context(.dark-mode) .comp-mobile-next-btn,
-.dark-mode .comp-mobile-start-action,
-.dark-mode .comp-mobile-quick-chip,
-.dark-mode .comp-mobile-next-btn {
+:host-context(.dark-mode) .comp-mobile-start-action,
+:host-context(.dark-mode) .comp-mobile-quick-chip,
+:host-context(.dark-mode) .comp-mobile-next-btn {
   background: rgba(255, 255, 255, 0.05);
   border-color: rgba(255, 255, 255, 0.1);
   color: #f5f7fb;
 }
 :host-context(.dark-mode) .comp-mobile-start-copy p,
 :host-context(.dark-mode) .comp-mobile-start-action small,
-.dark-mode .comp-mobile-start-copy p,
-.dark-mode .comp-mobile-start-action small {
+:host-context(.dark-mode) .comp-mobile-start-copy p,
+:host-context(.dark-mode) .comp-mobile-start-action small {
   color: #9aa5b5;
 }
 
