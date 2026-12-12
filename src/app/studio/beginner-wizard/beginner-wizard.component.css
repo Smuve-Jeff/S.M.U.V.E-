@@ -869,6 +869,59 @@
     padding: 24px 16px calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
+  /* One-row masthead. A stacked glyph, title, sentence, progress bar, step
+     count and masterclass link filled 304px of a 489-644px panel, so the step
+     card got 25-38px above the pinned bar. In one row the masthead is 44px and
+     the card gets about 150px at 1280x720. The sentence cannot share a row;
+     the progress bar and the step count say the same thing. */
+  .wizard-hero {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px 14px;
+    padding: 2px 2px 0;
+    text-align: left;
+  }
+
+  .wizard-hero-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .wizard-hero-icon .material-symbols-outlined {
+    font-size: 20px;
+  }
+
+  .wizard-hero-title {
+    flex: 0 0 auto;
+    font-size: 1.3rem;
+    letter-spacing: 0;
+  }
+
+  .wizard-hero-sub {
+    display: none;
+  }
+
+  .wizard-progress-track {
+    flex: 1 1 80px;
+    min-width: 48px;
+    max-width: none;
+    height: 6px;
+    margin: 0;
+  }
+
+  .wizard-progress-label {
+    flex: 0 0 auto;
+    margin-top: 0;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+
+  .wizard-guide-link {
+    margin-top: 0;
+  }
+
   /* The six words park at the top of the panel while the cards scroll under
      them. The panel is often shorter than the header alone (449px at
      1366x768, where the rail starts below the fold), so a rail left in flow
@@ -910,61 +963,6 @@
     /* Opaque: a see-through band let the travelling step rail ghost through it
        and read as cut words. */
     background: var(--ivory-deep, #06091a);
-  }
-}
-
-/* ── Short desktop panels ──────────────────────────────────
-   The pinned footer owns the bottom 99px of the panel, so the six-word rail
-   needs the masthead + 72px rail to fit above it. On a 900px-tall window the
-   studio chrome leaves 565-586px, which is just short. Trimming the masthead
-   keeps the rail whole above the footer band instead of sliced by it. */
-@media (min-width: 1025px) and (max-height: 915px) {
-  .wizard-hero {
-    gap: 6px;
-    padding: 8px 8px 4px;
-  }
-
-  .wizard-hero-icon {
-    width: 56px;
-    height: 56px;
-  }
-
-  .wizard-hero-icon .material-symbols-outlined {
-    font-size: 28px;
-  }
-
-  .wizard-hero-title {
-    font-size: 1.6rem;
-  }
-}
-
-/* The chip-tier panel (1366x768) is shorter still: 489px for a masthead that
-   alone needs 434px, so the subtitle goes and the rail and the cards get room. */
-@media (min-width: 1025px) and (max-height: 820px) {
-  .wizard-shell {
-    padding-top: 12px;
-  }
-
-  .wizard-hero {
-    gap: 6px;
-    padding: 4px 8px 2px;
-  }
-
-  .wizard-hero-icon {
-    width: 48px;
-    height: 48px;
-  }
-
-  .wizard-hero-icon .material-symbols-outlined {
-    font-size: 24px;
-  }
-
-  .wizard-hero-title {
-    font-size: 1.5rem;
-  }
-
-  .wizard-hero-sub {
-    display: none;
   }
 }
 

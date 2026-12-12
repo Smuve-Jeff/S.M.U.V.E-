@@ -923,29 +923,23 @@ describe('Beginner wizard footer reach', () => {
     expect(css).toMatch(/\.wizard-footer \{[\s\S]*?z-index: 5;/);
   });
 
-  it('compacts the masthead on short desktop panels', () => {
-    // 1366x768 gives the wizard a 489px panel for a 434px masthead, so the rail
-    // fell below the fold. The short tier trims the masthead to 177px.
+  it('uses one one-row masthead on desktop', () => {
+    // A stacked masthead filled 304px of a 489-644px panel, leaving the step
+    // card 25-38px above the pinned bar. One row is about 44px.
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-hero \{\s*flex-direction: row;/);
+    expect(block).toMatch(/\.wizard-hero-sub \{\s*display: none;/);
+    expect(block).toMatch(/\.wizard-hero-icon \{\s*width: 40px;\s*height: 40px;/);
+  });
+
+  it('has no height-based masthead tiers left', () => {
+    // The masthead cannot key off the window height: the studio chrome leaves a
+    // different panel at each width, so the same height is short on one width
+    // and roomy on another. One row works at every height.
     const css = readFileSync(
       join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
       'utf8',
     );
-    const start = css.indexOf('@media (min-width: 1025px) and (max-height: 820px)');
-    expect(start).toBeGreaterThan(-1);
-    const open = css.indexOf('{', start);
-    let depth = 0;
-    let block = '';
-    for (let i = open; i < css.length; i += 1) {
-      if (css[i] === '{') depth += 1;
-      else if (css[i] === '}') {
-        depth -= 1;
-        if (depth === 0) {
-          block = css.slice(open, i + 1);
-          break;
-        }
-      }
-    }
-    expect(block).toMatch(/\.wizard-hero-sub \{\s*display: none;/);
-    expect(block).toMatch(/\.wizard-hero-icon \{[\s\S]*?width: 48px;/);
+    expect(css).not.toMatch(/@media \(min-width: 1025px\) and \(max-height/);
   });
 });
