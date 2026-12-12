@@ -1064,12 +1064,14 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     padding: 1px 2px;
   }
 
-  /* One-letter key chips measured 28-29px wide: below the tap floor even though
-     they were 32px tall. The follow state pill was 28px tall. */
+  /* One-letter key chips measured 28-29px wide and the follow toggle 28px
+     tall. Both are real buttons in the Project info sheet, so they keep the
+     44px touch floor on phones. */
   body .comp-shell.comp-shell .comp-meta-chip {
-    min-width: 32px;
+    min-width: 44px;
+    min-height: 44px;
   }
   body .comp-shell.comp-shell .comp-meta-state-pill {
-    min-height: 32px;
+    min-height: 44px;
   }
 }

@@ -6026,3 +6026,15 @@ button.comp-meta-state-pill:focus-visible {
     display: none;
   }
 }
+
+/* Project info on a phone: the one-letter key chips and the FOLLOW toggle were
+   32px, under the 44px touch floor, in a sheet that fills the screen. */
+@media (max-width: 768px) {
+  button.comp-meta-state-pill {
+    min-height: 44px;
+  }
+  .comp-meta-chip {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

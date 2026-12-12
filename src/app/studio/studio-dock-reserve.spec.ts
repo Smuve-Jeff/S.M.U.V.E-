@@ -524,6 +524,26 @@ describe('Studio chrome tap targets', () => {
       /\.comp-topbar-right \{\s*position: absolute;\s*top: 2px;\s*right: 8px/,
     );
   });
+
+  it('keep the Project info key chips and FOLLOW toggle at the touch floor', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    // The phone sheet: one-letter key chips were 32px wide, FOLLOW 32px tall.
+    expect(css).toMatch(
+      /@media \(max-width: 768px\) \{\s*button\.comp-meta-state-pill \{\s*min-height: 44px;\s*\}\s*\.comp-meta-chip \{\s*min-width: 44px;\s*min-height: 44px;/,
+    );
+    // Landscape phones: the same chips under the surface tier.
+    expect(surface).toMatch(
+      /\.comp-meta-chip \{\s*min-width: 44px;\s*min-height: 44px;/,
+    );
+  });
 });
 
 describe('Studio phone chrome heights', () => {
