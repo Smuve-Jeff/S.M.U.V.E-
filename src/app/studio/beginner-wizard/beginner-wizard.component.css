@@ -937,10 +937,16 @@
     padding: 7px 10px;
   }
 
-  /* The step title sits 76px into the card (padding, glyph row, gap); 14px of
-     padding keeps it above the pinned bar in a 440px panel. */
+  /* The step title sits 94px into the card (padding, glyph row, gap, tag line).
+     A tighter first row brings that to 78px, so the title clears the pinned
+     bar even when the stage ticker takes 20px off the panel. */
   .wizard-card {
-    padding-top: 14px;
+    padding-top: 10px;
+    gap: 10px;
+  }
+
+  .wizard-card-subtitle {
+    margin-bottom: 4px;
   }
 
   /* The six words park at the top of the panel while the cards scroll under
@@ -955,7 +961,7 @@
        screen hides behind the footer bar instead of painting over its buttons. */
     z-index: 4;
     margin: 4px -16px 0;
-    padding: 8px 16px;
+    padding: 6px 16px;
     background: linear-gradient(
       180deg,
       #000 0%,
@@ -967,9 +973,9 @@
   .wizard-cards {
     flex: none;
     overflow: visible;
-    /* 12px, not 22: the gap between the rail and the card is dead room in a
+    /* 10px, not 22: the gap between the rail and the card is dead room in a
        440px panel, and the card needs all of it. */
-    margin-top: 12px;
+    margin-top: 10px;
     /* The pinned footer paints the bottom 77px of the panel at every scroll
        position; this clearance lets the last card end above the buttons. */
     padding-bottom: 88px;
@@ -984,6 +990,9 @@
     position: sticky;
     bottom: 0;
     margin-top: 22px;
+    /* 8px, not 14: the bar is 65px instead of 77px and the two buttons keep
+       their 48px height. The card gets the difference. */
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
     /* Opaque: a see-through band let the travelling step rail ghost through it
        and read as cut words. */
     background: var(--ivory-deep, #06091a);

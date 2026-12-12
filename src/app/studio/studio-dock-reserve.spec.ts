@@ -941,9 +941,25 @@ describe('Beginner wizard footer reach', () => {
     expect(block).toMatch(/\.wizard-shell \{[\s\S]*?padding: 12px 16px/);
     expect(block).toMatch(/\.wizard-starters \{[\s\S]*?gap: 6px;/);
     expect(block).toMatch(/\.wizard-starter \{[\s\S]*?padding: 7px 10px;/);
-    expect(block).toMatch(/\.wizard-path \{[\s\S]*?padding: 8px 16px;/);
-    expect(block).toMatch(/\.wizard-cards \{[\s\S]*?margin-top: 12px;/);
-    expect(block).toMatch(/\.wizard-card \{[\s\S]*?padding-top: 14px;/);
+    expect(block).toMatch(/\.wizard-path \{[\s\S]*?padding: 6px 16px;/);
+    expect(block).toMatch(/\.wizard-cards \{[\s\S]*?margin-top: 10px;/);
+    expect(block).toMatch(/\.wizard-card \{[\s\S]*?padding-top: 10px;/);
+  });
+
+  it('keeps the step title above the bar when the stage ticker shows', () => {
+    // The 20px stage ticker appears above the workspace whenever the window is
+    // taller than 880px, so a resize can show it while the panel is still short:
+    // the wizard measured at 1025x768 with the ticker on got 420px, and the step
+    // title ended 10px under the pinned bar. The bar is 65px now instead of 77px
+    // and the card's first row is 78px instead of 94px, so the title clears.
+    const block = desktop();
+    expect(block).toMatch(
+      /\.wizard-footer \{[\s\S]*?padding: 8px 16px calc\(8px \+ env\(safe-area-inset-bottom, 0px\)\);/,
+    );
+    expect(block).toMatch(/\.wizard-card \{[\s\S]*?gap: 10px;/);
+    expect(block).toMatch(
+      /\.wizard-card-subtitle \{\s*margin-bottom: 4px;/,
+    );
   });
 
   it('has no height-based masthead tiers left', () => {
