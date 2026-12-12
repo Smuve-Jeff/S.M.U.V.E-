@@ -586,6 +586,17 @@ describe('Studio chrome tap targets', () => {
     expect(css).toMatch(
       /\.comp-tool-btn\.comp-tool-vocals\s*\.comp-tool-label,[\s\S]{0,220}?\.comp-tool-btn\.comp-tool-activity\s*\.comp-tool-label \{\s*display: none/,
     );
+    // 1153-1365: labels return and the row needed every pixel (1px over at
+    // 1153, no slack at 1280). A tighter pad keeps every tool in the bar. It
+    // must live in a global sheet: in the component sheet `body` gets a scope
+    // attribute and the selector never matches.
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    expect(surface).toMatch(
+      /@media \(min-width: 1153px\) and \(max-width: 1365px\) \{\s*body \.comp-shell \.comp-topbar-tools \.comp-tool-btn \{\s*padding-inline: 8px;/,
+    );
   });
 
   it('give the track panels a way in and a thumb-sized empty action', () => {

@@ -1079,3 +1079,14 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     min-height: 44px;
   }
 }
+
+/* Just above the compact tier the tool labels return and the row needs every
+   pixel: at 1153 it was 1px over, and at 1280 it had no slack at all. A
+   tighter pad buys about 50px without dropping a single tool name. This lives
+   here, not in the component sheet, where `body` picks up a scope attribute
+   and the selector never matches. */
+@media (min-width: 1153px) and (max-width: 1365px) {
+  body .comp-shell .comp-topbar-tools .comp-tool-btn {
+    padding-inline: 8px;
+  }
+}
