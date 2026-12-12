@@ -999,3 +999,17 @@
     font-size: 9px;
   }
 }
+
+/* Dark sheet: the muted step words sat too close to the background, so the
+   five steps you are not on read as faint grey. */
+:host-context(.dark-mode) .wizard-path-step {
+  color: #c8d3ec;
+}
+
+:host-context(.dark-mode) .wizard-path-current {
+  color: #f6f8ff;
+}
+
+:host-context(.dark-mode) .wizard-path-dot {
+  border-color: rgba(200, 211, 236, 0.34);
+}
