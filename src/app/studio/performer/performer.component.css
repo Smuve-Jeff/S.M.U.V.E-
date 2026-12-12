@@ -1219,15 +1219,15 @@
 }
 
 /* ── Dark mode overrides ──────────────────────────────────── */
-.dark-mode .kb-key.is-white {
+:host-context(.dark-mode) .kb-key.is-white {
   background: linear-gradient(to bottom, #3d352a 0%, #2d271f 100%);
   border-color: rgba(255, 255, 255, 0.1);
   color: #faf9ff;
 }
-.dark-mode .kb-key.is-white .kb-legend {
+:host-context(.dark-mode) .kb-key.is-white .kb-legend {
   color: rgba(250, 249, 255, 0.78);
 }
-.dark-mode .kb-key.is-white.is-active {
+:host-context(.dark-mode) .kb-key.is-white.is-active {
   background: linear-gradient(
     to bottom,
     rgba(0, 229, 255, 0.15) 0%,
@@ -1235,16 +1235,16 @@
   );
   border-color: #00e5ff;
 }
-.dark-mode .kb-key.is-white.is-active .kb-legend {
+:host-context(.dark-mode) .kb-key.is-white.is-active .kb-legend {
   color: white;
 }
-.dark-mode .kb-key.is-black {
+:host-context(.dark-mode) .kb-key.is-black {
   background: linear-gradient(to bottom, #0a0a08 0%, #000 100%);
 }
-.dark-mode .meter-bar {
+:host-context(.dark-mode) .meter-bar {
   background: #07060d;
 }
-.dark-mode .ai-pill {
+:host-context(.dark-mode) .ai-pill {
   background: rgba(93, 196, 194, 0.12);
 }
 

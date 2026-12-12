@@ -576,17 +576,40 @@ describe('Studio chrome tap targets', () => {
     );
   });
 
-  it('never style the dark theme from a body class in the component sheet', () => {
-    const css = readFileSync(
+  it('never style a body theme class from a component sheet', () => {
+    // Angular stamps a scope attribute on every compound, so a rule that starts
+    // with a class on <body> (`.dark-mode .x`) can never match. Component sheets
+    // must use `:host-context(.class) .x`.
+    const bodyClasses = [
+      'dark-mode',
+      'light-mode',
+      'focus-mode',
+      'stage-fx-off',
+      'glow-active',
+      'perf-mode-active',
+    ];
+    const dead = new RegExp(
+      `(^|\\n)[ \\t]*\\.(${bodyClasses.join('|')})[\\s,{]`,
+      'g',
+    );
+    const offenders: string[] = [];
+    for (const file of readdirSync(join(ROOT, 'src/app'), {
+      recursive: true,
+    }) as string[]) {
+      if (!file.endsWith('.css')) continue;
+      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8');
+      for (const hit of css.match(dead) ?? []) {
+        offenders.push(`${file}: ${hit.trim()}`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+    // The studio sheet keeps its dark rules as host-context rules.
+    const studio = readFileSync(
       join(ROOT, 'src/app/studio/studio.component.css'),
       'utf8',
     );
-
-    // Angular stamps a scope attribute on every compound, so `.dark-mode …`
-    // (the class lives on <body>) could never match. It must use host-context.
-    const dead = css.match(/(^|\n)[ \t]*\.dark-mode[\s,{]/g) ?? [];
-    expect(dead).toEqual([]);
-    expect((css.match(/:host-context\(\.dark-mode\)/g) ?? []).length)
+    expect((studio.match(/:host-context\(\.dark-mode\)/g) ?? []).length)
       .toBeGreaterThanOrEqual(30);
   });
 
