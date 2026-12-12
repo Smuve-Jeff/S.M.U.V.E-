@@ -78,6 +78,15 @@ export class StageRoomService implements OnDestroy {
   /** Room chat, owned by the social socket (persisted server-side). */
   readonly messages = this.social.roomMessages;
 
+  /**
+   * Last pose each peer sent, kept when the peer leaves the roster.
+   *
+   * A row rebuilt from presence alone has no position, so the performer used to
+   * stand at the default ring spot until its next pose packet. Reusing the
+   * last known pose places the row where the peer already stood.
+   */
+  private readonly lastPoses = new Map<string, StagePose>();
+
   private readonly gesture = signal<StageMove>("wave");
   private readonly mood = signal<StageMood>("groove");
   private heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -155,6 +164,7 @@ export class StageRoomService implements OnDestroy {
 
     this.roomId.set(roomId);
     this.artists.set([]);
+    this.lastPoses.clear();
     this.social.joinRoom(roomId);
     void this.social.loadRoomHistory(roomId);
     this.joined.set(true);
@@ -179,6 +189,7 @@ export class StageRoomService implements OnDestroy {
     this.joined.set(false);
     this.hosting.set(false);
     this.artists.set([]);
+    this.lastPoses.clear();
     this.roomId.set("");
     this.resetLocalPose();
     this.reasserting = false;
@@ -349,7 +360,7 @@ export class StageRoomService implements OnDestroy {
           ? event.nowPlaying.slice(0, 60)
           : undefined,
       bpm: Number.isFinite(event.bpm) ? Math.round(Number(event.bpm)) : undefined,
-      pose: previous?.pose,
+      pose: previous?.pose ?? this.lastPoses.get(userId),
       poseSeenAt: previous?.poseSeenAt,
       lastSeen: Date.now(),
     };
@@ -371,11 +382,15 @@ export class StageRoomService implements OnDestroy {
     if (!pose || !userId) return;
     if (userId === String(this.profile.profile().id ?? "")) return;
 
+    const current = this.artists().find((artist) => artist.userId === userId);
+    if (current?.pose && pose.seq <= current.pose.seq) return;
+    // Remember the position even when the row already left, so a rebroadcast
+    // presence packet can place the rebuilt row where the peer stood.
+    this.lastPoses.set(userId, pose);
+    if (!current) return;
     this.artists.update((artists) => {
       const index = artists.findIndex((artist) => artist.userId === userId);
       if (index === -1) return artists;
-      const current = artists[index];
-      if (current.pose && pose.seq <= current.pose.seq) return artists;
       const next = artists.slice();
       next[index] = {
         ...current,

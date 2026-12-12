@@ -123,6 +123,70 @@ describe("StageRoomService", () => {
     expect(service.broadcast()).toBeNull();
   });
 
+  it("places a rebuilt row on the peer's last pose instead of the ring spot", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+    poseHandler({
+      x: 2.4,
+      z: -1.1,
+      heading: 0.7,
+      speed: 0,
+      seq: 9,
+      userId: "peer-1",
+    });
+
+    presenceHandler(peer({ left: true }));
+    expect(service.artists()).toEqual([]);
+
+    // The row comes back from presence alone; it already carries the last pose,
+    // so the performer is placed there rather than at the default ring spot.
+    presenceHandler(peer());
+    expect(service.artists()).toHaveLength(1);
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 2.4, z: -1.1, heading: 0.7, seq: 9 }),
+    );
+
+    // A peer that never sent a pose still starts from the fallback ring spot.
+    presenceHandler(peer({ userId: "peer-2" }));
+    expect(service.artists()[1].pose).toBeUndefined();
+  });
+
+  it("forgets saved poses when the artist changes rooms", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+    poseHandler({
+      x: 2.4,
+      z: -1.1,
+      heading: 0.7,
+      speed: 0,
+      seq: 9,
+      userId: "peer-1",
+    });
+
+    service.join("other-room");
+    presenceHandler(peer());
+    expect(service.artists()[0].pose).toBeUndefined();
+  });
+
+  it("remembers a pose that arrives after the peer already left", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+    presenceHandler(peer({ left: true }));
+
+    poseHandler({
+      x: -1.2,
+      z: 0.9,
+      heading: -0.2,
+      speed: 1.5,
+      seq: 12,
+      userId: "peer-1",
+    });
+    presenceHandler(peer());
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: -1.2, z: 0.9, seq: 12 }),
+    );
+  });
+
   it("ignores its own presence and coerces a hostile packet to a valid look", () => {
     service.join("neon-lab");
 
