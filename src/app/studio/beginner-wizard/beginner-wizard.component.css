@@ -295,6 +295,10 @@
 }
 
 .wizard-path-label {
+  /* 11px, not 10: the six words are the only map of the song path, and at 10px
+     the muted colour read as cut-off glyphs on the dark sheet. */
+  font-size: 11px;
+  line-height: 1.3;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
