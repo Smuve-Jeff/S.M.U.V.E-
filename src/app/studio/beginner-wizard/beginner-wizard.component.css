@@ -866,7 +866,11 @@
     display: block;
     min-height: 100%;
     flex: none;
-    padding: 24px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    /* 12px, not 24: the panel is 440px at 1025x768 because the studio chrome
+       above it is 49px taller than at 1153. Every band above the step card
+       gives a few pixels back so the card starts high enough to show its
+       title above the pinned bar. */
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
   /* One-row masthead. A stacked glyph, title, sentence, progress bar, step
@@ -922,6 +926,23 @@
     margin-top: 0;
   }
 
+  /* The starter row is 94px at its default spacing; trimmed it is 86px, and
+     the four cards still keep both their name and their BPM line. */
+  .wizard-starters {
+    margin-top: 4px;
+    gap: 6px;
+  }
+
+  .wizard-starter {
+    padding: 7px 10px;
+  }
+
+  /* The step title sits 76px into the card (padding, glyph row, gap); 14px of
+     padding keeps it above the pinned bar in a 440px panel. */
+  .wizard-card {
+    padding-top: 14px;
+  }
+
   /* The six words park at the top of the panel while the cards scroll under
      them. The panel is often shorter than the header alone (449px at
      1366x768, where the rail starts below the fold), so a rail left in flow
@@ -933,8 +954,8 @@
     /* Under the pinned footer: a rail that is still travelling up the first
        screen hides behind the footer bar instead of painting over its buttons. */
     z-index: 4;
-    margin: 6px -16px 0;
-    padding: 10px 16px;
+    margin: 4px -16px 0;
+    padding: 8px 16px;
     background: linear-gradient(
       180deg,
       #000 0%,
@@ -946,6 +967,9 @@
   .wizard-cards {
     flex: none;
     overflow: visible;
+    /* 12px, not 22: the gap between the rail and the card is dead room in a
+       440px panel, and the card needs all of it. */
+    margin-top: 12px;
     /* The pinned footer paints the bottom 77px of the panel at every scroll
        position; this clearance lets the last card end above the buttons. */
     padding-bottom: 88px;

@@ -932,6 +932,20 @@ describe('Beginner wizard footer reach', () => {
     expect(block).toMatch(/\.wizard-hero-icon \{\s*width: 40px;\s*height: 40px;/);
   });
 
+  it('spends little room above the card in the 440px panel', () => {
+    // At 1025x768 the studio chrome leaves the wizard 440px, 49px less than at
+    // 1153. At full spacing the card started 118px above the pinned bar, so its
+    // icon and tag line showed and the step title sat under the bar. Each band
+    // above the card gives a few pixels back.
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-shell \{[\s\S]*?padding: 12px 16px/);
+    expect(block).toMatch(/\.wizard-starters \{[\s\S]*?gap: 6px;/);
+    expect(block).toMatch(/\.wizard-starter \{[\s\S]*?padding: 7px 10px;/);
+    expect(block).toMatch(/\.wizard-path \{[\s\S]*?padding: 8px 16px;/);
+    expect(block).toMatch(/\.wizard-cards \{[\s\S]*?margin-top: 12px;/);
+    expect(block).toMatch(/\.wizard-card \{[\s\S]*?padding-top: 14px;/);
+  });
+
   it('has no height-based masthead tiers left', () => {
     // The masthead cannot key off the window height: the studio chrome leaves a
     // different panel at each width, so the same height is short on one width
