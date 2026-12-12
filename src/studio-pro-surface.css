@@ -277,12 +277,16 @@ body .comp-shell .comp-chrome-rail {
     padding: 0 8px 6px;
   }
 
-  /* The lone MORE trigger shares the row; it stops drawing its own band. */
+  /* The lone MORE trigger shares the row; it stops drawing its own band. The
+     row keeps a 44px box and centres in the rail: at 36px the 44px trigger
+     centred on it and poked 4px above the band row. */
   body .comp-shell .comp-chrome-rail > .comp-topbar-tools {
     flex: 0 0 auto;
+    align-self: center;
+    align-items: center;
     margin: 0;
     padding: 0;
-    min-height: 0;
+    min-height: 44px;
     background: none;
     border: 0;
     box-shadow: none;

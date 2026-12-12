@@ -2301,7 +2301,21 @@ body .comp-shell .ctb-rec:not(.ctb-rec-active) {
     width: auto;
     max-height: calc(100vh - 16px);
     max-height: calc(100dvh - 16px);
+    /* Header (with the close button) and note stay put; only keys scroll. */
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  body .comp-shell .comp-kbd-popover-head {
+    flex: 0 0 auto;
+  }
+  body .comp-shell .comp-kbd-grid {
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  body .comp-shell .comp-kbd-popover-note {
+    flex: 0 0 auto;
   }
 }

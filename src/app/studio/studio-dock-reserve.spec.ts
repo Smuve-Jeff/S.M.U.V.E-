@@ -546,15 +546,46 @@ describe('Studio chrome tap targets', () => {
     );
   });
 
-  it('keep the phone shortcuts popover inside the viewport', () => {
+  it('keep the phone shortcuts popover inside the viewport with a close', () => {
     const mobile = readFileSync(
       join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const stage = readFileSync(
+      join(ROOT, 'src/app/studio/stage-2.0-atmosphere.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
       'utf8',
     );
 
     // It opened at 165px with no height cap and ran off a keyboard-open screen.
     expect(mobile).toMatch(
-      /body \.comp-shell \.comp-kbd-popover \{[^}]*max-height: calc\(100dvh - 16px\)[^}]*overflow-y: auto/,
+      /body \.comp-shell \.comp-kbd-popover \{[^}]*max-height: calc\(100dvh - 16px\)[^}]*overflow: hidden/,
+    );
+    // Keys scroll under a fixed header, so the close stays reachable.
+    expect(mobile).toMatch(
+      /body \.comp-shell \.comp-kbd-grid \{[^}]*overflow-y: auto/,
+    );
+    expect(stage).toMatch(
+      /\.comp-kbd-popover-close \{[^}]*width: 44px;[^}]*height: 44px;/,
+    );
+    expect(html).toMatch(
+      /class="comp-kbd-popover-close"[\s\S]{0,160}?aria-label="Close shortcuts"/,
+    );
+  });
+
+  it('keep the rail MORE inside the band row', () => {
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    // At min-height 0 the 44px trigger centred on a 36px box and poked 4px
+    // above the band row.
+    expect(surface).toMatch(
+      /\.comp-chrome-rail > \.comp-topbar-tools \{[^}]*align-self: center;[^}]*min-height: 44px;/,
     );
   });
 

@@ -494,6 +494,14 @@
     <header class="comp-kbd-popover-head">
       <span class="material-symbols-outlined">keyboard</span>
       <span>STUDIO SHORTCUTS</span>
+      <button
+        type="button"
+        class="comp-kbd-popover-close"
+        (click)="showShortcuts.set(false)"
+        aria-label="Close shortcuts"
+      >
+        <span class="material-symbols-outlined">close</span>
+      </button>
     </header>
     <div class="comp-kbd-grid">
       <span class="comp-kbd-key"><kbd>Space</kbd><em>Play / Pause</em></span>
