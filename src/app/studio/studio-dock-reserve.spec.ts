@@ -525,6 +525,51 @@ describe('Studio chrome tap targets', () => {
     );
   });
 
+  it('keep the short-landscape chrome triggers at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    // The rail's MORE was 32px under the blanket rule; the strip's Controls
+    // trigger was 34px. Both are reachable chrome on a keyboard-open phone.
+    expect(tier).toMatch(
+      /\.comp-tool-btn\.comp-tool-more \{\s*min-height: 44px !important;\s*height: 44px !important/,
+    );
+    expect(tier).toMatch(
+      /\.ctb-secondary-trigger \{\s*min-width: 44px;\s*min-height: 44px/,
+    );
+  });
+
+  it('keep the phone shortcuts popover inside the viewport', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+
+    // It opened at 165px with no height cap and ran off a keyboard-open screen.
+    expect(mobile).toMatch(
+      /body \.comp-shell \.comp-kbd-popover \{[^}]*max-height: calc\(100dvh - 16px\)[^}]*overflow-y: auto/,
+    );
+  });
+
+  it('name only one phone chrome button MORE', () => {
+    const transport = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.html'),
+      'utf8',
+    );
+
+    // The band row's MORE opens the tools sheet; the strip's trigger opens the
+    // click/punch/clock controls. Two buttons read MORE in landscape before.
+    expect(transport).not.toMatch(/>More</);
+    expect(transport).toMatch(/<span>Controls<\/span>/);
+  });
+
   it('keep the Project info key chips and FOLLOW toggle at the touch floor', () => {
     const css = readFileSync(
       join(ROOT, 'src/app/studio/studio.component.css'),

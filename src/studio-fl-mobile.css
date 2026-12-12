@@ -2110,8 +2110,8 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     min-height: 34px !important;
   }
   body .comp-shell .ctb-secondary-trigger {
-    min-width: 34px;
-    min-height: 34px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0 8px;
   }
   /* Text-bearing pills ("MSTR", "IDEAS") are nowrap and were clipped by
@@ -2196,6 +2196,14 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     padding: 3px 9px;
     flex: 0 0 auto;
   }
+  /* The rail's MORE is the only tools entry on this row, so it keeps the 44px
+     touch floor inside the 52px rail; the blanket 32px above would shrink it. */
+  body .comp-shell .comp-chrome-rail > .comp-topbar-tools
+    .comp-tool-btn.comp-tool-more {
+    min-height: 44px !important;
+    height: 44px !important;
+    padding: 2px 9px;
+  }
   body .comp-shell .comp-tool-btn .comp-tool-label {
     font-size: 9px !important;
     letter-spacing: 0.05em;
@@ -2277,4 +2285,23 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
    state. */
 body .comp-shell .ctb-rec:not(.ctb-rec-active) {
   color: #ff6b6b;
+}
+
+/* Shortcuts popover: on a keyboard-open phone it opened at 165px and ran 600px
+   past the bottom, so most keys could not be read. Clamp it to the viewport and
+   let it scroll; the backdrop and Escape still close it. */
+@media (max-width: 768px) {
+  body .comp-shell .comp-kbd-popover {
+    /* Another tier turned it relative, so it sat in flow and ran off-screen. */
+    position: fixed;
+    z-index: 90;
+    top: max(env(safe-area-inset-top, 0px) + 8px, 8px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
