@@ -1051,8 +1051,8 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     padding: 2px 6px;
   }
   body .comp-shell.comp-shell .ai-band-player {
-    height: 32px;
-    min-height: 32px;
+    height: 44px;
+    min-height: 44px;
   }
 
   body .comp-shell.comp-shell .comp-bottombar {

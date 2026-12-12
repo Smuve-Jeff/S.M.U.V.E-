@@ -480,6 +480,50 @@ describe('Studio chrome tap targets', () => {
       /\.comp-chrome-rail \.ai-band-player,[\s\S]{0,240}?min-height: 44px/,
     );
   });
+
+  it('keep the short-landscape AI band roster chips at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    expect(tier).toMatch(/\.ai-band-player \{\s*min-height: 44px/);
+    expect(surface).toMatch(
+      /\.comp-shell\.comp-shell \.ai-band-player \{\s*height: 44px;\s*min-height: 44px/,
+    );
+  });
+
+  it('let the short-landscape topbar grow to hold its two rows', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    // A fixed height here clips the transport strip over the AI band, so the
+    // bar must size to its rows instead.
+    expect(tier).toMatch(
+      /\.comp-topbar \{\s*flex: 0 0 auto;\s*height: auto;\s*min-height: 50px/,
+    );
+    // The right cluster must stay on the first row. In flow it wrapped under
+    // the transport strip as a third row and the bar took 159px of the screen.
+    expect(tier).toMatch(
+      /\.comp-topbar-right \{\s*position: absolute;\s*top: 2px;\s*right: 8px/,
+    );
+  });
 });
 
 describe('Studio phone chrome heights', () => {

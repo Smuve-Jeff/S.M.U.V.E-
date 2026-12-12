@@ -2011,13 +2011,24 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     display: none;
   }
 
-  /* One 50px topbar whose transport strip actually fits its bar. */
+  /* The topbar is two rows here: the app row, then the transport strip. Its
+     height follows both rows (about 106px). A fixed 50px made the strip
+     hang out of the bar and paint over the AI band below it. */
   body .comp-shell .comp-topbar {
     flex: 0 0 auto;
-    height: 50px;
+    height: auto;
     min-height: 50px;
     padding: 2px 8px;
     gap: 6px;
+  }
+  /* One 44px button lives in the right cluster. Pin it to the bar's top right
+     so it keeps the first row; left in flow it wrapped under the transport
+     strip as a third row and the bar grew to 159px. */
+  body .comp-shell .comp-topbar-right {
+    position: absolute;
+    top: 2px;
+    right: 8px;
+    height: 44px;
   }
   body .comp-shell .comp-topbar-center {
     padding: 0;
@@ -2193,11 +2204,11 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     font-size: 14px;
   }
 
-  /* AI band: compressed 36px strip — every musician toggle keeps a 32px
-     target (role detail drops to the title tooltip on this axis only). */
+  /* AI band: compressed 48px strip — every musician toggle keeps the 44px
+     touch floor (role detail drops to the title tooltip on this axis only). */
   body .comp-shell .ai-band {
     flex: 0 0 auto;
-    /* 1px padding and a 2px bottom margin: the 32px players set the strip's
+    /* 1px padding and a 2px bottom margin: the 44px players set the strip's
        height, so its frame keeps only what it needs — every pixel here is
        lane canvas in the arrangement. */
     padding: 1px 8px;
@@ -2211,7 +2222,7 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     letter-spacing: 0.12em;
   }
   body .comp-shell .ai-band-player {
-    min-height: 32px;
+    min-height: 44px;
     padding: 2px 8px;
     gap: 5px;
     border-radius: 7px;
