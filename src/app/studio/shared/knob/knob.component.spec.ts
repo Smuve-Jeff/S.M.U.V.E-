@@ -181,17 +181,22 @@ describe("KnobComponent", () => {
     expect(haptic.medium).toHaveBeenCalled();
   });
 
-  it("tracks a touch drag and marks two fingers as fine mode", () => {
+  it("tracks a sideways touch drag and marks two fingers as fine mode", () => {
     build({ value: 0 });
     component.startDrag({
-      touches: [{ clientY: 200 }],
+      touches: [{ clientX: 200, clientY: 200 }],
     } as unknown as TouchEvent);
-    component.onDrag({ touches: [{ clientY: 100 }] } as unknown as TouchEvent);
+    component.onDrag({
+      touches: [{ clientX: 100, clientY: 200 }],
+    } as unknown as TouchEvent);
     expect(component.value).toBeGreaterThan(0);
 
     component.stopDrag();
     component.startDrag({
-      touches: [{ clientY: 10 }, { clientY: 40 }],
+      touches: [
+        { clientX: 10, clientY: 10 },
+        { clientX: 40, clientY: 40 },
+      ],
     } as unknown as TouchEvent);
     expect(component.isFineMode()).toBe(true);
     component.stopDrag();
@@ -213,12 +218,13 @@ describe("KnobComponent", () => {
     expect(host.classList.contains("at-limit")).toBe(true);
   });
 
-  it("keeps the value when a finger swipes over the knob", () => {
+  it("leaves the value alone when a finger swipes up or down", () => {
     build({ value: 40 });
 
-    // A scroll that starts on a knob: the finger moves well before it rests.
+    // A vertical swipe over a knob is a page scroll, never a turn.
     component.startDrag(
       new FakePointerEvent("pointerdown", {
+        clientX: 300,
         clientY: 300,
         pointerId: 3,
         pointerType: "touch",
@@ -226,6 +232,7 @@ describe("KnobComponent", () => {
     );
     component.onDrag(
       new FakePointerEvent("pointermove", {
+        clientX: 300,
         clientY: 200,
         pointerId: 3,
         pointerType: "touch",
@@ -235,31 +242,27 @@ describe("KnobComponent", () => {
     expect(component.value).toBe(40);
   });
 
-  it("tracks a touch drag after the finger rests", () => {
-    jest.useFakeTimers();
+  it("turns a sideways finger drag at once", () => {
     build({ value: 0 });
-    try {
-      component.startDrag(
-        new FakePointerEvent("pointerdown", {
-          clientY: 300,
-          pointerId: 4,
-          pointerType: "touch",
-        }),
-      );
-      jest.advanceTimersByTime(200);
-      component.onDrag(
-        new FakePointerEvent("pointermove", {
-          clientY: 200,
-          pointerId: 4,
-          pointerType: "touch",
-        }),
-      );
 
-      expect(component.value).toBeGreaterThan(0);
-    } finally {
-      component.stopDrag();
-      jest.useRealTimers();
-    }
+    component.startDrag(
+      new FakePointerEvent("pointerdown", {
+        clientX: 300,
+        clientY: 300,
+        pointerId: 4,
+        pointerType: "touch",
+      }),
+    );
+    component.onDrag(
+      new FakePointerEvent("pointermove", {
+        clientX: 200,
+        clientY: 300,
+        pointerId: 4,
+        pointerType: "touch",
+      }),
+    );
+
+    expect(component.value).toBeGreaterThan(0);
   });
 
   it("clears the double-tap timer on destroy", () => {

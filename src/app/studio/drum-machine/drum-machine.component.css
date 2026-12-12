@@ -3175,6 +3175,23 @@ which parameter the step graph edits and needs a real thumb target. */
     linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
 }
+:host-context(.dark-mode) .dm-takes-bar {
+  background: rgba(255, 253, 246, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+:host-context(.dark-mode) .dm-takes-bar-label {
+  color: rgba(236, 236, 240, 0.72);
+}
+:host-context(.dark-mode) .dm-phone-tools {
+  background: rgba(255, 253, 246, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #e6e6ee;
+}
+:host-context(.dark-mode) .dm-phone-tools.active {
+  border-color: rgba(14, 124, 123, 0.55);
+  background: rgba(14, 124, 123, 0.22);
+  color: #7dd3cf;
+}
 :host-context(.dark-mode) .dm-header {
   background: linear-gradient(180deg, #14110b 0%, #0d0a06 100%);
   border-bottom-color: rgba(255, 255, 255, 0.06);
