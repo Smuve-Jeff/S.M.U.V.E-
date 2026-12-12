@@ -7,6 +7,10 @@ import {
 } from "./character-library.service";
 import { DEFAULT_AVATAR_DESIGN } from "./avatar-design";
 import { AvatarDesignService } from "./avatar-design.service";
+import {
+  STAGE_INTERPOLATION_SECONDS,
+  defaultStagePose,
+} from "./stage-motion";
 import { StageRoomService } from "./stage-room.service";
 import { VisualStageComponent } from "./visual-stage.component";
 
@@ -290,6 +294,69 @@ describe("VisualStageComponent", () => {
     stage.updateLocalMovement(1 / 60);
     stage.updateOrbit(1 / 60);
     expect(stage.orbit.azimuth).toBeGreaterThan(parkedAzimuth);
+  });
+
+  it("places a restored peer on its saved pose instead of easing off the ring", () => {
+    const stage = component as unknown as {
+      elapsed: number;
+      three: object;
+      scene: { add: jest.Mock; remove: jest.Mock };
+      createRemotePerformer: (artist: unknown, three: unknown) => unknown;
+      applyRemoteDesign: jest.Mock;
+      updateRemoteLabel: jest.Mock;
+      syncRemotePerformers: (artists: unknown[]) => void;
+    };
+    const ring = defaultStagePose("peer-9");
+    const performer = {
+      userId: "peer-9",
+      group: { traverse: jest.fn() },
+      pose: { ...ring },
+      poseFrom: { ...ring },
+      poseTo: { ...ring },
+      poseStart: 0,
+      poseSeq: 0,
+      hasRemotePose: false,
+      gesture: "idle",
+      gestureSeq: 0,
+      gestureStart: 0,
+    };
+    const saved = { x: -1.35, z: 0.62, heading: 2.1, speed: 0, seq: 12 };
+    const artist = (pose: typeof saved) => ({
+      userId: "peer-9",
+      artistName: "PEER 9",
+      design: DEFAULT_AVATAR_DESIGN,
+      gesture: "idle",
+      gestureSeq: 0,
+      mood: "groove",
+      hosting: false,
+      lastSeen: Date.now(),
+      pose,
+    });
+
+    stage.elapsed = 6;
+    stage.three = {};
+    stage.scene = { add: jest.fn(), remove: jest.fn() };
+    stage.createRemotePerformer = jest.fn(() => performer);
+    stage.applyRemoteDesign = jest.fn();
+    stage.updateRemoteLabel = jest.fn();
+
+    stage.syncRemotePerformers([artist(saved)]);
+
+    // The restored pose is already the target and the ease clock starts
+    // finished, so the next frame draws the peer exactly where it stood.
+    expect(performer.poseFrom).toEqual(saved);
+    expect(performer.poseTo).toEqual(saved);
+    expect(stage.elapsed - performer.poseStart).toBeCloseTo(
+      STAGE_INTERPOLATION_SECONDS,
+    );
+    expect(performer.poseSeq).toBe(12);
+    expect(performer.hasRemotePose).toBe(true);
+
+    // Once the peer is placed, later packets still ease so movement is smooth.
+    stage.syncRemotePerformers([artist({ ...saved, x: -1, seq: 13 })]);
+    expect(performer.poseStart).toBe(6);
+    expect(performer.poseTo.x).toBe(-1);
+    expect(performer.poseSeq).toBe(13);
   });
 
   it("emits dismiss only in the dismissible full-screen presentation", () => {

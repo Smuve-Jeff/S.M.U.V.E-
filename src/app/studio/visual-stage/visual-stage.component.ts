@@ -212,6 +212,8 @@ interface RemotePerformer {
   poseTo: StagePose;
   poseStart: number;
   poseSeq: number;
+  /** Whether the pose came from the room, not from the fallback ring. */
+  hasRemotePose: boolean;
   walkPhase: number;
 }
 
@@ -1129,13 +1131,21 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
         this.remotePerformers.set(artist.userId, performer);
       }
       this.applyRemoteDesign(performer, artist);
-      if (artist.pose && artist.pose.seq !== performer.poseSeq) {
-        // Ease from whatever is on screen now, so a delayed packet never makes
-        // a peer jump across the stage.
-        performer.poseFrom = { ...performer.pose };
+      if (
+        artist.pose &&
+        (!performer.hasRemotePose || artist.pose.seq !== performer.poseSeq)
+      ) {
+        // A peer's first real pose is where they already are (a replay after a
+        // stray leave must not look like walking back in from the ring); after
+        // that, ease from what is on screen so delayed packets stay smooth.
+        const snap = !performer.hasRemotePose;
+        performer.poseFrom = snap ? artist.pose : { ...performer.pose };
         performer.poseTo = artist.pose;
-        performer.poseStart = this.elapsed;
+        performer.poseStart = snap
+          ? this.elapsed - STAGE_INTERPOLATION_SECONDS
+          : this.elapsed;
         performer.poseSeq = artist.pose.seq;
+        performer.hasRemotePose = true;
       }
       const gestureSeq = artist.gestureSeq ?? 0;
       if (
@@ -1294,6 +1304,7 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       poseTo: pose,
       poseStart: this.elapsed,
       poseSeq: pose.seq,
+      hasRemotePose: Boolean(artist.pose),
       walkPhase: Math.random() * Math.PI * 2,
     };
   }
