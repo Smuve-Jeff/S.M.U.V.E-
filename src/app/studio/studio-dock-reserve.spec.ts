@@ -576,6 +576,21 @@ describe('Studio chrome tap targets', () => {
     );
   });
 
+  it('keep the Controls popover and bezier presets at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+
+    // The 34px strip rule reached into the popover and shrank punch/count-in.
+    expect(mobile).toMatch(
+      /\.ctb-secondary-panel \.ctb-punch,[\s\S]{0,120}?\.ctb-secondary-panel \.ctb-countin-chip \{[^}]*min-height: 44px !important/,
+    );
+    expect(mobile).toMatch(
+      /body \.comp-shell \.bezier-preset-btn \{\s*min-height: 44px/,
+    );
+  });
+
   it('keep the rail MORE inside the band row', () => {
     const surface = readFileSync(
       join(ROOT, 'src/studio-pro-surface.css'),

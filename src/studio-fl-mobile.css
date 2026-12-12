@@ -2109,6 +2109,13 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     min-width: 34px !important;
     min-height: 34px !important;
   }
+  /* The Controls popover is its own panel, not the 50px strip: its punch-in and
+     count-in buttons keep the 44px touch floor inside the popover. */
+  body .comp-shell .ctb-secondary-panel .ctb-punch,
+  body .comp-shell .ctb-secondary-panel .ctb-countin-chip {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
   body .comp-shell .ctb-secondary-trigger {
     min-width: 44px;
     min-height: 44px;
@@ -2317,5 +2324,13 @@ body .comp-shell .ctb-rec:not(.ctb-rec-active) {
   }
   body .comp-shell .comp-kbd-popover-note {
     flex: 0 0 auto;
+  }
+}
+
+/* Bezier track panel: the curve presets were 34px tall on every phone, and the
+   strip of presets is the only way to change a curve shape there. */
+@media (max-width: 768px) {
+  body .comp-shell .bezier-preset-btn {
+    min-height: 44px;
   }
 }
