@@ -555,9 +555,14 @@ body .comp-shell app-ai-band {
 /* b) The wizard's footer is sticky over the step cards from 1025px up, so the
       list needs the footer's height reserved at its end. Below that the
       component puts the footer in flow under a list that owns its own scroll,
-      so the cards only need a few pixels of clearance. */
+      so the cards only need a few pixels of clearance.
+      The desktop bar is 65px (8px padding around two 48px buttons), so the
+      reserve is 65px as well: the last line a pinned bar can cover is the bar's
+      own height. The footer's 22px top margin adds the visible gap at the end
+      of the scroll. This rule outranks the component sheet's own
+      `padding-bottom`, because `body .comp-shell` is more specific. */
 body .comp-shell .wizard-cards {
-  padding-bottom: 88px;
+  padding-bottom: 65px;
 }
 
 @media (max-width: 1024px) {

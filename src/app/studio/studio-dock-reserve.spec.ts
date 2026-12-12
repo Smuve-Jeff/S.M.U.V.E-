@@ -901,7 +901,18 @@ describe('Beginner wizard footer reach', () => {
   });
 
   it('keeps end clearance so the last card clears the pinned footer', () => {
-    expect(desktop()).toMatch(/padding-bottom: 88px;/);
+    // The bar is 65px (8px padding around two 48px buttons), so the reserve is
+    // 65px too. 88px was matched to the old 77px bar and left a 23px dead band.
+    expect(desktop()).toMatch(/padding-bottom: 65px;/);
+    // `body .comp-shell .wizard-cards` in studio-pro-surface.css outranks the
+    // component rule, so the value that actually paints must be 65px too.
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+    expect(surface).toMatch(
+      /body \.comp-shell \.wizard-cards \{\s*padding-bottom: 65px;/,
+    );
+    expect(surface).not.toMatch(
+      /body \.comp-shell \.wizard-cards \{\s*padding-bottom: 88px;/,
+    );
   });
 
   it('paints an opaque footer band', () => {
