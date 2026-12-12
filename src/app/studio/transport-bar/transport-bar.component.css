@@ -2270,8 +2270,9 @@ select.ctb-timesig option {
     padding-inline: 12px;
   }
 
-  /* Two pixels of slack left the row still 2px over its box. */
+  /* The shell's content is 731px in a 727px box. Four pixels of side padding
+     is the slack that makes the row fit exactly. */
   .ctb-shell {
-    padding-inline: 6px;
+    padding-inline: 4px;
   }
 }

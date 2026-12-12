@@ -815,3 +815,161 @@ describe('Studio phone chrome heights', () => {
     expect(copiedTabBarHeights()).toEqual([]);
   });
 });
+
+describe('Studio transport strip width', () => {
+  const tier = (): string => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.css'),
+      'utf8',
+    );
+    const start = css.indexOf('@media (min-width: 1025px) and (max-width: 1439px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed tier');
+  };
+
+  it('keeps the strip content inside its 1366 box', () => {
+    const block = tier();
+
+    // At 1366 the strip box is 727px and the full row needs 754px. Two rules
+    // buy the slack: the Controls chip drops its word, and the shell keeps 4px
+    // of side padding. Remove either and the last chip clips again.
+    expect(block).toMatch(
+      /\.ctb-secondary-trigger > span:not\(\.material-symbols-outlined\) \{\s*display: none;/,
+    );
+    expect(block).toMatch(/\.ctb-shell \{\s*padding-inline: 4px;/);
+  });
+
+  it('gives the Controls word back at 1440', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.css'),
+      'utf8',
+    );
+    // The tier stops at 1439, so 1440 is outside it and keeps the word.
+    expect(css).toContain(
+      '@media (min-width: 1025px) and (max-width: 1439px)',
+    );
+    expect(css).not.toMatch(
+      /@media \(min-width: 1025px\) and \(max-width: 1440px\)/,
+    );
+  });
+});
+
+describe('Beginner wizard footer reach', () => {
+  const desktop = (): string => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const start = css.indexOf('@media (min-width: 1025px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed wizard desktop tier');
+  };
+
+  /**
+   * The wizard panel is 449px tall at 1366x768 and 586px at 1280x900, while the
+   * six steps need 1083px. In flow the footer sat 500px below the fold, so the
+   * pro-mode and start-over buttons were unreachable without a long scroll.
+   * Pinned at the bottom they stay in reach; the rail is pinned at the top so a
+   * pinned footer can never paint over the six words.
+   */
+  it('pins the escape buttons to the panel bottom', () => {
+    expect(desktop()).toMatch(
+      /\.wizard-footer \{\s*position: sticky;\s*bottom: 0;/,
+    );
+  });
+
+  it('parks the step rail at the top of the panel', () => {
+    expect(desktop()).toMatch(/\.wizard-path \{\s*position: sticky;\s*top: 0;/);
+  });
+
+  it('keeps end clearance so the last card clears the pinned footer', () => {
+    expect(desktop()).toMatch(/padding-bottom: 88px;/);
+  });
+
+  it('paints an opaque footer band', () => {
+    // A see-through band let the travelling rail ghost through it, so the six
+    // words read as faded text above the buttons.
+    const block = desktop();
+    const footer = block.slice(block.lastIndexOf('.wizard-footer {'));
+    expect(footer).toMatch(/background: var\(--ivory-deep/);
+    expect(footer).not.toMatch(/background:[^;]*color-mix/);
+  });
+
+  it('keeps the rail under the footer so it never covers a button', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-path \{[\s\S]*?z-index: 4;/);
+    expect(css).toMatch(/\.wizard-footer \{[\s\S]*?z-index: 5;/);
+  });
+
+  it('uses one one-row masthead on desktop', () => {
+    // A stacked masthead filled 304px of a 489-644px panel, leaving the step
+    // card 25-38px above the pinned bar. One row is about 44px.
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-hero \{\s*flex-direction: row;/);
+    expect(block).toMatch(/\.wizard-hero-sub \{\s*display: none;/);
+    expect(block).toMatch(/\.wizard-hero-icon \{\s*width: 40px;\s*height: 40px;/);
+  });
+
+  it('spends little room above the card in the 440px panel', () => {
+    // At 1025x768 the studio chrome leaves the wizard 440px, 49px less than at
+    // 1153. At full spacing the card started 118px above the pinned bar, so its
+    // icon and tag line showed and the step title sat under the bar. Each band
+    // above the card gives a few pixels back.
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-shell \{[\s\S]*?padding: 12px 16px/);
+    expect(block).toMatch(/\.wizard-starters \{[\s\S]*?gap: 6px;/);
+    expect(block).toMatch(/\.wizard-starter \{[\s\S]*?padding: 7px 10px;/);
+    expect(block).toMatch(/\.wizard-path \{[\s\S]*?padding: 6px 16px;/);
+    expect(block).toMatch(/\.wizard-cards \{[\s\S]*?margin-top: 10px;/);
+    expect(block).toMatch(/\.wizard-card \{[\s\S]*?padding-top: 10px;/);
+  });
+
+  it('keeps the step title above the bar when the stage ticker shows', () => {
+    // The 20px stage ticker appears above the workspace whenever the window is
+    // taller than 880px, so a resize can show it while the panel is still short:
+    // the wizard measured at 1025x768 with the ticker on got 420px, and the step
+    // title ended 10px under the pinned bar. The bar is 65px now instead of 77px
+    // and the card's first row is 78px instead of 94px, so the title clears.
+    const block = desktop();
+    expect(block).toMatch(
+      /\.wizard-footer \{[\s\S]*?padding: 8px 16px calc\(8px \+ env\(safe-area-inset-bottom, 0px\)\);/,
+    );
+    expect(block).toMatch(/\.wizard-card \{[\s\S]*?gap: 10px;/);
+    expect(block).toMatch(
+      /\.wizard-card-subtitle \{\s*margin-bottom: 4px;/,
+    );
+  });
+
+  it('has no height-based masthead tiers left', () => {
+    // The masthead cannot key off the window height: the studio chrome leaves a
+    // different panel at each width, so the same height is short on one width
+    // and roomy on another. One row works at every height.
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    expect(css).not.toMatch(/@media \(min-width: 1025px\) and \(max-height/);
+  });
+});
