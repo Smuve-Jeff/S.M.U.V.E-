@@ -708,6 +708,16 @@ export interface ChordProgressionItem {
           min-height: 44px;
         }
       }
+
+      /* The floating assistant button is fixed 60px inside the workspace's right
+         edge (56px wide, 14px from the window). Clear's right edge sits 35px in,
+         so the button covered its right 25px at every desktop width. The Add and
+         Clear row reserves the difference, and only that row moves. */
+      @media (min-width: 1025px) {
+        .ce-label-row {
+          padding-right: 34px;
+        }
+      }
     `,
   ],
 })

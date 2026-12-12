@@ -910,6 +910,99 @@ describe('Session badge clearance from the assistant button', () => {
   });
 });
 
+/**
+ * The floating assistant button sits 60px inside the workspace's right edge
+ * (56px wide, 14px from the window, and the canvas ends 10px in). Two small
+ * desktop controls ended under it: the chord editor's Clear button (right edge
+ * 35px in) and deck B's TAP TEMPO key (40px in). Each view now reserves the
+ * difference from 1025px up, which leaves 8px of daylight. The floor is
+ * derived from the button's own size, so a wider button or a smaller reserve
+ * fails.
+ */
+describe('Studio small controls clear the assistant button', () => {
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  /** Button width plus its inset from the window edge, in px. */
+  const fabFootprint = (): number => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+    const width = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    const right = px(
+      surface.match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    return width + right;
+  };
+
+  // The canvas ends 10px from the window edge at desktop, so the button's left
+  // edge is `footprint - 10` inside the workspace (measured at 1025, 1366, 1440
+  // and 1512). A control also needs 8px of daylight past that edge.
+  const CANVAS_INSET = 10;
+  const DAYLIGHT = 8;
+  const needed = (naturalEdge: number): number =>
+    fabFootprint() - CANVAS_INSET + DAYLIGHT - naturalEdge;
+
+  it('gives the chord editor Clear button room at desktop', () => {
+    const ts = readFileSync(
+      join(ROOT, 'src/app/studio/chord-editor/chord-editor.component.ts'),
+      'utf8',
+    );
+    const at = ts.lastIndexOf('@media (min-width: 1025px) {');
+    expect(at).toBeGreaterThan(-1);
+    const reserve = px(
+      ts
+        .slice(at, at + 300)
+        .match(/\.ce-label-row \{\s*padding-right: (\d+)px/) ?? null,
+      'the chord editor reserve',
+    );
+    // Measured: Clear's right edge is 35px in from the canvas edge (the view
+    // pad, the section pad and the card border).
+    expect(reserve).toBeGreaterThanOrEqual(needed(35));
+    // The reserve must sit on the row that holds Clear, not on a control that
+    // never reaches the corner.
+    expect(ts).toMatch(
+      /<div class="ce-label-row">[\s\S]{0,500}?\(click\)="clearAll\(\)"/,
+    );
+  });
+
+  it('gives the DJ tap tempo key room at desktop', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/dj-deck/dj-deck.component.css'),
+      'utf8',
+    );
+    const at = css.lastIndexOf('@media (min-width: 1025px) {');
+    expect(at).toBeGreaterThan(-1);
+    const reserve = px(
+      css
+        .slice(at, at + 300)
+        .match(/\.dj-booth \.deck-metrics \{\s*margin-right: (\d+)px/) ?? null,
+      'the DJ reserve',
+    );
+    // Measured: the metric plate's right edge is 40px in from the canvas edge
+    // (the booth pad, the console pad and the plate border).
+    expect(reserve).toBeGreaterThanOrEqual(needed(40));
+    // TAP TEMPO must live in the plate that carries the reserve.
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/dj-deck/dj-deck.component.html'),
+      'utf8',
+    );
+    expect(html).toMatch(
+      /<div class="deck-metrics">[\s\S]{0,600}?tapBpm\('A'\)/,
+    );
+  });
+});
+
 describe('Studio transport strip width', () => {
   const tier = (): string => {
     const css = readFileSync(
