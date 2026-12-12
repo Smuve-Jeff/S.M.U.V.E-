@@ -576,6 +576,32 @@ describe('Studio chrome tap targets', () => {
     );
   });
 
+  it('give the track panels a way in and a thumb-sized empty action', () => {
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+    const compCss = readFileSync(
+      join(
+        ROOT,
+        'src/app/studio/vocal-comp-view/vocal-comp-view.component.css',
+      ),
+      'utf8',
+    );
+
+    // Both panels used to open only from a track's own editor.
+    expect(html).toMatch(
+      /\(click\)="toggleVocalComp\(\); toggleMobileToolsSheet\(false\)"/,
+    );
+    expect(html).toMatch(
+      /\(click\)="toggleBezierEditor\(\); toggleMobileToolsSheet\(false\)"/,
+    );
+    // The empty comp panel's only action was a 32px text link.
+    expect(compCss).toMatch(
+      /\.comp-vocal-empty-cta \{[^}]*min-height: 44px/,
+    );
+  });
+
   it('keep the Controls popover and bezier presets at the touch floor', () => {
     const mobile = readFileSync(
       join(ROOT, 'src/studio-fl-mobile.css'),

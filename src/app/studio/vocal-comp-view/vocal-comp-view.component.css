@@ -363,3 +363,15 @@
     outline-color: Highlight;
   }
 }
+
+/* Empty state: the "Create one to start comping" link was a 32px text run and
+   the only way out of the empty panel. Give it a real touch target. */
+.comp-vocal-empty-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--vocal-primary, #a855f7) 45%, transparent);
+  border-radius: 999px;
+}

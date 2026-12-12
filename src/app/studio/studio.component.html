@@ -688,6 +688,32 @@
         </div>
       </section>
 
+      <!-- Track views. Both panels used to open only from a track's own editor,
+           so an empty project had no way in. -->
+      <section class="comp-tools-sheet-group" aria-label="Track views">
+        <span class="comp-tools-sheet-label">TRACK VIEWS</span>
+        <div class="comp-tools-sheet-grid">
+          <button
+            type="button"
+            class="comp-tools-sheet-btn"
+            (click)="toggleVocalComp(); toggleMobileToolsSheet(false)"
+          >
+            <span class="material-symbols-outlined">layers</span>
+            <strong>Vocal comp</strong>
+            <small>Stack the best take</small>
+          </button>
+          <button
+            type="button"
+            class="comp-tools-sheet-btn"
+            (click)="toggleBezierEditor(); toggleMobileToolsSheet(false)"
+          >
+            <span class="material-symbols-outlined">timeline</span>
+            <strong>Curve editor</strong>
+            <small>Shape automation</small>
+          </button>
+        </div>
+      </section>
+
       <section class="comp-tools-sheet-group" aria-label="Session and sharing">
         <span class="comp-tools-sheet-label">SESSION</span>
         <div class="comp-tools-sheet-grid">
