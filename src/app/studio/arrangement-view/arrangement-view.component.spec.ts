@@ -993,6 +993,104 @@ describe("ArrangementViewComponent", () => {
     });
   });
 
+  it("uses a 3/4 bar when trimming audio content", () => {
+    meterMarkers.set([{ id: "meter-1", step: 0, beats: 3, unit: 4 }]);
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Vox",
+        clips: [
+          {
+            id: "clip-1",
+            start: 0,
+            length: 4,
+            name: "Vocal Take 1",
+            type: "audio",
+            offset: 0,
+          },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1"]));
+
+    component.trimSelected("start", 0.5);
+
+    // A 3/4 bar at 124 BPM, not four quarter notes.
+    const patch = mockMusicManager.updateClip.mock.calls[0][2];
+    expect(patch).toEqual(expect.objectContaining({ start: 0.5, length: 3.5 }));
+    expect(patch.offset).toBeCloseTo(0.5 * 3 * (60 / 124), 6);
+  });
+
+  it("uses a 6/8 bar when trimming audio content", () => {
+    meterMarkers.set([{ id: "meter-1", step: 0, beats: 6, unit: 8 }]);
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Vox",
+        clips: [
+          {
+            id: "clip-1",
+            start: 0,
+            length: 4,
+            name: "Vocal Take 1",
+            type: "audio",
+            offset: 0,
+          },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1"]));
+
+    component.trimSelected("start", 1);
+
+    // Six eighth notes: one bar is 6 × (60 / 124) × (4 / 8) seconds.
+    const patch = mockMusicManager.updateClip.mock.calls[0][2];
+    expect(patch).toEqual(expect.objectContaining({ start: 1, length: 3 }));
+    expect(patch.offset).toBeCloseTo(6 * (60 / 124) * (4 / 8), 6);
+  });
+
+  it("slips an audio clip by a 3/4 bar", () => {
+    meterMarkers.set([{ id: "meter-1", step: 0, beats: 3, unit: 4 }]);
+    const clip = {
+      id: "clip-1",
+      start: 4,
+      length: 4,
+      name: "Vocal Take 1",
+      type: "audio",
+      offset: 3,
+    };
+    mockMusicManager.tracks.set([
+      { id: "1", name: "Vox", clips: [clip], mute: false, solo: false },
+    ]);
+    component.barWidth.set(100);
+    component.setEditMode("slip");
+
+    component.onClipPointerDown(
+      {
+        stopPropagation: jest.fn(),
+        shiftKey: false,
+        button: 0,
+        clientX: 400,
+        pointerId: 7,
+        currentTarget: null,
+      } as any,
+      "1",
+      clip as any,
+      4.1,
+    );
+    component.onGridPointerMove({
+      pointerId: 7,
+      clientX: 450,
+    } as any);
+
+    const patch = mockMusicManager.updateClip.mock.calls[0][2];
+    expect(patch.offset).toBeCloseTo(3 + 0.5 * 3 * (60 / 124), 6);
+  });
+
   it("starts a trim when a pointer lands on a clip edge and drags it", () => {
     const clip = {
       id: "clip-1",
@@ -1256,6 +1354,20 @@ describe("ArrangementViewComponent", () => {
       target: { closest: () => null },
     } as any);
     expect(mockMeterMap.addMarker).toHaveBeenCalledWith(512, 4, 4);
+  });
+
+  it("shows the saved signature in each meter select", () => {
+    meterMarkers.set([
+      { id: "meter-1", step: 0, beats: 3, unit: 4 },
+      { id: "meter-2", step: 48, beats: 6, unit: 8 },
+    ]);
+    fixture.detectChanges();
+
+    const selects = fixture.nativeElement.querySelectorAll(
+      ".arrangement-meter-select",
+    ) as NodeListOf<HTMLSelectElement>;
+    expect(selects[0].value).toBe("3/4");
+    expect(selects[1].value).toBe("6/8");
   });
 
   it("edits a meter point inline", () => {

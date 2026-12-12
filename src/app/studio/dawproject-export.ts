@@ -219,6 +219,10 @@ export function buildDawprojectXml(project: DawprojectProject): string {
   for (const audio of project.audio) audioPaths.set(audio.id, audio.path);
 
   const tempo = Number.isFinite(project.tempo) ? project.tempo : 120;
+  // A project with only a header meter still needs bar-aware clip times.
+  const meter = project.meter?.length
+    ? project.meter
+    : [{ step: 0, beats: project.numerator, unit: project.denominator }];
   const lines: string[] = [];
   lines.push(`<?xml version="1.0" encoding="UTF-8"?>`);
   lines.push(`<Project version="1.0">`);
@@ -251,12 +255,22 @@ export function buildDawprojectXml(project: DawprojectProject): string {
     );
     lines.push(`        <Clips>`);
     for (const clip of track.clips) {
-      lines.push(clipXml(clip, track, tempo, audioPaths, project.meter));
+      lines.push(clipXml(clip, track, tempo, audioPaths, meter));
     }
     lines.push(`        </Clips>`);
     lines.push(`      </Lanes>`);
   }
   lines.push(`    </Lanes>`);
+  const changes = (project.meter ?? []).filter((point) => point.step > 0);
+  if (changes.length > 0) {
+    lines.push(`    <TimeSignatureAutomation timeUnit="beats">`);
+    for (const point of changes) {
+      lines.push(
+        `      <TimeSignaturePoint time="${beats(point.step)}" numerator="${point.beats}" denominator="${point.unit}"/>`,
+      );
+    }
+    lines.push(`    </TimeSignatureAutomation>`);
+  }
   lines.push(`  </Arrangement>`);
   lines.push(`</Project>`);
   return lines.join("\n");

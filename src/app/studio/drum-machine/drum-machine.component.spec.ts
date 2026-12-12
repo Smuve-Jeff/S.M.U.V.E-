@@ -355,6 +355,33 @@ describe("DrumMachineComponent", () => {
     }
   });
 
+  it("edits the tempo marker in force while a tempo map plays", () => {
+    expect(component.tempoFromMap()).toBe(false);
+    const marker = component.tempoMap.addMarker(32, 90)!;
+    mockAudioEngine.visualStep.set(32);
+    try {
+      fixture.detectChanges();
+      expect(component.tempoLabel()).toBe("90");
+      expect(component.tempoFromMap()).toBe(true);
+      expect(
+        fixture.nativeElement.querySelector(".dm-tempo-map"),
+      ).not.toBeNull();
+
+      component.nudgeTempo(4);
+
+      expect(component.tempoLabel()).toBe("94");
+      expect(
+        component.tempoMap.markers().find((entry) => entry.id === marker.id)
+          ?.bpm,
+      ).toBe(94);
+      expect(mockAudioEngine.tempo()).toBe(120);
+    } finally {
+      component.tempoMap.clear();
+      mockAudioEngine.visualStep.set(0);
+      mockAudioEngine.tempo.set(120);
+    }
+  });
+
   it("updates tempo and toggles metronome from the compact transport controls", () => {
     component.nudgeTempo(4);
     expect(mockAudioEngine.tempo()).toBe(124);

@@ -145,6 +145,15 @@
       >
         <span class="material-symbols-outlined">piano</span>
       </button>
+      <button
+        type="button"
+        class="pr-tool pr-phone-expand"
+        (click)="expandGrid()"
+        title="Add one more bar"
+        aria-label="Add one more bar"
+      >
+        + Bar
+      </button>
     </div>
 
     <div class="pr-secondary" id="pr-secondary-tools">
@@ -292,15 +301,21 @@
         (click)="showTempoMenu.set(!showTempoMenu())"
         [attr.aria-expanded]="showTempoMenu()"
         aria-haspopup="menu"
-        [attr.aria-label]="'Tempo ' + audioEngine.tempo() + ' BPM'"
+        [attr.aria-label]="
+          'Tempo ' + tempoLabel() + ' BPM · ' + tempoSourceLabel()
+        "
+        [title]="tempoSourceLabel()"
       >
-        {{ audioEngine.tempo() }} BPM
+        {{ tempoLabel() }} BPM
+        <span class="pr-tempo-map" *ngIf="tempoFromMap()" aria-hidden="true"
+          >MAP</span
+        >
       </button>
       <button
         type="button"
         class="pr-tool pr-tool-sm"
         (click)="nudgeTempo(-1)"
-        [attr.aria-label]="'Decrease tempo to ' + (audioEngine.tempo() - 1) + ' BPM'"
+        [attr.aria-label]="'Decrease tempo to ' + tempoWithDelta(-1) + ' BPM'"
       >
         −
       </button>
@@ -308,7 +323,7 @@
         type="button"
         class="pr-tool pr-tool-sm"
         (click)="nudgeTempo(1)"
-        [attr.aria-label]="'Increase tempo to ' + (audioEngine.tempo() + 1) + ' BPM'"
+        [attr.aria-label]="'Increase tempo to ' + tempoWithDelta(1) + ' BPM'"
       >
         +
       </button>
@@ -397,9 +412,9 @@
       type="button"
       class="pr-expand-btn"
       (click)="expandGrid()"
-      title="Add 16 more steps"
+      title="Add one more bar"
     >
-      +16
+      + Bar
     </button>
   </div>
 
@@ -460,6 +475,14 @@
         [style.width.px]="gridWidth()"
         [style.height.px]="canvasHeight()"
       ></canvas>
+      <div class="pr-beat-labels" aria-hidden="true">
+        <span
+          *ngFor="let label of beatLabels()"
+          class="pr-beat-label"
+          [style.left.px]="label.pos"
+          >{{ label.label }}</span
+        >
+      </div>
       <div
         class="pr-grid-focus-cell"
         *ngIf="gridHasFocus()"

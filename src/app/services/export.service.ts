@@ -42,6 +42,8 @@ import {
   MidiNoteEvent,
   MidiWriter,
 } from '../studio/midi-writer.util';
+import { TempoMapService } from '../studio/tempo-map.service';
+import { MeterMapService } from '../studio/meter-map.service';
 import { buildZip, type ZipEntry } from '../studio/zip.util';
 import { encodeFlacBlob } from '../studio/flac-encoder.util';
 import {
@@ -153,6 +155,8 @@ export function exportSupportsBitrate(format: string): boolean {
 export class ExportService {
   private engine = inject(AudioEngineService);
   private musicManager = inject(MusicManagerService);
+  private tempoMap = inject(TempoMapService);
+  private meterMap = inject(MeterMapService);
   private instruments = inject(InstrumentsService);
   private logger = inject(LoggingService);
   private pluginStore = inject(PluginStoreService);
@@ -382,16 +386,27 @@ export class ExportService {
   /** Musical export duration, matching the offline mix (without its audio tail). */
   interchangeEndStep(): number {
     const tempo = Math.max(20, Math.min(300, this.engine.tempo()));
+    const stepSeconds = (60 / tempo) / 4;
     const lastStep = this.musicManager.tracks().reduce((end, track) => Math.max(end,
       ...(track.notes ?? [])
         .filter((note) => track.type !== 'drum' || !track.drumPatternLength || note.step < this.musicManager.drumPatternSpan(track))
         .map((note) => note.step + note.length),
-      ...(track.clips ?? []).map((clip) => {
-        const seconds = clip.clipLengthSeconds ?? clip.length * (60 / tempo) * 4;
-        return clip.start * 16 + seconds / ((60 / tempo) / 4);
+      ...(track.clips ?? []).map((clip: any) => {
+        const startBar = Math.max(0, Number(clip.start) || 0);
+        const startStep = this.stepAtBar(startBar);
+        const clipSteps = this.stepsForBars(startBar, Math.max(0, Number(clip.length) || 0));
+        const seconds = Number(clip.clipLengthSeconds);
+        const lengthSteps = Number.isFinite(seconds) && seconds >= 0
+          ? seconds / stepSeconds
+          : clipSteps;
+        return startStep + lengthSteps;
       }),
     ), 0);
-    return Math.max(16, this.musicManager.activeLoopBars() * 16, Math.ceil(lastStep / 16) * 16);
+    return Math.max(
+      this.stepAtBar(1),
+      this.stepAtBar(this.musicManager.activeLoopBars()),
+      this.stepAtBar(this.barCountForStep(lastStep)),
+    );
   }
 
   /** Flatten drum cycles, swing and ratchets for deterministic interchange notes. */
@@ -456,10 +471,12 @@ export class ExportService {
           ...track.notes.map((note) => note.step + (note.length || 1)),
         );
         const drumNotes = track.type === 'drum' ? this.interchangeDrumNotes(track, endStep) : null;
+        // A 3/4 or 6/8 bar is not 16 steps, so count the bars under the map.
+        const clipEndStep = drumNotes && track.drumPatternLength ? endStep : lastStep;
         clips.push({
           name: track.name,
           start: 0,
-          length: drumNotes && track.drumPatternLength ? endStep / 16 : Math.max(1, Math.ceil(lastStep / 16)),
+          length: this.barCountForStep(clipEndStep),
           ...(drumNotes ? { notes: drumNotes.map((note) => ({
             step: note.step, length: note.length, midi: note.midi, velocity: note.velocity,
           })) } : {}),
@@ -1982,7 +1999,11 @@ export class ExportService {
       });
     }
 
-    const bytes = MidiWriter.toArrayBuffer(midiTracks, bpm, sequenceName);
+    const bytes = MidiWriter.toArrayBuffer(midiTracks, bpm, sequenceName, {
+      meter: this.engine.timeSignature?.() ?? { beats: 4, unit: 4 },
+      tempoChanges: this.tempoMap.markers(),
+      meterChanges: this.meterMap.markers(),
+    });
     return new Blob([bytes], { type: 'audio/midi' });
   }
 

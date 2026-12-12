@@ -201,11 +201,38 @@ body .comp-shell .comp-fab {
 }
 
 /* Never let a side overlay or the marquee intrude into the notch / camera
-   housing when the app runs full-bleed (viewport-fit=cover). */
+   housing when the app runs full-bleed (viewport-fit=cover). Panels and the
+   drawer are positioned against the shell's padding box, so they pay the inset
+   themselves. The topbar does not: it is an in-flow child of the shell, which
+   already pads its top. Padding the bar as well crushed a 50px bar to 3px of
+   content on a 47px notch. */
 body .comp-shell .comp-panel,
-body .comp-shell .comp-drawer,
-body .comp-shell .comp-topbar {
+body .comp-shell .comp-drawer {
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Panels are positioned against the shell's padding box, so the shell's side
+   padding does not move them. Inset their header and body themselves: on a
+   landscape phone (44px notch) the close button and the wide action rows used
+   to reach 27px into the right strip. 16px stays the floor on screens with no
+   inset. */
+body .comp-shell .comp-panel-header,
+body .comp-shell .comp-panel-body {
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+/* The phone tiers shrink `.comp-icon-btn` to 36px to save chrome. A panel
+   close button is the only way out of a full-height panel, so it stays at the
+   44px touch floor: this selector out-specifies the 36px tier rules. */
+@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) {
+  body .comp-shell .comp-panel-header .comp-icon-btn,
+  body .comp-shell .comp-drawer-header .comp-icon-btn {
+    width: 44px;
+    min-width: 44px !important;
+    height: 44px;
+    min-height: 44px !important;
+  }
 }
 
 /* ----------------------------------------------------------------------------
@@ -250,12 +277,16 @@ body .comp-shell .comp-chrome-rail {
     padding: 0 8px 6px;
   }
 
-  /* The lone MORE trigger shares the row; it stops drawing its own band. */
+  /* The lone MORE trigger shares the row; it stops drawing its own band. The
+     row keeps a 44px box and centres in the rail: at 36px the 44px trigger
+     centred on it and poked 4px above the band row. */
   body .comp-shell .comp-chrome-rail > .comp-topbar-tools {
     flex: 0 0 auto;
+    align-self: center;
+    align-items: center;
     margin: 0;
     padding: 0;
-    min-height: 0;
+    min-height: 44px;
     background: none;
     border: 0;
     box-shadow: none;
@@ -475,7 +506,7 @@ body .comp-shell .comp-chrome-rail {
   body .comp-shell .comp-chrome-rail .ai-band-player,
   body .comp-shell .comp-chrome-rail .ai-band-readout {
     padding: 4px 9px;
-    min-height: 36px;
+    min-height: 44px;
   }
   body .comp-shell .comp-chrome-rail .ai-band-label,
   body .comp-shell .comp-chrome-rail .ai-band-player-text,
@@ -810,11 +841,8 @@ body .comp-shell .playlist-container .playlist-header .mini-btn {
     --studio-mobile-dock-height: 56px;
   }
 
-  /* The transport dock is `position: fixed` above the tab bar, and `.comp-main`
-     reserves exactly its footprint. */
-  body .comp-shell.comp-shell .comp-main {
-    padding-bottom: var(--transport-dock-height);
-  }
+  /* The dock's footprint is reserved in one place, the `max-width: 768px`
+     pass in studio-fl-mobile.css; it reads the 56px variable set above. */
 
   /* The dock's height is stated, not implied. With `min-height` alone the
      transport inside decided it: `.ctb-shell` added 4px above and below its
@@ -1027,8 +1055,8 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     padding: 2px 6px;
   }
   body .comp-shell.comp-shell .ai-band-player {
-    height: 32px;
-    min-height: 32px;
+    height: 44px;
+    min-height: 44px;
   }
 
   body .comp-shell.comp-shell .comp-bottombar {
@@ -1040,12 +1068,25 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     padding: 1px 2px;
   }
 
-  /* One-letter key chips measured 28-29px wide: below the tap floor even though
-     they were 32px tall. The follow state pill was 28px tall. */
+  /* One-letter key chips measured 28-29px wide and the follow toggle 28px
+     tall. Both are real buttons in the Project info sheet, so they keep the
+     44px touch floor on phones. */
   body .comp-shell.comp-shell .comp-meta-chip {
-    min-width: 32px;
+    min-width: 44px;
+    min-height: 44px;
   }
   body .comp-shell.comp-shell .comp-meta-state-pill {
-    min-height: 32px;
+    min-height: 44px;
+  }
+}
+
+/* Just above the compact tier the tool labels return and the row needs every
+   pixel: at 1153 it was 1px over, and at 1280 it had no slack at all. A
+   tighter pad buys about 50px without dropping a single tool name. This lives
+   here, not in the component sheet, where `body` picks up a scope attribute
+   and the selector never matches. */
+@media (min-width: 1153px) and (max-width: 1365px) {
+  body .comp-shell .comp-topbar-tools .comp-tool-btn {
+    padding-inline: 8px;
   }
 }

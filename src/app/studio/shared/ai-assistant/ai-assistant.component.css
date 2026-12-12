@@ -35,11 +35,6 @@
   z-index: var(--ai-shell-z, 70);
 }
 
-:host-context(.dark-mode) .ai-shell {
-  background: rgba(20, 17, 11, 0.9);
-  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.35);
-}
-
 .ai-shell-open {
   transform: translateX(0);
   visibility: visible;
@@ -395,10 +390,6 @@
   color: #a16207;
   font-size: 11px;
 }
-:host-context(.dark-mode) .ai-mic,
-:host-context(.dark-mode) .ai-voice-btn {
-  color: #5eead4;
-}
 
 .ai-header-actions {
   display: flex;
@@ -596,16 +587,6 @@
       transparent 45%
     ),
     rgba(252, 250, 245, 0.94);
-}
-
-:host-context(.dark-mode) .ai-shell {
-  background:
-    radial-gradient(
-      circle at 100% 0%,
-      rgba(14, 124, 123, 0.1) 0%,
-      transparent 45%
-    ),
-    rgba(20, 17, 11, 0.9);
 }
 
 .ai-header {
@@ -1172,4 +1153,24 @@
   color: var(--espresso-muted);
   font-size: 10px;
   line-height: 1.45;
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .ai-shell {
+  background: rgba(20, 17, 11, 0.9);
+  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.35);
+}
+:host-context(.dark-mode) .ai-mic,
+:host-context(.dark-mode) .ai-voice-btn {
+  color: #5eead4;
+}
+:host-context(.dark-mode) .ai-shell {
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      rgba(14, 124, 123, 0.1) 0%,
+      transparent 45%
+    ),
+    rgba(20, 17, 11, 0.9);
 }

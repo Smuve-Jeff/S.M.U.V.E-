@@ -1,5 +1,12 @@
 import { WebGLRenderer, Camera2D, GLColor } from "./webgl-renderer";
 
+export interface PianoRollGridMeter {
+  /** Absolute steps where a bar starts. */
+  barStarts?: readonly number[];
+  /** Absolute steps where a notated beat starts. */
+  beatStarts?: readonly number[];
+}
+
 export interface PianoRollNote {
   id: string;
   midi: number; // 0–127
@@ -99,6 +106,7 @@ export class PianoRollRenderer {
     totalSteps: number,
     camera: Camera2D,
     _totalMidiRange: number = 96,
+    gridMeter?: PianoRollGridMeter,
   ): void {
     const renderer = this.renderer;
     const bounds = renderer.visibleBounds;
@@ -155,12 +163,20 @@ export class PianoRollRenderer {
       Math.ceil(bounds.right / this.pixelsPerStep),
     );
 
+    const barStarts = gridMeter?.barStarts
+      ? new Set(gridMeter.barStarts)
+      : null;
+    const beatStarts = gridMeter?.beatStarts
+      ? new Set(gridMeter.beatStarts)
+      : null;
     for (let s = firstStep; s <= lastStep; s++) {
       const x = this.stepToX(s);
-      if (s % 16 === 0) {
+      const isBar = barStarts ? barStarts.has(s) : s % 16 === 0;
+      const isBeat = beatStarts ? beatStarts.has(s) : s % 4 === 0;
+      if (isBar) {
         // Bar line
         renderer.drawVLine(x, bounds.top, bounds.bottom, GRID_BAR);
-      } else if (s % 4 === 0) {
+      } else if (isBeat) {
         // Beat line
         renderer.drawVLine(x, bounds.top, bounds.bottom, GRID_BEAT);
       } else {

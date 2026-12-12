@@ -1569,6 +1569,11 @@ body .comp-shell :is(
    layout), while phones go full-bleed.
    -------------------------------------------------------------------------- */
 @media (max-width: 768px) {
+  /* The one place that reserves the fixed transport dock. The dock sits above
+     the tab bar on portrait phones and `.comp-main` pays for its footprint, so
+     the canvas ends exactly at the dock's top edge. Keep this the only copy: a
+     second reserve in a component sheet can drift from this one and then show
+     either an empty strip above the dock or a view's last row behind it. */
   body .comp-shell .comp-main {
     padding: 0;
     gap: 0;
@@ -1578,9 +1583,11 @@ body .comp-shell :is(
     border-radius: 0;
     box-shadow: none;
   }
+  /* No bottom inset here: the tab bar pays the gesture bar in its own height,
+     and the fixed dock sits above it. A second inset here was visible as an
+     empty band at the end of every view on a notched phone. */
   body .comp-shell .comp-view {
     padding: 0;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   /* Panels sit flush against the toolbar: hairline instead of a soft shadow */
   body .comp-shell .comp-canvas::before {
@@ -1915,7 +1922,7 @@ body .comp-shell .pr-precision-pill.active {
     border-radius: 12px;
   }
   body .comp-shell .ai-band-player {
-    min-height: 34px;
+    min-height: 44px;
     padding: 3px 10px;
     gap: 6px;
     border-radius: 9px;
@@ -2004,13 +2011,24 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     display: none;
   }
 
-  /* One 50px topbar whose transport strip actually fits its bar. */
+  /* The topbar is two rows here: the app row, then the transport strip. Its
+     height follows both rows (about 106px). A fixed 50px made the strip
+     hang out of the bar and paint over the AI band below it. */
   body .comp-shell .comp-topbar {
     flex: 0 0 auto;
-    height: 50px;
+    height: auto;
     min-height: 50px;
     padding: 2px 8px;
     gap: 6px;
+  }
+  /* One 44px button lives in the right cluster. Pin it to the bar's top right
+     so it keeps the first row; left in flow it wrapped under the transport
+     strip as a third row and the bar grew to 159px. */
+  body .comp-shell .comp-topbar-right {
+    position: absolute;
+    top: 2px;
+    right: 8px;
+    height: 44px;
   }
   body .comp-shell .comp-topbar-center {
     padding: 0;
@@ -2052,27 +2070,25 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     gap: 3px;
     flex: 0 0 auto;
   }
-  /* 38px transport buttons: the component's 44px touch floor (and the
-     global !important floor) is what made the strip 63px tall inside a
-     50px bar; 38px still exceeds a fingertip and fits the bar. The
-     !important is required — styles.css pins the chips/toggles/nudges to
-     44px !important, which is exactly what overflowed the bar. */
+  /* Transport buttons keep the 44px touch floor. The old 38px came from a
+     fixed 63px chain inside a 50px bar; the chain is content-sized now, so
+     44px + the 2px padding fits the bar and a thumb hits play. */
   body .comp-shell .ctb-btn {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    min-height: 38px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     flex: 0 0 auto;
   }
   body .comp-shell .ctb-play {
-    width: 42px;
+    width: 46px;
   }
   body .comp-shell .ctb-toggle,
   body .comp-shell .ctb-nudge {
-    width: 32px;
-    height: 32px;
-    min-width: 32px !important;
-    min-height: 32px !important;
+    width: 44px;
+    height: 44px;
+    min-width: 44px !important;
+    min-height: 44px !important;
     flex: 0 0 auto;
   }
   /* The loop + Click pair is the phone metronome; keep the 44px touch floor
@@ -2093,9 +2109,16 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     min-width: 34px !important;
     min-height: 34px !important;
   }
+  /* The Controls popover is its own panel, not the 50px strip: its punch-in and
+     count-in buttons keep the 44px touch floor inside the popover. */
+  body .comp-shell .ctb-secondary-panel .ctb-punch,
+  body .comp-shell .ctb-secondary-panel .ctb-countin-chip {
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
   body .comp-shell .ctb-secondary-trigger {
-    min-width: 34px;
-    min-height: 34px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0 8px;
   }
   /* Text-bearing pills ("MSTR", "IDEAS") are nowrap and were clipped by
@@ -2128,11 +2151,14 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
   body .comp-shell .ctb-position-readout {
     font-size: 11px;
   }
+  /* The topbar icons keep the 44px floor here too: 44px fits the 50px bar,
+     and this tier is also what a portrait phone uses while its keyboard is
+     open (the layout viewport turns landscape). */
   body .comp-shell .comp-icon-btn {
-    width: 36px;
-    min-width: 36px !important;
-    height: 36px;
-    min-height: 36px !important;
+    width: 44px;
+    min-width: 44px !important;
+    height: 44px;
+    min-height: 44px !important;
   }
   /* The landscape tier has no mobile drawer. Use its left slot for the
      project menu instead of showing a drawer button with nowhere to go. */
@@ -2177,6 +2203,14 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     padding: 3px 9px;
     flex: 0 0 auto;
   }
+  /* The rail's MORE is the only tools entry on this row, so it keeps the 44px
+     touch floor inside the 52px rail; the blanket 32px above would shrink it. */
+  body .comp-shell .comp-chrome-rail > .comp-topbar-tools
+    .comp-tool-btn.comp-tool-more {
+    min-height: 44px !important;
+    height: 44px !important;
+    padding: 2px 9px;
+  }
   body .comp-shell .comp-tool-btn .comp-tool-label {
     font-size: 9px !important;
     letter-spacing: 0.05em;
@@ -2185,11 +2219,11 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     font-size: 14px;
   }
 
-  /* AI band: compressed 36px strip — every musician toggle keeps a 32px
-     target (role detail drops to the title tooltip on this axis only). */
+  /* AI band: compressed 48px strip — every musician toggle keeps the 44px
+     touch floor (role detail drops to the title tooltip on this axis only). */
   body .comp-shell .ai-band {
     flex: 0 0 auto;
-    /* 1px padding and a 2px bottom margin: the 32px players set the strip's
+    /* 1px padding and a 2px bottom margin: the 44px players set the strip's
        height, so its frame keeps only what it needs — every pixel here is
        lane canvas in the arrangement. */
     padding: 1px 8px;
@@ -2203,7 +2237,7 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     letter-spacing: 0.12em;
   }
   body .comp-shell .ai-band-player {
-    min-height: 32px;
+    min-height: 44px;
     padding: 2px 8px;
     gap: 5px;
     border-radius: 7px;
@@ -2258,4 +2292,45 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
    state. */
 body .comp-shell .ctb-rec:not(.ctb-rec-active) {
   color: #ff6b6b;
+}
+
+/* Shortcuts popover: on a keyboard-open phone it opened at 165px and ran 600px
+   past the bottom, so most keys could not be read. Clamp it to the viewport and
+   let it scroll; the backdrop and Escape still close it. */
+@media (max-width: 768px) {
+  body .comp-shell .comp-kbd-popover {
+    /* Another tier turned it relative, so it sat in flow and ran off-screen. */
+    position: fixed;
+    z-index: 90;
+    top: max(env(safe-area-inset-top, 0px) + 8px, 8px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    /* Header (with the close button) and note stay put; only keys scroll. */
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  body .comp-shell .comp-kbd-popover-head {
+    flex: 0 0 auto;
+  }
+  body .comp-shell .comp-kbd-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  body .comp-shell .comp-kbd-popover-note {
+    flex: 0 0 auto;
+  }
+}
+
+/* Bezier track panel: the curve presets were 34px tall on every phone, and the
+   strip of presets is the only way to change a curve shape there. */
+@media (max-width: 768px) {
+  body .comp-shell .bezier-preset-btn {
+    min-height: 44px;
+  }
 }

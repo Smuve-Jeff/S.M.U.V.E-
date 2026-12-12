@@ -161,11 +161,14 @@ function parseNote(note: Element, toSteps: (value: number) => number): Dawprojec
 function parseClip(
   clip: Element,
   toContentSteps: (value: number) => number,
-  toLaneBars: (value: number) => number,
+  toLaneSteps: (value: number) => number,
+  toBars: (step: number) => number,
   newAudioId: () => string,
 ): { clip: DawprojectClip; audioPath: string | null; audioId: string | null } {
-  const start = toLaneBars(num(attr(clip, "time"), 0));
-  const length = Math.max(0, toLaneBars(num(attr(clip, "duration"), 0)));
+  const startStep = Math.max(0, toLaneSteps(num(attr(clip, "time"), 0)));
+  const endStep = startStep + Math.max(0, toLaneSteps(num(attr(clip, "duration"), 0)));
+  const start = toBars(startStep);
+  const length = Math.max(0, toBars(endStep) - start);
   const name = attr(clip, "name") ?? "";
   const notesEl = firstChild(clip, "Notes");
   if (notesEl) {
@@ -177,7 +180,7 @@ function parseClip(
       // their events (the exporter clamps, other DAWs do not).
       notes.push({
         ...parsed,
-        step: parsed.step + start * 16,
+        step: parsed.step + startStep,
       });
     }
     return { clip: { name, start, length, notes }, audioPath: null, audioId: null };
@@ -213,7 +216,10 @@ export function parseDawprojectXml(xml: string): DawprojectImportResult {
   let tempo = num(attr(firstChild(transport, "Tempo"), "value"), 120);
   const meter = firstChild(transport, "TimeSignature");
   const numerator = Math.max(1, Math.round(num(attr(meter, "numerator"), 4)));
-  const denominator = num(attr(meter, "denominator"), 4);
+  const rawDenominator = Math.round(num(attr(meter, "denominator"), 4));
+  const denominator = [2, 4, 8, 16].includes(rawDenominator)
+    ? rawDenominator
+    : 4;
 
   // The Arrangement carries the song title; Application names the DAW that
   // wrote the file (S.M.U.V.E. writes both, Bitwig the same way).
@@ -261,12 +267,75 @@ export function parseDawprojectXml(xml: string): DawprojectImportResult {
     };
     for (const lanes of childElements(arrangement, "Lanes")) walk(lanes);
     tempo = applyTempoAutomation(arrangement, tempo, warnings);
-    if (firstChild(arrangement, "TimeSignatureAutomation")) {
-      warnings.push("Meter automation is not applied; the header meter is used.");
-    }
   } else {
     warnings.push("No Arrangement found; importing the track structure only.");
   }
+
+  // A time-signature change is automation in DAWproject, so clips and notes
+  // must walk the meter map rather than assume the header meter for the song.
+  const meterPoints: { step: number; beats: number; unit: number }[] = [];
+  const signatureAutomation = firstChild(
+    arrangement,
+    "TimeSignatureAutomation",
+  );
+  if (signatureAutomation) {
+    const automationUnit = attr(signatureAutomation, "timeUnit") ?? "beats";
+    for (const point of childElements(signatureAutomation, "TimeSignaturePoint")) {
+      const time = num(attr(point, "time"), NaN);
+      const pointBeats = Math.round(num(attr(point, "numerator"), NaN));
+      const pointUnit = Math.round(num(attr(point, "denominator"), NaN));
+      if (
+        !Number.isFinite(time) ||
+        time < 0 ||
+        !Number.isFinite(pointBeats) ||
+        pointBeats < 1 ||
+        ![2, 4, 8, 16].includes(pointUnit)
+      ) {
+        continue;
+      }
+      meterPoints.push({
+        step: Math.max(
+          0,
+          Math.round(toBeats(time, automationUnit, tempo) * STEPS_PER_BEAT),
+        ),
+        beats: pointBeats,
+        unit: pointUnit,
+      });
+    }
+    meterPoints.sort((a, b) => a.step - b.step);
+    if (meterPoints.length === 0) {
+      warnings.push("Meter automation could not be read; the header meter is used.");
+    }
+  }
+  const baseMeter = { step: 0, beats: numerator, unit: denominator };
+  if (!meterPoints.some((point) => point.step === 0)) {
+    meterPoints.unshift(baseMeter);
+  }
+
+  const meterAtStep = (step: number): { beats: number; unit: number } => {
+    let found = baseMeter;
+    for (const point of meterPoints) {
+      if (point.step <= step) found = point;
+      else break;
+    }
+    return found;
+  };
+  const stepsPerBarAt = (step: number): number => {
+    const meter = meterAtStep(step);
+    return Math.max(1, Math.round(meter.beats * (4 / meter.unit) * STEPS_PER_BEAT));
+  };
+  const barPositionAtStep = (step: number): number => {
+    const target = Math.max(0, step);
+    let at = 0;
+    let bar = 0;
+    while (at < target) {
+      const span = stepsPerBarAt(at);
+      if (target <= at + span) return bar + (target - at) / span;
+      at += span;
+      bar += 1;
+    }
+    return bar;
+  };
   if (firstChild(root, "Scenes")) {
     warnings.push("Clip-launcher scenes are not imported.");
   }
@@ -338,7 +407,8 @@ export function parseDawprojectXml(xml: string): DawprojectImportResult {
       const parsed = parseClip(
         clipEl,
         (value) => toBeats(value, contentUnit, tempo) * STEPS_PER_BEAT,
-        (value) => toBeats(value, laneUnit, tempo) / 4,
+        (value) => toBeats(value, laneUnit, tempo) * STEPS_PER_BEAT,
+        barPositionAtStep,
         newAudioId,
       );
       track.clips.push(parsed.clip);
@@ -370,6 +440,7 @@ export function parseDawprojectXml(xml: string): DawprojectImportResult {
       tempo: Number.isFinite(tempo) && tempo > 0 ? tempo : 120,
       numerator,
       denominator: [2, 4, 8, 16].includes(denominator) ? denominator : 4,
+      meter: meterPoints,
       tracks,
       audio: dedupedAudio,
     },

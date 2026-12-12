@@ -778,7 +778,11 @@
             (pointerdown)="$event.stopPropagation()"
             [attr.aria-label]="'Time signature at bar ' + meterBarOf(marker)"
           >
-            <option *ngFor="let option of meterOptions" [value]="option">
+            <option
+              *ngFor="let option of meterOptions"
+              [value]="option"
+              [selected]="option === meterMarkerLabel(marker)"
+            >
               {{ option }}
             </option>
           </select>

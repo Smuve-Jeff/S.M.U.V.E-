@@ -707,21 +707,6 @@
   outline-offset: 2px;
 }
 
-/* ── Dark mode tweaks ───────────────────────── */
-:host-context(.dark-mode) .synth-section {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.05);
-}
-
-:host-context(.dark-mode) .wave-btn,
-:host-context(.dark-mode) .lfo-wave-btn {
-  background: #06091a;
-}
-
-:host-context(.dark-mode) .fader-well {
-  background: #000208;
-}
-
 /* ── Mobile: stacked single-column ──────────── */
 @media (max-width: 768px) {
   .synth-content {
@@ -1719,4 +1704,18 @@
     padding: 0.5rem;
     gap: 0.45rem;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .synth-section {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.05);
+}
+:host-context(.dark-mode) .wave-btn,
+:host-context(.dark-mode) .lfo-wave-btn {
+  background: #06091a;
+}
+:host-context(.dark-mode) .fader-well {
+  background: #000208;
 }

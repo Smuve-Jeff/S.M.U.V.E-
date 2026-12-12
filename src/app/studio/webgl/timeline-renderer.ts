@@ -55,6 +55,7 @@ export class TimelineRenderer {
     totalBars: number,
     camera: Camera2D,
     rulerHeight: number,
+    beatsAtBar?: (bar: number) => number,
   ): void {
     const renderer = this.renderer;
     const bounds = renderer.visibleBounds;
@@ -103,9 +104,10 @@ export class TimelineRenderer {
       const x = bar * this.pixelsPerBar;
       // Bar line
       renderer.drawVLine(x, rulerHeight, bounds.bottom, GRID_BAR);
-      // Beat subdivisions
-      for (let beat = 1; beat < 4; beat++) {
-        const bx = x + (beat / 4) * this.pixelsPerBar;
+      // Beat subdivisions follow this bar's meter (3/4 has three, 6/8 six).
+      const beats = Math.max(1, Math.round(beatsAtBar?.(bar) ?? 4));
+      for (let beat = 1; beat < beats; beat++) {
+        const bx = x + (beat / beats) * this.pixelsPerBar;
         renderer.drawVLine(bx, rulerHeight, bounds.bottom, GRID_BEAT);
       }
     }

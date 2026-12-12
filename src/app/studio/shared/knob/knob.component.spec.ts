@@ -31,12 +31,14 @@ describe("KnobComponent", () => {
   /** Minimal PointerEvent stand-in so the pointer path is testable in jsdom. */
   class FakePointerEvent extends MouseEvent {
     pointerId: number;
+    pointerType: string;
     constructor(
       type: string,
-      init: MouseEventInit & { pointerId?: number } = {},
+      init: MouseEventInit & { pointerId?: number; pointerType?: string } = {},
     ) {
       super(type, init);
       this.pointerId = init.pointerId ?? 1;
+      this.pointerType = init.pointerType ?? "mouse";
     }
   }
 
@@ -179,17 +181,22 @@ describe("KnobComponent", () => {
     expect(haptic.medium).toHaveBeenCalled();
   });
 
-  it("tracks a touch drag and marks two fingers as fine mode", () => {
+  it("tracks a sideways touch drag and marks two fingers as fine mode", () => {
     build({ value: 0 });
     component.startDrag({
-      touches: [{ clientY: 200 }],
+      touches: [{ clientX: 200, clientY: 200 }],
     } as unknown as TouchEvent);
-    component.onDrag({ touches: [{ clientY: 100 }] } as unknown as TouchEvent);
+    component.onDrag({
+      touches: [{ clientX: 100, clientY: 200 }],
+    } as unknown as TouchEvent);
     expect(component.value).toBeGreaterThan(0);
 
     component.stopDrag();
     component.startDrag({
-      touches: [{ clientY: 10 }, { clientY: 40 }],
+      touches: [
+        { clientX: 10, clientY: 10 },
+        { clientX: 40, clientY: 40 },
+      ],
     } as unknown as TouchEvent);
     expect(component.isFineMode()).toBe(true);
     component.stopDrag();
@@ -209,6 +216,53 @@ describe("KnobComponent", () => {
     fixture.detectChanges();
     host = fixture.nativeElement.querySelector(".knob-wrapper");
     expect(host.classList.contains("at-limit")).toBe(true);
+  });
+
+  it("leaves the value alone when a finger swipes up or down", () => {
+    build({ value: 40 });
+
+    // A vertical swipe over a knob is a page scroll, never a turn.
+    component.startDrag(
+      new FakePointerEvent("pointerdown", {
+        clientX: 300,
+        clientY: 300,
+        pointerId: 3,
+        pointerType: "touch",
+      }),
+    );
+    component.onDrag(
+      new FakePointerEvent("pointermove", {
+        clientX: 300,
+        clientY: 200,
+        pointerId: 3,
+        pointerType: "touch",
+      }),
+    );
+
+    expect(component.value).toBe(40);
+  });
+
+  it("turns a sideways finger drag at once", () => {
+    build({ value: 0 });
+
+    component.startDrag(
+      new FakePointerEvent("pointerdown", {
+        clientX: 300,
+        clientY: 300,
+        pointerId: 4,
+        pointerType: "touch",
+      }),
+    );
+    component.onDrag(
+      new FakePointerEvent("pointermove", {
+        clientX: 200,
+        clientY: 300,
+        pointerId: 4,
+        pointerType: "touch",
+      }),
+    );
+
+    expect(component.value).toBeGreaterThan(0);
   });
 
   it("clears the double-tap timer on destroy", () => {

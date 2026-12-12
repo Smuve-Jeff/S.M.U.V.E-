@@ -24,7 +24,17 @@ import {
 } from "../../services/ideas-generator.service";
 import { HapticService } from "../../services/haptic.service";
 import { HistoryService } from "../../services/history.service";
-import { recordTempoChange } from "../../services/tempo-history";
+import {
+  commitTempoMarkerEdit,
+  recordTempoChange,
+} from "../../services/tempo-history";
+import {
+  TEMPO_MAX_BPM,
+  TEMPO_MIN_BPM,
+  TempoMapService,
+  clampTempoBpm,
+} from "../tempo-map.service";
+import { MeterMapService } from "../meter-map.service";
 import { SnackbarService } from "../../services/snackbar.service";
 
 /**
@@ -155,6 +165,31 @@ export class QuickSessionComponent {
   private readonly haptic = inject(HapticService);
   private readonly snackbar = inject(SnackbarService);
   private readonly history = inject(HistoryService);
+  /** Song tempo map — the BPM field follows what the song actually plays. */
+  readonly tempoMap = inject(TempoMapService);
+  /** Song meter map — the tag shows the signature the playhead is using. */
+  readonly meterMap = inject(MeterMapService);
+  readonly tempoMin = TEMPO_MIN_BPM;
+  readonly tempoMax = TEMPO_MAX_BPM;
+  private readonly playheadStep = computed(() =>
+    Math.max(0, Math.floor(this.audioEngine.visualStep())),
+  );
+  readonly effectiveTempo = computed(() =>
+    this.tempoMap.bpmAtStep(this.playheadStep()),
+  );
+  readonly tempoFromMap = computed(
+    () => this.tempoMap.markerAtStep(this.playheadStep()) !== null,
+  );
+  readonly tempoLabel = computed(() => {
+    const bpm = this.effectiveTempo();
+    return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);
+  });
+  readonly meterLabel = computed(() => {
+    const marker = this.meterMap.meterAtStep(this.playheadStep());
+    if (marker) return `${marker.beats}/${marker.unit}`;
+    const signature = this.audioEngine.timeSignature?.();
+    return signature ? `${signature.beats}/${signature.unit}` : "4/4";
+  });
 
   /** Ask the shell to switch surfaces (advanced tools, editors, export). */
   readonly openView = output<string>();
@@ -273,8 +308,14 @@ export class QuickSessionComponent {
   }
 
   setTempo(delta: number): void {
-    const next = Math.min(240, Math.max(40, Math.round(this.tempo() + delta)));
-    if (next === this.tempo()) return;
+    // The map accepts 20–300, so a marker at 30 must nudge to 29, not jump
+    // to 40. Clamp at the map's edges instead of the old 40–240 session range.
+    const bounded = Math.min(
+      TEMPO_MAX_BPM,
+      Math.max(TEMPO_MIN_BPM, this.effectiveTempo() + delta),
+    );
+    const next = clampTempoBpm(bounded);
+    if (next === null || next === this.effectiveTempo()) return;
     this.commitTempo(next);
     this.haptic.light();
   }
@@ -282,10 +323,10 @@ export class QuickSessionComponent {
   onTempoInput(value: string | number): void {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return;
-    this.commitTempo(
-      Math.min(240, Math.max(40, Math.round(parsed))),
-      "tempo:entry",
-    );
+    const bounded = Math.min(TEMPO_MAX_BPM, Math.max(TEMPO_MIN_BPM, parsed));
+    const next = clampTempoBpm(bounded);
+    if (next === null) return;
+    this.commitTempo(next, "tempo:entry");
   }
 
   /**
@@ -295,6 +336,15 @@ export class QuickSessionComponent {
    * the tempo the artist started typing from, and redo restores the new one.
    */
   private commitTempo(next: number, mergeKey?: string): void {
+    // A marker governs the playhead → retune it. Before the first marker the
+    // session tempo is the one in force.
+    const fromMap = commitTempoMarkerEdit(
+      { tempoMap: this.tempoMap, history: this.history },
+      this.playheadStep(),
+      next,
+      mergeKey,
+    );
+    if (fromMap !== null) return;
     const before = this.tempo();
     if (next === before) return;
     this.tempo.set(next);

@@ -34,15 +34,6 @@
     radial-gradient(ellipse 50% 40% at 50% 80%, rgba(14, 124, 123, 0.03) 0%, transparent 50%);
 }
 
-:host-context(.dark-mode) .comp-canvas::before,
-.dark-mode .comp-canvas::before {
-  opacity: 0.25;
-  background:
-    radial-gradient(ellipse 80% 40% at 20% 50%, rgba(0, 229, 255, 0.06) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 50% at 80% 30%, rgba(255, 149, 0, 0.05) 0%, transparent 60%),
-    radial-gradient(ellipse 50% 40% at 50% 80%, rgba(0, 229, 255, 0.04) 0%, transparent 50%);
-}
-
 /* Keep interaction affordances consistent across desktop and touch layouts. */
 .comp-shell button:disabled {
   cursor: not-allowed;
@@ -128,6 +119,16 @@
   isolation: isolate;
   min-width: 0;
   min-height: 0;
+  /* The shell owns the safe area on the top and both sides. Padding here
+     moves every chrome row (status, topbar, tools, band, rail, canvas, tab
+     bar) inside the notch once. The topbar used to add the top inset itself:
+     with a 47px notch it padded 47px inside a fixed 50px bar and clipped 41px
+     of its own controls. In landscape the brand, rail, band and right cluster
+     sat in the 44px side strips. Panels and the drawer are positioned against
+     the shell's padding box, so they keep their own padding. */
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   /* Hidden would still scroll programmatically to offscreen closed panels,
      shifting every open panel when focus/scrollIntoView runs. */
   overflow: clip;
@@ -295,6 +296,21 @@
     justify-content: flex-end;
     flex: initial;
   }
+
+  /* The tool row overflowed here and the last two tools sat outside the bar.
+     The three least-used labels go icon-only (names stay in title and
+     aria-label) and the row tightens up, so every tool is in sight. */
+  :host .comp-shell .comp-topbar-tools .comp-tool-btn {
+    padding-inline: 8px;
+  }
+  :host .comp-shell .comp-topbar-tools .comp-tool-btn.comp-tool-vocals
+    .comp-tool-label,
+  :host .comp-shell .comp-topbar-tools .comp-tool-btn.comp-tool-insights
+    .comp-tool-label,
+  :host .comp-shell .comp-topbar-tools .comp-tool-btn.comp-tool-activity
+    .comp-tool-label {
+    display: none;
+  }
 }
 
 /* Phones keep the shell controls (menu, collapse, arm, AI) on one row. Drop
@@ -313,10 +329,10 @@
   }
 }
 
-/* Seven tabs on a 320–360px phone need every available pixel to keep the
+/* Seven tabs on a 320–390px phone need every available pixel to keep the
    10px labels intact. Reclaim the dock's side padding and per-tab gutters
    rather than shrinking the type below the readable mobile tier. */
-@media (max-width: 360px) {
+@media (max-width: 400px) {
   :host .comp-shell .comp-bottombar {
     padding-inline: 0;
   }
@@ -497,7 +513,8 @@
 /* A 56px rail cannot hold a word. Previously the labels stayed in flow and
    were clipped mid-word ("SYNTHESIZE", "PERFORMANCE"). Hide them and let the
    icon + title/aria-label carry the view. */
-.comp-rail.comp-rail-collapsed .comp-rail-label {
+.comp-rail.comp-rail-collapsed .comp-rail-label,
+.comp-rail.comp-rail-collapsed .comp-rail-group-title {
   display: none;
 }
 .comp-rail.comp-rail-collapsed .comp-rail-item {
@@ -665,12 +682,6 @@
   display: none;
 }
 
-/* Dark mode rail widget */
-:host-context(.dark-mode) .comp-rail-widget .midi-widget,
-.dark-mode .comp-rail-widget .midi-widget {
-  background: transparent !important;
-}
-
 /* ---------- STAGE MARQUEE (concert visual) ---------- */
 /* ── STAGE MARQUEE GLOW ── */
 .comp-stage-marquee {
@@ -718,14 +729,7 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
-:host-context(.dark-mode) .comp-canvas,
-.dark-mode .comp-canvas {
-  background:
-    linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px),
-    #0d0b08;
-  background-size: 32px 32px;
-}
+
 .comp-view {
   flex: 1 1 auto;
   display: flex;
@@ -798,19 +802,17 @@
   }
 }
 
-/* ── Studio shell dark mode canvas ── */
-:host-context(.dark-mode) .comp-canvas,
-.dark-mode .comp-canvas {
-  background: #14110b;
-}
-
 /* ── Mobile panel safe-area adjustment ── */
 @media (max-width: 768px) {
-  /* Keep the full-screen Studio usable beneath Android's gesture/navigation bar. */
+  /* Keep the full-screen Studio usable beneath Android's gesture/navigation bar.
+     The tab bar already states `--mobile-nav-height + env(safe-area-inset-bottom)`
+     as its height and pads its own bottom, so the gesture bar is paid for there.
+     Padding the host as well raised the shell by the inset while the fixed dock
+     stayed anchored to the viewport: on a notched phone (34px inset) the dock
+     landed 34px over the tab row and an empty band sat under the bar. */
   :host {
     height: 100svh;
     height: 100dvh;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .comp-shell {
@@ -835,12 +837,6 @@
   background: color-mix(in srgb, var(--ivory-panel, #14192e) 92%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-}
-:host-context(.dark-mode) .comp-panel,
-.dark-mode .comp-panel {
-  background: rgba(20, 17, 11, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
 }
 
 /* ---------- BOTTOM TAB BAR (Mobile) ---------- */
@@ -928,7 +924,9 @@
 .comp-drawer {
   position: fixed;
   top: 0;
-  left: 0;
+  /* Fixed, so the shell's side padding cannot move it. On a landscape phone
+     the drawer starts inside the notch strip unless it reads the inset. */
+  left: env(safe-area-inset-left, 0px);
   bottom: 0;
   width: min(82vw, 320px);
   background: var(--ivory-paper);
@@ -1420,15 +1418,6 @@
   }
 }
 
-/* ================================================
-   DARK MODE — Hardware badge visibility boost
-   ================================================ */
-:host-context(.dark-mode) .comp-hw-badge,
-.dark-mode .comp-hw-badge {
-  background: linear-gradient(135deg, rgba(93, 196, 194, 0.18), transparent);
-  color: var(--teal-300);
-}
-
 /* ---------- SIDE PANEL / RAIL SCROLL & COLLAPSE ---------- */
 .comp-rail {
   overflow-y: auto;
@@ -1520,10 +1509,8 @@
     display: none;
   }
 
-  /* Reserve the dock's footprint so no view's bottom row hides behind it. */
-  .comp-main {
-    padding-bottom: var(--transport-dock-height);
-  }
+  /* The dock's footprint is reserved once, in studio-fl-mobile.css
+     (`body .comp-shell .comp-main`), which outranks this sheet. */
 
   /* Decorative marquee: hidden on portrait phones, where the 24px buys real
      canvas and nothing in it is interactive (aria-hidden decoration). */
@@ -1661,10 +1648,7 @@
 @media (min-width: 769px) and (max-width: 1023px) {
   .comp-topbar {
     height: 52px;
-    /* 769-1023px in landscape is often a phone, so keep the rail and status
-       bar clear of the notch / gesture strip. */
-    padding-left: max(12px, env(safe-area-inset-left, 0px));
-    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    /* Side insets are paid once, by `.comp-shell`. */
   }
 
   .comp-topbar-center {
@@ -1677,10 +1661,9 @@
     display: none;
   }
 
+  /* Side insets are paid once, by `.comp-shell`. */
   .comp-footer {
     height: 38px;
-    padding-left: max(12px, env(safe-area-inset-left, 0px));
-    padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
 }
 
@@ -1693,68 +1676,6 @@
     transition: none !important;
     animation: none !important;
   }
-}
-
-/* ================================================
-   DARK MODE — Studio Shell overrides
-   ================================================ */
-:host-context(.dark-mode) {
-  background-color: #14110b;
-}
-
-.dark-mode .comp-topbar,
-:host-context(.dark-mode) .comp-topbar {
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.04),
-    0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
-.dark-mode .comp-fab,
-:host-context(.dark-mode) .comp-fab {
-  box-shadow:
-    0 8px 24px rgba(14, 124, 123, 0.4),
-    0 0 0 4px rgba(31, 26, 18, 0.8);
-}
-
-.dark-mode .comp-bottombar,
-:host-context(.dark-mode) .comp-bottombar {
-  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.35);
-}
-
-.dark-mode .comp-drawer,
-:host-context(.dark-mode) .comp-drawer {
-  box-shadow: 2px 0 24px rgba(0, 0, 0, 0.5);
-}
-
-.dark-mode .comp-backdrop,
-:host-context(.dark-mode) .comp-backdrop {
-  background: rgba(0, 0, 0, 0.55);
-}
-
-.dark-mode .comp-icon-btn:hover,
-:host-context(.dark-mode) .comp-icon-btn:hover,
-.dark-mode .comp-rail-item:hover,
-:host-context(.dark-mode) .comp-rail-item:hover {
-  background: rgba(93, 196, 194, 0.12);
-}
-
-.dark-mode .comp-rail-item:active,
-:host-context(.dark-mode) .comp-rail-item:active,
-.dark-mode .comp-rail-item.comp-rail-active,
-:host-context(.dark-mode) .comp-rail-item.comp-rail-active {
-  background: linear-gradient(
-    180deg,
-    var(--teal-100),
-    rgba(93, 196, 194, 0.28)
-  );
-  color: var(--teal-300);
-}
-
-.dark-mode .comp-drawer-item:hover,
-:host-context(.dark-mode) .comp-drawer-item:hover,
-.dark-mode .comp-brand:hover,
-:host-context(.dark-mode) .comp-brand:hover {
-  background: rgba(93, 196, 194, 0.12);
 }
 
 /* ============================================================
@@ -1801,8 +1722,7 @@
   .comp-topbar {
     min-width: 0;
     gap: 6px;
-    padding-left: max(8px, env(safe-area-inset-left, 0px));
-    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    /* Side insets are paid once, by `.comp-shell`. */
   }
 
   .comp-topbar-left,
@@ -1851,10 +1771,8 @@
   }
 
   .comp-topbar-tools {
-    /* Landscape phones put the gesture bar / notch on a side edge, so the
-       tool row needs the same inset treatment as the topbar and dock. */
-    padding-left: max(8px, env(safe-area-inset-left, 0px));
-    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    /* Landscape phones put the gesture bar / notch on a side edge; the shell
+       pays that inset once for every chrome row. */
     gap: 3px;
   }
 
@@ -1894,8 +1812,7 @@
 
   .comp-bottombar {
     touch-action: manipulation;
-    padding-left: max(4px, env(safe-area-inset-left, 0px));
-    padding-right: max(4px, env(safe-area-inset-right, 0px));
+    /* Side insets are paid once, by `.comp-shell`. */
   }
 }
 
@@ -2011,12 +1928,6 @@
   to {
     opacity: 1;
   }
-}
-
-/* ── Dark mode panel backdrop ── */
-:host-context(.dark-mode) .comp-panel-backdrop,
-.dark-mode .comp-panel-backdrop {
-  background: rgba(0, 0, 0, 0.55);
 }
 
 .comp-panel-header {
@@ -2876,11 +2787,6 @@ button.comp-meta-state-pill:focus-visible {
   opacity: 0.5;
 }
 
-/* Dark mode spectrum analyzer */
-:host-context(.dark-mode) .comp-aimix-canvas {
-  background: rgba(0, 0, 0, 0.25);
-}
-
 /* ── AI Chord Suggestions ──────────────────────────── */
 .comp-chord-genre-row {
   display: flex;
@@ -2958,21 +2864,6 @@ button.comp-meta-state-pill:focus-visible {
   opacity: 1;
 }
 
-/* Dark mode chord progression */
-:host-context(.dark-mode) .comp-chord-genre-select {
-  background: rgba(31, 26, 18, 0.5);
-  border-color: rgba(93, 196, 194, 0.2);
-  color: var(--ivory-100);
-}
-:host-context(.dark-mode) .comp-chord-chord {
-  background: rgba(31, 26, 18, 0.4);
-  border-color: rgba(93, 196, 194, 0.15);
-}
-:host-context(.dark-mode) .comp-chord-chord:hover {
-  background: rgba(14, 124, 123, 0.2);
-  border-color: var(--teal-500);
-}
-
 /* ── Comp Take Playback ────────────────────────────── */
 .comp-rec-take-play {
   display: inline-flex;
@@ -3041,15 +2932,6 @@ button.comp-meta-state-pill:focus-visible {
   font-size: 16px;
 }
 
-/* Dark mode export button */
-:host-context(.dark-mode) .comp-rec-export-takes {
-  background: rgba(31, 26, 18, 0.4);
-  border-color: rgba(93, 196, 194, 0.3);
-}
-:host-context(.dark-mode) .comp-rec-export-takes:hover {
-  background: rgba(14, 124, 123, 0.15);
-}
-
 /* ── Export Comp Button (assembled bounce) ───────────────────── */
 .comp-rec-export-comp {
   display: flex;
@@ -3079,12 +2961,6 @@ button.comp-meta-state-pill:focus-visible {
 }
 .comp-rec-export-comp .material-symbols-outlined {
   font-size: 16px;
-}
-
-/* Dark mode export comp button */
-:host-context(.dark-mode) .comp-rec-export-comp {
-  background: rgba(14, 124, 123, 0.85);
-  border-color: rgba(93, 196, 194, 0.4);
 }
 
 /* ── Chord Voicing Controls ────────────────────────── */
@@ -3171,14 +3047,6 @@ button.comp-meta-state-pill:focus-visible {
   opacity: 0.7;
 }
 
-/* Dark mode chord voicing */
-:host-context(.dark-mode) .comp-chord-voicing-preview {
-  background: rgba(93, 196, 194, 0.06);
-}
-:host-context(.dark-mode) .comp-chord-key {
-  background: rgba(93, 196, 194, 0.12);
-}
-
 /* ── Import Audio Panel ────────────────────────────── */
 .comp-import-list {
   display: flex;
@@ -3246,6 +3114,37 @@ button.comp-meta-state-pill:focus-visible {
   background: rgba(220, 38, 38, 0.1);
   color: #dc2626;
 }
+/* The remove chip sits inside a row that selects the file on tap, so a miss
+   changes the selection instead of removing the file. On a phone it keeps the
+   44px touch floor instead of the 18px desktop chip. */
+@media (max-width: 768px) {
+  .comp-import-remove {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    font-size: 14px;
+  }
+  /* The BPM field and the Enhance select were 32-34px tall: typing or
+     opening a picker from a thumb needs the same 44px floor as the buttons. */
+  .comp-import-number,
+  .comp-import-select {
+    height: 44px;
+    min-height: 44px;
+  }
+  /* A 14px thumb on a 4px track is a pinch to grab. Give the trim and mix
+     sliders a 44px row and a thumb that matches a fingertip. */
+  .comp-import-slider-row {
+    min-height: 44px;
+  }
+  .comp-import-slider {
+    height: 6px;
+  }
+  .comp-import-slider::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+}
 .comp-import-empty {
   display: flex;
   flex-direction: column;
@@ -3294,6 +3193,13 @@ button.comp-meta-state-pill:focus-visible {
   min-width: 34px;
   padding: 0 6px;
 }
+/* Snap carries a word, not a symbol, so it keeps a real tap target
+   instead of shrinking to the width of "ON". */
+.comp-import-slider-row .comp-import-snap-btn {
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 0 12px;
+}
 .comp-import-slider-row .comp-import-detected-btn {
   flex: 0 0 auto;
   min-width: 46px;
@@ -3308,6 +3214,17 @@ button.comp-meta-state-pill:focus-visible {
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
+}
+/* The Normalize checkbox was a 13px square you had to hit exactly. The whole
+   row is a label now, so the word and the box both toggle it. */
+.comp-import-toggle-row {
+  min-height: 44px;
+  cursor: pointer;
+}
+.comp-import-toggle-row input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  margin: 0;
 }
 .comp-import-slider-label {
   font-size: 8px;
@@ -3361,14 +3278,6 @@ button.comp-meta-state-pill:focus-visible {
   color: var(--espresso-muted);
   min-width: 36px;
   text-align: right;
-}
-
-/* Dark mode import */
-:host-context(.dark-mode) .comp-import-item {
-  background: rgba(31, 26, 18, 0.4);
-}
-:host-context(.dark-mode) .comp-import-item.selected {
-  background: rgba(14, 124, 123, 0.15);
 }
 
 /* ── Component Recording Source Selector ───────────── */
@@ -3528,14 +3437,6 @@ button.comp-meta-state-pill:focus-visible {
   animation: comp-pulse 1s ease-in-out infinite;
 }
 
-/* Dark mode recording source */
-:host-context(.dark-mode) .comp-rec-src-btn {
-  background: rgba(31, 26, 18, 0.4);
-}
-:host-context(.dark-mode) .comp-rec-src-btn.active {
-  background: rgba(14, 124, 123, 0.2);
-}
-
 /* ============================================================
    STUDIO UI/UX FIXES — Mobile safe-area, canvas overflow,
    keyboard viewport, dark mode consistency
@@ -3654,16 +3555,6 @@ button.comp-meta-state-pill:focus-visible {
   }
 }
 
-/* ── Dark mode canvas background consistency ── */
-:host-context(.dark-mode) .comp-canvas,
-.dark-mode .comp-canvas {
-  background: #14110b;
-}
-:host-context(.dark-mode) .comp-view,
-.dark-mode .comp-view {
-  background: transparent;
-}
-
 /* ── Reduced motion: eliminate all transitions ── */
 @media (prefers-reduced-motion: reduce) {
   .comp-shell,
@@ -3738,7 +3629,6 @@ button.comp-meta-state-pill:focus-visible {
     display: none;
   }
 }
-
 
 /* Sprint B2 Phase 2: presence header pill + peer-cursor overlay */
 
@@ -4165,25 +4055,6 @@ button.comp-meta-state-pill:focus-visible {
   font-size: 16px;
 }
 
-:host-context(.dark-mode) .comp-insights-metric,
-.dark-mode .comp-insights-metric {
-  background: rgba(93, 196, 194, 0.08);
-}
-
-:host-context(.dark-mode) .comp-insights-events li,
-.dark-mode .comp-insights-events li {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-:host-context(.dark-mode) .comp-insights-coach,
-.dark-mode .comp-insights-coach {
-  background: linear-gradient(
-    135deg,
-    rgba(93, 196, 194, 0.12),
-    rgba(255, 255, 255, 0.03)
-  );
-  border-color: rgba(255, 255, 255, 0.08);
-}
 .comp-import-preview {
   width: 100%;
   margin-top: 8px;
@@ -4295,7 +4166,6 @@ button.comp-meta-state-pill:focus-visible {
   z-index: 9998;
   background: transparent;
 }
-
 
 /* ═════════════════════════════════════════════════════════════════════════
    GOOGLE PLAY BENCHMARK: 1-TAP CREATE BUTTON & CATEGORIZED DRAWER
@@ -4573,10 +4443,7 @@ button.comp-meta-state-pill:focus-visible {
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.55);
 }
-:host-context(.dark-mode) .comp-versions-row,
-.dark-mode .comp-versions-row {
-  background: rgba(255, 255, 255, 0.04);
-}
+
 .comp-versions-meta {
   display: flex;
   flex-direction: column;
@@ -4993,15 +4860,6 @@ button.comp-meta-state-pill:focus-visible {
   opacity: 0.55;
 }
 
-:host-context(.dark-mode) .comp-sets-action,
-:host-context(.dark-mode) .comp-sets-open,
-:host-context(.dark-mode) .comp-sets-delete,
-.dark-mode .comp-sets-action,
-.dark-mode .comp-sets-open,
-.dark-mode .comp-sets-delete {
-  background: rgba(255, 255, 255, 0.04);
-}
-
 /* ===========================================================
    MOBILE QUICK-START LANE — base geometry + 1-tap instrumentals
 
@@ -5116,11 +4974,6 @@ button.comp-meta-state-pill:focus-visible {
 }
 .comp-mobile-start:not(.comp-mobile-start-open) .comp-mobile-start-action small {
   display: none;
-}
-
-:host-context(.dark-mode) .comp-mobile-start-toggle {
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #7dd3cf;
 }
 
 @media (pointer: coarse) {
@@ -5250,28 +5103,6 @@ button.comp-meta-state-pill:focus-visible {
   color: var(--teal-700);
 }
 
-:host-context(.dark-mode) .comp-mobile-start,
-.dark-mode .comp-mobile-start {
-  background: linear-gradient(160deg, rgba(26, 22, 14, 0.98), #14110b);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .comp-mobile-start-action,
-:host-context(.dark-mode) .comp-mobile-quick-chip,
-:host-context(.dark-mode) .comp-mobile-next-btn,
-.dark-mode .comp-mobile-start-action,
-.dark-mode .comp-mobile-quick-chip,
-.dark-mode .comp-mobile-next-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.1);
-  color: #f5f7fb;
-}
-:host-context(.dark-mode) .comp-mobile-start-copy p,
-:host-context(.dark-mode) .comp-mobile-start-action small,
-.dark-mode .comp-mobile-start-copy p,
-.dark-mode .comp-mobile-start-action small {
-  color: #9aa5b5;
-}
-
 /* ===========================================================
    COMPACT-MOBILE TOOLS SHEET — the topbar MORE button's surface
 
@@ -5305,6 +5136,11 @@ button.comp-meta-state-pill:focus-visible {
   max-height: min(78vh, 560px);
   max-height: min(78dvh, 560px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  /* Fixed to the viewport, so the shell's side padding does not move it. On a
+     landscape phone the rows otherwise run 30px into the notch strips and the
+     close button sits under them. */
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   background: var(--ivory-paper);
   border-top: 1px solid var(--espresso-line);
   border-radius: 20px 20px 0 0;
@@ -5965,4 +5801,201 @@ button.comp-meta-state-pill:focus-visible {
   .comp-shell .studio-project-status {
     display: none;
   }
+}
+
+/* Project info on a phone: the one-letter key chips and the FOLLOW toggle were
+   32px, under the 44px touch floor, in a sheet that fills the screen. */
+@media (max-width: 768px) {
+  button.comp-meta-state-pill {
+    min-height: 44px;
+  }
+  .comp-meta-chip {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Bezier panel with no lane: say why the presets do not write anywhere. */
+.comp-bezier-no-lane {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(180, 83, 9, 0.35);
+  border-radius: 10px;
+  background: rgba(180, 83, 9, 0.08);
+  color: var(--espresso-text, #f1f5ff);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .comp-canvas::before {
+  opacity: 0.25;
+  background:
+    radial-gradient(ellipse 80% 40% at 20% 50%, rgba(0, 229, 255, 0.06) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 50% at 80% 30%, rgba(255, 149, 0, 0.05) 0%, transparent 60%),
+    radial-gradient(ellipse 50% 40% at 50% 80%, rgba(0, 229, 255, 0.04) 0%, transparent 50%);
+}
+:host-context(.dark-mode) .comp-rail-widget .midi-widget {
+  background: transparent !important;
+}
+:host-context(.dark-mode) .comp-canvas {
+  background:
+    linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px),
+    #0d0b08;
+  background-size: 32px 32px;
+}
+:host-context(.dark-mode) .comp-canvas {
+  background: #14110b;
+}
+:host-context(.dark-mode) .comp-panel {
+  background: rgba(20, 17, 11, 0.88);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+:host-context(.dark-mode) .comp-hw-badge {
+  background: linear-gradient(135deg, rgba(93, 196, 194, 0.18), transparent);
+  color: var(--teal-300);
+}
+:host-context(.dark-mode) {
+  background-color: #14110b;
+}
+:host-context(.dark-mode) .comp-topbar {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.04),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+:host-context(.dark-mode) .comp-fab {
+  box-shadow:
+    0 8px 24px rgba(14, 124, 123, 0.4),
+    0 0 0 4px rgba(31, 26, 18, 0.8);
+}
+:host-context(.dark-mode) .comp-bottombar {
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.35);
+}
+:host-context(.dark-mode) .comp-drawer {
+  box-shadow: 2px 0 24px rgba(0, 0, 0, 0.5);
+}
+:host-context(.dark-mode) .comp-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+:host-context(.dark-mode) .comp-icon-btn:hover,
+:host-context(.dark-mode) .comp-rail-item:hover {
+  background: rgba(93, 196, 194, 0.12);
+}
+:host-context(.dark-mode) .comp-rail-item:active,
+:host-context(.dark-mode) .comp-rail-item.comp-rail-active {
+  background: linear-gradient(
+    180deg,
+    var(--teal-100),
+    rgba(93, 196, 194, 0.28)
+  );
+  color: var(--teal-300);
+}
+:host-context(.dark-mode) .comp-drawer-item:hover,
+:host-context(.dark-mode) .comp-brand:hover {
+  background: rgba(93, 196, 194, 0.12);
+}
+:host-context(.dark-mode) .comp-panel-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+:host-context(.dark-mode) .comp-aimix-canvas {
+  background: rgba(0, 0, 0, 0.25);
+}
+:host-context(.dark-mode) .comp-chord-genre-select {
+  background: rgba(31, 26, 18, 0.5);
+  border-color: rgba(93, 196, 194, 0.2);
+  color: var(--ivory-100);
+}
+:host-context(.dark-mode) .comp-chord-chord {
+  background: rgba(31, 26, 18, 0.4);
+  border-color: rgba(93, 196, 194, 0.15);
+}
+:host-context(.dark-mode) .comp-chord-chord:hover {
+  background: rgba(14, 124, 123, 0.2);
+  border-color: var(--teal-500);
+}
+:host-context(.dark-mode) .comp-rec-export-takes {
+  background: rgba(31, 26, 18, 0.4);
+  border-color: rgba(93, 196, 194, 0.3);
+}
+:host-context(.dark-mode) .comp-rec-export-takes:hover {
+  background: rgba(14, 124, 123, 0.15);
+}
+:host-context(.dark-mode) .comp-rec-export-comp {
+  background: rgba(14, 124, 123, 0.85);
+  border-color: rgba(93, 196, 194, 0.4);
+}
+:host-context(.dark-mode) .comp-chord-voicing-preview {
+  background: rgba(93, 196, 194, 0.06);
+}
+:host-context(.dark-mode) .comp-chord-key {
+  background: rgba(93, 196, 194, 0.12);
+}
+:host-context(.dark-mode) .comp-import-item {
+  background: rgba(31, 26, 18, 0.4);
+}
+:host-context(.dark-mode) .comp-import-item.selected {
+  background: rgba(14, 124, 123, 0.15);
+}
+:host-context(.dark-mode) .comp-rec-src-btn {
+  background: rgba(31, 26, 18, 0.4);
+}
+:host-context(.dark-mode) .comp-rec-src-btn.active {
+  background: rgba(14, 124, 123, 0.2);
+}
+:host-context(.dark-mode) .comp-canvas {
+  background: #14110b;
+}
+:host-context(.dark-mode) .comp-view {
+  background: transparent;
+}
+:host-context(.dark-mode) .comp-insights-metric {
+  background: rgba(93, 196, 194, 0.08);
+}
+:host-context(.dark-mode) .comp-insights-events li {
+  background: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .comp-insights-coach {
+  background: linear-gradient(
+    135deg,
+    rgba(93, 196, 194, 0.12),
+    rgba(255, 255, 255, 0.03)
+  );
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .comp-versions-row {
+  background: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .comp-sets-action,
+:host-context(.dark-mode) .comp-sets-open,
+:host-context(.dark-mode) .comp-sets-delete {
+  background: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .comp-mobile-start-toggle {
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #7dd3cf;
+}
+:host-context(.dark-mode) .comp-mobile-start {
+  background: linear-gradient(160deg, rgba(26, 22, 14, 0.98), #14110b);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .comp-mobile-start-action,
+:host-context(.dark-mode) .comp-mobile-quick-chip,
+:host-context(.dark-mode) .comp-mobile-next-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #f5f7fb;
+}
+:host-context(.dark-mode) .comp-mobile-start-copy p,
+:host-context(.dark-mode) .comp-mobile-start-action small {
+  color: #9aa5b5;
+}
+
+:host-context(.dark-mode) .comp-sets-action strong {
+  color: #f5f7fb;
+}
+:host-context(.dark-mode) .comp-sets-action small {
+  color: rgba(236, 236, 240, 0.66);
 }

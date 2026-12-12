@@ -645,7 +645,18 @@ describe("StudioComponent", () => {
     jest.spyOn(component as any, 'downloadBlob').mockImplementation(() => {});
     try {
       component.exportMidi();
-      expect(writer).toHaveBeenCalledWith([expect.objectContaining({ notes: [expect.objectContaining({ startTick: 180, durationTicks: 60 })] })], expect.any(Number), expect.any(String));
+      expect(writer).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            notes: [
+              expect.objectContaining({ startTick: 180, durationTicks: 60 }),
+            ],
+          }),
+        ],
+        expect.any(Number),
+        expect.any(String),
+        expect.objectContaining({ meter: { beats: 4, unit: 4 } }),
+      );
     } finally { writer.mockRestore(); }
   });
 

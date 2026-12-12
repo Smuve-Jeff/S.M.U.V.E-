@@ -107,7 +107,10 @@
     </span>
     <div class="dm-pattern-context-readout dm-tempo-readout">
       <span class="dm-context-label">BPM</span>
-      <strong>{{ audioEngine.tempo() }}</strong>
+      <strong>{{ tempoLabel() }}</strong>
+      <span class="dm-tempo-map" *ngIf="tempoFromMap()" aria-hidden="true"
+        >MAP</span
+      >
     </div>
     <div class="dm-pattern-context-readout dm-bar-readout">
       <span class="dm-context-label">BAR</span>

@@ -7,22 +7,65 @@
  */
 
 export const BEATS_PER_BAR = 4;
+const BEAT_UNITS = [2, 4, 8, 16];
+
+/** A meter for the count-in: beats per bar and the note value of one beat. */
+export interface CountInMeter {
+  beats: number;
+  /** Beat unit: 4 is a quarter note, 8 is an eighth note. */
+  unit: number;
+}
+
+export interface CountInPlan {
+  beats: number;
+  beatSeconds: number;
+  totalSeconds: number;
+}
 
 /** Whole beats in a count-in of `bars` bars (at least one bar, at most four). */
-export function countInBeats(bars: number): number {
+export function countInBeats(
+  bars: number,
+  beatsPerBar: number = BEATS_PER_BAR,
+): number {
   const safeBars = Number.isFinite(bars) ? Math.max(1, Math.min(4, Math.round(bars))) : 1;
-  return safeBars * BEATS_PER_BAR;
+  const safeBeats =
+    Number.isFinite(beatsPerBar) && beatsPerBar >= 1
+      ? Math.max(1, Math.min(16, Math.round(beatsPerBar)))
+      : BEATS_PER_BAR;
+  return safeBars * safeBeats;
 }
 
 /** Seconds between two count-in beats at `tempo` (falls back to 120 BPM). */
-export function countInBeatSeconds(tempo: number): number {
+export function countInBeatSeconds(
+  tempo: number,
+  beatUnit: number = 4,
+): number {
   const safeTempo = Number.isFinite(tempo) && tempo > 0 ? tempo : 120;
-  return 60 / safeTempo;
+  const unit = Math.round(beatUnit);
+  const safeUnit = BEAT_UNITS.includes(unit) ? unit : 4;
+  // One quarter note is 60 / tempo; an eighth is half that, and so on.
+  return (60 / safeTempo) * (4 / safeUnit);
 }
 
 /** Total count-in length in seconds. */
-export function countInDurationSeconds(bars: number, tempo: number): number {
-  return countInBeats(bars) * countInBeatSeconds(tempo);
+export function countInDurationSeconds(
+  bars: number,
+  tempo: number,
+  beatsPerBar: number = BEATS_PER_BAR,
+  beatUnit: number = 4,
+): number {
+  return countInBeats(bars, beatsPerBar) * countInBeatSeconds(tempo, beatUnit);
+}
+
+/** Clicks, click length and total length for a one- or multi-bar count-in. */
+export function countInPlan(
+  bars: number,
+  tempo: number,
+  meter: CountInMeter = { beats: BEATS_PER_BAR, unit: 4 },
+): CountInPlan {
+  const beats = countInBeats(bars, meter.beats);
+  const beatSeconds = countInBeatSeconds(tempo, meter.unit);
+  return { beats, beatSeconds, totalSeconds: beats * beatSeconds };
 }
 
 export interface CountInClickOptions {

@@ -62,6 +62,7 @@ describe("ProjectWorkspaceService", () => {
   let projectRemove: jest.Mock;
   let tempoMarkers: ReturnType<typeof signal<any[]>>;
   let meterMarkers: ReturnType<typeof signal<any[]>>;
+  let engineMeterMap: any[] = [];
   let arrangementMarkers: ReturnType<typeof signal<any[]>>;
   let vcaBuses: ReturnType<typeof signal<any[]>>;
   let vcaAssignments: ReturnType<typeof signal<Record<string, string | null>>>;
@@ -81,8 +82,14 @@ describe("ProjectWorkspaceService", () => {
       provide: MeterMapService,
       useValue: {
         markers: meterMarkers,
-        clear: () => meterMarkers.set([]),
-        replaceAll: (markers: any[]) => meterMarkers.set([...(markers ?? [])]),
+        clear: () => {
+          meterMarkers.set([]);
+          engineMeterMap = [];
+        },
+        replaceAll: (markers: any[]) => {
+          meterMarkers.set([...(markers ?? [])]);
+          engineMeterMap = [...(markers ?? [])];
+        },
       },
     },
     {
@@ -205,6 +212,7 @@ describe("ProjectWorkspaceService", () => {
     projectRemove = jest.fn().mockResolvedValue(false);
     tempoMarkers = signal<any[]>([]);
     meterMarkers = signal<any[]>([]);
+    engineMeterMap = [];
     arrangementMarkers = signal<any[]>([]);
     vcaBuses = signal<any[]>([]);
     vcaAssignments = signal<Record<string, string | null>>({});
@@ -310,6 +318,14 @@ describe("ProjectWorkspaceService", () => {
                 const engine = (TestBed.inject(MusicManagerService) as any).engine;
                 engine.timeSignature.set({ beats, unit });
                 return { beats, unit };
+              },
+              stepAtBar: (bar: number) => {
+                const base = engineMeterMap.find((marker) => marker.step === 0);
+                const fallback = (TestBed.inject(MusicManagerService) as any)
+                  .engine.timeSignature();
+                const beats = base?.beats ?? fallback.beats ?? 4;
+                const unit = base?.unit ?? fallback.unit ?? 4;
+                return Math.round(bar * beats * (4 / unit) * 4);
               },
               masterGain: { gain: { value: 0.8 } },
               monoMonitoring: monitorMono,
@@ -498,6 +514,42 @@ describe("ProjectWorkspaceService", () => {
     });
 
     expect(engine.timeSignature()).toEqual({ beats: 6, unit: 8 });
+  });
+
+  it("restores song length in 3/4 bars", () => {
+    const manager = TestBed.inject(MusicManagerService) as any;
+    manager.activeLoopBars.set(0);
+    manager.arrangementEndBar = () => 0;
+
+    service.restoreFromSnapshot({
+      ...makeBundle(),
+      metadata: { ...metadata, timeSignature: [3, 4] },
+      structure: [
+        { id: "s1", name: "All", start: 0, length: 8, color: "#000" },
+      ],
+      meterMap: [{ id: "m1", step: 0, beats: 3, unit: 4 }],
+    });
+
+    // Eight bars of 3/4 are 96 steps, not 8 × 16.
+    expect(manager.engine.setSongLengthSteps).toHaveBeenCalledWith(96);
+  });
+
+  it("restores song length in 6/8 bars", () => {
+    const manager = TestBed.inject(MusicManagerService) as any;
+    manager.activeLoopBars.set(0);
+    manager.arrangementEndBar = () => 0;
+
+    service.restoreFromSnapshot({
+      ...makeBundle(),
+      metadata: { ...metadata, timeSignature: [6, 8] },
+      structure: [
+        { id: "s1", name: "All", start: 0, length: 6, color: "#000" },
+      ],
+      meterMap: [{ id: "m1", step: 0, beats: 6, unit: 8 }],
+    });
+
+    // Six bars of 6/8 are 72 steps.
+    expect(manager.engine.setSongLengthSteps).toHaveBeenCalledWith(72);
   });
 
   it("opens pre-meter bundles in 4/4 instead of inheriting the last set", () => {
@@ -1963,6 +2015,14 @@ describe("ProjectWorkspaceService", () => {
                 const engine = (TestBed.inject(MusicManagerService) as any).engine;
                 engine.timeSignature.set({ beats, unit });
                 return { beats, unit };
+              },
+              stepAtBar: (bar: number) => {
+                const base = engineMeterMap.find((marker) => marker.step === 0);
+                const fallback = (TestBed.inject(MusicManagerService) as any)
+                  .engine.timeSignature();
+                const beats = base?.beats ?? fallback.beats ?? 4;
+                const unit = base?.unit ?? fallback.unit ?? 4;
+                return Math.round(bar * beats * (4 / unit) * 4);
               },
               masterGain: { gain: { value: 0.8 } },
               monoMonitoring: monitorMono,

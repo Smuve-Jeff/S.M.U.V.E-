@@ -153,7 +153,7 @@
       type="button"
       class="ctb-btn ctb-nudge"
       (click)="nudgeTempo(-1)"
-      [attr.aria-label]="'Slow down by 1 BPM (now ' + audioEngine.tempo() + ')'"
+      [attr.aria-label]="'Slow down by 1 BPM (now ' + tempoLabel() + ')'"
       title="Slow down 1 BPM"
     >
       <span class="material-symbols-outlined">remove</span>
@@ -163,21 +163,28 @@
       class="ctb-bpm"
       (click)="showBpmDropdown.set(!showBpmDropdown())"
       [attr.aria-label]="
-        'Tempo ' + audioEngine.tempo() + ' BPM — tap for preset list'
+        'Tempo ' + tempoLabel() + ' BPM — ' + tempoSourceLabel() +
+        ' — tap for preset list'
       "
       aria-haspopup="dialog"
       title="Tempo {{
         tempoLabel()
-      }} BPM — tap to type an exact tempo or pick a preset"
+      }} BPM · {{ tempoSourceLabel() }} — tap to type an exact tempo or pick a preset"
     >
       <span class="ctb-bpm-value">{{ tempoLabel() }}</span>
       <span class="ctb-bpm-unit">BPM</span>
+      <span
+        class="ctb-bpm-map"
+        *ngIf="tempoFromMap()"
+        aria-hidden="true"
+        >MAP</span
+      >
     </button>
     <button
       type="button"
       class="ctb-btn ctb-nudge"
       (click)="nudgeTempo(1)"
-      [attr.aria-label]="'Speed up by 1 BPM (now ' + audioEngine.tempo() + ')'"
+      [attr.aria-label]="'Speed up by 1 BPM (now ' + tempoLabel() + ')'"
       title="Speed up 1 BPM"
     >
       <span class="material-symbols-outlined">add</span>
@@ -221,12 +228,24 @@
   >
     <select
       class="ctb-timesig"
-      [value]="timeSignature"
+      [value]="timeSignature()"
       (change)="setTimeSignature($event)"
-      [title]="'Time signature — ' + timeSignature"
-      [attr.aria-label]="'Time signature ' + timeSignature"
+      [title]="
+        'Time signature — ' +
+        timeSignature() +
+        (meterFromMap() ? ' from the meter map' : ' session meter')
+      "
+      [attr.aria-label]="
+        'Time signature ' +
+        timeSignature() +
+        (meterFromMap() ? ' from the meter map' : '')
+      "
     >
-      <option *ngFor="let sig of timeSignatureOptions" [value]="sig">
+      <option
+        *ngFor="let sig of timeSignatureOptions"
+        [value]="sig"
+        [selected]="sig === timeSignature()"
+      >
         {{ sig }}
       </option>
     </select>
@@ -371,7 +390,7 @@
     <ng-template #noMap>
       <p class="ctb-map-empty">
         No tempo changes. The whole song runs at
-        {{ audioEngine.tempo() }} BPM.
+        {{ tempoLabel() }} BPM.
       </p>
     </ng-template>
 
@@ -403,9 +422,9 @@
   ></app-timing-diagnostics>
 
   <details class="ctb-secondary">
-    <summary class="ctb-secondary-trigger" aria-label="More studio controls — click volume, count-in, test sound and utilities" aria-controls="ctb-secondary-controls" title="More studio controls — click volume, count-in, test sound and utilities">
+    <summary class="ctb-secondary-trigger" aria-label="Studio controls — click volume, count-in, test sound and utilities" aria-controls="ctb-secondary-controls" title="Studio controls — click volume, count-in, test sound and utilities">
       <span class="material-symbols-outlined" aria-hidden="true">tune</span>
-      <span>More</span>
+      <span>Controls</span>
     </summary>
     <div id="ctb-secondary-controls" class="ctb-secondary-panel" role="group" aria-label="Secondary studio controls">
       <div class="ctb-group ctb-tap-group" role="group" aria-label="Tap tempo">
@@ -1054,7 +1073,7 @@
         *ngFor="let bpm of bpmPresets"
         type="button"
         class="ctb-dropdown-item"
-        [class.ctb-dropdown-item-active]="audioEngine.tempo() === bpm"
+        [class.ctb-dropdown-item-active]="tempoPresetActive(bpm)"
         (click)="setTempo(bpm)"
       >
         {{ bpm }}

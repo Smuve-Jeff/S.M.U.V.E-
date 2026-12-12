@@ -213,6 +213,17 @@
   opacity: 0.55;
 }
 
+/* The field's BPM comes from a tempo marker, not the session tempo. */
+.qs-tempo-map {
+  padding: 1px 3px;
+  border: 1px solid rgba(14, 124, 123, 0.35);
+  border-radius: 3px;
+  background: rgba(14, 124, 123, 0.12);
+  color: var(--teal-700, #0e7c7b);
+  font: 800 7px/1 var(--font-mono, monospace);
+  letter-spacing: 0.08em;
+}
+
 .qs-transport-meta {
   display: flex;
   align-items: center;

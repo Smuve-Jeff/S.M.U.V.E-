@@ -22,6 +22,8 @@ export interface GuideClipSource {
 export interface GuideBuildOptions {
   /** Length of a bar in seconds at the project tempo. */
   secondsPerBar: number;
+  /** Absolute seconds at a bar start, following the song meter map. */
+  secondsAtBar?: (bar: number) => number;
   createBuffer: (
     channels: number,
     length: number,
@@ -61,11 +63,17 @@ export function buildArrangementGuide(
       typeof clip.lengthSeconds === 'number' && clip.lengthSeconds > 0
         ? Math.min(clip.lengthSeconds, available)
         : available;
+    const mappedStart = options.secondsAtBar?.(clip.startBar);
     return {
       clip,
       origin,
       length,
-      startSeconds: clip.startBar * secondsPerBar,
+      startSeconds:
+        typeof mappedStart === 'number' &&
+        Number.isFinite(mappedStart) &&
+        mappedStart >= 0
+          ? mappedStart
+          : clip.startBar * secondsPerBar,
     };
   });
 

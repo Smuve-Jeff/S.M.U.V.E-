@@ -33,8 +33,18 @@ function createRecordingEngineMock() {
 }
 
 function createMockAudioEngine() {
+  let meter = { beats: 4, unit: 4 };
+  const stepsPerBar = () =>
+    Math.max(1, Math.round(meter.beats)) *
+    Math.max(1, Math.round(16 / Math.max(1, Math.round(meter.unit))));
   return {
     tempo: () => 120,
+    timeSignature: () => meter,
+    stepAtBar: (bar: number) => Math.max(0, Math.round(bar)) * stepsPerBar(),
+    stepsPerBarAt: () => stepsPerBar(),
+    setMeterForTest: (next: { beats: number; unit: number }) => {
+      meter = next;
+    },
     isRecording: { set: jest.fn() },
     ctx: { sampleRate: 48000 },
     masterGain: { gain: { value: 0.8 } },
@@ -44,13 +54,15 @@ function createMockAudioEngine() {
 describe("SmartRecordingService", () => {
   let service: SmartRecordingService;
   let recordingEngineMock: any;
+  let audioEngineMock: any;
 
   beforeEach(() => {
     recordingEngineMock = createRecordingEngineMock();
+    audioEngineMock = createMockAudioEngine();
     TestBed.configureTestingModule({
       providers: [
         SmartRecordingService,
-        { provide: AudioEngineService, useValue: createMockAudioEngine() },
+        { provide: AudioEngineService, useValue: audioEngineMock },
         {
           provide: LoggingService,
           useValue: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -469,6 +481,30 @@ describe("SmartRecordingService", () => {
       expect(take!.regionEndBar).toBe(4);
     });
 
+    it("sizes a 3/4 take region with the song meter", async () => {
+      audioEngineMock.setMeterForTest({ beats: 3, unit: 4 });
+      const take = await service.addTakeFromRecording({
+        blob: new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" }),
+        durationMs: 3500,
+      });
+
+      // 120 BPM in 3/4 is 1.5 s per bar; 3.5 s spans three bars, not two.
+      expect(take!.regionStartBar).toBe(1);
+      expect(take!.regionEndBar).toBe(4);
+    });
+
+    it("sizes a 6/8 take region with the song meter", async () => {
+      audioEngineMock.setMeterForTest({ beats: 6, unit: 8 });
+      const take = await service.addTakeFromRecording({
+        blob: new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" }),
+        durationMs: 5000,
+      });
+
+      // 120 BPM in 6/8 is 1.5 s per bar; 5 s spans four bars, not three.
+      expect(take!.regionStartBar).toBe(1);
+      expect(take!.regionEndBar).toBe(5);
+    });
+
     it("measures a fed take from the decoded audio", async () => {
       const fakeChannel = (value: number) =>
         new Float32Array(48000).fill(value);
@@ -792,6 +828,27 @@ describe("SmartRecordingService", () => {
       expect(lowest).toBeGreaterThan(0.15);
       expect(highest).toBeLessThan(0.6);
       expect(Math.abs(left[join] - left[join - 1])).toBeLessThan(0.05);
+    });
+
+    it("renders 3/4 bars at three quarter notes each", async () => {
+      audioEngineMock.setMeterForTest({ beats: 3, unit: 4 });
+      // 120 BPM in 3/4: 1.5 s per bar at 48 kHz.
+      const framesPerBar34 = 72000;
+      installDecoder({
+        1: new Float32Array(4 * framesPerBar34).fill(0.5),
+      });
+      service.compGroups.set([
+        makeGroup(
+          [makeTake("a", 1, 1, 5)],
+          [{ id: "s1", startBar: 1, endBar: 5, takeId: "a" }],
+        ),
+      ]);
+
+      const { channels } = await renderChannels();
+
+      // Four 3/4 bars are 288 000 frames, not four 4/4 bars (384 000).
+      expect(channels[0].length).toBe(4 * framesPerBar34);
+      expect(channels[0][framesPerBar34 + 1000]).toBeCloseTo(0.5, 3);
     });
 
     it("renders the selected comp take over its own region when the group is unsplit", async () => {

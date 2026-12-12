@@ -322,12 +322,6 @@
   background-position: 100px 0;
 }
 
-:host-context(.dark-mode) .dm-steps-list {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-}
-
 .dm-step-row {
   display: grid;
   grid-template-columns: 100px repeat(16, 1fr);
@@ -490,61 +484,6 @@
   cursor: ns-resize;
   -webkit-tap-highlight-color: transparent;
   border: 1px solid var(--teal-700);
-}
-
-/* ---- DARK MODE OVERRIDES ---- */
-:host-context(.dark-mode) .dm-header {
-  background: linear-gradient(180deg, #14110b 0%, #0d0a06 100%);
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-
-:host-context(.dark-mode) .dm-pad {
-  background: linear-gradient(180deg, #1a1712 0%, #14110b 100%);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-:host-context(.dark-mode) .dm-pad.selected {
-  border-color: var(--teal-500);
-  box-shadow:
-    0 0 0 2px var(--teal-soft-glow),
-    0 0 28px var(--teal-glow);
-}
-
-:host-context(.dark-mode) .dm-step {
-  background: #1a1712;
-  border-right-color: rgba(255, 255, 255, 0.04);
-}
-
-:host-context(.dark-mode) .dm-step.on {
-  background: linear-gradient(180deg, var(--teal-500) 0%, var(--teal-700) 100%);
-  box-shadow: 0 0 16px var(--teal-glow);
-}
-
-:host-context(.dark-mode) .dm-step.current {
-  background: rgba(14, 124, 123, 0.14);
-}
-
-:host-context(.dark-mode) .dm-step.beat-end {
-  border-right-color: rgba(255, 255, 255, 0.1);
-}
-
-:host-context(.dark-mode) .dm-inspector {
-  background: #14110b;
-  border-left-color: rgba(255, 255, 255, 0.06);
-}
-
-:host-context(.dark-mode) .dm-vel-strip {
-  background: #0d0a06;
-}
-
-:host-context(.dark-mode) .dm-step-row-label {
-  background: #14110b;
-  border-right-color: rgba(255, 255, 255, 0.04);
-}
-
-:host-context(.dark-mode) .dm-bar-tab {
-  background: #14110b;
-  border-color: rgba(255, 255, 255, 0.06);
 }
 
 /* ── Focus-visible ─────────────────────────────────────────── */
@@ -1183,6 +1122,20 @@
   font-size: 12px;
 }
 
+/* The BPM comes from a tempo marker, not the session tempo. */
+.dm-tempo-map {
+  padding: 1px 3px;
+  border: 1px solid color-mix(in srgb, var(--teal-500, #0e7c7b) 40%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--teal-500, #0e7c7b) 12%, transparent);
+  color: var(--teal-700, #0e7c7b);
+  font-family: var(--font-sans, sans-serif);
+  font-size: 7px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+}
+
 .dm-pattern-actions {
   display: flex;
   gap: 4px;
@@ -1502,28 +1455,6 @@
     var(--ivory-deep, #f5efe0);
 }
 
-/* Dark theme: keep the machine moody but legible. */
-:host-context(.dark-mode) .dm-pad {
-  background:
-    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.1), transparent 46%),
-    linear-gradient(180deg, #1a1712 0%, #14110b 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    inset 0 -6px 14px rgba(0, 0, 0, 0.35);
-}
-:host-context(.dark-mode) .dm-pad .dm-pad-name {
-  color: rgba(255, 255, 255, 0.92);
-  text-shadow: none;
-}
-:host-context(.dark-mode) .dm-pad.selected .dm-pad-name {
-  color: var(--teal-300, #5eead4);
-}
-:host-context(.dark-mode) .dm-step-grid {
-  background:
-    radial-gradient(120% 60% at 100% 0%, rgba(32, 215, 210, 0.06), transparent 55%),
-    #0d0a06;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .dm-pad,
   .dm-step,
@@ -1752,29 +1683,6 @@
 .dm-mobile-actions {
   border-radius: 12px 12px 0 0;
   box-shadow: 0 -8px 22px rgba(39, 34, 25, 0.1);
-}
-
-:host-context(.dark-mode) .dm-shell {
-  background:
-    radial-gradient(ellipse at 12% 0%, rgba(32, 215, 210, 0.1), transparent 44%),
-    linear-gradient(180deg, #10151c 0%, #0b0e13 100%);
-}
-:host-context(.dark-mode) .dm-pattern-context,
-:host-context(.dark-mode) .dm-style-bar,
-:host-context(.dark-mode) .dm-pads,
-:host-context(.dark-mode) .dm-step-grid,
-:host-context(.dark-mode) .dm-inspector {
-  border-color: rgba(255, 255, 255, 0.09);
-  background-color: #141922;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.2), inset 0 1px rgba(255, 255, 255, 0.04);
-}
-:host-context(.dark-mode) .dm-style-chip,
-:host-context(.dark-mode) .dm-groove-chip,
-:host-context(.dark-mode) .dm-context-btn,
-:host-context(.dark-mode) .dm-polymeter-option {
-  background: #1a202a;
-  border-color: rgba(255, 255, 255, 0.1);
-  color: #d7dee8;
 }
 
 @media (max-width: 768px) {
@@ -2303,7 +2211,6 @@ which parameter the step graph edits and needs a real thumb target. */
     font-size: 10px;
   }
 }
-
 
 /* ---- one-shot import/export (selected pad) ---- */
 .dm-sample-panel {
@@ -2946,6 +2853,8 @@ which parameter the step graph edits and needs a real thumb target. */
     width: 100%;
     min-width: 0;
     max-width: 100%;
+    /* A long kit name was cut mid-word against the arrow. */
+    text-overflow: ellipsis;
   }
   .dm-metronome-toggle {
     grid-area: click;
@@ -3173,23 +3082,6 @@ which parameter the step graph edits and needs a real thumb target. */
   }
 }
 
-:host-context(.dark-mode) .dm-no-channel {
-  border-color: rgba(94, 234, 212, 0.28);
-  background: rgba(94, 234, 212, 0.06);
-  color: #d7dee8;
-}
-:host-context(.dark-mode) .dm-no-channel-add {
-  background: #1a202a;
-  border-color: rgba(94, 234, 212, 0.5);
-  color: #5eead4;
-}
-
-/* The style bar's light gradient survived the dark-mode pass (it overrode only
-   background-color), leaving light labels on a cream panel. */
-:host-context(.dark-mode) .dm-style-bar {
-  background: linear-gradient(145deg, #141922 0%, #10151c 100%);
-}
-
 /* Landscape phones: 769-932px still use the tablet layout, which kept the
    whole style rail on screen. Its 2,400px of chips became a side-scroll and
    took 55px from the grid. Bring back the phone's Style disclosure and make
@@ -3276,4 +3168,135 @@ which parameter the step graph edits and needs a real thumb target. */
     flex: 1 1 auto;
     overflow-y: auto;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .dm-steps-list {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+}
+:host-context(.dark-mode) .dm-channel-readout select {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #ececf0;
+}
+:host-context(.dark-mode) .dm-takes-empty {
+  color: rgba(236, 236, 240, 0.6);
+}
+:host-context(.dark-mode) .dm-takes-bar {
+  background: rgba(255, 253, 246, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+:host-context(.dark-mode) .dm-takes-bar-label {
+  color: rgba(236, 236, 240, 0.72);
+}
+:host-context(.dark-mode) .dm-phone-tools {
+  background: rgba(255, 253, 246, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #e6e6ee;
+}
+:host-context(.dark-mode) .dm-phone-tools.active {
+  border-color: rgba(14, 124, 123, 0.55);
+  background: rgba(14, 124, 123, 0.22);
+  color: #7dd3cf;
+}
+:host-context(.dark-mode) .dm-header {
+  background: linear-gradient(180deg, #14110b 0%, #0d0a06 100%);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .dm-pad {
+  background: linear-gradient(180deg, #1a1712 0%, #14110b 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .dm-pad.selected {
+  border-color: var(--teal-500);
+  box-shadow:
+    0 0 0 2px var(--teal-soft-glow),
+    0 0 28px var(--teal-glow);
+}
+:host-context(.dark-mode) .dm-step {
+  background: #1a1712;
+  border-right-color: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .dm-step.on {
+  background: linear-gradient(180deg, var(--teal-500) 0%, var(--teal-700) 100%);
+  box-shadow: 0 0 16px var(--teal-glow);
+}
+:host-context(.dark-mode) .dm-step.current {
+  background: rgba(14, 124, 123, 0.14);
+}
+:host-context(.dark-mode) .dm-step.beat-end {
+  border-right-color: rgba(255, 255, 255, 0.1);
+}
+:host-context(.dark-mode) .dm-inspector {
+  background: #14110b;
+  border-left-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .dm-vel-strip {
+  background: #0d0a06;
+}
+:host-context(.dark-mode) .dm-step-row-label {
+  background: #14110b;
+  border-right-color: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .dm-bar-tab {
+  background: #14110b;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .dm-pad {
+  background:
+    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.1), transparent 46%),
+    linear-gradient(180deg, #1a1712 0%, #14110b 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 -6px 14px rgba(0, 0, 0, 0.35);
+}
+:host-context(.dark-mode) .dm-pad .dm-pad-name {
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: none;
+}
+:host-context(.dark-mode) .dm-pad.selected .dm-pad-name {
+  color: var(--teal-300, #5eead4);
+}
+:host-context(.dark-mode) .dm-step-grid {
+  background:
+    radial-gradient(120% 60% at 100% 0%, rgba(32, 215, 210, 0.06), transparent 55%),
+    #0d0a06;
+}
+:host-context(.dark-mode) .dm-shell {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(32, 215, 210, 0.1), transparent 44%),
+    linear-gradient(180deg, #10151c 0%, #0b0e13 100%);
+}
+:host-context(.dark-mode) .dm-pattern-context,
+:host-context(.dark-mode) .dm-style-bar,
+:host-context(.dark-mode) .dm-pads,
+:host-context(.dark-mode) .dm-step-grid,
+:host-context(.dark-mode) .dm-inspector {
+  border-color: rgba(255, 255, 255, 0.09);
+  background-color: #141922;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.2), inset 0 1px rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .dm-style-chip,
+:host-context(.dark-mode) .dm-groove-chip,
+:host-context(.dark-mode) .dm-context-btn,
+:host-context(.dark-mode) .dm-polymeter-option {
+  background: #1a202a;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #d7dee8;
+}
+:host-context(.dark-mode) .dm-no-channel {
+  border-color: rgba(94, 234, 212, 0.28);
+  background: rgba(94, 234, 212, 0.06);
+  color: #d7dee8;
+}
+:host-context(.dark-mode) .dm-no-channel-add {
+  background: #1a202a;
+  border-color: rgba(94, 234, 212, 0.5);
+  color: #5eead4;
+}
+:host-context(.dark-mode) .dm-style-bar {
+  background: linear-gradient(145deg, #141922 0%, #10151c 100%);
 }

@@ -116,6 +116,46 @@ describe("dawproject round-trip", () => {
     expect(warnings).toEqual([]);
   });
 
+  it("round-trips a two-bar 3/4 clip at the same length", async () => {
+    const project = fixtureProject();
+    project.numerator = 3;
+    project.denominator = 4;
+    project.meter = undefined;
+    const blob = buildDawproject(project);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+
+    const { project: imported, warnings } = await importDawprojectArchive(bytes);
+
+    expect(imported.numerator).toBe(3);
+    expect(imported.denominator).toBe(4);
+    const keys = imported.tracks.find((t) => t.name === "Keys & Pads")!;
+    expect(keys.clips[0].length).toBeCloseTo(2, 6);
+    expect(warnings).toEqual([]);
+  });
+
+  it("keeps meter changes and later clip lengths through export and import", async () => {
+    const project = fixtureProject();
+    project.meter = [
+      { step: 0, beats: 4, unit: 4 },
+      { step: 16, beats: 3, unit: 4 },
+    ];
+    project.tracks = [
+      {
+        ...project.tracks[0],
+        clips: [{ name: "Hook", start: 1, length: 2 }],
+      },
+    ];
+    const bytes = new Uint8Array(await buildDawproject(project).arrayBuffer());
+
+    const { project: imported } = await importDawprojectArchive(bytes);
+
+    expect(imported.meter).toEqual([
+      { step: 0, beats: 4, unit: 4 },
+      { step: 16, beats: 3, unit: 4 },
+    ]);
+    expect(imported.tracks[0].clips[0].length).toBeCloseTo(2, 6);
+  });
+
   it("documents the lossy edges: ids are namespaced, drum becomes midi", async () => {
     const blob = buildDawproject(fixtureProject());
     const bytes = new Uint8Array(await blob.arrayBuffer());

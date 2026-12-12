@@ -288,7 +288,8 @@
   }
 
   .comp-rail-label,
-  .comp-rail-widget {
+  .comp-rail-widget,
+  .comp-rail-group-title {
     display: none;
   }
 
@@ -397,10 +398,10 @@
     font-size: 8px;
   }
 
+  /* No dock reserve here: studio-fl-mobile.css owns it for phones. */
   .comp-main {
     gap: var(--shell-gap);
     padding: var(--shell-gap);
-    padding-bottom: var(--transport-dock-height, 0px);
   }
 
   .comp-canvas {
@@ -409,8 +410,9 @@
   }
 
   .comp-view {
+    /* The phone tier in studio-fl-mobile.css owns this padding; the tab bar
+       owns the bottom safe area, so no inset is added inside the canvas. */
     padding: 7px;
-    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
 
   .comp-footer {
@@ -418,8 +420,15 @@
   }
 
   .comp-bottombar {
-    height: 68px;
-    min-height: 68px;
+    /* Read the height from the tier variable. A literal 68px here pins the
+       portrait number over the landscape tier's 54px, and only looks right
+       while a later block overrides it. */
+    height: calc(
+      var(--mobile-nav-height, 68px) + env(safe-area-inset-bottom, 0px)
+    );
+    min-height: calc(
+      var(--mobile-nav-height, 68px) + env(safe-area-inset-bottom, 0px)
+    );
     padding: 6px 6px max(8px, env(safe-area-inset-bottom, 8px));
     background: color-mix(in srgb, var(--stage-paper) 96%, transparent);
     border-top-color: var(--stage-line);
@@ -483,7 +492,11 @@
   }
 
   .comp-fab {
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    /* 8px above the tab bar. Read the bar height instead of copying 68 + 8, so
+       the FAB cannot drift from the bar it clears. */
+    bottom: calc(
+      var(--mobile-nav-height, 68px) + 8px + env(safe-area-inset-bottom, 0px)
+    );
     right: 14px;
   }
 }
@@ -549,9 +562,8 @@
     padding: 5px;
   }
 
+  /* Height comes from --mobile-nav-height, which this tier sets to 54px. */
   .comp-bottombar {
-    height: 54px;
-    min-height: 54px;
     padding-block: 3px;
   }
 
@@ -723,9 +735,10 @@
     flex-shrink: 0;
   }
 
-  .comp-shell {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
+  /* No bottom inset on the shell: the tab bar already pays the gesture bar in
+     its own height, and the transport dock is fixed to the viewport. Padding
+     the shell lifted the bar by the inset while the dock stayed put, so the
+     dock covered the top 34px of the tab row on a notched phone. */
 
   .comp-canvas {
     scroll-padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
@@ -849,7 +862,8 @@
   /* This tier keeps the compact 68px rail. The labels cannot fit, and leaving
      them in flow is what produced "SYNTHESIZE" and "PERFORMANCE" clipped
      mid-word. Icons + aria-label + title are the navigation here. */
-  .comp-rail-label {
+  .comp-rail-label,
+  .comp-rail-group-title {
     display: none;
   }
 

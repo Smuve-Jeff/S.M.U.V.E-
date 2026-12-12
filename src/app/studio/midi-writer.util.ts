@@ -34,8 +34,42 @@ export interface MidiTrackData {
   program?: number;
 }
 
+/** A tempo change pinned to an absolute 16th-note step. */
+export interface MidiTempoChange {
+  step: number;
+  bpm: number;
+  /** `ramp` glides to the next marker instead of jumping. */
+  curve?: 'step' | 'ramp';
+}
+
+/** A meter change pinned to an absolute 16th-note step. */
+export interface MidiMeterChange {
+  step: number;
+  beats: number;
+  /** Beat unit: 2, 4, 8 or 16. */
+  unit: number;
+}
+
+export interface MidiConductorOptions {
+  /** Base meter when no meter change sits on step 0. Defaults to 4/4. */
+  meter?: { beats: number; unit: number };
+  /** Song tempo map. A change on step 0 replaces the base tempo. */
+  tempoChanges?: readonly MidiTempoChange[];
+  /** Song meter map. A change on step 0 replaces the base meter. */
+  meterChanges?: readonly MidiMeterChange[];
+}
+
 /** Default ticks-per-quarter-note resolution */
 const TICKS_PER_BEAT = 480;
+/** One 16th-note step, the Studio's marker grid. */
+const TICKS_PER_STEP = TICKS_PER_BEAT / 4;
+
+const METER_UNITS = [2, 4, 8, 16];
+
+function denominatorPower(unit: number): number | null {
+  if (!METER_UNITS.includes(unit)) return null;
+  return Math.log2(unit);
+}
 
 // ─── Variable-Length Quantity (VLQ) ──────────────────────────
 
@@ -214,13 +248,93 @@ function buildTrackEvents(
 }
 
 /**
+ * Turn a tempo map into discrete points. A ramp is sampled at every 16th step
+ * between its markers, so a DAW hears the glide instead of a jump.
+ */
+function expandTempoChanges(
+  changes: readonly MidiTempoChange[],
+): MidiTempoChange[] {
+  const points = new Map<number, number>();
+  for (let index = 0; index < changes.length; index++) {
+    const change = changes[index];
+    points.set(change.step, change.bpm);
+    const next = changes[index + 1];
+    if (change.curve !== 'ramp' || !next || next.step <= change.step) continue;
+    const span = next.step - change.step;
+    for (let step = change.step + 1; step < next.step; step++) {
+      const bpm =
+        change.bpm +
+        ((next.bpm - change.bpm) * (step - change.step)) / span;
+      points.set(step, Math.round(bpm * 10) / 10);
+    }
+  }
+  return [...points.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([step, bpm]) => ({ step, bpm }));
+}
+
+/**
  * Build the conductor track (Track 0) with tempo, time signature, sequence name.
+ *
+ * Tempo and meter changes are written at their song steps, not only at tick 0,
+ * so a mapped song opens with the same changes in another DAW.
  */
 function buildConductorTrackEvents(
   sequenceName: string,
   bpm: number,
+  options: MidiConductorOptions = {},
 ): number[] {
   const events: number[] = [];
+
+  const tempoChanges = expandTempoChanges(
+    (options.tempoChanges ?? [])
+      .filter(
+        (change) =>
+          Number.isFinite(change.step) &&
+          change.step >= 0 &&
+          Number.isFinite(change.bpm) &&
+          change.bpm > 0,
+      )
+      .map((change) => ({
+        step: Math.round(change.step),
+        bpm: change.bpm,
+        ...(change.curve === 'ramp' ? { curve: 'ramp' as const } : {}),
+      }))
+      .sort((a, b) => a.step - b.step),
+  );
+  const meterChanges = (options.meterChanges ?? [])
+    .filter(
+      (change) =>
+        Number.isFinite(change.step) &&
+        change.step >= 0 &&
+        Number.isFinite(change.beats) &&
+        change.beats >= 1 &&
+        change.beats <= 16 &&
+        denominatorPower(change.unit) !== null,
+    )
+    .map((change) => ({
+      step: Math.round(change.step),
+      beats: Math.round(change.beats),
+      unit: change.unit,
+    }))
+    .sort((a, b) => a.step - b.step);
+
+  // A map marker at step 0 is the song's opening value; otherwise use the
+  // session value the caller passed.
+  const openingTempo = tempoChanges.find((change) => change.step === 0);
+  const baseBpm = openingTempo?.bpm ?? (bpm > 0 ? bpm : 120);
+  const openingMeter =
+    meterChanges.find((change) => change.step === 0) ?? options.meter;
+  const basePower = openingMeter
+    ? denominatorPower(openingMeter.unit)
+    : 2;
+  const baseMeter =
+    openingMeter && basePower !== null
+      ? {
+          beats: Math.max(1, Math.min(16, Math.round(openingMeter.beats))),
+          power: basePower,
+        }
+      : { beats: 4, power: 2 };
 
   // Delta 0 + sequence name
   writeVLQToArray(events, 0);
@@ -228,11 +342,38 @@ function buildConductorTrackEvents(
 
   // Delta 0 + tempo
   writeVLQToArray(events, 0);
-  events.push(...metaTempo(bpm));
+  events.push(...metaTempo(baseBpm));
 
-  // Delta 0 + time signature (4/4)
+  // Delta 0 + time signature
   writeVLQToArray(events, 0);
-  events.push(...metaTimeSignature(4, 2));
+  events.push(...metaTimeSignature(baseMeter.beats, baseMeter.power));
+
+  const changes: Array<{ tick: number; order: number; bytes: number[] }> = [
+    ...tempoChanges
+      .filter((change) => change.step > 0)
+      .map((change) => ({
+        tick: change.step * TICKS_PER_STEP,
+        order: 0,
+        bytes: metaTempo(change.bpm),
+      })),
+    ...meterChanges
+      .filter((change) => change.step > 0)
+      .map((change) => ({
+        tick: change.step * TICKS_PER_STEP,
+        order: 1,
+        bytes: metaTimeSignature(
+          change.beats,
+          denominatorPower(change.unit) ?? 2,
+        ),
+      })),
+  ].sort((a, b) => a.tick - b.tick || a.order - b.order);
+
+  let lastTick = 0;
+  for (const change of changes) {
+    writeVLQToArray(events, change.tick - lastTick);
+    events.push(...change.bytes);
+    lastTick = change.tick;
+  }
 
   // End of track
   writeVLQToArray(events, 0);
@@ -248,20 +389,22 @@ export class MidiWriter {
    * Generate a complete Format 1 MIDI file as an ArrayBuffer.
    *
    * @param tracks   Array of track data (name + notes). Each track gets its own MIDI channel.
-   * @param bpm      Tempo in beats per minute (default 120).
+   * @param bpm      Base tempo in beats per minute (default 120).
    * @param sequenceName  Optional sequence/project name for the conductor track.
+   * @param conductor  Optional tempo and meter changes from the song maps.
    * @returns        ArrayBuffer containing the complete .mid file.
    */
   static toArrayBuffer(
     tracks: MidiTrackData[],
     bpm: number = 120,
     sequenceName: string = "S.M.U.V.E Project",
+    conductor: MidiConductorOptions = {},
   ): ArrayBuffer {
     const numTracks = tracks.length + 1; // +1 for conductor track
     const format = 1;
 
     // Build conductor track (Track 0)
-    const condEvents = buildConductorTrackEvents(sequenceName, bpm);
+    const condEvents = buildConductorTrackEvents(sequenceName, bpm, conductor);
     const condTrack = buildTrackChunkBytes(condEvents);
 
     // Build instrument tracks (Track 1+)

@@ -494,6 +494,14 @@
     <header class="comp-kbd-popover-head">
       <span class="material-symbols-outlined">keyboard</span>
       <span>STUDIO SHORTCUTS</span>
+      <button
+        type="button"
+        class="comp-kbd-popover-close"
+        (click)="showShortcuts.set(false)"
+        aria-label="Close shortcuts"
+      >
+        <span class="material-symbols-outlined">close</span>
+      </button>
     </header>
     <div class="comp-kbd-grid">
       <span class="comp-kbd-key"><kbd>Space</kbd><em>Play / Pause</em></span>
@@ -680,6 +688,32 @@
         </div>
       </section>
 
+      <!-- Track views. Both panels used to open only from a track's own editor,
+           so an empty project had no way in. -->
+      <section class="comp-tools-sheet-group" aria-label="Track views">
+        <span class="comp-tools-sheet-label">TRACK VIEWS</span>
+        <div class="comp-tools-sheet-grid">
+          <button
+            type="button"
+            class="comp-tools-sheet-btn"
+            (click)="toggleVocalComp(); toggleMobileToolsSheet(false)"
+          >
+            <span class="material-symbols-outlined">layers</span>
+            <strong>Vocal comp</strong>
+            <small>Stack the best take</small>
+          </button>
+          <button
+            type="button"
+            class="comp-tools-sheet-btn"
+            (click)="toggleBezierEditor(); toggleMobileToolsSheet(false)"
+          >
+            <span class="material-symbols-outlined">timeline</span>
+            <strong>Curve editor</strong>
+            <small>Shape automation</small>
+          </button>
+        </div>
+      </section>
+
       <section class="comp-tools-sheet-group" aria-label="Session and sharing">
         <span class="comp-tools-sheet-label">SESSION</span>
         <div class="comp-tools-sheet-grid">
@@ -823,6 +857,18 @@
       <span class="comp-tool-label">CREATE</span>
       <span class="comp-tool-badge comp-tool-badge-smart">1-TAP</span>
     </button>
+
+    <button
+      type="button"
+      class="comp-tool-btn comp-tool-vocals"
+      (click)="toggleVocalComp()"
+      [class.comp-tool-active]="showVocalComp()"
+      title="Vocal Comp — stack the best take from every recording"
+      aria-label="Toggle Vocal Comp view"
+    >
+      <span class="material-symbols-outlined">layers</span>
+      <span class="comp-tool-label">VOCALS</span>
+    </button>
     
     <button
       type="button"
@@ -936,7 +982,7 @@
     <!-- Studio product insights (north-star metrics + competitor gaps) -->
     <button
       type="button"
-      class="comp-tool-btn"
+      class="comp-tool-btn comp-tool-insights"
       (click)="toggleStudioInsights()"
       [class.comp-tool-active]="showStudioInsights()"
       title="Studio Insights — north-star metrics &amp; competitor gap backlog"
@@ -949,7 +995,7 @@
     <!-- Quiet activity log: actions stay hidden until this is opened. -->
     <button
       type="button"
-      class="comp-tool-btn"
+      class="comp-tool-btn comp-tool-activity"
       (click)="toggleActivityLog()"
       [class.comp-tool-active]="showActivityLog()"
       title="Activity — review Studio actions without live toasts"
@@ -1606,9 +1652,9 @@
         <span class="material-symbols-outlined">view_quilt</span>
         {{ activeView() | titlecase }}
       </span>
-      <span class="comp-footer-chip" title="Project tempo">
+      <span class="comp-footer-chip" title="Tempo at the playhead">
         <span class="material-symbols-outlined">speed</span>
-        {{ audioEngine.tempo() }} BPM
+        {{ tempoLabel() }} BPM
       </span>
       <span class="comp-footer-chip" title="Playback position (1-based bar)">
         <span class="material-symbols-outlined">music_note</span>
@@ -3272,7 +3318,7 @@
           <label class="comp-import-slider-label">Snap</label>
           <button
             type="button"
-            class="comp-meta-action-btn"
+            class="comp-meta-action-btn comp-import-snap-btn"
             (click)="toggleImportSnap()"
           >
             {{ importSnapEnabled() ? 'ON' : 'OFF' }}
@@ -3426,14 +3472,14 @@
           />
           <span class="comp-import-slider-val">{{ (selAudio.fadeOut * 100).toFixed(0) }}%</span>
         </div>
-        <div class="comp-import-slider-row">
-          <label class="comp-import-slider-label">Normalize</label>
+        <label class="comp-import-slider-row comp-import-toggle-row">
+          <span class="comp-import-slider-label">Normalize</span>
           <input
             type="checkbox"
             [checked]="selAudio.normalize"
             (change)="audioImport.toggleNormalize($any($event.target).checked)"
           />
-        </div>
+        </label>
         <!-- Quality enhancement (offline, non-destructive) -->
         <div class="comp-import-slider-row">
           <label class="comp-import-slider-label">Enhance</label>
@@ -3613,6 +3659,10 @@
       </button>
     </header>
     <div class="comp-panel-body">
+      <p class="comp-bezier-no-lane" *ngIf="!bezierLaneId()">
+        No track lane is selected, so these presets only show curve shapes.
+        Open this panel from a track's automation lane to save a curve.
+      </p>
       <app-bezier-editor
         [laneId]="bezierLaneId()"
         (curveChanged)="onBezierCurveChanged($event)"

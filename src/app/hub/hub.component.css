@@ -70,8 +70,7 @@
   90%  { opacity: 0.7; }
   100% { transform: translateY(-120px) translateX(40px); opacity: 0; }
 }
-.perf-mode-active .hub-particles,
-.perf-mode-active .hub-particle { display: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .hub-particle { animation: none; opacity: 0.3; }
 }
@@ -105,7 +104,6 @@
   );
   mix-blend-mode: overlay;
 }
-.perf-mode-active .hub-scanlines { display: none; }
 
 .hub-shell {
   position: relative;
@@ -718,7 +716,6 @@
   animation: hub-aurora 18s ease-in-out infinite alternate;
   will-change: transform, opacity;
 }
-.perf-mode-active .cinematic-stage::before { display: none; }
 
 @keyframes hub-aurora {
   0%   { transform: translate3d(-2%, -1%, 0) scale(1);    opacity: 0.55; }
@@ -780,10 +777,7 @@
     radial-gradient(circle at 50% 8%, transparent 0%, rgba(7, 17, 20, 0.35) 48%, rgba(7, 17, 20, 0.82) 100%),
     linear-gradient(0deg, #071114 0%, rgba(7, 17, 20, 0.28) 30%, rgba(7, 17, 20, 0.14) 100%);
 }
-.perf-mode-active .hub-ambient {
-  animation: none;
-  filter: saturate(0.95) brightness(0.58);
-}
+
 @keyframes hub-ambient-drift {
   0%   { transform: scale(1.06) translate3d(-0.6%, -0.4%, 0); }
   100% { transform: scale(1.1)  translate3d(0.6%,  0.5%, 0);  }
@@ -873,4 +867,15 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ai-band-row { transition: none; }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.perf-mode-active) .hub-particles,
+:host-context(.perf-mode-active) .hub-particle { display: none; }
+:host-context(.perf-mode-active) .hub-scanlines { display: none; }
+:host-context(.perf-mode-active) .cinematic-stage::before { display: none; }
+:host-context(.perf-mode-active) .hub-ambient {
+  animation: none;
+  filter: saturate(0.95) brightness(0.58);
 }

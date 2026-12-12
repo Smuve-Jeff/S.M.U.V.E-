@@ -86,6 +86,11 @@ describe("DAWproject export", () => {
     expect(xml).toContain('time="8" duration="6" name="Hook"');
     // Step 44 is 12 steps into the clip, i.e. beat 3 of the local clip.
     expect(xml).toContain('time="3" duration="1" channel="0" key="60"');
+    // The 3/4 change at step 32 is written at beat 8.
+    expect(xml).toContain('<TimeSignatureAutomation timeUnit="beats">');
+    expect(xml).toContain(
+      '<TimeSignaturePoint time="8" numerator="3" denominator="4"/>',
+    );
   });
 
   it("writes project, application and transport exactly as the schema orders them", () => {

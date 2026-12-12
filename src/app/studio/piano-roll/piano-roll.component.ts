@@ -30,7 +30,12 @@ import { StudioFocusService } from "../shared/studio-focus.service";
 import { DjMidiService } from "../../services/dj-midi.service";
 import { HardwareService } from "../../services/hardware.service";
 import { HistoryService } from "../../services/history.service";
-import { recordTempoChange } from "../../services/tempo-history";
+import {
+  commitTempoMarkerEdit,
+  recordTempoChange,
+} from "../../services/tempo-history";
+import { TempoMapService } from "../tempo-map.service";
+import { MeterMapService } from "../meter-map.service";
 import { AutomationService } from "../automation.service";
 import { MidiImportService } from "../midi-import.service";
 import { SnackbarService } from "../../services/snackbar.service";
@@ -78,6 +83,10 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   public readonly musicManager = inject(MusicManagerService);
   public readonly audioSession = inject(AudioSessionService);
   public readonly audioEngine = inject(AudioEngineService);
+  /** Song tempo map — the tempo chip follows what the song actually plays. */
+  readonly tempoMap = inject(TempoMapService);
+  /** Song meter map — bar and beat lines follow its changes. */
+  private readonly meterMap = inject(MeterMapService);
   public readonly touchGestures = inject(EnhancedTouchGestureService);
   private readonly haptic = inject(HapticService);
   private readonly studioFocus = inject(StudioFocusService);
@@ -490,6 +499,28 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
 
   showPrecisionPanel = signal(false);
   showTempoMenu = signal(false);
+  /** Absolute playhead step; tempo markers are keyed to song steps. */
+  readonly playheadStep = computed(() =>
+    Math.max(0, Math.floor(this.audioEngine.visualStep())),
+  );
+  readonly effectiveTempo = computed(() =>
+    this.tempoMap.bpmAtStep(this.playheadStep()),
+  );
+  readonly tempoFromMap = computed(
+    () => this.tempoMap.markerAtStep(this.playheadStep()) !== null,
+  );
+  readonly tempoLabel = computed(() => {
+    const bpm = this.effectiveTempo();
+    return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);
+  });
+  readonly tempoSourceLabel = computed(() =>
+    this.tempoFromMap() ? "Tempo map" : "Session tempo",
+  );
+  /** One-press label, clamped and trimmed like the readout. */
+  tempoWithDelta(delta: number): string {
+    const bpm = Math.max(20, Math.min(300, this.effectiveTempo() + delta));
+    return Number.isInteger(bpm) ? String(bpm) : bpm.toFixed(1);
+  }
   readonly metronomeEnabled = this.audioEngine.metronomeEnabled;
   readonly tempoPresets = [80, 90, 100, 110, 120, 124, 128, 140, 150, 160];
   private readonly tapTempoBuffer = signal<number[]>([]);
@@ -934,6 +965,15 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
       });
     });
 
+    // The grid's bar and beat lines come from the song meter. Without this
+    // dependency a meter change redrew the labels but left the WebGL bars at
+    // the previous 16-step spacing until the next edit dirtied the canvas.
+    effect(() => {
+      this.audioEngine.timeSignature?.();
+      this.meterMap.markers();
+      this.markDirty();
+    });
+
     effect(() => {
       const req = this.musicManager.crossLinkRequest?.();
       if (!req || !req.noteRange) return;
@@ -1151,7 +1191,14 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     const totalSteps = this.gridSteps();
 
     this.glRenderer.clear(0.03, 0.05, 0.1, 1.0);
-    this.prRenderer.render(prNotes, playheadStep, totalSteps, camera, MAX_MIDI);
+    this.prRenderer.render(
+      prNotes,
+      playheadStep,
+      totalSteps,
+      camera,
+      MAX_MIDI,
+      this.gridMeter(),
+    );
 
     // Velocity lane
     const velCanvas = this.glVelocityCanvas?.nativeElement;
@@ -1280,7 +1327,8 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
         this.snackbar.info("That MIDI file has no notes to import");
         return;
       }
-      const needed = Math.ceil((summary.lastStep + 1) / STEPS_PER_BAR) * STEPS_PER_BAR;
+      const barSteps = this.stepsPerBarAt(summary.lastStep);
+      const needed = Math.ceil((summary.lastStep + 1) / barSteps) * barSteps;
       if (needed > this.gridSteps()) {
         this.gridSteps.update((steps) =>
           Math.min(256, Math.max(steps, needed)),
@@ -2048,19 +2096,22 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   fitToPage(): void {
-    const totalSteps =
-      this.musicManager.tracks().reduce((max, track: any) => {
+    const contentSteps = this.musicManager.tracks().reduce(
+      (max, track: any) => {
         const length = (track.notes ?? []).reduce(
           (m: number, n: any) => Math.max(m, (n.step ?? 0) + (n.length ?? 0)),
           0,
         );
         const clipLength = (track.clips ?? []).reduce(
           (m: number, c: any) =>
-            Math.max(m, ((c.start ?? 0) + (c.length ?? 0)) * 16),
+            Math.max(m, this.stepAtBarPosition((c.start ?? 0) + (c.length ?? 0))),
           0,
         );
         return Math.max(max, length, clipLength);
-      }, 0) + 16;
+      },
+      0,
+    );
+    const totalSteps = contentSteps + this.stepsPerBarAt(contentSteps);
     const targetZoom = Math.max(
       0.25,
       Math.min(3, 96 / Math.max(1, totalSteps)),
@@ -2069,7 +2120,8 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   expandGrid() {
-    this.gridSteps.update((v) => Math.min(256, v + 16));
+    const barSteps = this.stepsPerBarAt(this.gridSteps());
+    this.gridSteps.update((v) => Math.min(256, v + barSteps));
     this.markDirty();
   }
 
@@ -2084,7 +2136,9 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   nudgeTempo(delta: number): void {
-    const next = Math.max(20, Math.min(300, this.audioEngine.tempo() + delta));
+    // Nudge the number the artist can see, not a session value a tempo map
+    // overrides at the playhead.
+    const next = Math.max(20, Math.min(300, this.effectiveTempo() + delta));
     this.commitTempo(next);
   }
 
@@ -2100,6 +2154,14 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
    * a discrete edit here rather than a keystroke stream.
    */
   private commitTempo(next: number): void {
+    // A marker governs this step → retune it; before the first marker the
+    // session tempo is the one in force.
+    const fromMap = commitTempoMarkerEdit(
+      { tempoMap: this.tempoMap, history: this.history },
+      this.playheadStep(),
+      next,
+    );
+    if (fromMap !== null) return;
     const before = this.audioEngine.tempo();
     if (!Number.isFinite(next) || next === before) return;
     this.audioEngine.tempo.set(next);
@@ -2237,14 +2299,45 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     const cw = this.cellWidth();
     const steps = this.gridSteps();
     const labels: { label: string; pos: number }[] = [];
-    for (let i = 0; i < steps; i += 4) {
-      labels.push({
-        label: String(Math.floor(i / 16) + 1) + "." + ((i % 16) / 4 + 1),
-        pos: i * cw,
-      });
+    let bar = 1;
+    let step = 0;
+    while (step < steps) {
+      const barSteps = Math.max(1, this.stepsPerBarAt(step));
+      const beatSteps = Math.max(1, this.stepsPerNotatedBeatAt(step));
+      for (
+        let offset = 0, beat = 1;
+        offset < barSteps && step + offset < steps;
+        offset += beatSteps, beat++
+      ) {
+        labels.push({ label: `${bar}.${beat}`, pos: (step + offset) * cw });
+      }
+      step += barSteps;
+      bar++;
     }
     return labels;
   });
+
+  /** Step positions for the bar and beat lines the renderer draws. */
+  private gridMeter(): { barStarts: number[]; beatStarts: number[] } {
+    const total = Math.max(1, this.gridSteps());
+    const barStarts: number[] = [];
+    const beatStarts: number[] = [];
+    let step = 0;
+    while (step < total) {
+      barStarts.push(step);
+      const barSteps = Math.max(1, this.stepsPerBarAt(step));
+      const beatSteps = Math.max(1, this.stepsPerNotatedBeatAt(step));
+      for (
+        let offset = 0;
+        offset < barSteps && step + offset < total;
+        offset += beatSteps
+      ) {
+        beatStarts.push(step + offset);
+      }
+      step += barSteps;
+    }
+    return { barStarts, beatStarts };
+  }
 
   keyOptions = [
     "C",
@@ -2340,6 +2433,26 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
    * 3/4 and 6/8 are 12, 2/2 is 32. Reading the engine's meter keeps "one bar
    * later" on the same beat the metronome accents.
    */
+  /** Absolute step for a fractional bar, following the meter map. */
+  private stepAtBarPosition(bar: number): number {
+    const safeBar = Math.max(0, Number.isFinite(bar) ? bar : 0);
+    const whole = Math.floor(safeBar);
+    const engine = this.audioEngine as {
+      stepAtBar?: (bar: number) => number;
+    };
+    const start = engine.stepAtBar?.(whole);
+    const next = engine.stepAtBar?.(whole + 1);
+    if (
+      typeof start === "number" &&
+      typeof next === "number" &&
+      Number.isFinite(start) &&
+      Number.isFinite(next)
+    ) {
+      return start + (safeBar - whole) * Math.max(1, next - start);
+    }
+    return safeBar * STEPS_PER_BAR;
+  }
+
   private stepsPerBarAt(step: number): number {
     const engine = this.audioEngine as {
       stepsPerBarAt?: (step: number) => number;
@@ -2349,6 +2462,18 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
         ? engine.stepsPerBarAt(step)
         : NaN;
     return Number.isFinite(steps) && steps > 0 ? steps : STEPS_PER_BAR;
+  }
+
+  /** Steps in one notated beat at a song position (4 in 4/4, 2 in 6/8). */
+  private stepsPerNotatedBeatAt(step: number): number {
+    const engine = this.audioEngine as {
+      stepsPerNotatedBeatAt?: (step: number) => number;
+    };
+    const steps =
+      typeof engine.stepsPerNotatedBeatAt === "function"
+        ? engine.stepsPerNotatedBeatAt(step)
+        : NaN;
+    return Number.isFinite(steps) && steps > 0 ? steps : 4;
   }
 
   legatoSelection(): void {

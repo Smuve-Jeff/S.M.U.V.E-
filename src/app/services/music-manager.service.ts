@@ -4888,6 +4888,7 @@ export class MusicManagerService {
       clipId,
       durationSeconds: buffer.duration,
       tempo: this.engine.tempo(),
+      meter: this.engine.meterAtStep(0),
       now: Date.now(),
     });
     const snapshot = this.clone(track);

@@ -233,6 +233,34 @@ describe("DawprojectMaterializeService", () => {
     });
   });
 
+  it("sizes imported audio with the project meter", async () => {
+    setup();
+    decodeAudioData.mockResolvedValue({ duration: 4 } as AudioBuffer);
+    const result = parsedResult(
+      [
+        midiTrack({
+          id: "a1",
+          name: "Loop",
+          type: "audio",
+          clips: [{ name: "L", start: 0, length: 0, audioId: "audio-1" }],
+        }),
+      ],
+      {
+        numerator: 3,
+        denominator: 4,
+        audio: [
+          { id: "audio-1", path: "audio/l.wav", data: new Uint8Array([9]) },
+        ],
+      },
+    );
+
+    await service.materialize(result);
+
+    // 120 BPM in 3/4: 1.5 s per bar, so 4 s is 2.667 bars, not 2.
+    const clipArg = musicManager.addClipToTrack.mock.calls[0][1];
+    expect(clipArg.length).toBeCloseTo(4 / 1.5, 6);
+  });
+
   it("rolls back audio tracks when nothing could be decoded", async () => {
     setup();
     const result = parsedResult([

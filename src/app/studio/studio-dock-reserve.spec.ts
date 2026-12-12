@@ -1,0 +1,817 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+
+/**
+ * The phone transport dock is fixed above the tab bar, and `.comp-main` pays
+ * for its footprint so the canvas ends exactly at the dock's top edge. That
+ * reserve lives in one stylesheet only. A second copy in another sheet can win
+ * the cascade with a different value and then show an empty strip above the
+ * dock, or hide a view's last row behind it.
+ *
+ * The same idea covers the numbers the chrome is built from: the dock height,
+ * the tab-bar height and the FAB clearance have one owner each. A per-view copy
+ * of one of those numbers can drift from the others and put a control behind
+ * the dock or under the gesture bar.
+ *
+ * These guards fail only for a real duplicate: a second reserve, a second
+ * declaration of a chrome height, or a FAB offset that copies a pixel number
+ * instead of reading the shared one.
+ */
+const ROOT = process.cwd();
+const SRC = join(ROOT, 'src');
+const OWNER = 'src/studio-fl-mobile.css';
+
+/** `padding-bottom: var(--transport-dock-height ...)`, allowing spaced CSS. */
+const DOCK_RESERVE = /padding-bottom\s*:\s*var\(\s*--transport-dock-height/;
+
+/**
+ * The only sheets allowed to state a phone chrome height. Each one owns a
+ * device tier: the global defaults, the portrait/landscape phone tiers, and the
+ * short-phone override. Every other sheet reads the value through `var()`.
+ */
+const CHROME_OWNERS = [
+  'src/styles.css',
+  'src/app/studio/studio.component.css',
+  'src/studio-pro-surface.css',
+];
+
+/** The heights that must agree with one another on a phone. */
+const CHROME_HEIGHTS = [
+  'transport-dock-height',
+  'mobile-nav-height',
+  'studio-mobile-dock-height',
+];
+
+const CHROME_HEIGHT_DECLARATION = new RegExp(
+  `(?:^|[\\s;{])--(${CHROME_HEIGHTS.join('|')})\\s*:`,
+);
+
+/** A FAB offset that reads one of the shared heights. */
+const CHROME_HEIGHT_READ = new RegExp(
+  `var\\(\\s*--(${CHROME_HEIGHTS.join('|')})`,
+);
+
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'Build', '.git', 'artifacts']);
+
+const cssFiles = (dir: string): string[] => {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      found.push(...cssFiles(join(dir, entry.name)));
+    } else if (entry.name.endsWith('.css')) {
+      found.push(join(dir, entry.name));
+    }
+  }
+  return found;
+};
+
+const toPosix = (file: string): string =>
+  relative(ROOT, file).split(sep).join('/');
+
+const sheets = (): { file: string; css: string }[] =>
+  cssFiles(SRC).map((file) => ({
+    file: toPosix(file),
+    css: readFileSync(file, 'utf8'),
+  }));
+
+const reserveFiles = (): string[] =>
+  sheets()
+    .filter(({ css }) => DOCK_RESERVE.test(css))
+    .map(({ file }) => file);
+
+/** Flat `selector { body }` pairs; enough to read a single rule's property. */
+const rules = (css: string): { selector: string; body: string }[] => {
+  const found: { selector: string; body: string }[] = [];
+  const pattern = /([^{}]*)\{([^{}]*)\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(css)) !== null) {
+    found.push({ selector: match[1].trim(), body: match[2] });
+  }
+  return found;
+};
+
+/** The pixel values the chrome heights currently resolve to, per tier. */
+const chromeHeightPixels = (): number[] => {
+  const values = new Set<number>();
+  const pattern = new RegExp(
+    `--(?:${CHROME_HEIGHTS.join('|')})\\s*:\\s*(\\d+)px`,
+    'g',
+  );
+  for (const { css } of sheets()) {
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(css)) !== null) {
+      values.add(Number(match[1]));
+    }
+  }
+  return [...values].sort((a, b) => a - b);
+};
+
+/**
+ * Tab-bar rules that pin `height`/`min-height` to a pixel value the chrome
+ * heights already use. A compact bar may legitimately be shorter (the drum
+ * view's 40px bar, the 44px short tier), so only a copy of a tier height fails.
+ */
+const copiedTabBarHeights = (): string[] => {
+  const tierValues = new Set(chromeHeightPixels());
+  const offences: string[] = [];
+
+  for (const { file, css } of sheets()) {
+    for (const { selector, body } of rules(css)) {
+      if (!selector.includes('.comp-bottombar')) continue;
+      const heights = /(?:^|[;{])\s*(?:min-)?height\s*:\s*(\d+)px/g;
+      let match: RegExpExecArray | null;
+      while ((match = heights.exec(body)) !== null) {
+        if (tierValues.has(Number(match[1]))) {
+          offences.push(`${file} — ${selector} — ${match[1]}px`);
+        }
+      }
+    }
+  }
+  return offences;
+};
+
+/** FAB rules that clear the gesture bar but copy the chrome height as a number. */
+const copiedFabOffsets = (): string[] => {
+  const offences: string[] = [];
+  for (const { file, css } of sheets()) {
+    for (const { selector, body } of rules(css)) {
+      if (!selector.includes('.comp-fab')) continue;
+      if (!body.includes('bottom:') || !body.includes('safe-area-inset-bottom')) {
+        continue;
+      }
+      if (!CHROME_HEIGHT_READ.test(body)) {
+        offences.push(`${file} — ${selector}`);
+      }
+    }
+  }
+  return offences;
+};
+
+describe('Studio phone dock reserve', () => {
+  it('is written in exactly one stylesheet', () => {
+    expect(reserveFiles()).toEqual([OWNER]);
+  });
+
+  it('reads the dock height with a zero fallback, so landscape reserves nothing', () => {
+    const owner = readFileSync(join(ROOT, OWNER), 'utf8');
+    const line = owner
+      .split('\n')
+      .filter((text) => DOCK_RESERVE.test(text))
+      .join('\n');
+
+    expect(line).toContain('var(--transport-dock-height, 0px)');
+  });
+});
+
+/**
+ * The bottom safe area has one owner: the tab bar. Its height is
+ * `--mobile-nav-height + env(safe-area-inset-bottom)` and its own bottom
+ * padding carries the inset, so its content always ends above the gesture
+ * strip. The shell host and `.comp-view` used to pad for the same inset too:
+ * on a notched phone that lifted the whole shell by the inset (an empty band
+ * under the bar) and left a second band at the end of every view above the
+ * dock — 2 × inset of canvas lost to one gesture bar.
+ */
+const HOST_BOTTOM_INSET =
+  /:host\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+const SHELL_BOTTOM_INSET =
+  /\.comp-shell\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+const VIEW_BOTTOM_INSET =
+  /\.comp-view\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+
+const bottomInsetCopies = (): string[] => {
+  const studio = readFileSync(
+    join(ROOT, 'src/app/studio/studio.component.css'),
+    'utf8',
+  );
+  const copies = sheets()
+    .filter(({ css }) => VIEW_BOTTOM_INSET.test(css))
+    .map(({ file }) => file);
+  if (HOST_BOTTOM_INSET.test(studio)) {
+    copies.push('src/app/studio/studio.component.css — shell :host');
+  }
+  for (const { file, css } of sheets()) {
+    if (SHELL_BOTTOM_INSET.test(css) && !copies.includes(`${file} — .comp-shell`)) {
+      copies.push(`${file} — .comp-shell`);
+    }
+  }
+  return copies;
+};
+
+describe('Studio phone bottom inset', () => {
+  it('is paid by the tab bar only, not by the host or the view', () => {
+    expect(bottomInsetCopies()).toEqual([]);
+  });
+
+  it('stays in the tab-bar height, so the bar reaches the gesture strip', () => {
+    const refinement = readFileSync(
+      join(ROOT, 'src/app/studio/studio-shell-refinement.css'),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+
+    expect(refinement).toMatch(
+      /\.comp-bottombar \{[^}]*height: calc\( var\(--mobile-nav-height[^}]*env\(safe-area-inset-bottom/,
+    );
+  });
+});
+
+/**
+ * The top safe area has one owner: the shell. Its first in-flow child is the
+ * status strip, so a top pad on the shell moves the whole chrome below the
+ * notch once. The topbar used to add the same inset to itself, inside a fixed
+ * 50px height: a 47px notch left 3px of content and clipped the rest.
+ */
+const SHELL_TOP_INSET =
+  /(?:^|[\s}])(?:body\s+)?\.comp-shell\s*\{[^}]*padding-top\s*:\s*env\(\s*safe-area-inset-top/;
+const TOPBAR_TOP_INSET =
+  /\.comp-topbar\s*\{[^}]*padding-top\s*:\s*env\(\s*safe-area-inset-top/;
+
+describe('Studio phone top inset', () => {
+  it('is paid once, by the shell', () => {
+    const owners = sheets()
+      .filter(({ css }) => SHELL_TOP_INSET.test(css))
+      .map(({ file }) => file)
+      .sort();
+
+    expect(owners).toEqual(['src/app/studio/studio.component.css']);
+  });
+
+  it('is not added again to the topbar', () => {
+    const offenders = sheets()
+      .filter(({ css }) => TOPBAR_TOP_INSET.test(css))
+      .map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * The side safe areas are paid once, by the shell, for the same reason as the
+ * top: every chrome row is an in-flow child. In landscape the notch sits on a
+ * side edge, and a row that adds the inset again double-pads the content.
+ */
+const shellSideInset = (css: string): boolean => {
+  const rule = /(?:^|[\s}])(?:body\s+)?\.comp-shell\s*\{([^}]*)\}/.exec(css);
+  if (!rule) return false;
+  const body = rule[1];
+  return (
+    /padding-left\s*:\s*env\(\s*safe-area-inset-left/.test(body) &&
+    /padding-right\s*:\s*env\(\s*safe-area-inset-right/.test(body)
+  );
+};
+
+const ROW_SIDE_INSET =
+  /\.comp-(?:topbar|topbar-tools|bottombar|footer)\s*\{[^}]*padding-(?:left|right)\s*:\s*max\([^;]*safe-area-inset-(?:left|right)/;
+
+describe('Studio phone side insets', () => {
+  it('are paid once, by the shell', () => {
+    const owners = sheets()
+      .filter(({ css }) => shellSideInset(css))
+      .map(({ file }) => file)
+      .sort();
+
+    expect(owners).toEqual(['src/app/studio/studio.component.css']);
+  });
+
+  it('are not added again by a shell row', () => {
+    const offenders = sheets()
+      .filter(({ css }) => ROW_SIDE_INSET.test(css))
+      .map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * Fixed and absolutely positioned overlays cannot inherit the shell's safe
+ * area: the drawer is fixed to the viewport, and panels sit against the
+ * shell's padding box. They must read the side insets themselves, or their
+ * close buttons and wide action rows sit in the notch strip.
+ */
+describe('Studio fixed overlays', () => {
+  it('inset the panel header and body for the side safe areas', () => {
+    const css = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+    expect(css).toMatch(
+      /\.comp-panel-body \{[^}]*padding-left: max\(16px, env\(safe-area-inset-left[^}]*padding-right: max\(16px, env\(safe-area-inset-right/,
+    );
+  });
+
+  it('start the drawer at the left safe area', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-drawer \{[^}]*left: env\(safe-area-inset-left, 0px\)/,
+    );
+  });
+
+  it('inset the tools sheet for the side safe areas', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-tools-sheet \{[^}]*padding-left: env\(safe-area-inset-left, 0px\)[^}]*padding-right: env\(safe-area-inset-right, 0px\)/,
+    );
+  });
+});
+
+/**
+ * `.comp-meta-action-btn` has no padding or width of its own, so the Snap
+toggle shrank to the width of "ON" beside its label. In the import editor
+on a 360px phone that was a 19px target. These guards keep the word button
+wide enough to tap and keep the class that widens it in the markup.
+ */
+describe('Studio import editor targets', () => {
+  it('give the Snap toggle a tap-sized target', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-import-slider-row \.comp-import-snap-btn \{[^}]*min-width: 64px/,
+    );
+    expect(html).toMatch(
+      /class="comp-meta-action-btn comp-import-snap-btn"[^>]*toggleImportSnap/,
+    );
+  });
+
+  it('let the Normalize row toggle from its label', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+
+    expect(css).toMatch(/\.comp-import-toggle-row \{[^}]*min-height: 44px/);
+    expect(html).toMatch(
+      /<label class="comp-import-slider-row comp-import-toggle-row">[\s\S]{0,400}?type="checkbox"[\s\S]{0,200}?toggleNormalize/,
+    );
+  });
+
+  it('give the import sliders a fingertip thumb on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,1200}?\.comp-import-slider-row \{\s*min-height: 44px/,
+    );
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,1400}?\.comp-import-slider::-webkit-slider-thumb \{\s*width: 22px;\s*height: 22px/,
+    );
+  });
+
+  it('give the import BPM field and Enhance select a 44px height on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,400}?\.comp-import-number,[\s\S]{0,80}?\.comp-import-select \{[\s\S]{0,120}?height: 44px/,
+    );
+  });
+
+  it('keep the import remove chip at the touch floor on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,80}?\.comp-import-remove \{[\s\S]{0,200}?min-width: 44px/,
+    );
+  });
+});
+
+/**
+ * The phone tiers shrink every `.comp-icon-btn` to 36px. A panel or drawer
+ * close button is the only way out of a full-height overlay, so it keeps the
+ * 44px touch floor. This guard keeps a rule that out-specifies those tiers,
+ * because the button is 36px again the moment it loses that specificity.
+ */
+describe('Studio panel close targets', () => {
+  it('keep the panel and drawer close buttons at the touch floor on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    const rule = css.match(
+      /\.comp-panel-header \.comp-icon-btn,[\s\S]{0,160}?\.comp-drawer-header \.comp-icon-btn \{[^}]*\}/,
+    );
+
+    expect(rule?.[0]).toMatch(/min-width: 44px !important/);
+    expect(rule?.[0]).toMatch(/min-height: 44px !important/);
+  });
+});
+
+/**
+ * The AI band component states a 44px minimum for its roster chips, but the
+ * phone tiers had shrunk the player to 36px to save chrome. That is the only
+ * reachable control in the top chrome under the floor, so these guards keep
+ * the tier rules at 44.
+ */
+describe('Studio chrome tap targets', () => {
+  it('never force an icon button below the touch floor with !important', () => {
+    const offenders: string[] = [];
+    for (const { file, css } of sheets()) {
+      for (const block of css.matchAll(
+        /[^{}]*\.comp-icon-btn[^{}]*\{([^}]*)\}/g,
+      )) {
+        for (const min of block[1].matchAll(
+          /min-(?:width|height):\s*(\d+)px\s*!important/g,
+        )) {
+          if (Number(min[1]) < 44) {
+            offenders.push(`${file}: ${min[0]}`);
+          }
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('keep the short-landscape transport buttons at the touch floor', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = css.slice(
+      css.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    expect(tier).toMatch(/\.ctb-btn \{\s*width: 44px;\s*height: 44px/);
+    expect(tier).toMatch(
+      /\.ctb-toggle,[\s\S]{0,80}?\.ctb-nudge \{\s*width: 44px;\s*height: 44px;[\s\S]{0,80}?min-width: 44px !important/,
+    );
+  });
+
+  it('keep the AI band roster chips at the touch floor on phones', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    expect(mobile).toMatch(
+      /body \.comp-shell \.ai-band-player \{\s*min-height: 44px/,
+    );
+    expect(surface).toMatch(
+      /\.comp-chrome-rail \.ai-band-player,[\s\S]{0,240}?min-height: 44px/,
+    );
+  });
+
+  it('keep the short-landscape AI band roster chips at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    expect(tier).toMatch(/\.ai-band-player \{\s*min-height: 44px/);
+    expect(surface).toMatch(
+      /\.comp-shell\.comp-shell \.ai-band-player \{\s*height: 44px;\s*min-height: 44px/,
+    );
+  });
+
+  it('let the short-landscape topbar grow to hold its two rows', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    // A fixed height here clips the transport strip over the AI band, so the
+    // bar must size to its rows instead.
+    expect(tier).toMatch(
+      /\.comp-topbar \{\s*flex: 0 0 auto;\s*height: auto;\s*min-height: 50px/,
+    );
+    // The right cluster must stay on the first row. In flow it wrapped under
+    // the transport strip as a third row and the bar took 159px of the screen.
+    expect(tier).toMatch(
+      /\.comp-topbar-right \{\s*position: absolute;\s*top: 2px;\s*right: 8px/,
+    );
+  });
+
+  it('keep the short-landscape chrome triggers at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    // The rail's MORE was 32px under the blanket rule; the strip's Controls
+    // trigger was 34px. Both are reachable chrome on a keyboard-open phone.
+    expect(tier).toMatch(
+      /\.comp-tool-btn\.comp-tool-more \{\s*min-height: 44px !important;\s*height: 44px !important/,
+    );
+    expect(tier).toMatch(
+      /\.ctb-secondary-trigger \{\s*min-width: 44px;\s*min-height: 44px/,
+    );
+  });
+
+  it('keep the phone shortcuts popover inside the viewport with a close', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const stage = readFileSync(
+      join(ROOT, 'src/app/studio/stage-2.0-atmosphere.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+
+    // It opened at 165px with no height cap and ran off a keyboard-open screen.
+    expect(mobile).toMatch(
+      /body \.comp-shell \.comp-kbd-popover \{[^}]*max-height: calc\(100dvh - 16px\)[^}]*overflow: hidden/,
+    );
+    // Keys scroll under a fixed header, so the close stays reachable.
+    expect(mobile).toMatch(
+      /body \.comp-shell \.comp-kbd-grid \{[^}]*overflow-y: auto/,
+    );
+    expect(stage).toMatch(
+      /\.comp-kbd-popover-close \{[^}]*width: 44px;[^}]*height: 44px;/,
+    );
+    expect(html).toMatch(
+      /class="comp-kbd-popover-close"[\s\S]{0,160}?aria-label="Close shortcuts"/,
+    );
+  });
+
+  it('never style a body theme class from a component sheet', () => {
+    // Angular stamps a scope attribute on every compound, so a rule that starts
+    // with a class on <body> (`.dark-mode .x`) can never match. Component sheets
+    // must use `:host-context(.class) .x`.
+    const bodyClasses = [
+      'dark-mode',
+      'light-mode',
+      'focus-mode',
+      'stage-fx-off',
+      'glow-active',
+      'perf-mode-active',
+    ];
+    // `.dark-mode .x` and `body.dark-mode .x` both start on <body>, which gets a
+    // scope attribute, so both are dead. A bare `body .x` is dead for the same
+    // reason, whatever the class on it.
+    const dead = new RegExp(
+      '(^|\\n)[ \\t]*(?:' +
+        `\\.(${bodyClasses.join('|')})` +
+        '|(?:body|html|:root)(?![\\w-])' +
+        ')[\\s,{:.#\\[]',
+      'g',
+    );
+    const offenders: string[] = [];
+    for (const file of readdirSync(join(ROOT, 'src/app'), {
+      recursive: true,
+    }) as string[]) {
+      if (!file.endsWith('.css')) continue;
+      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const hit of css.match(dead) ?? []) {
+        offenders.push(`${file}: ${hit.trim()}`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+    // The studio sheet keeps its dark rules as host-context rules.
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    expect((studio.match(/:host-context\(\.dark-mode\)/g) ?? []).length)
+      .toBeGreaterThanOrEqual(30);
+  });
+
+  it('puts every dark override after the base rule it overrides', () => {
+    // A dark rule ties on specificity with the base rule it restates, so the
+    // later rule wins the tie. If the base rule comes later, the dark rule is
+    // silently dead. Each dark rule must therefore sit after every rule that
+    // sets one of the same properties on the same last selector part.
+    const lastPart = (selector: string) =>
+      selector.trim().split(/\s+/).pop()!.replace(/:host-context\([^)]*\)/, '');
+    const props = (body: string) =>
+      body
+        .split(';')
+        .map((decl) => decl.split(':')[0]?.trim())
+        .filter((name): name is string => !!name && !name.startsWith('--'));
+    const offenders: string[] = [];
+
+    for (const file of readdirSync(join(ROOT, 'src/app'), {
+      recursive: true,
+    }) as string[]) {
+      if (!file.endsWith('.css')) continue;
+      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '');
+      const rules: { selector: string; body: string; dark: boolean }[] = [];
+      for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = match[1].replace(/^\s+|\s+$/g, '');
+        if (!selector || selector.startsWith('@')) continue;
+        rules.push({
+          selector,
+          body: match[2],
+          dark: selector.includes(':host-context('),
+        });
+      }
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        if (!rule.dark) continue;
+        const parts = rule.selector
+          .split(',')
+          .map((part) => part.replace(/:host-context\([^)]*\)/g, '').trim())
+          .filter(Boolean);
+        const darkProps = props(rule.body);
+        for (let j = i + 1; j < rules.length; j++) {
+          const later = rules[j];
+          if (later.dark) continue;
+          const shared = props(later.body).filter((name) =>
+            darkProps.includes(name),
+          );
+          if (!shared.length) continue;
+          const laterParts = later.selector.split(',').map(lastPart);
+          if (parts.some((part) => laterParts.includes(lastPart(part)))) {
+            offenders.push(
+              `${file}: ${rule.selector} -> ${later.selector} (${shared.join(',')})`,
+            );
+            break;
+          }
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('keep the narrow-desktop tool row inside the bar', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    // 769-1152: the row overflowed and the last two tools sat outside it.
+    expect(css).toMatch(
+      /\.comp-tool-btn\.comp-tool-vocals\s*\.comp-tool-label,[\s\S]{0,220}?\.comp-tool-btn\.comp-tool-activity\s*\.comp-tool-label \{\s*display: none/,
+    );
+    // 1153-1365: labels return and the row needed every pixel (1px over at
+    // 1153, no slack at 1280). A tighter pad keeps every tool in the bar. It
+    // must live in a global sheet: in the component sheet `body` gets a scope
+    // attribute and the selector never matches.
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    expect(surface).toMatch(
+      /@media \(min-width: 1153px\) and \(max-width: 1365px\) \{\s*body \.comp-shell \.comp-topbar-tools \.comp-tool-btn \{\s*padding-inline: 8px;/,
+    );
+  });
+
+  it('give the track panels a way in and a thumb-sized empty action', () => {
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+    const compCss = readFileSync(
+      join(
+        ROOT,
+        'src/app/studio/vocal-comp-view/vocal-comp-view.component.css',
+      ),
+      'utf8',
+    );
+
+    // Both panels used to open only from a track's own editor.
+    expect(html).toMatch(
+      /\(click\)="toggleVocalComp\(\); toggleMobileToolsSheet\(false\)"/,
+    );
+    expect(html).toMatch(
+      /\(click\)="toggleBezierEditor\(\); toggleMobileToolsSheet\(false\)"/,
+    );
+    // The empty comp panel's only action was a 32px text link.
+    expect(compCss).toMatch(
+      /\.comp-vocal-empty-cta \{[^}]*min-height: 44px/,
+    );
+    // Desktop needs its own entry; the sheet entry is phone-only.
+    expect(html).toMatch(
+      /class="comp-tool-btn comp-tool-vocals"[\s\S]{0,200}?toggleVocalComp\(\)/,
+    );
+    // The curve editor says when there is no lane to write to.
+    expect(html).toMatch(
+      /class="comp-bezier-no-lane" \*ngIf="!bezierLaneId\(\)"/,
+    );
+  });
+
+  it('keep the Controls popover and bezier presets at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+
+    // The 34px strip rule reached into the popover and shrank punch/count-in.
+    expect(mobile).toMatch(
+      /\.ctb-secondary-panel \.ctb-punch,[\s\S]{0,120}?\.ctb-secondary-panel \.ctb-countin-chip \{[^}]*min-height: 44px !important/,
+    );
+    expect(mobile).toMatch(
+      /body \.comp-shell \.bezier-preset-btn \{\s*min-height: 44px/,
+    );
+  });
+
+  it('keep the rail MORE inside the band row', () => {
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    // At min-height 0 the 44px trigger centred on a 36px box and poked 4px
+    // above the band row.
+    expect(surface).toMatch(
+      /\.comp-chrome-rail > \.comp-topbar-tools \{[^}]*align-self: center;[^}]*min-height: 44px;/,
+    );
+  });
+
+  it('name only one phone chrome button MORE', () => {
+    const transport = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.html'),
+      'utf8',
+    );
+
+    // The band row's MORE opens the tools sheet; the strip's trigger opens the
+    // click/punch/clock controls. Two buttons read MORE in landscape before.
+    expect(transport).not.toMatch(/>More</);
+    expect(transport).toMatch(/<span>Controls<\/span>/);
+  });
+
+  it('keep the Project info key chips and FOLLOW toggle at the touch floor', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    // The phone sheet: one-letter key chips were 32px wide, FOLLOW 32px tall.
+    expect(css).toMatch(
+      /@media \(max-width: 768px\) \{\s*button\.comp-meta-state-pill \{\s*min-height: 44px;\s*\}\s*\.comp-meta-chip \{\s*min-width: 44px;\s*min-height: 44px;/,
+    );
+    // Landscape phones: the same chips under the surface tier.
+    expect(surface).toMatch(
+      /\.comp-meta-chip \{\s*min-width: 44px;\s*min-height: 44px;/,
+    );
+  });
+});
+
+describe('Studio phone chrome heights', () => {
+  it('are declared only by the sheets that own a device tier', () => {
+    const declarers = sheets()
+      .filter(({ css }) => CHROME_HEIGHT_DECLARATION.test(css))
+      .map(({ file }) => file)
+      .sort();
+
+    expect(declarers).toEqual([...CHROME_OWNERS].sort());
+  });
+
+  it('keep the FAB offset derived from the height, not copied as a number', () => {
+    expect(copiedFabOffsets()).toEqual([]);
+  });
+
+  it('do not pin the tab bar with a copied height', () => {
+    expect(copiedTabBarHeights()).toEqual([]);
+  });
+});

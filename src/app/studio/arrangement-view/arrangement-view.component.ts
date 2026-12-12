@@ -623,7 +623,21 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       totalBars,
       camera,
       this.rulerHeight,
+      (bar) => this.beatsAtBar(bar),
     );
+  }
+
+  /** Notated beats in a bar, so the grid subdivisions follow the meter. */
+  private beatsAtBar(bar: number): number {
+    const engine = this.engine as {
+      stepAtBar?: (bar: number) => number;
+      stepsPerBarAt?: (step: number) => number;
+      stepsPerNotatedBeatAt?: (step: number) => number;
+    };
+    const step = engine?.stepAtBar?.(bar) ?? 0;
+    const stepsPerBar = engine?.stepsPerBarAt?.(step) ?? 16;
+    const stepsPerBeat = engine?.stepsPerNotatedBeatAt?.(step) ?? 4;
+    return Math.max(1, Math.round(stepsPerBar / Math.max(1, stepsPerBeat)));
   }
 
   // ── Pointer / interaction handlers (WebGL-aware) ─────────
@@ -1038,7 +1052,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     } else if (gesture.mode === 'trim-start' || gesture.mode === 'trim-end') {
       // Content-aware: the read position follows a left-edge trim, and neither
       // edge may promise audio the clip's buffer does not hold.
-      const secondsPerBar = (60 / this.musicManager.engine.tempo()) * 4;
+      const secondsPerBar = this.secondsPerBarAtBar(gesture.initialStart);
       const trim = trimClipContent(
         {
           type: clip.type,
@@ -1056,7 +1070,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       if (!trim) return;
       Object.assign(patch, trim);
     } else if (clip.type === 'audio') {
-      const secondsPerBar = 60 / this.musicManager.engine.tempo() * 4;
+      const secondsPerBar = this.secondsPerBarAtBar(clip.start);
       if (clip.clipStreamer) {
         patch.clipOriginSeconds = Math.max(0, (clip.clipOriginSeconds ?? 0) + snapped * secondsPerBar);
       } else {
@@ -1759,6 +1773,22 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   readonly FADE_PRESETS = [0, 0.5, 1, 2];
 
   /**
+   * Seconds in one bar at a bar position, following the meter map.
+   *
+   * A 3/4 or 6/8 bar is not four quarter notes. The engine's step helpers
+   * resolve the meter at the bar's first step, so trims and slips keep the
+   * sung audio aligned in every meter.
+   */
+  private secondsPerBarAtBar(bar: number): number {
+    const engine = this.musicManager.engine;
+    const safeBar = Number.isFinite(bar) ? Math.max(0, bar) : 0;
+    const step = Math.max(0, engine.stepAtBar(safeBar));
+    const stepsPerBar = Math.max(1, engine.stepsPerBarAt(step));
+    // One step is a 16th note, so four steps make one quarter-note beat.
+    return (stepsPerBar * (60 / Math.max(1, engine.tempo()))) / 4;
+  }
+
+  /**
    * Trim every selected clip by `deltaBars` on the given edge.
    *
    * Audio clips trim their *content*: the read position follows the left edge so
@@ -1769,12 +1799,12 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   trimSelected(edge: "start" | "end", deltaBars: number): void {
     const ids = Array.from(this.selectedClipIds());
     if (ids.length === 0) return;
-    const secondsPerBar = (60 / this.musicManager.engine.tempo()) * 4;
     let changed = 0;
     ids.forEach((id) => {
       const found = this.findClipOwner(id);
       if (!found) return;
       const { track, clip } = found;
+      const secondsPerBar = this.secondsPerBarAtBar(clip.start || 0);
       const patch = trimClipContent(
         {
           type: clip.type,
