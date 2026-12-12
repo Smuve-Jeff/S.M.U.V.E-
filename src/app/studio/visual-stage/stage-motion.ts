@@ -110,6 +110,10 @@ export function sanitizeStagePose(raw: unknown): StagePose | null {
       typeof data.userId === "string" && data.userId
         ? data.userId.slice(0, 80)
         : undefined,
+    socketId:
+      typeof data.socketId === "string" && data.socketId
+        ? data.socketId.slice(0, 80)
+        : undefined,
   };
 }
 

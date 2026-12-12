@@ -1872,7 +1872,14 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
       const poses = stagePoses.get(roomId) ?? new Map();
       stagePoses.set(roomId, poses);
       poses.set(userId, payload);
-      socket.to(roomId).emit("stage_room_pose", { ...payload, userId });
+      // The socket id travels with the pose so observers can order packets per
+      // sending socket. One artist can have two tabs open, each with its own
+      // sequence, and a lower number from the slower tab is still news.
+      socket.to(roomId).emit("stage_room_pose", {
+        ...payload,
+        userId,
+        socketId: socket.id,
+      });
     });
 
     socket.on("stage_room_leave", () => {

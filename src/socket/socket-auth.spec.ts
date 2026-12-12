@@ -724,6 +724,40 @@ describe("socket.io handshake + JWT auth", () => {
     expect(received.map((pose) => pose.x)).toEqual([4]);
   });
 
+  it("stamps the sending socket id on each relayed stage pose", async () => {
+    const tabA = mk(982);
+    const tabB = mk(982);
+    const peer = mk(983);
+    await Promise.all([connect(tabA), connect(tabB), connect(peer)]);
+
+    const joinRoom = (client: ReturnType<typeof mk>, roomId: string) =>
+      new Promise<void>((resolve) => {
+        client.once("room_history", () => resolve());
+        client.emit("join_room", roomId);
+      });
+    await joinRoom(peer, "stage-pose-socket-id");
+    await joinRoom(tabA, "stage-pose-socket-id");
+    await joinRoom(tabB, "stage-pose-socket-id");
+
+    const received: any[] = [];
+    peer.on("stage_room_pose", (pose: any) => received.push(pose));
+    tabA.emit("stage_room_pose", { x: 1, z: 0, heading: 0, speed: 1, seq: 1 });
+    tabB.emit("stage_room_pose", { x: 2, z: 0, heading: 0, speed: 1, seq: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    // The observer needs the socket id to order packets per tab, not per
+    // artist, because both tabs count their own sequences.
+    expect(tabA.id).toEqual(expect.any(String));
+    expect(tabB.id).toEqual(expect.any(String));
+    expect(received).toHaveLength(2);
+    expect(received.every((pose) => pose.userId === "982")).toBe(true);
+    expect(received.map((pose) => pose.socketId).sort()).toEqual(
+      [tabA.id, tabB.id].sort(),
+    );
+    expect(received.find((pose) => pose.x === 1)?.socketId).toBe(tabA.id);
+    expect(received.find((pose) => pose.x === 2)?.socketId).toBe(tabB.id);
+  });
+
   it("clamps, orders and replays stage poses for the room", async () => {
     const a = mk(944);
     const b = mk(945);

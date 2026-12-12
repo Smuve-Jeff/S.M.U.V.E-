@@ -86,6 +86,14 @@ export class StageRoomService implements OnDestroy {
    * last known pose places the row where the peer already stood.
    */
   private readonly lastPoses = new Map<string, StagePose>();
+  /**
+   * Newest sequence accepted per sending socket, keyed `userId:socketId`.
+   *
+   * One artist can have two tabs open, and each tab counts its poses on its
+   * own. Comparing both tabs against one artist-wide number drops the slower
+   * tab's moves, so ordering is kept per socket.
+   */
+  private readonly poseSeqs = new Map<string, number>();
 
   private readonly gesture = signal<StageMove>("wave");
   private readonly mood = signal<StageMood>("groove");
@@ -165,6 +173,7 @@ export class StageRoomService implements OnDestroy {
     this.roomId.set(roomId);
     this.artists.set([]);
     this.lastPoses.clear();
+    this.poseSeqs.clear();
     this.social.joinRoom(roomId);
     void this.social.loadRoomHistory(roomId);
     this.joined.set(true);
@@ -190,6 +199,7 @@ export class StageRoomService implements OnDestroy {
     this.hosting.set(false);
     this.artists.set([]);
     this.lastPoses.clear();
+    this.poseSeqs.clear();
     this.roomId.set("");
     this.resetLocalPose();
     this.reasserting = false;
@@ -341,6 +351,11 @@ export class StageRoomService implements OnDestroy {
       this.artists.update((artists) =>
         artists.filter((artist) => artist.userId !== userId),
       );
+      // A peer that comes back may restart its counters from zero, so forget
+      // the sequence of every socket that artist had.
+      for (const key of [...this.poseSeqs.keys()]) {
+        if (key.startsWith(`${userId}:`)) this.poseSeqs.delete(key);
+      }
       return;
     }
 
@@ -383,7 +398,7 @@ export class StageRoomService implements OnDestroy {
     if (userId === String(this.profile.profile().id ?? "")) return;
 
     const current = this.artists().find((artist) => artist.userId === userId);
-    if (current?.pose && pose.seq <= current.pose.seq) return;
+    if (this.isStalePose(pose, userId, current?.pose)) return;
     // Remember the position even when the row already left, so a rebroadcast
     // presence packet can place the rebuilt row where the peer stood.
     this.lastPoses.set(userId, pose);
@@ -400,6 +415,28 @@ export class StageRoomService implements OnDestroy {
       };
       return next;
     });
+  }
+
+  /**
+   * Whether a pose arrived out of order. Packets stamped with a socket id are
+   * ordered against that socket alone, so a second tab of the same artist is
+   * not judged by the first tab's higher counter. Older relays without a
+   * socket id fall back to the artist-wide sequence.
+   */
+  private isStalePose(
+    pose: StagePose,
+    userId: string,
+    current?: StagePose,
+  ): boolean {
+    const socketId = pose.socketId;
+    if (socketId) {
+      const key = `${userId}:${socketId}`;
+      const previous = this.poseSeqs.get(key);
+      if (previous !== undefined && pose.seq <= previous) return true;
+      this.poseSeqs.set(key, pose.seq);
+      return false;
+    }
+    return Boolean(current && pose.seq <= current.seq);
   }
 
   private publishPose(force = false): void {

@@ -408,6 +408,51 @@ describe("StageRoomService", () => {
     );
   });
 
+  it("applies interleaved poses from two sockets of one artist, including a lower sequence", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+
+    const pose = (
+      socketId: string,
+      seq: number,
+      x: number,
+    ): StagePose => ({
+      x,
+      z: 0,
+      heading: 0,
+      speed: 2,
+      seq,
+      userId: "peer-1",
+      socketId,
+    });
+
+    // The fast tab's packet lands first.
+    poseHandler(pose("tab-a", 40, 1));
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 1, seq: 40 }),
+    );
+
+    // The slower tab of the same artist counts on its own, so its packet can
+    // carry a lower sequence. It is still news and must move the performer.
+    poseHandler(pose("tab-b", 39, 2));
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 2, seq: 39 }),
+    );
+
+    // Both tabs keep being applied while they alternate.
+    poseHandler(pose("tab-a", 41, 3));
+    poseHandler(pose("tab-b", 40, 4));
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 4, seq: 40 }),
+    );
+
+    // Reordering within one socket is still dropped.
+    poseHandler(pose("tab-b", 38, 5));
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 4, seq: 40 }),
+    );
+  });
+
   it("clamps a local pose to the playable disc before publishing", () => {
     service.join("neon-lab");
     social.sendStageRoomPose.mockClear();

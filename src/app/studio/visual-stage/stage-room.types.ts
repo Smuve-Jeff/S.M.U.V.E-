@@ -18,8 +18,9 @@ export const STAGE_MOOD_IDS: readonly StageMood[] = ["groove", "hype", "chill"];
 /**
  * Where one artist is standing on the stage floor.
  *
- * `seq` is monotonic per artist so the server can drop reordered packets;
- * `userId` and `ts` are stamped by the server.
+ * `seq` is monotonic per sending socket; `userId`, `socketId` and `ts` are
+ * stamped by the server. One artist can have two tabs open, so the sequence
+ * only orders packets from the same socket.
  */
 export interface StagePose {
   x: number;
@@ -31,6 +32,8 @@ export interface StagePose {
   gestureSeq?: number;
   ts?: number;
   userId?: string;
+  /** Server-assigned id of the socket that sent this pose. */
+  socketId?: string;
 }
 
 /**
