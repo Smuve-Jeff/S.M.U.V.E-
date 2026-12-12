@@ -305,6 +305,21 @@
     justify-content: flex-end;
     flex: initial;
   }
+
+  /* The tool row overflowed here and the last two tools sat outside the bar.
+     The three least-used labels go icon-only (names stay in title and
+     aria-label) and the row tightens up, so every tool is in sight. */
+  :host .comp-shell .comp-topbar-tools .comp-tool-btn {
+    padding-inline: 8px;
+  }
+  :host .comp-shell .comp-topbar-tools .comp-tool-btn.comp-tool-vocals
+    .comp-tool-label,
+  :host .comp-shell .comp-topbar-tools .comp-tool-btn.comp-tool-insights
+    .comp-tool-label,
+  :host .comp-shell .comp-topbar-tools .comp-tool-btn.comp-tool-activity
+    .comp-tool-label {
+    display: none;
+  }
 }
 
 /* Phones keep the shell controls (menu, collapse, arm, AI) on one row. Drop
@@ -6037,4 +6052,16 @@ button.comp-meta-state-pill:focus-visible {
     min-width: 44px;
     min-height: 44px;
   }
+}
+
+/* Bezier panel with no lane: say why the presets do not write anywhere. */
+.comp-bezier-no-lane {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(180, 83, 9, 0.35);
+  border-radius: 10px;
+  background: rgba(180, 83, 9, 0.08);
+  color: var(--espresso-text, #f1f5ff);
+  font-size: 11px;
+  line-height: 1.5;
 }

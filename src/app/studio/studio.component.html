@@ -857,6 +857,18 @@
       <span class="comp-tool-label">CREATE</span>
       <span class="comp-tool-badge comp-tool-badge-smart">1-TAP</span>
     </button>
+
+    <button
+      type="button"
+      class="comp-tool-btn comp-tool-vocals"
+      (click)="toggleVocalComp()"
+      [class.comp-tool-active]="showVocalComp()"
+      title="Vocal Comp — stack the best take from every recording"
+      aria-label="Toggle Vocal Comp view"
+    >
+      <span class="material-symbols-outlined">layers</span>
+      <span class="comp-tool-label">VOCALS</span>
+    </button>
     
     <button
       type="button"
@@ -970,7 +982,7 @@
     <!-- Studio product insights (north-star metrics + competitor gaps) -->
     <button
       type="button"
-      class="comp-tool-btn"
+      class="comp-tool-btn comp-tool-insights"
       (click)="toggleStudioInsights()"
       [class.comp-tool-active]="showStudioInsights()"
       title="Studio Insights — north-star metrics &amp; competitor gap backlog"
@@ -983,7 +995,7 @@
     <!-- Quiet activity log: actions stay hidden until this is opened. -->
     <button
       type="button"
-      class="comp-tool-btn"
+      class="comp-tool-btn comp-tool-activity"
       (click)="toggleActivityLog()"
       [class.comp-tool-active]="showActivityLog()"
       title="Activity — review Studio actions without live toasts"
@@ -3647,6 +3659,10 @@
       </button>
     </header>
     <div class="comp-panel-body">
+      <p class="comp-bezier-no-lane" *ngIf="!bezierLaneId()">
+        No track lane is selected, so these presets only show curve shapes.
+        Open this panel from a track's automation lane to save a curve.
+      </p>
       <app-bezier-editor
         [laneId]="bezierLaneId()"
         (curveChanged)="onBezierCurveChanged($event)"

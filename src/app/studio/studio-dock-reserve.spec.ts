@@ -576,6 +576,18 @@ describe('Studio chrome tap targets', () => {
     );
   });
 
+  it('keep the narrow-desktop tool row inside the bar', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    // 769-1152: the row overflowed and the last two tools sat outside it.
+    expect(css).toMatch(
+      /\.comp-tool-btn\.comp-tool-vocals\s*\.comp-tool-label,[\s\S]{0,220}?\.comp-tool-btn\.comp-tool-activity\s*\.comp-tool-label \{\s*display: none/,
+    );
+  });
+
   it('give the track panels a way in and a thumb-sized empty action', () => {
     const html = readFileSync(
       join(ROOT, 'src/app/studio/studio.component.html'),
@@ -599,6 +611,14 @@ describe('Studio chrome tap targets', () => {
     // The empty comp panel's only action was a 32px text link.
     expect(compCss).toMatch(
       /\.comp-vocal-empty-cta \{[^}]*min-height: 44px/,
+    );
+    // Desktop needs its own entry; the sheet entry is phone-only.
+    expect(html).toMatch(
+      /class="comp-tool-btn comp-tool-vocals"[\s\S]{0,200}?toggleVocalComp\(\)/,
+    );
+    // The curve editor says when there is no lane to write to.
+    expect(html).toMatch(
+      /class="comp-bezier-no-lane" \*ngIf="!bezierLaneId\(\)"/,
     );
   });
 
