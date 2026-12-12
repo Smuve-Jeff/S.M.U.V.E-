@@ -56,6 +56,10 @@
   cursor: pointer;
   list-style: none;
   font: 700 11px/1 var(--font-mono);
+  /* A tight top bar used to squeeze this trigger to 44px and the row's next
+     chip covered the end of the word, so it read "CONTRO". */
+  flex: 0 0 auto;
+  white-space: nowrap;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -2251,4 +2255,23 @@ select.ctb-timesig option {
 }
 :host-context(.dark-mode) .ctb-position {
   background: #0a0a08;
+}
+
+/* Between the narrow desktop tiers and 1440 the strip needs 754px but gets 727,
+   so the row scrolled and the last chip's word was cut to "CONTRO". The tune
+   glyph keeps the control, its aria-label and its title. */
+@media (min-width: 1025px) and (max-width: 1439px) {
+  .ctb-secondary-trigger > span:not(.material-symbols-outlined) {
+    display: none;
+  }
+
+  .ctb-secondary-trigger {
+    gap: 0;
+    padding-inline: 12px;
+  }
+
+  /* Two pixels of slack left the row still 2px over its box. */
+  .ctb-shell {
+    padding-inline: 6px;
+  }
 }
