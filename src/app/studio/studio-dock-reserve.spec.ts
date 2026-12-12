@@ -901,18 +901,58 @@ describe('Beginner wizard footer reach', () => {
   });
 
   it('keeps end clearance so the last card clears the pinned footer', () => {
-    // The bar is 65px (8px padding around two 48px buttons), so the reserve is
-    // 65px too. 88px was matched to the old 77px bar and left a 23px dead band.
-    expect(desktop()).toMatch(/padding-bottom: 65px;/);
-    // `body .comp-shell .wizard-cards` in studio-pro-surface.css outranks the
-    // component rule, so the value that actually paints must be 65px too.
+    // The reserve is written in two sheets, but it is not a number to copy by
+    // hand: it has to stay equal to the pinned bar's height. The bar is the
+    // desktop footer's own padding (top and bottom) around the button it wraps,
+    // plus its top rule. Change any of those and this sum changes.
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
     const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
-    expect(surface).toMatch(
-      /body \.comp-shell \.wizard-cards \{\s*padding-bottom: 65px;/,
+    const block = desktop();
+
+    const firstPx = (m: RegExpMatchArray | null): number => {
+      if (!m) throw new Error('no px value where the guard expects one');
+      return Number(m[1]);
+    };
+    /** The first `<prop>: <n>px` inside the first `selector { ... }`. */
+    const px = (sheet: string, selector: string, prop: string): number => {
+      const at = sheet.indexOf(`${selector} {`);
+      expect(at).toBeGreaterThan(-1);
+      const rule = sheet.slice(at, sheet.indexOf('}', at));
+      return firstPx(
+        rule.match(new RegExp(`${prop}: (\\d+)px`)) as RegExpMatchArray | null,
+      );
+    };
+
+    const padTop = px(block, '.wizard-footer', 'padding');
+    const padBottom = firstPx(
+      block.match(
+        /\.wizard-footer \{[\s\S]*?padding: \d+px \d+px calc\((\d+)px \+ env/,
+      ) as RegExpMatchArray | null,
     );
-    expect(surface).not.toMatch(
-      /body \.comp-shell \.wizard-cards \{\s*padding-bottom: 88px;/,
+    const button = px(css, '.wizard-footer-btn', 'min-height');
+    const rule = px(css, '.wizard-footer', 'border-top');
+    const bar = padTop + padBottom + button + rule;
+    // A parse miss would sum to nonsense; 44px is the floor for a real bar.
+    expect(bar).toBeGreaterThan(44);
+
+    // The component sheet says it, and the global rule that outranks it says it
+    // too, or the reserve never paints.
+    const componentReserve = firstPx(
+      block.match(/\.wizard-cards \{[\s\S]*?padding-bottom: (\d+)px;/) as
+        | RegExpMatchArray
+        | null,
     );
+    const globalReserve = firstPx(
+      surface.match(
+        /body \.comp-shell \.wizard-cards \{\s*padding-bottom: (\d+)px;/,
+      ) as RegExpMatchArray | null,
+    );
+
+    expect(componentReserve).toBe(bar);
+    expect(globalReserve).toBe(bar);
   });
 
   it('paints an opaque footer band', () => {
