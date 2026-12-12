@@ -1692,6 +1692,15 @@
 :host-context(.dark-mode) .performance-pad .pad-type {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
 }
+/* The loop hatch runs through the 9px labels. A soft plate keeps the words
+   whole without hiding the stripes. */
+:host-context(.dark-mode) .performance-pad.loop .pad-name,
+:host-context(.dark-mode) .performance-pad.loop .pad-type {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(6, 9, 26, 0.72);
+}
+
 :host-context(.dark-mode) .performance-pad.is-pressed {
   background:
     radial-gradient(

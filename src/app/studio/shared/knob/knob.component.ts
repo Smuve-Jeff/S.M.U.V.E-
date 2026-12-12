@@ -28,6 +28,7 @@ import { HapticService } from "../../../services/haptic.service";
       [attr.aria-valuemax]="max"
       [attr.aria-valuenow]="value"
       [attr.aria-valuetext]="displayValue()"
+      aria-description="Drag sideways to turn"
       [class.fine-mode]="isFineMode()"
       [class.at-limit]="isAtLimit()"
       (pointerdown)="startDrag($event)"
@@ -58,6 +59,7 @@ import { HapticService } from "../../../services/haptic.service";
         </svg>
       </div>
       <div class="knob-value" *ngIf="showValue">{{ displayValue() }}</div>
+      <div class="knob-hint" aria-hidden="true">&#8596;</div>
     </div>
   `,
   styles: [
@@ -151,6 +153,18 @@ import { HapticService } from "../../../services/haptic.service";
         text-transform: uppercase;
         letter-spacing: 0.15em;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+      }
+      /* A finger turns this knob sideways; a swipe up or down scrolls. */
+      .knob-hint {
+        display: none;
+        font-size: 9px;
+        line-height: 1;
+        color: #8b8ba7;
+      }
+      @media (pointer: coarse), (max-width: 1024px) {
+        .knob-hint {
+          display: block;
+        }
       }
       .knob-value {
         font-family: var(--font-mono, "Geist Mono", monospace);
