@@ -250,7 +250,21 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
     return "#ff9a1f"; // Normal — FL orange
   });
 
+  /**
+   * How long a finger must rest on the knob before a drag starts. A swipe that
+   * begins on a knob is a scroll gesture: it must never twist the control.
+   */
+  private static readonly TOUCH_HOLD_MS = 200;
+  /** Travel that turns a resting finger into a swipe. */
+  private static readonly TOUCH_SLOP_PX = 10;
+
   private isDragging = false;
+  private pendingTouch: {
+    pointerId: number;
+    y: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
+  private rejectedPointerId: number | null = null;
   private startY = 0;
   private startValue = 0;
   private lastDetentHit = -1;
@@ -273,6 +287,7 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
 
   ngOnDestroy() {
     this.isDragging = false;
+    this.cancelTouchHold();
     this.stopDrag();
     if (this.tapTimer !== null) {
       clearTimeout(this.tapTimer);
@@ -317,6 +332,10 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
       // single tap incremented tapCount twice and the double-tap reset fired
       // on one tap.
       this.lastPointerStartAt = Date.now();
+      if (event.pointerType === "touch") {
+        this.holdForTouch(event);
+        return;
+      }
       this.capturedPointerId = event.pointerId;
       // Capture keeps the gesture alive when the finger leaves the 64px knob,
       // so a drag no longer stalls on a phone. Best-effort: not every target
@@ -334,8 +353,48 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
       return;
     }
 
+    this.beginDrag(this.clientYOf(event), event);
+  }
+
+  /**
+   * A finger rests first. If it moves more than the slop before the hold ends,
+   * it is scrolling and the knob ignores the rest of that gesture.
+   */
+  private holdForTouch(event: PointerEvent) {
+    this.cancelTouchHold();
+    this.rejectedPointerId = null;
+    const pointerId = event.pointerId;
+    const target = event.currentTarget as Element | null;
+    const y = this.clientYOf(event);
+    this.pendingTouch = {
+      pointerId,
+      y,
+      timer: setTimeout(() => {
+        this.pendingTouch = null;
+        this.capturedPointerId = pointerId;
+        this.capturedPointerTarget = target;
+        try {
+          target?.setPointerCapture?.(pointerId);
+        } catch {
+          /* capture is an optimisation, never a requirement */
+        }
+        this.beginDrag(y, event);
+      }, KnobComponent.TOUCH_HOLD_MS),
+    };
+  }
+
+  private cancelTouchHold() {
+    if (this.pendingTouch) {
+      clearTimeout(this.pendingTouch.timer);
+      this.pendingTouch = null;
+    }
+  }
+
+  private beginDrag(
+    pointY: number,
+    event: MouseEvent | TouchEvent | PointerEvent,
+  ) {
     this.isDragging = true;
-    const pointY = this.clientYOf(event);
     this.startY = pointY;
     this.startValue = this.value;
     this.prevValue = this.value;
@@ -368,7 +427,25 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
   @HostListener("window:mousemove", ["$event"])
   @HostListener("window:touchmove", ["$event"])
   onDrag(event: MouseEvent | TouchEvent | PointerEvent) {
+    if (this.pendingTouch) {
+      const pending = this.pendingTouch;
+      if (!this.isPointerEvent(event) || event.pointerId === pending.pointerId) {
+        if (Math.abs(this.clientYOf(event) - pending.y) > KnobComponent.TOUCH_SLOP_PX) {
+          // This finger is scrolling. Keep the knob still for the gesture.
+          this.rejectedPointerId = pending.pointerId;
+          this.cancelTouchHold();
+        }
+      }
+      return;
+    }
     if (!this.isDragging) return;
+    if (
+      this.rejectedPointerId !== null &&
+      this.isPointerEvent(event) &&
+      event.pointerId === this.rejectedPointerId
+    ) {
+      return;
+    }
     if (this.isPointerEvent(event) && this.capturedPointerId !== null && event.pointerId !== this.capturedPointerId) return;
 
     const currentY = this.clientYOf(event);
@@ -423,6 +500,7 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
   @HostListener("window:touchend")
   @HostListener("window:touchcancel")
   stopDrag() {
+    this.cancelTouchHold();
     if (this.capturedPointerId !== null) {
       try {
         const target = this.capturedPointerTarget as HTMLElement | null;
@@ -442,6 +520,7 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
     this.isFineMode.set(false);
     this.isAtLimit.set(false);
     this.capturedPointerId = null;
+    this.rejectedPointerId = null;
   }
 
   /**

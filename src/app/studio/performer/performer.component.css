@@ -4718,7 +4718,3 @@ disclosure. Record arm, monitor and phantom stay visible. */
 :host-context(.dark-mode) .meter-bar {
   background: #07060d;
 }
-
-:host-context(.dark-mode) .ai-pill {
-  background: rgba(93, 196, 194, 0.12);
-}

@@ -620,6 +620,65 @@ describe('Studio chrome tap targets', () => {
       .toBeGreaterThanOrEqual(30);
   });
 
+  it('puts every dark override after the base rule it overrides', () => {
+    // A dark rule ties on specificity with the base rule it restates, so the
+    // later rule wins the tie. If the base rule comes later, the dark rule is
+    // silently dead. Each dark rule must therefore sit after every rule that
+    // sets one of the same properties on the same last selector part.
+    const lastPart = (selector: string) =>
+      selector.trim().split(/\s+/).pop()!.replace(/:host-context\([^)]*\)/, '');
+    const props = (body: string) =>
+      body
+        .split(';')
+        .map((decl) => decl.split(':')[0]?.trim())
+        .filter((name): name is string => !!name && !name.startsWith('--'));
+    const offenders: string[] = [];
+
+    for (const file of readdirSync(join(ROOT, 'src/app'), {
+      recursive: true,
+    }) as string[]) {
+      if (!file.endsWith('.css')) continue;
+      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '');
+      const rules: { selector: string; body: string; dark: boolean }[] = [];
+      for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = match[1].replace(/^\s+|\s+$/g, '');
+        if (!selector || selector.startsWith('@')) continue;
+        rules.push({
+          selector,
+          body: match[2],
+          dark: selector.includes(':host-context('),
+        });
+      }
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        if (!rule.dark) continue;
+        const parts = rule.selector
+          .split(',')
+          .map((part) => part.replace(/:host-context\([^)]*\)/g, '').trim())
+          .filter(Boolean);
+        const darkProps = props(rule.body);
+        for (let j = i + 1; j < rules.length; j++) {
+          const later = rules[j];
+          if (later.dark) continue;
+          const shared = props(later.body).filter((name) =>
+            darkProps.includes(name),
+          );
+          if (!shared.length) continue;
+          const laterParts = later.selector.split(',').map(lastPart);
+          if (parts.some((part) => laterParts.includes(lastPart(part)))) {
+            offenders.push(
+              `${file}: ${rule.selector} -> ${later.selector} (${shared.join(',')})`,
+            );
+            break;
+          }
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
   it('keep the narrow-desktop tool row inside the bar', () => {
     const css = readFileSync(
       join(ROOT, 'src/app/studio/studio.component.css'),

@@ -102,17 +102,6 @@
   min-width: 280px;
 }
 
-:host-context(.dark-mode) .ctb-secondary-trigger {
-  background: rgba(17, 22, 30, 0.9);
-  color: #f5f7fb;
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
-:host-context(.dark-mode) .ctb-secondary-panel {
-  background: #11161e;
-  border-color: rgba(255, 255, 255, 0.12);
-}
-
 @media (max-width: 640px) {
   .ctb-shell {
     align-items: flex-start;
@@ -1216,20 +1205,6 @@
   font-size: 13px;
   color: inherit;
 }
-:host-context(.dark-mode) .ctb-punch {
-  color: rgba(255, 255, 255, 0.78);
-}
-:host-context(.dark-mode) .ctb-punch:hover,
-:host-context(.dark-mode) .ctb-punch:focus-visible {
-  background: rgba(93, 196, 194, 0.14);
-}
-:host-context(.dark-mode) .ctb-punch.ctb-punch-active {
-  background: var(--teal-500);
-  color: white;
-}
-:host-context(.dark-mode) .ctb-take-count {
-  color: var(--teal-300);
-}
 
 /* ----- Test Sound probe chip -----
    1-shot button that fires a 0.6s sine sweep to verify audio.
@@ -1309,10 +1284,6 @@
   color: white;
   border-color: var(--orange);
 }
-:host-context(.dark-mode) .ctb-mode-pill {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.08);
-}
 
 /* ----- Swipe feedback hint (mobile) ----- */
 .ctb-shell {
@@ -1353,39 +1324,6 @@
     min-width: 44px;
     min-height: 44px;
   }
-}
-
-/* ================================================
-   DARK MODE — Transport Bar overrides
-   ================================================ */
-:host-context(.dark-mode) .ctb-group {
-  box-shadow:
-    var(--shadow-ivory-sm),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .ctb-volume {
-  box-shadow:
-    var(--shadow-ivory-sm),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .ctb-btn:hover,
-:host-context(.dark-mode) .ctb-btn:focus-visible {
-  background: rgba(93, 196, 194, 0.14);
-}
-:host-context(.dark-mode) .ctb-tempo {
-  background: #0a0a08;
-}
-:host-context(.dark-mode) .ctb-nudge {
-  color: rgba(255, 255, 255, 0.78);
-}
-:host-context(.dark-mode) .ctb-nudge:hover,
-:host-context(.dark-mode) .ctb-nudge:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.9);
-}
-:host-context(.dark-mode) .ctb-stop:active,
-:host-context(.dark-mode) .ctb-stop[aria-pressed='true'] {
-  background: rgba(255, 255, 255, 0.1);
 }
 
 /* Live-mode dimmer — applied by StudioComponent when isLivePerforming() is true. */
@@ -1478,10 +1416,6 @@
   box-shadow:
     0 0 0 1px rgba(32, 215, 210, 0.35) inset,
     0 0 14px rgba(32, 215, 210, 0.22);
-}
-
-:host-context(.dark-mode) .ctb-position {
-  background: #0a0a08;
 }
 
 /* Stage 2.0 polish — hover lift on grouped controls */
@@ -1936,7 +1870,6 @@
   color: color-mix(in srgb, var(--espresso-text, #f1e8d8) 62%, transparent);
 }
 
-
 /* Exact tempo entry inside the BPM dropdown (tenths supported) */
 .ctb-tempo-precise {
   display: flex;
@@ -1964,7 +1897,6 @@
   letter-spacing: 0.08em;
   opacity: 0.7;
 }
-
 
 /* Meter select — the chip is now the control, not a static label. */
 select.ctb-timesig {
@@ -2257,4 +2189,66 @@ select.ctb-timesig option {
     line-height: 0;
     overflow: hidden;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .ctb-secondary-trigger {
+  background: rgba(17, 22, 30, 0.9);
+  color: #f5f7fb;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+:host-context(.dark-mode) .ctb-secondary-panel {
+  background: #11161e;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+:host-context(.dark-mode) .ctb-punch {
+  color: rgba(255, 255, 255, 0.78);
+}
+:host-context(.dark-mode) .ctb-punch:hover,
+:host-context(.dark-mode) .ctb-punch:focus-visible {
+  background: rgba(93, 196, 194, 0.14);
+}
+:host-context(.dark-mode) .ctb-punch.ctb-punch-active {
+  background: var(--teal-500);
+  color: white;
+}
+:host-context(.dark-mode) .ctb-take-count {
+  color: var(--teal-300);
+}
+:host-context(.dark-mode) .ctb-mode-pill {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .ctb-group {
+  box-shadow:
+    var(--shadow-ivory-sm),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .ctb-volume {
+  box-shadow:
+    var(--shadow-ivory-sm),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .ctb-btn:hover,
+:host-context(.dark-mode) .ctb-btn:focus-visible {
+  background: rgba(93, 196, 194, 0.14);
+}
+:host-context(.dark-mode) .ctb-tempo {
+  background: #0a0a08;
+}
+:host-context(.dark-mode) .ctb-nudge {
+  color: rgba(255, 255, 255, 0.78);
+}
+:host-context(.dark-mode) .ctb-nudge:hover,
+:host-context(.dark-mode) .ctb-nudge:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+}
+:host-context(.dark-mode) .ctb-stop:active,
+:host-context(.dark-mode) .ctb-stop[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.1);
+}
+:host-context(.dark-mode) .ctb-position {
+  background: #0a0a08;
 }

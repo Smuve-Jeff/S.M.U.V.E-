@@ -34,15 +34,6 @@
     radial-gradient(ellipse 50% 40% at 50% 80%, rgba(14, 124, 123, 0.03) 0%, transparent 50%);
 }
 
-:host-context(.dark-mode) .comp-canvas::before,
-:host-context(.dark-mode) .comp-canvas::before {
-  opacity: 0.25;
-  background:
-    radial-gradient(ellipse 80% 40% at 20% 50%, rgba(0, 229, 255, 0.06) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 50% at 80% 30%, rgba(255, 149, 0, 0.05) 0%, transparent 60%),
-    radial-gradient(ellipse 50% 40% at 50% 80%, rgba(0, 229, 255, 0.04) 0%, transparent 50%);
-}
-
 /* Keep interaction affordances consistent across desktop and touch layouts. */
 .comp-shell button:disabled {
   cursor: not-allowed;
@@ -690,12 +681,6 @@
   display: none;
 }
 
-/* Dark mode rail widget */
-:host-context(.dark-mode) .comp-rail-widget .midi-widget,
-:host-context(.dark-mode) .comp-rail-widget .midi-widget {
-  background: transparent !important;
-}
-
 /* ---------- STAGE MARQUEE (concert visual) ---------- */
 /* ── STAGE MARQUEE GLOW ── */
 .comp-stage-marquee {
@@ -743,14 +728,7 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
-:host-context(.dark-mode) .comp-canvas,
-:host-context(.dark-mode) .comp-canvas {
-  background:
-    linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px),
-    #0d0b08;
-  background-size: 32px 32px;
-}
+
 .comp-view {
   flex: 1 1 auto;
   display: flex;
@@ -823,12 +801,6 @@
   }
 }
 
-/* ── Studio shell dark mode canvas ── */
-:host-context(.dark-mode) .comp-canvas,
-:host-context(.dark-mode) .comp-canvas {
-  background: #14110b;
-}
-
 /* ── Mobile panel safe-area adjustment ── */
 @media (max-width: 768px) {
   /* Keep the full-screen Studio usable beneath Android's gesture/navigation bar.
@@ -864,12 +836,6 @@
   background: color-mix(in srgb, var(--ivory-panel, #14192e) 92%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-}
-:host-context(.dark-mode) .comp-panel,
-:host-context(.dark-mode) .comp-panel {
-  background: rgba(20, 17, 11, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
 }
 
 /* ---------- BOTTOM TAB BAR (Mobile) ---------- */
@@ -1451,15 +1417,6 @@
   }
 }
 
-/* ================================================
-   DARK MODE — Hardware badge visibility boost
-   ================================================ */
-:host-context(.dark-mode) .comp-hw-badge,
-:host-context(.dark-mode) .comp-hw-badge {
-  background: linear-gradient(135deg, rgba(93, 196, 194, 0.18), transparent);
-  color: var(--teal-300);
-}
-
 /* ---------- SIDE PANEL / RAIL SCROLL & COLLAPSE ---------- */
 .comp-rail {
   overflow-y: auto;
@@ -1720,68 +1677,6 @@
   }
 }
 
-/* ================================================
-   DARK MODE — Studio Shell overrides
-   ================================================ */
-:host-context(.dark-mode) {
-  background-color: #14110b;
-}
-
-:host-context(.dark-mode) .comp-topbar,
-:host-context(.dark-mode) .comp-topbar {
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.04),
-    0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
-:host-context(.dark-mode) .comp-fab,
-:host-context(.dark-mode) .comp-fab {
-  box-shadow:
-    0 8px 24px rgba(14, 124, 123, 0.4),
-    0 0 0 4px rgba(31, 26, 18, 0.8);
-}
-
-:host-context(.dark-mode) .comp-bottombar,
-:host-context(.dark-mode) .comp-bottombar {
-  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.35);
-}
-
-:host-context(.dark-mode) .comp-drawer,
-:host-context(.dark-mode) .comp-drawer {
-  box-shadow: 2px 0 24px rgba(0, 0, 0, 0.5);
-}
-
-:host-context(.dark-mode) .comp-backdrop,
-:host-context(.dark-mode) .comp-backdrop {
-  background: rgba(0, 0, 0, 0.55);
-}
-
-:host-context(.dark-mode) .comp-icon-btn:hover,
-:host-context(.dark-mode) .comp-icon-btn:hover,
-:host-context(.dark-mode) .comp-rail-item:hover,
-:host-context(.dark-mode) .comp-rail-item:hover {
-  background: rgba(93, 196, 194, 0.12);
-}
-
-:host-context(.dark-mode) .comp-rail-item:active,
-:host-context(.dark-mode) .comp-rail-item:active,
-:host-context(.dark-mode) .comp-rail-item.comp-rail-active,
-:host-context(.dark-mode) .comp-rail-item.comp-rail-active {
-  background: linear-gradient(
-    180deg,
-    var(--teal-100),
-    rgba(93, 196, 194, 0.28)
-  );
-  color: var(--teal-300);
-}
-
-:host-context(.dark-mode) .comp-drawer-item:hover,
-:host-context(.dark-mode) .comp-drawer-item:hover,
-:host-context(.dark-mode) .comp-brand:hover,
-:host-context(.dark-mode) .comp-brand:hover {
-  background: rgba(93, 196, 194, 0.12);
-}
-
 /* ============================================================
    PRO PRODUCTION: MOBILE ENHANCEMENTS
    ============================================================ */
@@ -2032,12 +1927,6 @@
   to {
     opacity: 1;
   }
-}
-
-/* ── Dark mode panel backdrop ── */
-:host-context(.dark-mode) .comp-panel-backdrop,
-:host-context(.dark-mode) .comp-panel-backdrop {
-  background: rgba(0, 0, 0, 0.55);
 }
 
 .comp-panel-header {
@@ -2897,11 +2786,6 @@ button.comp-meta-state-pill:focus-visible {
   opacity: 0.5;
 }
 
-/* Dark mode spectrum analyzer */
-:host-context(.dark-mode) .comp-aimix-canvas {
-  background: rgba(0, 0, 0, 0.25);
-}
-
 /* ── AI Chord Suggestions ──────────────────────────── */
 .comp-chord-genre-row {
   display: flex;
@@ -2979,21 +2863,6 @@ button.comp-meta-state-pill:focus-visible {
   opacity: 1;
 }
 
-/* Dark mode chord progression */
-:host-context(.dark-mode) .comp-chord-genre-select {
-  background: rgba(31, 26, 18, 0.5);
-  border-color: rgba(93, 196, 194, 0.2);
-  color: var(--ivory-100);
-}
-:host-context(.dark-mode) .comp-chord-chord {
-  background: rgba(31, 26, 18, 0.4);
-  border-color: rgba(93, 196, 194, 0.15);
-}
-:host-context(.dark-mode) .comp-chord-chord:hover {
-  background: rgba(14, 124, 123, 0.2);
-  border-color: var(--teal-500);
-}
-
 /* ── Comp Take Playback ────────────────────────────── */
 .comp-rec-take-play {
   display: inline-flex;
@@ -3062,15 +2931,6 @@ button.comp-meta-state-pill:focus-visible {
   font-size: 16px;
 }
 
-/* Dark mode export button */
-:host-context(.dark-mode) .comp-rec-export-takes {
-  background: rgba(31, 26, 18, 0.4);
-  border-color: rgba(93, 196, 194, 0.3);
-}
-:host-context(.dark-mode) .comp-rec-export-takes:hover {
-  background: rgba(14, 124, 123, 0.15);
-}
-
 /* ── Export Comp Button (assembled bounce) ───────────────────── */
 .comp-rec-export-comp {
   display: flex;
@@ -3100,12 +2960,6 @@ button.comp-meta-state-pill:focus-visible {
 }
 .comp-rec-export-comp .material-symbols-outlined {
   font-size: 16px;
-}
-
-/* Dark mode export comp button */
-:host-context(.dark-mode) .comp-rec-export-comp {
-  background: rgba(14, 124, 123, 0.85);
-  border-color: rgba(93, 196, 194, 0.4);
 }
 
 /* ── Chord Voicing Controls ────────────────────────── */
@@ -3190,14 +3044,6 @@ button.comp-meta-state-pill:focus-visible {
   color: var(--espresso-muted);
   margin-top: 6px;
   opacity: 0.7;
-}
-
-/* Dark mode chord voicing */
-:host-context(.dark-mode) .comp-chord-voicing-preview {
-  background: rgba(93, 196, 194, 0.06);
-}
-:host-context(.dark-mode) .comp-chord-key {
-  background: rgba(93, 196, 194, 0.12);
 }
 
 /* ── Import Audio Panel ────────────────────────────── */
@@ -3433,14 +3279,6 @@ button.comp-meta-state-pill:focus-visible {
   text-align: right;
 }
 
-/* Dark mode import */
-:host-context(.dark-mode) .comp-import-item {
-  background: rgba(31, 26, 18, 0.4);
-}
-:host-context(.dark-mode) .comp-import-item.selected {
-  background: rgba(14, 124, 123, 0.15);
-}
-
 /* ── Component Recording Source Selector ───────────── */
 .comp-rec-src-grid {
   display: grid;
@@ -3598,14 +3436,6 @@ button.comp-meta-state-pill:focus-visible {
   animation: comp-pulse 1s ease-in-out infinite;
 }
 
-/* Dark mode recording source */
-:host-context(.dark-mode) .comp-rec-src-btn {
-  background: rgba(31, 26, 18, 0.4);
-}
-:host-context(.dark-mode) .comp-rec-src-btn.active {
-  background: rgba(14, 124, 123, 0.2);
-}
-
 /* ============================================================
    STUDIO UI/UX FIXES — Mobile safe-area, canvas overflow,
    keyboard viewport, dark mode consistency
@@ -3724,16 +3554,6 @@ button.comp-meta-state-pill:focus-visible {
   }
 }
 
-/* ── Dark mode canvas background consistency ── */
-:host-context(.dark-mode) .comp-canvas,
-:host-context(.dark-mode) .comp-canvas {
-  background: #14110b;
-}
-:host-context(.dark-mode) .comp-view,
-:host-context(.dark-mode) .comp-view {
-  background: transparent;
-}
-
 /* ── Reduced motion: eliminate all transitions ── */
 @media (prefers-reduced-motion: reduce) {
   .comp-shell,
@@ -3808,7 +3628,6 @@ button.comp-meta-state-pill:focus-visible {
     display: none;
   }
 }
-
 
 /* Sprint B2 Phase 2: presence header pill + peer-cursor overlay */
 
@@ -4235,25 +4054,6 @@ button.comp-meta-state-pill:focus-visible {
   font-size: 16px;
 }
 
-:host-context(.dark-mode) .comp-insights-metric,
-:host-context(.dark-mode) .comp-insights-metric {
-  background: rgba(93, 196, 194, 0.08);
-}
-
-:host-context(.dark-mode) .comp-insights-events li,
-:host-context(.dark-mode) .comp-insights-events li {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-:host-context(.dark-mode) .comp-insights-coach,
-:host-context(.dark-mode) .comp-insights-coach {
-  background: linear-gradient(
-    135deg,
-    rgba(93, 196, 194, 0.12),
-    rgba(255, 255, 255, 0.03)
-  );
-  border-color: rgba(255, 255, 255, 0.08);
-}
 .comp-import-preview {
   width: 100%;
   margin-top: 8px;
@@ -4365,7 +4165,6 @@ button.comp-meta-state-pill:focus-visible {
   z-index: 9998;
   background: transparent;
 }
-
 
 /* ═════════════════════════════════════════════════════════════════════════
    GOOGLE PLAY BENCHMARK: 1-TAP CREATE BUTTON & CATEGORIZED DRAWER
@@ -4643,10 +4442,7 @@ button.comp-meta-state-pill:focus-visible {
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.55);
 }
-:host-context(.dark-mode) .comp-versions-row,
-:host-context(.dark-mode) .comp-versions-row {
-  background: rgba(255, 255, 255, 0.04);
-}
+
 .comp-versions-meta {
   display: flex;
   flex-direction: column;
@@ -5063,15 +4859,6 @@ button.comp-meta-state-pill:focus-visible {
   opacity: 0.55;
 }
 
-:host-context(.dark-mode) .comp-sets-action,
-:host-context(.dark-mode) .comp-sets-open,
-:host-context(.dark-mode) .comp-sets-delete,
-:host-context(.dark-mode) .comp-sets-action,
-:host-context(.dark-mode) .comp-sets-open,
-:host-context(.dark-mode) .comp-sets-delete {
-  background: rgba(255, 255, 255, 0.04);
-}
-
 /* ===========================================================
    MOBILE QUICK-START LANE — base geometry + 1-tap instrumentals
 
@@ -5186,11 +4973,6 @@ button.comp-meta-state-pill:focus-visible {
 }
 .comp-mobile-start:not(.comp-mobile-start-open) .comp-mobile-start-action small {
   display: none;
-}
-
-:host-context(.dark-mode) .comp-mobile-start-toggle {
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #7dd3cf;
 }
 
 @media (pointer: coarse) {
@@ -5318,28 +5100,6 @@ button.comp-meta-state-pill:focus-visible {
 .comp-mobile-next-btn .material-symbols-outlined {
   font-size: 16px;
   color: var(--teal-700);
-}
-
-:host-context(.dark-mode) .comp-mobile-start,
-:host-context(.dark-mode) .comp-mobile-start {
-  background: linear-gradient(160deg, rgba(26, 22, 14, 0.98), #14110b);
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .comp-mobile-start-action,
-:host-context(.dark-mode) .comp-mobile-quick-chip,
-:host-context(.dark-mode) .comp-mobile-next-btn,
-:host-context(.dark-mode) .comp-mobile-start-action,
-:host-context(.dark-mode) .comp-mobile-quick-chip,
-:host-context(.dark-mode) .comp-mobile-next-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.1);
-  color: #f5f7fb;
-}
-:host-context(.dark-mode) .comp-mobile-start-copy p,
-:host-context(.dark-mode) .comp-mobile-start-action small,
-:host-context(.dark-mode) .comp-mobile-start-copy p,
-:host-context(.dark-mode) .comp-mobile-start-action small {
-  color: #9aa5b5;
 }
 
 /* ===========================================================
@@ -6064,4 +5824,170 @@ button.comp-meta-state-pill:focus-visible {
   color: var(--espresso-text, #f1f5ff);
   font-size: 11px;
   line-height: 1.5;
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .comp-canvas::before {
+  opacity: 0.25;
+  background:
+    radial-gradient(ellipse 80% 40% at 20% 50%, rgba(0, 229, 255, 0.06) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 50% at 80% 30%, rgba(255, 149, 0, 0.05) 0%, transparent 60%),
+    radial-gradient(ellipse 50% 40% at 50% 80%, rgba(0, 229, 255, 0.04) 0%, transparent 50%);
+}
+:host-context(.dark-mode) .comp-rail-widget .midi-widget {
+  background: transparent !important;
+}
+:host-context(.dark-mode) .comp-canvas {
+  background:
+    linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px),
+    #0d0b08;
+  background-size: 32px 32px;
+}
+:host-context(.dark-mode) .comp-canvas {
+  background: #14110b;
+}
+:host-context(.dark-mode) .comp-panel {
+  background: rgba(20, 17, 11, 0.88);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+:host-context(.dark-mode) .comp-hw-badge {
+  background: linear-gradient(135deg, rgba(93, 196, 194, 0.18), transparent);
+  color: var(--teal-300);
+}
+:host-context(.dark-mode) {
+  background-color: #14110b;
+}
+:host-context(.dark-mode) .comp-topbar {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.04),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+:host-context(.dark-mode) .comp-fab {
+  box-shadow:
+    0 8px 24px rgba(14, 124, 123, 0.4),
+    0 0 0 4px rgba(31, 26, 18, 0.8);
+}
+:host-context(.dark-mode) .comp-bottombar {
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.35);
+}
+:host-context(.dark-mode) .comp-drawer {
+  box-shadow: 2px 0 24px rgba(0, 0, 0, 0.5);
+}
+:host-context(.dark-mode) .comp-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+:host-context(.dark-mode) .comp-icon-btn:hover,
+:host-context(.dark-mode) .comp-rail-item:hover {
+  background: rgba(93, 196, 194, 0.12);
+}
+:host-context(.dark-mode) .comp-rail-item:active,
+:host-context(.dark-mode) .comp-rail-item.comp-rail-active {
+  background: linear-gradient(
+    180deg,
+    var(--teal-100),
+    rgba(93, 196, 194, 0.28)
+  );
+  color: var(--teal-300);
+}
+:host-context(.dark-mode) .comp-drawer-item:hover,
+:host-context(.dark-mode) .comp-brand:hover {
+  background: rgba(93, 196, 194, 0.12);
+}
+:host-context(.dark-mode) .comp-panel-backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+:host-context(.dark-mode) .comp-aimix-canvas {
+  background: rgba(0, 0, 0, 0.25);
+}
+:host-context(.dark-mode) .comp-chord-genre-select {
+  background: rgba(31, 26, 18, 0.5);
+  border-color: rgba(93, 196, 194, 0.2);
+  color: var(--ivory-100);
+}
+:host-context(.dark-mode) .comp-chord-chord {
+  background: rgba(31, 26, 18, 0.4);
+  border-color: rgba(93, 196, 194, 0.15);
+}
+:host-context(.dark-mode) .comp-chord-chord:hover {
+  background: rgba(14, 124, 123, 0.2);
+  border-color: var(--teal-500);
+}
+:host-context(.dark-mode) .comp-rec-export-takes {
+  background: rgba(31, 26, 18, 0.4);
+  border-color: rgba(93, 196, 194, 0.3);
+}
+:host-context(.dark-mode) .comp-rec-export-takes:hover {
+  background: rgba(14, 124, 123, 0.15);
+}
+:host-context(.dark-mode) .comp-rec-export-comp {
+  background: rgba(14, 124, 123, 0.85);
+  border-color: rgba(93, 196, 194, 0.4);
+}
+:host-context(.dark-mode) .comp-chord-voicing-preview {
+  background: rgba(93, 196, 194, 0.06);
+}
+:host-context(.dark-mode) .comp-chord-key {
+  background: rgba(93, 196, 194, 0.12);
+}
+:host-context(.dark-mode) .comp-import-item {
+  background: rgba(31, 26, 18, 0.4);
+}
+:host-context(.dark-mode) .comp-import-item.selected {
+  background: rgba(14, 124, 123, 0.15);
+}
+:host-context(.dark-mode) .comp-rec-src-btn {
+  background: rgba(31, 26, 18, 0.4);
+}
+:host-context(.dark-mode) .comp-rec-src-btn.active {
+  background: rgba(14, 124, 123, 0.2);
+}
+:host-context(.dark-mode) .comp-canvas {
+  background: #14110b;
+}
+:host-context(.dark-mode) .comp-view {
+  background: transparent;
+}
+:host-context(.dark-mode) .comp-insights-metric {
+  background: rgba(93, 196, 194, 0.08);
+}
+:host-context(.dark-mode) .comp-insights-events li {
+  background: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .comp-insights-coach {
+  background: linear-gradient(
+    135deg,
+    rgba(93, 196, 194, 0.12),
+    rgba(255, 255, 255, 0.03)
+  );
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .comp-versions-row {
+  background: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .comp-sets-action,
+:host-context(.dark-mode) .comp-sets-open,
+:host-context(.dark-mode) .comp-sets-delete {
+  background: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .comp-mobile-start-toggle {
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #7dd3cf;
+}
+:host-context(.dark-mode) .comp-mobile-start {
+  background: linear-gradient(160deg, rgba(26, 22, 14, 0.98), #14110b);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .comp-mobile-start-action,
+:host-context(.dark-mode) .comp-mobile-quick-chip,
+:host-context(.dark-mode) .comp-mobile-next-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #f5f7fb;
+}
+:host-context(.dark-mode) .comp-mobile-start-copy p,
+:host-context(.dark-mode) .comp-mobile-start-action small {
+  color: #9aa5b5;
 }

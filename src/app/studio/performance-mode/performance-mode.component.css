@@ -514,7 +514,6 @@
   animation: learnPulse 0.8s ease-in-out infinite;
 }
 
-
 .perf-midi-row.learning {
   background: rgba(217,119,6,0.1);
   border: 1px solid rgba(217,119,6,0.3);
@@ -635,20 +634,6 @@
 .empty-icon {
   font-size: 40px;
   opacity: 0.3;
-}
-
-/* ---------- DARK MODE ---------- */
-:host-context(.dark-mode) .performance-pad {
-  background: linear-gradient(180deg, #0a0f22 0%, #06091a 100%);
-  border-color: rgba(255, 255, 255, 0.06);
-}
-
-:host-context(.dark-mode) .performance-pad:hover {
-  border-color: var(--teal-500);
-}
-
-:host-context(.dark-mode) .perf-velocity-strip {
-  background: #0a0f22;
 }
 
 /* ---------- FOCUS ---------- */
@@ -877,38 +862,6 @@
   box-shadow: 0 0 14px rgba(14, 124, 123, 0.35);
 }
 
-/* Dark theme: keep the machine moody but legible. */
-:host-context(.dark-mode) .performance-pad {
-  background:
-    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.08), transparent 44%),
-    linear-gradient(180deg, #0a0f22 0%, #06091a 96%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    inset 0 -8px 16px rgba(0, 0, 0, 0.4),
-    0 4px 10px rgba(0, 0, 0, 0.3);
-}
-:host-context(.dark-mode) .performance-pad.loop {
-  background:
-    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.08), transparent 44%),
-    repeating-linear-gradient(
-      135deg,
-      rgba(14, 124, 123, 0.14) 0 10px,
-      #06091a 10px 20px
-    );
-}
-:host-context(.dark-mode) .performance-pad.is-pressed {
-  background:
-    radial-gradient(
-      circle at 50% 100%,
-      color-mix(in srgb, var(--velo-zone-color, #0e7c7b) 32%, transparent) 0%,
-      transparent 62%
-    ),
-    linear-gradient(180deg, #0a0f22 0%, #06091a 96%);
-}
-:host-context(.dark-mode) .perf-velocity-strip {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .performance-pad,
   .performance-pad:hover,
@@ -948,19 +901,6 @@
   overflow: hidden;
   background: transparent;
   color: var(--perf-ink);
-}
-
-:host-context(.dark-mode) {
-  --perf-canvas: #0b1020;
-  --perf-surface: #151c31;
-  --perf-panel: #1b2540;
-  --perf-ink: #f8fafc;
-  --perf-muted: #aab6cc;
-  --perf-line: rgba(226, 232, 240, 0.14);
-  --perf-teal: #5eead4;
-  --perf-teal-bright: #99f6e4;
-  --perf-amber: #fbbf24;
-  --perf-shadow: 0 16px 36px rgba(0, 0, 0, 0.28);
 }
 
 .performance-mode-surface,
@@ -1714,4 +1654,59 @@
     aspect-ratio: auto;
     min-height: 44px;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .performance-pad {
+  background: linear-gradient(180deg, #0a0f22 0%, #06091a 100%);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .performance-pad:hover {
+  border-color: var(--teal-500);
+}
+:host-context(.dark-mode) .perf-velocity-strip {
+  background: #0a0f22;
+}
+:host-context(.dark-mode) .performance-pad {
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.08), transparent 44%),
+    linear-gradient(180deg, #0a0f22 0%, #06091a 96%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 -8px 16px rgba(0, 0, 0, 0.4),
+    0 4px 10px rgba(0, 0, 0, 0.3);
+}
+:host-context(.dark-mode) .performance-pad.loop {
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.08), transparent 44%),
+    repeating-linear-gradient(
+      135deg,
+      rgba(14, 124, 123, 0.14) 0 10px,
+      #06091a 10px 20px
+    );
+}
+:host-context(.dark-mode) .performance-pad.is-pressed {
+  background:
+    radial-gradient(
+      circle at 50% 100%,
+      color-mix(in srgb, var(--velo-zone-color, #0e7c7b) 32%, transparent) 0%,
+      transparent 62%
+    ),
+    linear-gradient(180deg, #0a0f22 0%, #06091a 96%);
+}
+:host-context(.dark-mode) .perf-velocity-strip {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+:host-context(.dark-mode) {
+  --perf-canvas: #0b1020;
+  --perf-surface: #151c31;
+  --perf-panel: #1b2540;
+  --perf-ink: #f8fafc;
+  --perf-muted: #aab6cc;
+  --perf-line: rgba(226, 232, 240, 0.14);
+  --perf-teal: #5eead4;
+  --perf-teal-bright: #99f6e4;
+  --perf-amber: #fbbf24;
+  --perf-shadow: 0 16px 36px rgba(0, 0, 0, 0.28);
 }

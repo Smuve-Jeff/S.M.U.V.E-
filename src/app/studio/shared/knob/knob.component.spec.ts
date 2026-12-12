@@ -31,12 +31,14 @@ describe("KnobComponent", () => {
   /** Minimal PointerEvent stand-in so the pointer path is testable in jsdom. */
   class FakePointerEvent extends MouseEvent {
     pointerId: number;
+    pointerType: string;
     constructor(
       type: string,
-      init: MouseEventInit & { pointerId?: number } = {},
+      init: MouseEventInit & { pointerId?: number; pointerType?: string } = {},
     ) {
       super(type, init);
       this.pointerId = init.pointerId ?? 1;
+      this.pointerType = init.pointerType ?? "mouse";
     }
   }
 
@@ -209,6 +211,55 @@ describe("KnobComponent", () => {
     fixture.detectChanges();
     host = fixture.nativeElement.querySelector(".knob-wrapper");
     expect(host.classList.contains("at-limit")).toBe(true);
+  });
+
+  it("keeps the value when a finger swipes over the knob", () => {
+    build({ value: 40 });
+
+    // A scroll that starts on a knob: the finger moves well before it rests.
+    component.startDrag(
+      new FakePointerEvent("pointerdown", {
+        clientY: 300,
+        pointerId: 3,
+        pointerType: "touch",
+      }),
+    );
+    component.onDrag(
+      new FakePointerEvent("pointermove", {
+        clientY: 200,
+        pointerId: 3,
+        pointerType: "touch",
+      }),
+    );
+
+    expect(component.value).toBe(40);
+  });
+
+  it("tracks a touch drag after the finger rests", () => {
+    jest.useFakeTimers();
+    build({ value: 0 });
+    try {
+      component.startDrag(
+        new FakePointerEvent("pointerdown", {
+          clientY: 300,
+          pointerId: 4,
+          pointerType: "touch",
+        }),
+      );
+      jest.advanceTimersByTime(200);
+      component.onDrag(
+        new FakePointerEvent("pointermove", {
+          clientY: 200,
+          pointerId: 4,
+          pointerType: "touch",
+        }),
+      );
+
+      expect(component.value).toBeGreaterThan(0);
+    } finally {
+      component.stopDrag();
+      jest.useRealTimers();
+    }
   });
 
   it("clears the double-tap timer on destroy", () => {

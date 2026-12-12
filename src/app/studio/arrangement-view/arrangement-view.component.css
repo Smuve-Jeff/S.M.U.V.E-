@@ -514,16 +514,6 @@
   color: var(--teal-500);
 }
 
-:host-context(.dark-mode) .arr-empty-cta {
-  background: var(--deep-bg, #0f172a);
-}
-:host-context(.dark-mode) .arr-empty-title {
-  color: var(--text-main, #f1f5f9);
-}
-:host-context(.dark-mode) .arr-empty-sub {
-  color: var(--text-dim, #94a3b8);
-}
-
 /* ── Grid viewport (WebGL canvas host) ──────────────────── */
 .grid-viewport {
   flex: 1 1 auto;
@@ -600,16 +590,6 @@
   white-space: nowrap;
 }
 
-:host-context(.dark-mode) .gl-fallback {
-  background: color-mix(in srgb, #0a0f16 98%, transparent);
-  color: #e6efeb;
-}
-
-:host-context(.dark-mode) .gl-fallback-hint {
-  color: #9fb2ab;
-  opacity: 1;
-}
-
 /* A phone can leave the timeline viewport only a few dozen pixels wide when
    the compact track headers are out. The lane-row alert then clipped its
    message and shrank both actions below a usable tap target, so the fatal
@@ -654,68 +634,6 @@
 }
 
 /* ── Removed DOM clip/playhead/ruler styles — rendered by WebGL ── */
-
-/* ── Dark mode overrides ──────────────────────────────────── */
-:host-context(.dark-mode) .grid-canvas {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-}
-:host-context(.dark-mode) .playlist-header {
-  background: linear-gradient(180deg, #0a0f22 0%, #000208 100%);
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .track-headers {
-  background: #0a0f22;
-  border-right-color: rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .track-header {
-  border-bottom-color: rgba(255, 255, 255, 0.04);
-}
-:host-context(.dark-mode) .track-header:hover {
-  background: var(--teal-50);
-}
-:host-context(.dark-mode) .track-header.selected {
-  background: var(--teal-100);
-  box-shadow: inset 3px 0 0 var(--teal-500);
-}
-:host-context(.dark-mode) .lane-row {
-  border-bottom-color: rgba(255, 255, 255, 0.04);
-}
-:host-context(.dark-mode) .lane-row:hover {
-  background: rgba(102, 240, 255, 0.06);
-}
-:host-context(.dark-mode) .clip-item {
-  background: rgba(102, 240, 255, 0.08);
-}
-:host-context(.dark-mode) .clip-header {
-  background: rgba(0, 0, 0, 0.4);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .take-clip {
-  background: rgba(102, 240, 255, 0.12);
-}
-:host-context(.dark-mode) .grid-viewport {
-  background: #000208;
-}
-:host-context(.dark-mode) .time-ruler {
-  background: #0a0f22;
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .ruler-bar {
-  color: var(--teal-500);
-}
-:host-context(.dark-mode) .mini-btn {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .tab-btn {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .tool-btn {
-  color: var(--espresso-muted);
-}
 
 /* ── Sprint A4 — Song/Pattern mode pill ──────────────────── */
 .play-mode-pill {
@@ -934,21 +852,6 @@
   background:
     radial-gradient(100% 55% at 50% 0%, rgba(32, 215, 210, 0.04), transparent 60%),
     var(--ivory-bg, #f5efe0);
-}
-
-:host-context(.dark-mode) .grid-viewport {
-  background:
-    radial-gradient(100% 55% at 50% 0%, rgba(32, 215, 210, 0.05), transparent 60%),
-    #000208;
-}
-:host-context(.dark-mode) .playlist-container {
-  background:
-    radial-gradient(80% 45% at 85% 0%, rgba(32, 215, 210, 0.05), transparent 60%),
-    #0a0f22;
-}
-:host-context(.dark-mode) .tab-btn,
-:host-context(.dark-mode) .mini-btn {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 /* Deliberate desktop/mobile workspace layers. */
@@ -1376,36 +1279,6 @@
   box-shadow: 0 0 12px var(--teal-500);
 }
 
-:host-context(.dark-mode) .playlist-container {
-  background:
-    radial-gradient(ellipse at 12% 0%, rgba(32, 215, 210, 0.08), transparent 40%),
-    linear-gradient(180deg, #10151c 0%, #0b0e13 100%);
-}
-:host-context(.dark-mode) .playlist-header,
-:host-context(.dark-mode) .arrangement-overview {
-  background: linear-gradient(180deg, #171d26, #11161e);
-  border-color: rgba(255, 255, 255, 0.09);
-}
-:host-context(.dark-mode) .playlist-content,
-:host-context(.dark-mode) .grid-viewport {
-  background-color: #11161e;
-}
-:host-context(.dark-mode) .grid-viewport {
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, transparent calc(25% - 1px), rgba(32, 215, 210, 0.1) 25%, transparent calc(25% + 1px));
-}
-:host-context(.dark-mode) .track-headers,
-:host-context(.dark-mode) .track-header {
-  background-color: #151b24;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .arr-empty-cta {
-  background: linear-gradient(145deg, #171d26, #11161e);
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
 @media (max-width: 768px) {
   .playlist-header {
     max-height: min(178px, 34dvh);
@@ -1428,10 +1301,7 @@
     background: rgba(255, 253, 246, 0.96);
     border-top-color: rgba(61, 53, 42, 0.14);
   }
-  :host-context(.dark-mode) .arrangement-mobile-actions {
-    background: rgba(17, 22, 30, 0.97);
-    border-top-color: rgba(255, 255, 255, 0.1);
-  }
+  
 }
 
 @media (max-width: 932px) and (orientation: landscape) {
@@ -1440,7 +1310,6 @@
   .arrangement-overview { padding-block: 3px 5px; }
   .arrangement-overview-track { height: 12px; }
 }
-
 
 @media (prefers-reduced-motion: reduce) {
   .mini-btn,
@@ -1580,49 +1449,6 @@
 .arrangement-mobile-action:focus-visible {
   outline: 3px solid #137b73;
   outline-offset: 2px;
-}
-
-:host-context(.dark-mode) .playlist-container {
-  --arr-ink: #e4ece8;
-  --arr-muted: #9baaa4;
-  --arr-line: rgba(221, 237, 229, 0.12);
-  background: #10161b;
-  color: var(--arr-ink);
-}
-
-:host-context(.dark-mode) .playlist-header,
-:host-context(.dark-mode) .arrangement-mode-status {
-  background: linear-gradient(180deg, #1a2329, #141b20);
-  border-color: var(--arr-line);
-}
-
-:host-context(.dark-mode) .track-headers {
-  background: #141b20;
-  border-color: var(--arr-line);
-}
-
-:host-context(.dark-mode) .track-header {
-  background: #182127;
-  border-color: rgba(221, 237, 229, 0.09);
-}
-
-:host-context(.dark-mode) .track-name,
-:host-context(.dark-mode) .arrangement-mode-status strong {
-  color: #e4ece8;
-}
-
-:host-context(.dark-mode) .grid-viewport {
-  background-color: #10171c;
-  background-image:
-    linear-gradient(rgba(221, 237, 229, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(221, 237, 229, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, transparent calc(25% - 1px), rgba(32, 215, 210, 0.12) 25%, transparent calc(25% + 1px));
-}
-
-:host-context(.dark-mode) .arrangement-mobile-action {
-  background: #1a2329;
-  color: #e4ece8;
-  border-color: rgba(221, 237, 229, 0.14);
 }
 
 @media (max-width: 768px) {
@@ -2824,4 +2650,169 @@
     height: 32px;
     min-height: 32px;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .arr-empty-cta {
+  background: var(--deep-bg, #0f172a);
+}
+:host-context(.dark-mode) .arr-empty-title {
+  color: var(--text-main, #f1f5f9);
+}
+:host-context(.dark-mode) .arr-empty-sub {
+  color: var(--text-dim, #94a3b8);
+}
+:host-context(.dark-mode) .gl-fallback {
+  background: color-mix(in srgb, #0a0f16 98%, transparent);
+  color: #e6efeb;
+}
+:host-context(.dark-mode) .gl-fallback-hint {
+  color: #9fb2ab;
+  opacity: 1;
+}
+:host-context(.dark-mode) .grid-canvas {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+}
+:host-context(.dark-mode) .playlist-header {
+  background: linear-gradient(180deg, #0a0f22 0%, #000208 100%);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .track-headers {
+  background: #0a0f22;
+  border-right-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .track-header {
+  border-bottom-color: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .track-header:hover {
+  background: var(--teal-50);
+}
+:host-context(.dark-mode) .track-header.selected {
+  background: var(--teal-100);
+  box-shadow: inset 3px 0 0 var(--teal-500);
+}
+:host-context(.dark-mode) .lane-row {
+  border-bottom-color: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .lane-row:hover {
+  background: rgba(102, 240, 255, 0.06);
+}
+:host-context(.dark-mode) .clip-item {
+  background: rgba(102, 240, 255, 0.08);
+}
+:host-context(.dark-mode) .clip-header {
+  background: rgba(0, 0, 0, 0.4);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .take-clip {
+  background: rgba(102, 240, 255, 0.12);
+}
+:host-context(.dark-mode) .grid-viewport {
+  background: #000208;
+}
+:host-context(.dark-mode) .time-ruler {
+  background: #0a0f22;
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .ruler-bar {
+  color: var(--teal-500);
+}
+:host-context(.dark-mode) .mini-btn {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .tab-btn {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .tool-btn {
+  color: var(--espresso-muted);
+}
+:host-context(.dark-mode) .grid-viewport {
+  background:
+    radial-gradient(100% 55% at 50% 0%, rgba(32, 215, 210, 0.05), transparent 60%),
+    #000208;
+}
+:host-context(.dark-mode) .playlist-container {
+  background:
+    radial-gradient(80% 45% at 85% 0%, rgba(32, 215, 210, 0.05), transparent 60%),
+    #0a0f22;
+}
+:host-context(.dark-mode) .tab-btn,
+:host-context(.dark-mode) .mini-btn {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+:host-context(.dark-mode) .playlist-container {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(32, 215, 210, 0.08), transparent 40%),
+    linear-gradient(180deg, #10151c 0%, #0b0e13 100%);
+}
+:host-context(.dark-mode) .playlist-header,
+:host-context(.dark-mode) .arrangement-overview {
+  background: linear-gradient(180deg, #171d26, #11161e);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+:host-context(.dark-mode) .playlist-content,
+:host-context(.dark-mode) .grid-viewport {
+  background-color: #11161e;
+}
+:host-context(.dark-mode) .grid-viewport {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, transparent calc(25% - 1px), rgba(32, 215, 210, 0.1) 25%, transparent calc(25% + 1px));
+}
+:host-context(.dark-mode) .track-headers,
+:host-context(.dark-mode) .track-header {
+  background-color: #151b24;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .arr-empty-cta {
+  background: linear-gradient(145deg, #171d26, #11161e);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+@media (max-width: 768px) {
+:host-context(.dark-mode) .arrangement-mobile-actions {
+    background: rgba(17, 22, 30, 0.97);
+    border-top-color: rgba(255, 255, 255, 0.1);
+  }
+}
+:host-context(.dark-mode) .playlist-container {
+  --arr-ink: #e4ece8;
+  --arr-muted: #9baaa4;
+  --arr-line: rgba(221, 237, 229, 0.12);
+  background: #10161b;
+  color: var(--arr-ink);
+}
+:host-context(.dark-mode) .playlist-header,
+:host-context(.dark-mode) .arrangement-mode-status {
+  background: linear-gradient(180deg, #1a2329, #141b20);
+  border-color: var(--arr-line);
+}
+:host-context(.dark-mode) .track-headers {
+  background: #141b20;
+  border-color: var(--arr-line);
+}
+:host-context(.dark-mode) .track-header {
+  background: #182127;
+  border-color: rgba(221, 237, 229, 0.09);
+}
+:host-context(.dark-mode) .track-name,
+:host-context(.dark-mode) .arrangement-mode-status strong {
+  color: #e4ece8;
+}
+:host-context(.dark-mode) .grid-viewport {
+  background-color: #10171c;
+  background-image:
+    linear-gradient(rgba(221, 237, 229, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(221, 237, 229, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, transparent calc(25% - 1px), rgba(32, 215, 210, 0.12) 25%, transparent calc(25% + 1px));
+}
+:host-context(.dark-mode) .arrangement-mobile-action {
+  background: #1a2329;
+  color: #e4ece8;
+  border-color: rgba(221, 237, 229, 0.14);
 }

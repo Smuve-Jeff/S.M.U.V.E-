@@ -307,48 +307,6 @@
   scrollbar-width: none;
 }
 
-/* ---------- DARK MODE ---------- */
-:host-context(.dark-mode) .rack-header {
-  background: linear-gradient(180deg, #0a0f22 0%, #000208 100%);
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-
-:host-context(.dark-mode) .channel-item {
-  background: #0a0f22;
-  border-bottom-color: rgba(255, 255, 255, 0.04);
-}
-
-:host-context(.dark-mode) .channel-item:hover:not(.selected) {
-  background: rgba(102, 240, 255, 0.06);
-}
-
-:host-context(.dark-mode) .channel-item.selected {
-  background: rgba(102, 240, 255, 0.12);
-  border-color: var(--teal-500);
-  box-shadow:
-    0 0 0 1px var(--teal-500),
-    0 0 22px var(--teal-glow);
-}
-
-:host-context(.dark-mode) .channel-ctrl-btn {
-  background: #06091a;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-:host-context(.dark-mode) .step-row {
-  background: #000208;
-  border-bottom-color: rgba(255, 255, 255, 0.04);
-}
-
-:host-context(.dark-mode) .step-pad {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.06);
-}
-
-:host-context(.dark-mode) .step-pad:hover {
-  background: rgba(102, 240, 255, 0.08);
-}
-
 @media (max-width: 768px) {
   .channel-item {
     padding: 6px 8px;
@@ -512,14 +470,6 @@
 .rack-fader-pro:hover::-webkit-slider-thumb {
   transform: scale(1.25);
   box-shadow: 0 0 12px rgba(14, 124, 123, 0.7);
-}
-
-/* Dark theme: keep the rack moody but legible. */
-:host-context(.dark-mode) .channel-item.selected {
-  box-shadow:
-    0 0 0 1px var(--teal-500, #0e7c7b),
-    0 6px 18px rgba(0, 0, 0, 0.4),
-    0 0 26px rgba(14, 124, 123, 0.25);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1861,4 +1811,46 @@ them. Desktop keeps the inline panel. */
     min-height: 0;
     align-self: center;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .rack-header {
+  background: linear-gradient(180deg, #0a0f22 0%, #000208 100%);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .channel-item {
+  background: #0a0f22;
+  border-bottom-color: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .channel-item:hover:not(.selected) {
+  background: rgba(102, 240, 255, 0.06);
+}
+:host-context(.dark-mode) .channel-item.selected {
+  background: rgba(102, 240, 255, 0.12);
+  border-color: var(--teal-500);
+  box-shadow:
+    0 0 0 1px var(--teal-500),
+    0 0 22px var(--teal-glow);
+}
+:host-context(.dark-mode) .channel-ctrl-btn {
+  background: #06091a;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .step-row {
+  background: #000208;
+  border-bottom-color: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .step-pad {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .step-pad:hover {
+  background: rgba(102, 240, 255, 0.08);
+}
+:host-context(.dark-mode) .channel-item.selected {
+  box-shadow:
+    0 0 0 1px var(--teal-500, #0e7c7b),
+    0 6px 18px rgba(0, 0, 0, 0.4),
+    0 0 26px rgba(14, 124, 123, 0.25);
 }

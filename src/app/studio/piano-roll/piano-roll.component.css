@@ -179,16 +179,6 @@
   font-size: 14px;
 }
 
-:host-context(.dark-mode) .pr-detect-btn {
-  border-color: rgba(43, 160, 156, 0.55);
-  background: rgba(14, 124, 123, 0.12);
-  color: #5eead4;
-}
-:host-context(.dark-mode) .pr-detect-btn:hover {
-  background: var(--teal-500, #0e7c7b);
-  color: #fff;
-}
-
 .pr-grid-steps {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -248,22 +238,6 @@
   /* Keep the first label on screen; a centred label at step 0 lost half. */
   transform: translateX(2px);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
-}
-
-:host-context(.dark-mode) .pr-beat-label {
-  color: var(--espresso-muted);
-  opacity: 0.7;
-}
-:host-context(.dark-mode) .pr-ks-select {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .pr-scale-chip {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .pr-zoom-group {
-  background: #0a0f22;
 }
 
 /* ---------- HEADER ---------- */
@@ -844,47 +818,6 @@
   width: 100%;
   height: 24px;
   margin-top: 4px;
-}
-
-/* ---------- DARK MODE OVERRIDES (component-level) ---------- */
-:host-context(.dark-mode) {
-  background-color: #000208;
-}
-
-:host-context(.dark-mode) .pr-header {
-  background: linear-gradient(180deg, #0a0f22 0%, #000208 100%);
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-
-:host-context(.dark-mode) .pr-tool {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-:host-context(.dark-mode) .pr-note {
-  background: linear-gradient(180deg, var(--teal-500) 0%, var(--teal-700) 100%);
-  box-shadow:
-    0 2px 6px var(--teal-glow),
-    0 0 18px var(--teal-soft-glow);
-}
-
-:host-context(.dark-mode) .pr-note.selected {
-  outline-color: var(--neon-amber);
-  box-shadow:
-    0 0 24px var(--neon-amber-glow),
-    0 4px 16px var(--teal-glow);
-}
-
-:host-context(.dark-mode) .pr-inspector {
-  background: #0a0f22;
-}
-
-:host-context(.dark-mode) .pr-velocity {
-  background: #0a0f22;
-}
-
-:host-context(.dark-mode) .pr-keys {
-  background: #0a0f22;
 }
 
 /* ----- CC LANE STRIP ----- */
@@ -1573,16 +1506,6 @@
   z-index: 5;
 }
 
-/* ── GRID LINE ENHANCEMENT ── */
-:host-context(.dark-mode) .pr-keys {
-  background: linear-gradient(180deg, #0a0e1c, #05070f);
-  border-right-color: rgba(255,255,255,0.06);
-}
-:host-context(.dark-mode) .pr-header {
-  background: linear-gradient(180deg, #0e1224 0%, #080b18 100%);
-  border-bottom-color: rgba(255,255,255,0.05);
-}
-
 /* ════════════════════════════════════════════════════════════
    STAGE 2.0 — PIANO ROLL STUDIO GLOW
    Nebula floor behind the grid · note luminosity · playhead
@@ -1669,15 +1592,6 @@
 }
 .pr-cc-track {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-/* Dark mode: keep the nebula moody but subtle. */
-:host-context(.dark-mode) .pr-note {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--teal-400, #2ba09c) 65%, #0a0e1c) 0%,
-    var(--teal-700, #075e5d) 100%
-  );
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1787,17 +1701,7 @@
 .pr-cc-toggle-btn.active {
   color: #051414;
 }
-/*
- * This redesign block repaints every chip with a near-black background after
- * the base `.pr-scale-chip.active { background: var(--teal-500) }` rule, so the
- * active state kept only its dark `color` — the selected scale (Major, Minor,
- * Blues …) rendered as dark text on a dark chip and read as an empty pill in
- * the 390px toolbar. Restore the active fill at this later point.
- */
-.pr-scale-chip.active,
-:host-context(.dark-mode) .pr-scale-chip.active {
-  background: var(--teal-500);
-}
+
 .pr-detect-btn {
   min-height: 38px;
   box-shadow: 0 4px 12px rgba(14, 124, 123, 0.14);
@@ -1944,17 +1848,6 @@
 :host :focus-visible {
   outline: 2px solid #5eead4;
   outline-offset: 2px;
-}
-:host-context(.dark-mode) .pr-key-scale-bar,
-:host-context(.dark-mode) .pr-auto-toolbar,
-:host-context(.dark-mode) .pr-cc-toggle-bar {
-  background: linear-gradient(180deg, #111722, #0b0f17);
-}
-:host-context(.dark-mode) .pr-inspector {
-  background: linear-gradient(180deg, #131a25, #0a0e16);
-}
-:host-context(.dark-mode) .pr-inspector-pill {
-  background: #141b26;
 }
 
 /* ════════════════════════════════════════════════════════════
@@ -2635,11 +2528,6 @@ it. Desktop is untouched — `.pr-velocity-drawer` is `display: contents` there.
   background: rgba(14, 124, 123, 0.14);
   color: var(--teal-700);
 }
-:host-context(.dark-mode) .pr-row-size.pr-row-size-tall {
-  border-color: rgba(102, 240, 255, 0.5);
-  background: rgba(102, 240, 255, 0.16);
-  color: #bff6ff;
-}
 
 /* Clipboard toggles stay dimmed until something has been copied. The UA's
    default disabled styling is too faint against the inspector's dark surface
@@ -2778,4 +2666,98 @@ it. Desktop is untouched — `.pr-velocity-drawer` is `display: contents` there.
   .pr-header {
     padding: 6px 10px;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .pr-detect-btn {
+  border-color: rgba(43, 160, 156, 0.55);
+  background: rgba(14, 124, 123, 0.12);
+  color: #5eead4;
+}
+:host-context(.dark-mode) .pr-detect-btn:hover {
+  background: var(--teal-500, #0e7c7b);
+  color: #fff;
+}
+:host-context(.dark-mode) .pr-beat-label {
+  color: var(--espresso-muted);
+  opacity: 0.7;
+}
+:host-context(.dark-mode) .pr-ks-select {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .pr-scale-chip {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .pr-zoom-group {
+  background: #0a0f22;
+}
+:host-context(.dark-mode) {
+  background-color: #000208;
+}
+:host-context(.dark-mode) .pr-header {
+  background: linear-gradient(180deg, #0a0f22 0%, #000208 100%);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .pr-tool {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .pr-note {
+  background: linear-gradient(180deg, var(--teal-500) 0%, var(--teal-700) 100%);
+  box-shadow:
+    0 2px 6px var(--teal-glow),
+    0 0 18px var(--teal-soft-glow);
+}
+:host-context(.dark-mode) .pr-note.selected {
+  outline-color: var(--neon-amber);
+  box-shadow:
+    0 0 24px var(--neon-amber-glow),
+    0 4px 16px var(--teal-glow);
+}
+:host-context(.dark-mode) .pr-inspector {
+  background: #0a0f22;
+}
+:host-context(.dark-mode) .pr-velocity {
+  background: #0a0f22;
+}
+:host-context(.dark-mode) .pr-keys {
+  background: #0a0f22;
+}
+:host-context(.dark-mode) .pr-keys {
+  background: linear-gradient(180deg, #0a0e1c, #05070f);
+  border-right-color: rgba(255,255,255,0.06);
+}
+:host-context(.dark-mode) .pr-header {
+  background: linear-gradient(180deg, #0e1224 0%, #080b18 100%);
+  border-bottom-color: rgba(255,255,255,0.05);
+}
+:host-context(.dark-mode) .pr-note {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--teal-400, #2ba09c) 65%, #0a0e1c) 0%,
+    var(--teal-700, #075e5d) 100%
+  );
+}
+.pr-scale-chip.active,
+:host-context(.dark-mode) .pr-scale-chip.active {
+  background: var(--teal-500);
+}
+:host-context(.dark-mode) .pr-key-scale-bar,
+:host-context(.dark-mode) .pr-auto-toolbar,
+:host-context(.dark-mode) .pr-cc-toggle-bar {
+  background: linear-gradient(180deg, #111722, #0b0f17);
+}
+:host-context(.dark-mode) .pr-inspector {
+  background: linear-gradient(180deg, #131a25, #0a0e16);
+}
+:host-context(.dark-mode) .pr-inspector-pill {
+  background: #141b26;
+}
+:host-context(.dark-mode) .pr-row-size.pr-row-size-tall {
+  border-color: rgba(102, 240, 255, 0.5);
+  background: rgba(102, 240, 255, 0.16);
+  color: #bff6ff;
 }
