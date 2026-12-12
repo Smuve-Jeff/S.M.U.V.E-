@@ -6,27 +6,46 @@ import { UserProfileService } from "../../services/user-profile.service";
 import { DEFAULT_AVATAR_DESIGN } from "./avatar-design";
 import { AvatarDesignService } from "./avatar-design.service";
 import { StageRoomService } from "./stage-room.service";
-import type { StageRoomPresence } from "./stage-room.types";
+import type { StagePose, StageRoomPresence } from "./stage-room.types";
 
 describe("StageRoomService", () => {
   const roomMessages = signal<any[]>([]);
+  const socketConnected = signal(false);
   let presenceHandler: (event: StageRoomPresence) => void = () => undefined;
+  let poseHandler: (event: StagePose) => void = () => undefined;
+  let presenceResultHandler: (delivered: boolean, reason?: string) => void =
+    () => undefined;
   const social = {
     roomMessages,
+    socketConnected,
     joinRoom: jest.fn(),
     leaveRoom: jest.fn(),
     loadRoomHistory: jest.fn().mockResolvedValue([]),
     sendRoomMessage: jest.fn(),
     sendStageRoomPresence: jest.fn(),
+    sendStageRoomPose: jest.fn(),
     subscribeStageRoomPresence: jest.fn(
       (handler: (event: StageRoomPresence) => void) => {
         presenceHandler = handler;
         return () => undefined;
       },
     ),
+    subscribeStageRoomPose: jest.fn(
+      (handler: (event: StagePose) => void) => {
+        poseHandler = handler;
+        return () => undefined;
+      },
+    ),
+    subscribeStagePresenceResult: jest.fn(
+      (handler: (delivered: boolean, reason?: string) => void) => {
+        presenceResultHandler = handler;
+        return () => undefined;
+      },
+    ),
   };
+  let me = { id: "me", artistName: "NOVA" };
   const profile = {
-    profile: () => ({ id: "me", artistName: "NOVA" }),
+    profile: () => me,
   };
   const avatars = {
     design: signal(DEFAULT_AVATAR_DESIGN),
@@ -51,6 +70,8 @@ describe("StageRoomService", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    me = { id: "me", artistName: "NOVA" };
+    socketConnected.set(false);
     TestBed.configureTestingModule({
       providers: [
         StageRoomService,
@@ -102,6 +123,70 @@ describe("StageRoomService", () => {
     expect(service.broadcast()).toBeNull();
   });
 
+  it("places a rebuilt row on the peer's last pose instead of the ring spot", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+    poseHandler({
+      x: 2.4,
+      z: -1.1,
+      heading: 0.7,
+      speed: 0,
+      seq: 9,
+      userId: "peer-1",
+    });
+
+    presenceHandler(peer({ left: true }));
+    expect(service.artists()).toEqual([]);
+
+    // The row comes back from presence alone; it already carries the last pose,
+    // so the performer is placed there rather than at the default ring spot.
+    presenceHandler(peer());
+    expect(service.artists()).toHaveLength(1);
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 2.4, z: -1.1, heading: 0.7, seq: 9 }),
+    );
+
+    // A peer that never sent a pose still starts from the fallback ring spot.
+    presenceHandler(peer({ userId: "peer-2" }));
+    expect(service.artists()[1].pose).toBeUndefined();
+  });
+
+  it("forgets saved poses when the artist changes rooms", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+    poseHandler({
+      x: 2.4,
+      z: -1.1,
+      heading: 0.7,
+      speed: 0,
+      seq: 9,
+      userId: "peer-1",
+    });
+
+    service.join("other-room");
+    presenceHandler(peer());
+    expect(service.artists()[0].pose).toBeUndefined();
+  });
+
+  it("remembers a pose that arrives after the peer already left", () => {
+    service.join("neon-lab");
+    presenceHandler(peer());
+    presenceHandler(peer({ left: true }));
+
+    poseHandler({
+      x: -1.2,
+      z: 0.9,
+      heading: -0.2,
+      speed: 1.5,
+      seq: 12,
+      userId: "peer-1",
+    });
+    presenceHandler(peer());
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: -1.2, z: 0.9, seq: 12 }),
+    );
+  });
+
   it("ignores its own presence and coerces a hostile packet to a valid look", () => {
     service.join("neon-lab");
 
@@ -141,13 +226,118 @@ describe("StageRoomService", () => {
     expect(service.artists()).toEqual([]);
   });
 
+  it("republishes the standing pose on the heartbeat so a stranded peer returns in place", () => {
+    service.join("neon-lab");
+    service.setLocalPose({ x: 2.5, z: -1.25, heading: 0.8, speed: 0 }, true);
+    social.sendStageRoomPresence.mockClear();
+    social.sendStageRoomPose.mockClear();
+
+    // A peer that lost this artist to a stray leave rebuilds the roster row
+    // from the next presence packet. The pose must ride along on the same beat
+    // or the performer reappears at the default spot until the artist moves.
+    jest.advanceTimersByTime(4_000);
+    expect(social.sendStageRoomPresence).toHaveBeenCalledTimes(1);
+    expect(social.sendStageRoomPose).toHaveBeenCalledWith(
+      expect.objectContaining({ x: 2.5, z: -1.25, heading: 0.8 }),
+    );
+
+    // And the peer side keeps that position once its identity is back (the
+    // server stamps the sender id on the relayed packet).
+    presenceHandler(peer());
+    poseHandler({ ...social.sendStageRoomPose.mock.calls[0][0], userId: "peer-1" });
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 2.5, z: -1.25 }),
+    );
+  });
+
+  it("never shows a blank artist name in the roster", () => {
+    service.join("neon-lab");
+
+    presenceHandler(peer({ artistName: "   " }));
+    expect(service.artists()[0].artistName).toBe("ARTIST");
+    presenceHandler(peer({ userId: "peer-2", artistName: "" }));
+    expect(service.artists()[1].artistName).toBe("ARTIST");
+
+    me = { id: "me", artistName: " " };
+    service.publish();
+    expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
+      expect.objectContaining({ artistName: "ARTIST" }),
+    );
+  });
+
+  it("rejoins and restores the pose when a stray leave dropped its membership", () => {
+    service.join("neon-lab");
+    service.setLocalPose({ x: 1.5, z: -2, heading: 0.3, speed: 0 }, true);
+    social.joinRoom.mockClear();
+    social.sendStageRoomPresence.mockClear();
+    social.sendStageRoomPose.mockClear();
+
+    // The server answered that the presence packet never landed because a
+    // stray leave erased this artist's room membership. The tab still believes
+    // it is in the room, so it has to re-join before republishing.
+    presenceResultHandler(false, "not-in-room");
+
+    expect(social.joinRoom).toHaveBeenCalledWith("neon-lab");
+    expect(social.sendStageRoomPresence).toHaveBeenCalledTimes(1);
+    expect(social.sendStageRoomPose).toHaveBeenCalledWith(
+      expect.objectContaining({ x: 1.5, z: -2, heading: expect.closeTo(0.3, 5) }),
+    );
+  });
+
+  it("retries recovery after the socket reconnects instead of staying latched", () => {
+    service.join("neon-lab");
+    social.joinRoom.mockClear();
+
+    presenceResultHandler(false, "not-in-room");
+    // A second answer before the socket comes back must not storm the server.
+    presenceResultHandler(false, "not-in-room");
+    expect(social.joinRoom).toHaveBeenCalledTimes(1);
+
+    social.joinRoom.mockClear();
+    socketConnected.set(true);
+    TestBed.tick();
+
+    presenceResultHandler(false, "not-in-room");
+    expect(social.joinRoom).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-join for a packet the server only rate limited", () => {
+    service.join("neon-lab");
+    social.joinRoom.mockClear();
+    social.sendStageRoomPresence.mockClear();
+
+    presenceResultHandler(false, "rate-limited");
+
+    expect(social.joinRoom).not.toHaveBeenCalled();
+    expect(social.sendStageRoomPresence).not.toHaveBeenCalled();
+  });
+
+  it("restores identity and pose when a hidden tab comes back", () => {
+    service.join("neon-lab");
+    service.setLocalPose({ x: -1.5, z: 2, heading: -0.6, speed: 0 }, true);
+    social.sendStageRoomPresence.mockClear();
+    social.sendStageRoomPose.mockClear();
+
+    // A throttled tab can miss its beats for long enough that a peer rebuilds
+    // the roster row from presence alone; the pose has to come back with it.
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(social.sendStageRoomPresence).toHaveBeenCalledTimes(1);
+    expect(social.sendStageRoomPose).toHaveBeenCalledWith(
+      expect.objectContaining({ x: -1.5, z: 2, heading: -0.6 }),
+    );
+  });
+
   it("broadcasts gestures, hosting state and trimmed chat", () => {
     service.join("neon-lab");
     social.sendStageRoomPresence.mockClear();
 
     service.shareGesture("jump");
     expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
-      expect.objectContaining({ gesture: "jump" }),
+      expect.objectContaining({ gesture: "jump", gestureSeq: 1 }),
+    );
+    service.shareGesture("jump");
+    expect(social.sendStageRoomPresence).toHaveBeenLastCalledWith(
+      expect.objectContaining({ gesture: "jump", gestureSeq: 2 }),
     );
 
     service.toggleHosting();
@@ -163,6 +353,69 @@ describe("StageRoomService", () => {
     expect(social.sendRoomMessage).toHaveBeenCalledWith("neon-lab", "hello room");
     service.sendChat("   ");
     expect(social.sendRoomMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("publishes a throttled local pose and applies peer positions", () => {
+    service.join("neon-lab");
+    social.sendStageRoomPose.mockClear();
+
+    service.setLocalPose({ x: 1.5, z: -2, heading: 0.4, speed: 2.2 }, true);
+    expect(social.sendStageRoomPose).toHaveBeenLastCalledWith(
+      expect.objectContaining({ x: 1.5, z: -2, heading: 0.4, speed: 2.2 }),
+    );
+    expect(service.getLocalPose().x).toBe(1.5);
+
+    // Walking packets are capped to ~8 Hz.
+    jest.advanceTimersByTime(40);
+    service.setLocalPose({ x: 1.6, z: -2, heading: 0.4, speed: 2.2 });
+    expect(social.sendStageRoomPose).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(100);
+    service.setLocalPose({ x: 1.7, z: -2, heading: 0.4, speed: 2.2 });
+    expect(social.sendStageRoomPose).toHaveBeenCalledTimes(2);
+
+    presenceHandler(peer());
+    poseHandler({
+      x: 3,
+      z: 0,
+      heading: 1,
+      speed: 2,
+      seq: 10,
+      userId: "peer-1",
+    });
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 3, z: 0, seq: 10 }),
+    );
+
+    // Reordered and malformed packets never move the peer backwards.
+    poseHandler({
+      x: -3,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 9,
+      userId: "peer-1",
+    });
+    poseHandler({
+      x: Number.NaN,
+      z: 0,
+      heading: 0,
+      speed: 1,
+      seq: 11,
+      userId: "peer-1",
+    });
+    expect(service.artists()[0].pose).toEqual(
+      expect.objectContaining({ x: 3, seq: 10 }),
+    );
+  });
+
+  it("clamps a local pose to the playable disc before publishing", () => {
+    service.join("neon-lab");
+    social.sendStageRoomPose.mockClear();
+    service.setLocalPose({ x: 40, z: 0, heading: 9, speed: 99 }, true);
+    const sent = social.sendStageRoomPose.mock.calls[0][0];
+    expect(Math.hypot(sent.x, sent.z)).toBeCloseTo(4.4);
+    expect(sent.speed).toBe(4.5);
+    expect(Math.abs(sent.heading)).toBeLessThanOrEqual(Math.PI);
   });
 
   it("leaves the room and clears the stage", () => {

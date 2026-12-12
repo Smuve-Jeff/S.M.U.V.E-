@@ -721,6 +721,55 @@
   line-height: 1;
 }
 
+/* Touch movement stick, shown only where a keyboard is unlikely. */
+.stage-stick {
+  position: absolute;
+  z-index: 5;
+  left: 16px;
+  bottom: 104px;
+  display: none;
+  width: 92px;
+  height: 92px;
+  border: 1px solid rgba(101, 244, 255, 0.28);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(14, 124, 123, 0.18),
+    rgba(5, 14, 22, 0.56)
+  );
+  box-shadow: inset 0 0 24px rgba(101, 244, 255, 0.08);
+  touch-action: none;
+  user-select: none;
+  backdrop-filter: blur(10px);
+}
+
+.stage-stick-base {
+  position: absolute;
+  inset: 22px;
+  border: 1px dashed rgba(159, 252, 255, 0.18);
+  border-radius: 50%;
+}
+
+.stage-stick-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  border: 1px solid rgba(101, 244, 255, 0.55);
+  border-radius: 50%;
+  background: rgba(43, 160, 156, 0.32);
+  box-shadow: 0 0 16px rgba(101, 244, 255, 0.28);
+  pointer-events: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .stage-stick {
+    display: block;
+  }
+}
+
 .stage-hint {
   position: absolute;
   z-index: 4;
@@ -879,6 +928,14 @@
 
   .stage-control-key {
     display: none;
+  }
+
+  .stage-stick {
+    display: block;
+    left: 10px;
+    bottom: 92px;
+    width: 82px;
+    height: 82px;
   }
 
   .stage-moves {

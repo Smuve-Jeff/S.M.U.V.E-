@@ -26,7 +26,10 @@ import {
   type LiveCompositeLayout,
   type LiveCompositeSession,
 } from './live-capture-compositor.service';
-import type { StageRoomPresence } from '../studio/visual-stage/stage-room.types';
+import type {
+  StagePose,
+  StageRoomPresence,
+} from '../studio/visual-stage/stage-room.types';
 
 export interface OnlineUser {
   userId: string;
@@ -514,6 +517,16 @@ export class SocialNetworkingService {
   ): void => {
     for (const handler of [...this.stageRoomHandlers]) handler(event);
   };
+  private readonly stagePoseHandlers = new Set<
+    (event: StagePose) => void
+  >();
+  private readonly relayStageRoomPose = (event: StagePose): void => {
+    for (const handler of [...this.stagePoseHandlers]) handler(event);
+  };
+  /** Consumers of the server's answer to a stage presence packet. */
+  private readonly stagePresenceResultHandlers = new Set<
+    (delivered: boolean, reason?: string) => void
+  >();
   /** Token the server rejected — prevents an immediate rebuild hot-loop. */
   private lastRejectedToken: string | null | undefined;
   private wakeHooksInstalled = false;
@@ -627,6 +640,7 @@ export class SocialNetworkingService {
     });
     this.socket = sock;
     sock.on('stage_room_presence', this.relayStageRoomPresence);
+    sock.on('stage_room_pose', this.relayStageRoomPose);
     this.installWakeHooks();
     // The socket is a plain field, not a signal: binding in an Angular effect
     // never reacts when it is created after the initial login.
@@ -1097,10 +1111,46 @@ export class SocialNetworkingService {
     };
   }
 
+  /** Listen for live-stage position packets relayed inside the current room. */
+  subscribeStageRoomPose(handler: (event: StagePose) => void): () => void {
+    this.stagePoseHandlers.add(handler);
+    return () => {
+      this.stagePoseHandlers.delete(handler);
+    };
+  }
+
+  /**
+   * Listen for the server's answer to a stage presence packet. A packet can be
+   * dropped when a stray leave cleared the sender's room membership, and the
+   * stage needs to know so it can re-join instead of heartbeating into a void.
+   */
+  subscribeStagePresenceResult(
+    handler: (delivered: boolean, reason?: string) => void,
+  ): () => void {
+    this.stagePresenceResultHandlers.add(handler);
+    return () => {
+      this.stagePresenceResultHandlers.delete(handler);
+    };
+  }
+
   /** Publish this artist's on-stage identity to everyone else in the room. */
   sendStageRoomPresence(data: StageRoomPresence) {
     if (!this.currentRoomId) return;
-    this.socket?.emit('stage_room_presence', {
+    this.socket?.emit(
+      'stage_room_presence',
+      { ...data, roomId: this.currentRoomId },
+      (result?: { deliverable?: boolean; reason?: string }) => {
+        for (const handler of this.stagePresenceResultHandlers) {
+          handler(result?.deliverable === true, result?.reason);
+        }
+      },
+    );
+  }
+
+  /** Publish this artist's current position on the stage floor. */
+  sendStageRoomPose(data: StagePose) {
+    if (!this.currentRoomId) return;
+    this.socket?.emit('stage_room_pose', {
       ...data,
       roomId: this.currentRoomId,
     });
