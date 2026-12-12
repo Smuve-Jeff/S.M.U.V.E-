@@ -976,9 +976,9 @@
     /* 10px, not 22: the gap between the rail and the card is dead room in a
        440px panel, and the card needs all of it. */
     margin-top: 10px;
-    /* The pinned footer paints the bottom 77px of the panel at every scroll
-       position; this clearance lets the last card end above the buttons. */
-    padding-bottom: 88px;
+    /* The pinned footer paints the bottom 65px of the panel at every scroll
+       position, so the list reserves the bar's own 65px at its end. */
+    padding-bottom: 65px;
     -webkit-mask-image: none;
     mask-image: none;
   }

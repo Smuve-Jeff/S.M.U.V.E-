@@ -816,6 +816,290 @@ describe('Studio phone chrome heights', () => {
   });
 });
 
+/**
+ * The assistant button is fixed over the bottom-right of the workspace, and the
+ * session view's last cell carries a launch-quantization badge in its bottom
+ * corner. At 1025x768 that badge sat under the button: a click at its centre
+ * opened the assistant instead of the quantization sheet. The grid now
+ * reserves a right gutter, so every badge ends left of the button.
+ *
+ * The gutter is not a number to keep in step with the button by hand. With no
+ * gutter, the badge's right edge is 52px in from the window edge, while the
+ * button's left edge is 70px in (56px wide, 14px inset). The button therefore
+ * covers the last 18px of the cell, and the reserve must be at least that plus
+ * 8px of daylight. Widen the button, move it further in, or shrink the gutter
+ * and this guard fails.
+ */
+describe('Session badge clearance from the assistant button', () => {
+  const session = (): string =>
+    readFileSync(
+      join(ROOT, 'src/app/studio/session-view/session-view.component.css'),
+      'utf8',
+    );
+
+  /** The desktop tier that holds the grid's right reserve. */
+  const desktopTier = (): string => {
+    const css = session();
+    const start = css.indexOf('@media (min-width: 1025px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed session desktop tier');
+  };
+
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  it('reserves more than the assistant button covers of the last cell', () => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+    const fabWidth = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    // `body .comp-shell .comp-fab` outranks the component's own `right`, so it
+    // is the inset that paints over the canvas at desktop.
+    const fabRight = px(
+      surface.match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    const gutter = px(
+      desktopTier().match(/\.sv-grid \{\s*padding-right: (\d+)px/) ?? null,
+      'the session grid gutter',
+    );
+    // Measured at 1025 with no gutter: the last badge's right edge is 973px,
+    // 52px in from the window edge. The canvas pad, the view pad, the wrap's
+    // 1px border and 10px pad and the badge's own 4px offset make that number;
+    // none of them live in the session sheet, so it is a measured input.
+    const badgeEdge = 52;
+    const daylight = 8;
+
+    const needed = fabWidth + fabRight - badgeEdge + daylight;
+    // A parse miss would produce a nonsense floor; 26px is the real one.
+    expect(needed).toBeGreaterThan(0);
+    expect(gutter).toBeGreaterThanOrEqual(needed);
+  });
+
+  it('keeps the badge inside the cell, so the gutter is the gap', () => {
+    // The badge is pinned 4px inside the cell's right edge; a larger offset
+    // would eat the daylight the gutter buys.
+    expect(session()).toMatch(/\.sv-cell-quant \{[^}]*?right: 4px/);
+  });
+
+  it('applies the reserve only from the desktop tier', () => {
+    // Below 1025 the cells are narrow and the button is not over the grid, so a
+    // 30px reserve would only squeeze the clip cells.
+    const css = session();
+    const base = css.slice(0, css.indexOf('@media (min-width: 1025px)'));
+    expect(base).not.toMatch(/\.sv-grid \{[^}]*padding-right/);
+  });
+});
+
+/**
+ * The floating assistant button sits 60px inside the workspace's right edge
+ * (56px wide, 14px from the window, and the canvas ends 10px in). Two small
+ * desktop controls ended under it: the chord editor's Clear button (right edge
+ * 35px in) and deck B's TAP TEMPO key (40px in). Each view now reserves the
+ * difference from 933px up, because the button shows from 933 and the
+ * controls slide under it when the view scrolls. The reserve leaves 8px of
+ * daylight. The floor is derived from the button's own size, so a wider button
+ * or a smaller reserve fails.
+ */
+describe('Studio small controls clear the assistant button', () => {
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  /** Button width plus its inset from the window edge, in px. */
+  const fabFootprint = (): number => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+    const width = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    const right = px(
+      surface.match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    return width + right;
+  };
+
+  // The canvas ends 10px from the window edge at desktop, so the button's left
+  // edge is `footprint - 10` inside the workspace (measured at 1025, 1366, 1440
+  // and 1512). A control also needs 8px of daylight past that edge.
+  const CANVAS_INSET = 10;
+  const DAYLIGHT = 8;
+  const needed = (naturalEdge: number): number =>
+    fabFootprint() - CANVAS_INSET + DAYLIGHT - naturalEdge;
+
+  it('gives the chord editor Clear button room at desktop', () => {
+    const ts = readFileSync(
+      join(ROOT, 'src/app/studio/chord-editor/chord-editor.component.ts'),
+      'utf8',
+    );
+    const at = ts.lastIndexOf('@media (min-width: 933px) {');
+    expect(at).toBeGreaterThan(-1);
+    const reserve = px(
+      ts
+        .slice(at, at + 300)
+        .match(/\.ce-label-row \{\s*padding-right: (\d+)px/) ?? null,
+      'the chord editor reserve',
+    );
+    // Measured: Clear's right edge is 35px in from the canvas edge (the view
+    // pad, the section pad and the card border).
+    expect(reserve).toBeGreaterThanOrEqual(needed(35));
+    // The reserve must sit on the row that holds Clear, not on a control that
+    // never reaches the corner.
+    expect(ts).toMatch(
+      /<div class="ce-label-row">[\s\S]{0,500}?\(click\)="clearAll\(\)"/,
+    );
+  });
+
+  it('gives the DJ tap tempo key room at desktop', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/dj-deck/dj-deck.component.css'),
+      'utf8',
+    );
+    const at = css.lastIndexOf('@media (min-width: 933px) {');
+    expect(at).toBeGreaterThan(-1);
+    const reserve = px(
+      css
+        .slice(at, at + 300)
+        .match(/\.dj-booth \.deck-metrics \{\s*margin-right: (\d+)px/) ?? null,
+      'the DJ reserve',
+    );
+    // Measured: the metric plate's right edge is 40px in from the canvas edge
+    // (the booth pad, the console pad and the plate border).
+    expect(reserve).toBeGreaterThanOrEqual(needed(40));
+    // TAP TEMPO must live in the plate that carries the reserve.
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/dj-deck/dj-deck.component.html'),
+      'utf8',
+    );
+    expect(html).toMatch(
+      /<div class="deck-metrics">[\s\S]{0,600}?tapBpm\('A'\)/,
+    );
+  });
+});
+
+/**
+ * The assistant chip shows from 933px, but the views only carry their own side
+ * reserves from 1025px. At 933–1024 the chip therefore sat on the last small
+ * control of any row that scrolled sideways: the session Q badge, the channel
+ * rack's Next bar, the sound browser's row buttons and the drum machine's step
+ * cells among them. The canvas now reserves the chip's footprint for the whole
+ * band, so the ceiling and floor both matter: start too late and the band is
+ * bare, stop too late and the desktop views pay the reserve twice.
+ */
+describe('Studio canvas reserves the assistant button from 933 to 1024', () => {
+  const surface = (): string =>
+    readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  /** The body of the 933–1024 canvas tier. */
+  const band = (): string => {
+    const css = surface();
+    const start = css.indexOf('@media (min-width: 933px) and (max-width: 1024px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(start, i + 1);
+      }
+    }
+    throw new Error('unclosed canvas band tier');
+  };
+
+  it('reserves the chip footprint plus daylight inside the canvas', () => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const width = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    const right = px(
+      surface().match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    const reserve = px(
+      band().match(
+        /\.studio-primary-canvas \{\s*padding-right: (\d+)px/,
+      ) ?? null,
+      'the canvas reserve',
+    );
+
+    // The canvas ends 10px from the window edge, so the chip reaches
+    // `width + right - 10` into it; a control needs 8px of daylight past that.
+    const needed = width + right - 10 + 8;
+    expect(needed).toBeGreaterThan(0);
+    expect(reserve).toBeGreaterThanOrEqual(needed);
+  });
+
+  it('covers the band the chip shows in and stops where the views take over', () => {
+    // The chip is hidden at 932 and below, and every view's own reserve starts
+    // at 1025, so 933–1024 is the only gap this rule may fill.
+    const css = surface();
+    expect(css).toMatch(
+      /@media \(min-width: 933px\) and \(max-width: 1024px\) \{\s*body \.comp-shell \.studio-primary-canvas \{\s*padding-right: \d+px;/,
+    );
+    expect(css).not.toMatch(
+      /@media \(min-width: 933px\) and \(max-width: 1025px\)/,
+    );
+  });
+
+  it('leaves the phone and desktop tiers without the side reserve', () => {
+    const css = surface();
+    // The phone tier's canvas rule only reserves height.
+    const phone = css.match(
+      /@media \(max-width: 932px\), \(pointer: coarse\) \{\s*body \.comp-shell \.studio-primary-canvas \{[^}]*\}/,
+    );
+    expect(phone).not.toBeNull();
+    expect(phone?.[0]).not.toContain('padding-right');
+    // A second canvas rule outside the band would reserve space where the
+    // views already do it.
+    const canvasRules = css.match(
+      /\.studio-primary-canvas \{[^}]*\}/g,
+    ) ?? [];
+    const withSideReserve = canvasRules.filter((rule) =>
+      rule.includes('padding-right'),
+    );
+    expect(withSideReserve).toHaveLength(1);
+  });
+});
+
 describe('Studio transport strip width', () => {
   const tier = (): string => {
     const css = readFileSync(
@@ -901,7 +1185,58 @@ describe('Beginner wizard footer reach', () => {
   });
 
   it('keeps end clearance so the last card clears the pinned footer', () => {
-    expect(desktop()).toMatch(/padding-bottom: 88px;/);
+    // The reserve is written in two sheets, but it is not a number to copy by
+    // hand: it has to stay equal to the pinned bar's height. The bar is the
+    // desktop footer's own padding (top and bottom) around the button it wraps,
+    // plus its top rule. Change any of those and this sum changes.
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+    const block = desktop();
+
+    const firstPx = (m: RegExpMatchArray | null): number => {
+      if (!m) throw new Error('no px value where the guard expects one');
+      return Number(m[1]);
+    };
+    /** The first `<prop>: <n>px` inside the first `selector { ... }`. */
+    const px = (sheet: string, selector: string, prop: string): number => {
+      const at = sheet.indexOf(`${selector} {`);
+      expect(at).toBeGreaterThan(-1);
+      const rule = sheet.slice(at, sheet.indexOf('}', at));
+      return firstPx(
+        rule.match(new RegExp(`${prop}: (\\d+)px`)) as RegExpMatchArray | null,
+      );
+    };
+
+    const padTop = px(block, '.wizard-footer', 'padding');
+    const padBottom = firstPx(
+      block.match(
+        /\.wizard-footer \{[\s\S]*?padding: \d+px \d+px calc\((\d+)px \+ env/,
+      ) as RegExpMatchArray | null,
+    );
+    const button = px(css, '.wizard-footer-btn', 'min-height');
+    const rule = px(css, '.wizard-footer', 'border-top');
+    const bar = padTop + padBottom + button + rule;
+    // A parse miss would sum to nonsense; 44px is the floor for a real bar.
+    expect(bar).toBeGreaterThan(44);
+
+    // The component sheet says it, and the global rule that outranks it says it
+    // too, or the reserve never paints.
+    const componentReserve = firstPx(
+      block.match(/\.wizard-cards \{[\s\S]*?padding-bottom: (\d+)px;/) as
+        | RegExpMatchArray
+        | null,
+    );
+    const globalReserve = firstPx(
+      surface.match(
+        /body \.comp-shell \.wizard-cards \{\s*padding-bottom: (\d+)px;/,
+      ) as RegExpMatchArray | null,
+    );
+
+    expect(componentReserve).toBe(bar);
+    expect(globalReserve).toBe(bar);
   });
 
   it('paints an opaque footer band', () => {
