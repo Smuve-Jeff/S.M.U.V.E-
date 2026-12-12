@@ -614,6 +614,116 @@ describe("socket.io handshake + JWT auth", () => {
     });
   });
 
+  it("keeps an artist on stage when one of their two tabs leaves", async () => {
+    // Two sockets, one artist: the same JWT subject signs both tabs in.
+    const tabA = mk(970);
+    const tabB = mk(970);
+    const peer = mk(971);
+    await Promise.all([connect(tabA), connect(tabB), connect(peer)]);
+
+    const joinRoom = (client: ReturnType<typeof mk>, roomId: string) =>
+      new Promise<void>((resolve) => {
+        client.once("room_history", () => resolve());
+        client.emit("join_room", roomId);
+      });
+    await joinRoom(peer, "stage-two-tabs");
+    await joinRoom(tabA, "stage-two-tabs");
+    await joinRoom(tabB, "stage-two-tabs");
+
+    const seen = new Promise<any>((resolve) =>
+      peer.once("stage_room_presence", resolve),
+    );
+    tabA.emit("stage_room_presence", {
+      artistName: "NOVA",
+      avatar: { name: "NOVA PRIME" },
+      gesture: "spin",
+      mood: "hype",
+      hosting: false,
+    });
+    await expect(seen).resolves.toEqual(
+      expect.objectContaining({ userId: "970", artistName: "NOVA" }),
+    );
+
+    // One tab leaving must not clear the shared artist row or announce a leave.
+    const leftCue = jest.fn();
+    peer.on("stage_room_presence", leftCue);
+    tabA.emit("stage_room_leave");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(leftCue).not.toHaveBeenCalled();
+
+    // The other tab still holds a seat: its presence is deliverable.
+    const stillOnStage = new Promise<any>((resolve) =>
+      peer.once("stage_room_presence", resolve),
+    );
+    const ack = new Promise<any>((resolve) =>
+      tabB.emit(
+        "stage_room_presence",
+        {
+          artistName: "NOVA II",
+          avatar: { name: "NOVA PRIME" },
+          gesture: "spin",
+          mood: "hype",
+          hosting: false,
+        },
+        resolve,
+      ),
+    );
+    await expect(ack).resolves.toEqual({ deliverable: true });
+    await expect(stillOnStage).resolves.toEqual(
+      expect.objectContaining({ userId: "970", artistName: "NOVA II" }),
+    );
+
+    // Only the last tab out announces the leave.
+    const left = new Promise<any>((resolve) =>
+      peer.once("stage_room_presence", resolve),
+    );
+    tabB.emit("stage_room_leave");
+    await expect(left).resolves.toEqual({ userId: "970", left: true });
+  });
+
+  it("lets both tabs of one artist move in the same room", async () => {
+    // Two sockets, one artist, one room. Their sequence counters are
+    // independent, so a per-user guard would drop the lower tab's packets.
+    const tabA = mk(980);
+    const tabB = mk(980);
+    const peer = mk(981);
+    await Promise.all([connect(tabA), connect(tabB), connect(peer)]);
+
+    const joinRoom = (client: ReturnType<typeof mk>, roomId: string) =>
+      new Promise<void>((resolve) => {
+        client.once("room_history", () => resolve());
+        client.emit("join_room", roomId);
+      });
+    await joinRoom(peer, "stage-two-tab-poses");
+    await joinRoom(tabA, "stage-two-tab-poses");
+    await joinRoom(tabB, "stage-two-tab-poses");
+
+    const received: any[] = [];
+    peer.on("stage_room_pose", (pose: any) => received.push(pose));
+    const move = (client: ReturnType<typeof mk>, x: number, seq: number) =>
+      client.emit("stage_room_pose", { x, z: 0, heading: 0, speed: 1, seq });
+
+    // Interleave equal sequences from each tab: both must reach the room.
+    move(tabA, 1, 1);
+    move(tabB, -1, 1);
+    move(tabA, 2, 2);
+    move(tabB, -2, 2);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    // Arrival order across two sockets is not guaranteed, so compare as a set.
+    expect(received.map((pose) => pose.x).sort((a, b) => a - b)).toEqual([
+      -2, -1, 1, 2,
+    ]);
+    expect(received.every((pose) => pose.userId === "980")).toBe(true);
+
+    // Ordering still holds inside one tab.
+    received.length = 0;
+    move(tabA, 3, 2);
+    move(tabA, 4, 3);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(received.map((pose) => pose.x)).toEqual([4]);
+  });
+
   it("clamps, orders and replays stage poses for the room", async () => {
     const a = mk(944);
     const b = mk(945);

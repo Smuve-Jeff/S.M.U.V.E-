@@ -897,7 +897,13 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
   // Every live socket per user. A user may hold multiple sockets (social +
   // matchmaking), so presence must survive the loss of any ONE of them.
   const socketIdsByUser = new Map<string, Set<string>>();
-  const rooms = new Map<string, Set<string>>();
+  // Seats are per socket: one user may hold several live sockets (social +
+  // matchmaking, or two tabs). Each room maps a userId to the set of that
+  // user's sockets sitting in it, so one tab leaving cannot evict another.
+  const roomSeats = new Map<string, Map<string, Set<string>>>();
+  // The one room each live socket sits in. Relays read this, not the user
+  // row, so each tab publishes only into its own room.
+  const socketRooms = new Map<string, string>();
   // Which chat room each online user is currently in, so clients can render
   // room-scoped presence counts. Kept OUT of presence metadata because the
   // social and matchmaking clients both write metadata for the same userId
@@ -914,6 +920,10 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
   // Latest position per artist, kept beside the identity roster so a late
   // joiner sees where everyone is actually standing, not a default ring.
   const stagePoses = new Map<string, Map<string, StageRoomPosePayload>>();
+  // Newest sequence per SOCKET, not per user: two tabs of one artist run
+  // independent counters, so ordering one tab's packets against the other's
+  // silently dropped every move from the tab with the lower count.
+  const stagePoseSeqs = new Map<string, Map<string, number>>();
   const matchmakingQueues = new Map<string, QueueEntry[]>();
   // Split-screen peer registry lives at SERVER scope — a per-connection map
   // (the old bug) meant host and guest each saw their own private registry
@@ -1662,32 +1672,75 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
     });
 
     // ── Rooms ──
+    /**
+     * Give up one socket's seat. The roster row, stored pose and "left" cue
+     * go only when this user's last socket leaves that room, so a second tab
+     * of the same artist stays on stage.
+     */
+    const leaveRoomSeat = (
+      seat: { id: string; leave: (roomId: string) => void },
+      roomId: string,
+    ) => {
+      if (socketRooms.get(seat.id) === roomId) socketRooms.delete(seat.id);
+      seat.leave(roomId);
+      const seqs = stagePoseSeqs.get(roomId);
+      if (seqs?.delete(seat.id) && seqs.size === 0) stagePoseSeqs.delete(roomId);
+      const seats = roomSeats.get(roomId);
+      const userSeats = seats?.get(userId);
+      if (!userSeats?.has(seat.id)) return; // This socket held no seat here.
+      userSeats.delete(seat.id);
+      if (userSeats.size > 0) {
+        // Another tab of this artist still holds a seat in the room.
+        return;
+      }
+      seats!.delete(userId);
+      if (seats!.size === 0) roomSeats.delete(roomId);
+      const roster = stageRooms.get(roomId);
+      if (roster?.delete(userId) && roster.size === 0) {
+        stageRooms.delete(roomId);
+      }
+      const poses = stagePoses.get(roomId);
+      if (poses?.delete(userId) && poses.size === 0) {
+        stagePoses.delete(roomId);
+      }
+      // The room row and pose are gone, so tell peers even when this artist
+      // never published an identity (a mover-only client still leaves a gap).
+      io.to(roomId).emit("stage_room_presence", { userId, left: true });
+      // Point the online row at whatever room this user still sits in.
+      let remainingRoom: string | undefined;
+      for (const [otherRoomId, otherSeats] of roomSeats) {
+        if (otherSeats.has(userId)) {
+          remainingRoom = otherRoomId;
+          break;
+        }
+      }
+      if (remainingRoom) userRooms.set(userId, remainingRoom);
+      else userRooms.delete(userId);
+    };
+
     socket.on("join_room", async (roomId: string) => {
       if (!validSocketId(roomId)) return;
-      for (const [joinedRoomId, members] of rooms) {
-        if (members.delete(userId)) {
-          socket.leave(joinedRoomId);
-          const roster = stageRooms.get(joinedRoomId);
-          if (roster?.delete(userId)) {
-            io.to(joinedRoomId).emit("stage_room_presence", {
-              userId,
-              left: true,
-            });
-            if (roster.size === 0) stageRooms.delete(joinedRoomId);
-          }
-          const poses = stagePoses.get(joinedRoomId);
-          if (poses?.delete(userId) && poses.size === 0) {
-            stagePoses.delete(joinedRoomId);
-          }
-        }
-        if (members.size === 0) rooms.delete(joinedRoomId);
+      // A socket holds one seat at a time. Leave only the seat THIS socket
+      // holds — another tab of the same artist keeps its own room and row.
+      const currentRoom = socketRooms.get(socket.id);
+      if (currentRoom && currentRoom !== roomId) {
+        leaveRoomSeat(socket, currentRoom);
       }
-      if (!rooms.has(roomId)) rooms.set(roomId, new Set());
-      rooms.get(roomId)!.add(userId);
+      let seats = roomSeats.get(roomId);
+      if (!seats) {
+        seats = new Map();
+        roomSeats.set(roomId, seats);
+      }
+      let userSeats = seats.get(userId);
+      if (!userSeats) {
+        userSeats = new Set();
+        seats.set(userId, userSeats);
+      }
+      userSeats.add(socket.id);
+      socketRooms.set(socket.id, roomId);
       socket.join(roomId);
       // Publish room-scoped presence so other clients can count rivals in
-      // this room (join_room leaves all other rooms first, so each online
-      // user belongs to exactly one room at a time).
+      // this room.
       userRooms.set(userId, roomId);
       // Replay the stage roster to the joiner so peers already performing
       // appear immediately instead of waiting for their next heartbeat.
@@ -1738,8 +1791,8 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
         const message = normalizeChatMessage(data.message);
         if (!validSocketId(roomId) || !message) return;
         if (isRateLimited(userId, "send_room_message")) return;
-        const members = rooms.get(roomId);
-        if (!members?.has(userId)) return;
+        const members = roomSeats.get(roomId);
+        if (!members?.get(userId)?.has(socket.id)) return;
         try {
           const saved = await persistRoomMessage({
             roomId,
@@ -1773,7 +1826,7 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
         data: unknown = {},
         ack?: (result: { deliverable: boolean; reason?: string }) => void,
       ) => {
-        const roomId = userRooms.get(userId);
+        const roomId = socketRooms.get(socket.id);
         if (!roomId) {
           // A stray leave clears membership while the client still believes it
           // is in the room. Answer, so the client can re-join instead of
@@ -1799,39 +1852,33 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
     );
 
     // Positions are a separate, faster relay so identity heartbeats stay cheap.
-    // Only an artist's latest sequence is kept; reordered or replayed packets
-    // are dropped before they reach the room.
+    // Reordered or replayed packets are dropped against this socket's own
+    // sequence. The stored pose stays per artist (the newest arrival), so a
+    // late joiner still sees one position per performer, never two.
     socket.on("stage_room_pose", (data: unknown = {}) => {
-      const roomId = userRooms.get(userId);
+      const roomId = socketRooms.get(socket.id);
       if (!roomId) return;
       if (isRateLimited(userId, "stage_room_pose")) return;
       const payload = normalizeStagePose(data);
       if (!payload) return;
+      let seqs = stagePoseSeqs.get(roomId);
+      if (!seqs) {
+        seqs = new Map();
+        stagePoseSeqs.set(roomId, seqs);
+      }
+      const previousSeq = seqs.get(socket.id);
+      if (previousSeq !== undefined && payload.seq <= previousSeq) return;
+      seqs.set(socket.id, payload.seq);
       const poses = stagePoses.get(roomId) ?? new Map();
       stagePoses.set(roomId, poses);
-      const previous = poses.get(userId);
-      if (previous && payload.seq <= previous.seq) return;
       poses.set(userId, payload);
       socket.to(roomId).emit("stage_room_pose", { ...payload, userId });
     });
 
     socket.on("stage_room_leave", () => {
-      const roomId = userRooms.get(userId);
+      const roomId = socketRooms.get(socket.id);
       if (!roomId) return;
-      userRooms.delete(userId);
-      const members = rooms.get(roomId);
-      members?.delete(userId);
-      if (members && members.size === 0) rooms.delete(roomId);
-      socket.leave(roomId);
-      const roster = stageRooms.get(roomId);
-      if (roster?.delete(userId) && roster.size === 0) {
-        stageRooms.delete(roomId);
-      }
-      const poses = stagePoses.get(roomId);
-      if (poses?.delete(userId) && poses.size === 0) {
-        stagePoses.delete(roomId);
-      }
-      io.to(roomId).emit("stage_room_presence", { userId, left: true });
+      leaveRoomSeat(socket, roomId);
       void broadcastOnlineUsers();
     });
 
@@ -3316,28 +3363,14 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
         }
         scheduleHostDropGrace(hostRelay.streamId, hostRelay.hostId);
       }
+      // This socket's seat goes with it. The room row is kept while another
+      // socket of the same user still sits there (a second tab stays on stage).
+      const departedRoom = socketRooms.get(socket.id);
+      if (departedRoom) leaveRoomSeat(socket, departedRoom);
       const userSockets = socketIdsByUser.get(userId);
       userSockets?.delete(socket.id);
       const isLastSocket = !userSockets || userSockets.size === 0;
       if (isLastSocket) {
-        const departedRoom = userRooms.get(userId);
-        if (departedRoom) {
-          const roster = stageRooms.get(departedRoom);
-          if (roster?.delete(userId)) {
-            io.to(departedRoom).emit("stage_room_presence", {
-              userId,
-              left: true,
-            });
-            if (roster.size === 0) stageRooms.delete(departedRoom);
-          }
-          const poses = stagePoses.get(departedRoom);
-          if (poses?.delete(userId) && poses.size === 0) {
-            stagePoses.delete(departedRoom);
-          }
-          const members = rooms.get(departedRoom);
-          members?.delete(userId);
-          if (members && members.size === 0) rooms.delete(departedRoom);
-        }
         socketIdsByUser.delete(userId);
         presence.delete(userId);
         userRooms.delete(userId);
