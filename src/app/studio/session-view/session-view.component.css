@@ -601,6 +601,18 @@
   }
 }
 
+/* The floating assistant button is fixed to the bottom-right of the studio: 56px
+   wide, 14px from the window edge, while the workspace ends 48px in, so it always
+   sits 22px inside the canvas's right edge. At 1025x768 the bottom scene row's
+   launch-quantization badge (right: 4px of a cell that ends at the canvas edge)
+   fell under it, and its centre click went to the assistant instead of the badge.
+   A 30px gutter keeps every badge left of the button at 1025 and at 1366. */
+@media (min-width: 1025px) {
+  .sv-grid {
+    padding-right: 30px;
+  }
+}
+
 /* Landscape phones (740x360, 844x390): the shell is min-height: 100%, so with a 67px
    header, the 245px grid and the note line it stood 426px inside a 212px frame and the
    clip grid began 92px above the fold. The header is one compact line, the warning

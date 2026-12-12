@@ -816,6 +816,100 @@ describe('Studio phone chrome heights', () => {
   });
 });
 
+/**
+ * The assistant button is fixed over the bottom-right of the workspace, and the
+ * session view's last cell carries a launch-quantization badge in its bottom
+ * corner. At 1025x768 that badge sat under the button: a click at its centre
+ * opened the assistant instead of the quantization sheet. The grid now
+ * reserves a right gutter, so every badge ends left of the button.
+ *
+ * The gutter is not a number to keep in step with the button by hand. With no
+ * gutter, the badge's right edge is 52px in from the window edge, while the
+ * button's left edge is 70px in (56px wide, 14px inset). The button therefore
+ * covers the last 18px of the cell, and the reserve must be at least that plus
+ * 8px of daylight. Widen the button, move it further in, or shrink the gutter
+ * and this guard fails.
+ */
+describe('Session badge clearance from the assistant button', () => {
+  const session = (): string =>
+    readFileSync(
+      join(ROOT, 'src/app/studio/session-view/session-view.component.css'),
+      'utf8',
+    );
+
+  /** The desktop tier that holds the grid's right reserve. */
+  const desktopTier = (): string => {
+    const css = session();
+    const start = css.indexOf('@media (min-width: 1025px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed session desktop tier');
+  };
+
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  it('reserves more than the assistant button covers of the last cell', () => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+    const fabWidth = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    // `body .comp-shell .comp-fab` outranks the component's own `right`, so it
+    // is the inset that paints over the canvas at desktop.
+    const fabRight = px(
+      surface.match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    const gutter = px(
+      desktopTier().match(/\.sv-grid \{\s*padding-right: (\d+)px/) ?? null,
+      'the session grid gutter',
+    );
+    // Measured at 1025 with no gutter: the last badge's right edge is 973px,
+    // 52px in from the window edge. The canvas pad, the view pad, the wrap's
+    // 1px border and 10px pad and the badge's own 4px offset make that number;
+    // none of them live in the session sheet, so it is a measured input.
+    const badgeEdge = 52;
+    const daylight = 8;
+
+    const needed = fabWidth + fabRight - badgeEdge + daylight;
+    // A parse miss would produce a nonsense floor; 26px is the real one.
+    expect(needed).toBeGreaterThan(0);
+    expect(gutter).toBeGreaterThanOrEqual(needed);
+  });
+
+  it('keeps the badge inside the cell, so the gutter is the gap', () => {
+    // The badge is pinned 4px inside the cell's right edge; a larger offset
+    // would eat the daylight the gutter buys.
+    expect(session()).toMatch(/\.sv-cell-quant \{[^}]*?right: 4px/);
+  });
+
+  it('applies the reserve only from the desktop tier', () => {
+    // Below 1025 the cells are narrow and the button is not over the grid, so a
+    // 30px reserve would only squeeze the clip cells.
+    const css = session();
+    const base = css.slice(0, css.indexOf('@media (min-width: 1025px)'));
+    expect(base).not.toMatch(/\.sv-grid \{[^}]*padding-right/);
+  });
+});
+
 describe('Studio transport strip width', () => {
   const tier = (): string => {
     const css = readFileSync(
