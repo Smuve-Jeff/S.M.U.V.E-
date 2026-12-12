@@ -712,8 +712,10 @@ export interface ChordProgressionItem {
       /* The floating assistant button is fixed 60px inside the workspace's right
          edge (56px wide, 14px from the window). Clear's right edge sits 35px in,
          so the button covered its right 25px at every desktop width. The Add and
-         Clear row reserves the difference, and only that row moves. */
-      @media (min-width: 1025px) {
+         Clear row reserves the difference, and only that row moves. The button
+         shows from 933px up, so the reserve starts there; below 933 it is
+         hidden and the 34px would only narrow the row. */
+      @media (min-width: 933px) {
         .ce-label-row {
           padding-right: 34px;
         }

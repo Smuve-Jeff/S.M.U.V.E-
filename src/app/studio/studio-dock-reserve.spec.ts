@@ -915,9 +915,10 @@ describe('Session badge clearance from the assistant button', () => {
  * (56px wide, 14px from the window, and the canvas ends 10px in). Two small
  * desktop controls ended under it: the chord editor's Clear button (right edge
  * 35px in) and deck B's TAP TEMPO key (40px in). Each view now reserves the
- * difference from 1025px up, which leaves 8px of daylight. The floor is
- * derived from the button's own size, so a wider button or a smaller reserve
- * fails.
+ * difference from 933px up, because the button shows from 933 and the
+ * controls slide under it when the view scrolls. The reserve leaves 8px of
+ * daylight. The floor is derived from the button's own size, so a wider button
+ * or a smaller reserve fails.
  */
 describe('Studio small controls clear the assistant button', () => {
   const px = (match: RegExpMatchArray | null, where: string): number => {
@@ -958,7 +959,7 @@ describe('Studio small controls clear the assistant button', () => {
       join(ROOT, 'src/app/studio/chord-editor/chord-editor.component.ts'),
       'utf8',
     );
-    const at = ts.lastIndexOf('@media (min-width: 1025px) {');
+    const at = ts.lastIndexOf('@media (min-width: 933px) {');
     expect(at).toBeGreaterThan(-1);
     const reserve = px(
       ts
@@ -981,7 +982,7 @@ describe('Studio small controls clear the assistant button', () => {
       join(ROOT, 'src/app/studio/dj-deck/dj-deck.component.css'),
       'utf8',
     );
-    const at = css.lastIndexOf('@media (min-width: 1025px) {');
+    const at = css.lastIndexOf('@media (min-width: 933px) {');
     expect(at).toBeGreaterThan(-1);
     const reserve = px(
       css

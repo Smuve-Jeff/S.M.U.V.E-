@@ -2964,8 +2964,10 @@ Loop length chips were 11×30 and the LPF/HPF switches 27×24 on a 390px phone
 /* The floating assistant button is fixed 60px inside the workspace's right
    edge (56px wide, 14px from the window). Deck B's metric plate ends 40px in,
    so the button covered the right 20px of its TAP TEMPO key at every desktop
-   width. The plate reserves the difference with a right margin. */
-@media (min-width: 1025px) {
+   width. The plate reserves the difference with a right margin. The button
+   shows from 933px up, so the reserve starts there; below 933 it is hidden.
+   Declared after the console's own padding rule so nothing resets it. */
+@media (min-width: 933px) {
   .dj-booth .deck-metrics {
     margin-right: 28px;
   }
