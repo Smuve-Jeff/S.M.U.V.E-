@@ -815,3 +815,50 @@ describe('Studio phone chrome heights', () => {
     expect(copiedTabBarHeights()).toEqual([]);
   });
 });
+
+describe('Studio transport strip width', () => {
+  const tier = (): string => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.css'),
+      'utf8',
+    );
+    const start = css.indexOf('@media (min-width: 1025px) and (max-width: 1439px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed tier');
+  };
+
+  it('keeps the strip content inside its 1366 box', () => {
+    const block = tier();
+
+    // At 1366 the strip box is 727px and the full row needs 754px. Two rules
+    // buy the slack: the Controls chip drops its word, and the shell keeps 4px
+    // of side padding. Remove either and the last chip clips again.
+    expect(block).toMatch(
+      /\.ctb-secondary-trigger > span:not\(\.material-symbols-outlined\) \{\s*display: none;/,
+    );
+    expect(block).toMatch(/\.ctb-shell \{\s*padding-inline: 4px;/);
+  });
+
+  it('gives the Controls word back at 1440', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.css'),
+      'utf8',
+    );
+    // The tier stops at 1439, so 1440 is outside it and keeps the word.
+    expect(css).toContain(
+      '@media (min-width: 1025px) and (max-width: 1439px)',
+    );
+    expect(css).not.toMatch(
+      /@media \(min-width: 1025px\) and \(max-width: 1440px\)/,
+    );
+  });
+});
