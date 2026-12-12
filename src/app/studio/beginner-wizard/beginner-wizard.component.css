@@ -878,9 +878,12 @@
     mask-image: none;
   }
 
+  /* In flow, not sticky. A sticky footer paints the bottom 77px of the panel at
+     every scroll position, and the step rail sits right above it: its 11px
+     words landed in that band and read as cut. In flow the footer always ends
+     below the rail, so nothing covers it. */
   .wizard-footer {
-    position: sticky;
-    bottom: 0;
+    position: static;
     margin-top: 22px;
   }
 }

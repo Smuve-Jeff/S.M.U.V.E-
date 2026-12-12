@@ -1698,7 +1698,10 @@
 :host-context(.dark-mode) .performance-pad.loop .pad-type {
   padding: 1px 6px;
   border-radius: 6px;
-  background: rgba(6, 9, 26, 0.72);
+  /* Solid: a translucent plate let the pad's lighter surface through and the
+     words read as a grey sticker on the stripes. */
+  background: #0b1120;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
 }
 
 :host-context(.dark-mode) .performance-pad.is-pressed {
