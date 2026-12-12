@@ -5991,3 +5991,10 @@ button.comp-meta-state-pill:focus-visible {
 :host-context(.dark-mode) .comp-mobile-start-action small {
   color: #9aa5b5;
 }
+
+:host-context(.dark-mode) .comp-sets-action strong {
+  color: #f5f7fb;
+}
+:host-context(.dark-mode) .comp-sets-action small {
+  color: rgba(236, 236, 240, 0.66);
+}
