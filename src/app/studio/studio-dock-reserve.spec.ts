@@ -862,3 +862,90 @@ describe('Studio transport strip width', () => {
     );
   });
 });
+
+describe('Beginner wizard footer reach', () => {
+  const desktop = (): string => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const start = css.indexOf('@media (min-width: 1025px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed wizard desktop tier');
+  };
+
+  /**
+   * The wizard panel is 449px tall at 1366x768 and 586px at 1280x900, while the
+   * six steps need 1083px. In flow the footer sat 500px below the fold, so the
+   * pro-mode and start-over buttons were unreachable without a long scroll.
+   * Pinned at the bottom they stay in reach; the rail is pinned at the top so a
+   * pinned footer can never paint over the six words.
+   */
+  it('pins the escape buttons to the panel bottom', () => {
+    expect(desktop()).toMatch(
+      /\.wizard-footer \{\s*position: sticky;\s*bottom: 0;/,
+    );
+  });
+
+  it('parks the step rail at the top of the panel', () => {
+    expect(desktop()).toMatch(/\.wizard-path \{\s*position: sticky;\s*top: 0;/);
+  });
+
+  it('keeps end clearance so the last card clears the pinned footer', () => {
+    expect(desktop()).toMatch(/padding-bottom: 88px;/);
+  });
+
+  it('paints an opaque footer band', () => {
+    // A see-through band let the travelling rail ghost through it, so the six
+    // words read as faded text above the buttons.
+    const block = desktop();
+    const footer = block.slice(block.lastIndexOf('.wizard-footer {'));
+    expect(footer).toMatch(/background: var\(--ivory-deep/);
+    expect(footer).not.toMatch(/background:[^;]*color-mix/);
+  });
+
+  it('keeps the rail under the footer so it never covers a button', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-path \{[\s\S]*?z-index: 4;/);
+    expect(css).toMatch(/\.wizard-footer \{[\s\S]*?z-index: 5;/);
+  });
+
+  it('compacts the masthead on short desktop panels', () => {
+    // 1366x768 gives the wizard a 489px panel for a 434px masthead, so the rail
+    // fell below the fold. The short tier trims the masthead to 177px.
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const start = css.indexOf('@media (min-width: 1025px) and (max-height: 820px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    let block = '';
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          block = css.slice(open, i + 1);
+          break;
+        }
+      }
+    }
+    expect(block).toMatch(/\.wizard-hero-sub \{\s*display: none;/);
+    expect(block).toMatch(/\.wizard-hero-icon \{[\s\S]*?width: 48px;/);
+  });
+});

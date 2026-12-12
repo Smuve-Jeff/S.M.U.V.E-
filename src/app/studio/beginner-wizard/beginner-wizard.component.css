@@ -869,22 +869,102 @@
     padding: 24px 16px calc(16px + env(safe-area-inset-bottom, 0px));
   }
 
+  /* The six words park at the top of the panel while the cards scroll under
+     them. The panel is often shorter than the header alone (449px at
+     1366x768, where the rail starts below the fold), so a rail left in flow
+     slides up into whatever is pinned at the bottom and reads as cut. Pinned
+     at the top it keeps one position and one plate. */
+  .wizard-path {
+    position: sticky;
+    top: 0;
+    /* Under the pinned footer: a rail that is still travelling up the first
+       screen hides behind the footer bar instead of painting over its buttons. */
+    z-index: 4;
+    margin: 6px -16px 0;
+    padding: 10px 16px;
+    background: linear-gradient(
+      180deg,
+      #000 0%,
+      #000 calc(100% - 8px),
+      rgba(0, 0, 0, 0) 100%
+    );
+  }
+
   .wizard-cards {
     flex: none;
     overflow: visible;
-    /* The sticky footer paints over the list's end. */
+    /* The pinned footer paints the bottom 77px of the panel at every scroll
+       position; this clearance lets the last card end above the buttons. */
     padding-bottom: 88px;
     -webkit-mask-image: none;
     mask-image: none;
   }
 
-  /* In flow, not sticky. A sticky footer paints the bottom 77px of the panel at
-     every scroll position, and the step rail sits right above it: its 11px
-     words landed in that band and read as cut. In flow the footer always ends
-     below the rail, so nothing covers it. */
+  /* Pinned to the panel bottom. In flow the panel (449-586px) ends far above
+     the footer, so the two escape buttons sat 500px below the fold. Pinned they
+     stay in reach; the rail above them is pinned at the top, so nothing cuts. */
   .wizard-footer {
-    position: static;
+    position: sticky;
+    bottom: 0;
     margin-top: 22px;
+    /* Opaque: a see-through band let the travelling step rail ghost through it
+       and read as cut words. */
+    background: var(--ivory-deep, #06091a);
+  }
+}
+
+/* ── Short desktop panels ──────────────────────────────────
+   The pinned footer owns the bottom 99px of the panel, so the six-word rail
+   needs the masthead + 72px rail to fit above it. On a 900px-tall window the
+   studio chrome leaves 565-586px, which is just short. Trimming the masthead
+   keeps the rail whole above the footer band instead of sliced by it. */
+@media (min-width: 1025px) and (max-height: 915px) {
+  .wizard-hero {
+    gap: 6px;
+    padding: 8px 8px 4px;
+  }
+
+  .wizard-hero-icon {
+    width: 56px;
+    height: 56px;
+  }
+
+  .wizard-hero-icon .material-symbols-outlined {
+    font-size: 28px;
+  }
+
+  .wizard-hero-title {
+    font-size: 1.6rem;
+  }
+}
+
+/* The chip-tier panel (1366x768) is shorter still: 489px for a masthead that
+   alone needs 434px, so the subtitle goes and the rail and the cards get room. */
+@media (min-width: 1025px) and (max-height: 820px) {
+  .wizard-shell {
+    padding-top: 12px;
+  }
+
+  .wizard-hero {
+    gap: 6px;
+    padding: 4px 8px 2px;
+  }
+
+  .wizard-hero-icon {
+    width: 48px;
+    height: 48px;
+  }
+
+  .wizard-hero-icon .material-symbols-outlined {
+    font-size: 24px;
+  }
+
+  .wizard-hero-title {
+    font-size: 1.5rem;
+  }
+
+  .wizard-hero-sub {
+    display: none;
   }
 }
 
