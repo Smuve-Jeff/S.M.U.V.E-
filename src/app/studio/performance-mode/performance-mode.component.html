@@ -61,6 +61,36 @@
         SUS{{ sustainHalfPedal() ? ' ½' : '' }}
       </span>
     </span>
+    <!-- Note repeat for held pads -->
+    <button
+      type="button"
+      class="perf-midi-toggle perf-repeat-toggle studio-icon-button"
+      [class.active]="noteRepeatEnabled()"
+      [attr.aria-pressed]="noteRepeatEnabled()"
+      (click)="toggleNoteRepeat()"
+      aria-label="Toggle note repeat"
+      title="Hold a pad to retrigger at the project tempo"
+    >
+      <span class="material-symbols-outlined">repeat</span>
+    </button>
+    @if (noteRepeatEnabled()) {
+      <label class="perf-repeat-rate">
+        <span class="perf-repeat-rate-label">Rate</span>
+        <select
+          (change)="setRepeatDivision(+$any($event.target).value)"
+          aria-label="Note repeat division"
+        >
+          @for (division of repeatDivisions; track division.id) {
+            <option
+              [value]="division.id"
+              [selected]="division.id === repeatDivision()"
+            >
+              {{ division.label }}
+            </option>
+          }
+        </select>
+      </label>
+    }
     <!-- 3D stage / pads switch -->
     <button
       type="button"

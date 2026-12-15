@@ -1848,6 +1848,16 @@ describe("StudioComponent", () => {
       expect(freq).toBeCloseTo(440 * Math.pow(2, (45 - 69) / 12), 2);
     });
 
+    it("sounds a repeat hit without toggling the pad state", () => {
+      const pad = component.performancePads()[0];
+      const before = pad.isPlaying;
+      component.onPerformancePadHit(pad);
+
+      expect(component.performancePads()[0].isPlaying).toBe(before);
+      expect(mockAudioEngine.resume).toHaveBeenCalled();
+      expect(mockAudioEngine.playSynth).toHaveBeenCalled();
+    });
+
     it("never re-triggers a pad that is already playing", () => {
       const pad = {
         ...component.performancePads()[0],

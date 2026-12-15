@@ -44,7 +44,7 @@ us, or stop Play review from shipping us).
 | 12 | Comping (take lane / vocal comp) | **Ahead** | Not discoverable outside the vocal flow | S |
 | 13 | DJ deck | **Ahead** | No record-a-set export; no external MIDI-clock *input* | S |
 | 14 | Mastering suite | Ahead | Reference A/B with loudness matching and one-tap delivery-target conform; no preset idempotence, no spectral delta, no FLAC | M |
-| 15 | Performance mode / pads / performer | At parity | Pad MIDI map persists, note repeat and scale lock ship, chord latch holds smart chords; Performance Mode pads still lack note-repeat | S |
+| 15 | Performance mode / pads / performer | At parity | All audited gaps closed: pad MIDI map, note repeat, scale lock and chord latch ship | S |
 | 16 | Automation | At parity | Aux returns, master volume and selected compressor/limiter/filter/tone parameters are lane targets; per-band threshold, ratio, attack, release and knee lanes are exposed and editable on each Mastering Suite band card | S |
 | 17 | Export / bounce / share | Behind | Stems, 24-bit, 48 kHz, FLAC and selectable lossy bitrates (MP3/AAC/Opus) now ship; no project interchange, no export job | **L** |
 | 18 | Project workspace / cloud | **Blocking** | Cloud sync is `MockCloudServer` in the shipping build | **L** |
@@ -549,19 +549,18 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   MIDI learn per pad, persistent pad MIDI map with JSON import/export/reset,
   keyboard view with pitch bend/mod wheel/velocity, smart chords, chord latch
   with sustain handling, scene launch, arpeggiator/note repeat, scale lock,
-  live engine routing, visualiser.
+  Performance Mode pad note-repeat with 1/4, 1/8 and 1/16 rates, live engine
+  routing, visualiser.
 
 **Baseline**
 - Cubasis: on-screen keyboard, chord and drum pads, note repeat.
 - FL Mobile: performance mode with pads and clip triggering.
 
 **Gaps**
-- Performance Mode clip pads do not have note-repeat (Sound Pads and the transport
-  bar do; Cubasis has it on pads).
+- None open from this audit; all audited performance gaps are closed.
 
 **Improvements**
 - **S** — JSON MIDI-map import/export shared across the remaining performance surfaces.
-- **S** — Note-repeat on the Performance Mode clip pads.
 
 ## 16. Automation
 

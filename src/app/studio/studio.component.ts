@@ -1083,6 +1083,12 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     );
   }
 
+  /** Repeat hit from a held Performance Mode pad: sound it, do not toggle it. */
+  onPerformancePadHit(pad: PerformancePad): void {
+    this.audioEngine.resume();
+    this.triggerPerformancePad(pad.name);
+  }
+
   /**
    * Per-pad synthesis recipes — the benchmark mobile DAWs (FL Studio Mobile,
    * BandLab) never fire a plain sine for a drum pad, so each pad family gets

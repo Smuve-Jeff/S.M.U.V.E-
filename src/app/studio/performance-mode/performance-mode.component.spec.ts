@@ -283,6 +283,43 @@ describe("PerformanceModeComponent", () => {
     jest.useRealTimers();
   });
 
+  it("retriggers a held pad while note repeat is on and stops on release", () => {
+    jest.useFakeTimers();
+    const hits: PerformancePad[] = [];
+    const sub = component.padHit.subscribe((pad) => hits.push(pad));
+    component.bpm = 120;
+    component.toggleNoteRepeat();
+    const pad = mockPads[0];
+    const down = {
+      preventDefault: jest.fn(),
+      pressure: 0.5,
+      pointerId: 1,
+      currentTarget: { setPointerCapture: jest.fn() },
+    } as any;
+
+    component.onPointerDown(pad, down);
+    jest.advanceTimersByTime(320 + 250 * 2 + 10);
+    expect(hits.length).toBeGreaterThanOrEqual(3);
+    expect(hits[0]).toBe(pad);
+
+    component.onPointerUp(pad, { preventDefault: jest.fn() } as any);
+    const count = hits.length;
+    jest.advanceTimersByTime(1000);
+    expect(hits.length).toBe(count);
+
+    sub.unsubscribe();
+    jest.useRealTimers();
+  });
+
+  it("accepts 1/4, 1/8 and 1/16 repeat divisions", () => {
+    component.setRepeatDivision(4);
+    expect(component.repeatDivision()).toBe(4);
+    component.setRepeatDivision(2);
+    expect(component.repeatDivision()).toBe(2);
+    component.setRepeatDivision(99);
+    expect(component.repeatDivision()).toBe(1);
+  });
+
   it("should cancel trigger if pointer up after long-press", () => {
     jest.useFakeTimers();
     const pad = mockPads[0];

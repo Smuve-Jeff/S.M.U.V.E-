@@ -1352,7 +1352,9 @@
         @defer (on viewport; prefetch on idle) {
           <app-performance-mode
             [pads]="performancePads()"
+            [bpm]="audioEngine.tempo()"
             (padClicked)="onPerformancePadClicked($event)"
+            (padHit)="onPerformancePadHit($event)"
           ></app-performance-mode>
         } @placeholder (minimum 150ms) {
           <div class="comp-view-loading" aria-live="polite">

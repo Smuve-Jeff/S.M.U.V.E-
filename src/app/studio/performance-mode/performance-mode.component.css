@@ -94,6 +94,43 @@
   color: #06091a;
 }
 
+.perf-repeat-rate {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--espresso-muted);
+}
+
+.perf-repeat-rate-label {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.perf-repeat-rate select {
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--ivory-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.perf-repeat-rate select:focus-visible {
+  outline: 2px solid var(--teal-500);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .perf-repeat-rate select {
+    min-height: 44px;
+  }
+}
+
 .perf-stage-toggle .perf-stage-toggle-label {
   font-size: 8px;
   font-weight: 900;
@@ -1763,6 +1800,11 @@
   .performance-shell.perf-midi-open .perf-velocity-strip .perf-velo-slider {
     height: 20px;
     min-height: 20px;
+  }
+
+  .performance-shell.perf-midi-open .perf-repeat-rate select {
+    height: 18px;
+    min-height: 18px;
   }
 
   .performance-shell.perf-midi-open .performance-pad-grid {

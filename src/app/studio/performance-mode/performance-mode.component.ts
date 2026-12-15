@@ -62,7 +62,11 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
   readonly sustainAmount = this.hardware.sustainAmount;
 
   @Input() pads: PerformancePad[] = [];
+  /** Project tempo, used by note repeat. */
+  @Input() bpm = 120;
   @Output() padClicked = new EventEmitter<PerformancePad>();
+  /** Sound-only repeat hit for a held pad; does not toggle the pad state. */
+  @Output() padHit = new EventEmitter<PerformancePad>();
 
   /** Full-stage view replaces the pad grid without leaving Performance. */
   readonly stageOpen = signal(false);
@@ -132,6 +136,63 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
   /** Returns true if the given pad is the one being learned */
   isPadLearning(padId: number): boolean {
     return this.isLearnMode() && this.selectedLearnPadId() === padId;
+  }
+
+  // ── Note Repeat ───────────────────────────────────────────
+  noteRepeatEnabled = signal(false);
+  /** 4 = quarter, 2 = eighth, 1 = sixteenth. */
+  repeatDivisions = [
+    { id: 4, label: "1/4" },
+    { id: 2, label: "1/8" },
+    { id: 1, label: "1/16" },
+  ];
+  repeatDivision = signal(1);
+  private repeatDelay: ReturnType<typeof setTimeout> | null = null;
+  private repeatTimer: ReturnType<typeof setInterval> | null = null;
+  private repeatPad: PerformancePad | null = null;
+
+  toggleNoteRepeat(): void {
+    this.noteRepeatEnabled.update((value) => !value);
+    if (!this.noteRepeatEnabled()) this.stopPadRepeat();
+    this.haptic.light();
+  }
+
+  setRepeatDivision(value: number): void {
+    this.repeatDivision.set(value === 4 || value === 2 ? value : 1);
+  }
+
+  /** Hold a pad to retrigger it at the current project tempo. */
+  startPadRepeat(pad: PerformancePad): void {
+    this.stopPadRepeat();
+    if (!this.noteRepeatEnabled()) return;
+    this.repeatPad = pad;
+    this.repeatDelay = setTimeout(() => {
+      this.repeatDelay = null;
+      if (!this.noteRepeatEnabled() || this.repeatPad?.id !== pad.id) return;
+      const division = this.repeatDivision();
+      const bpm = Math.max(20, Math.min(300, this.bpm || 120));
+      const intervalMs = (60_000 / bpm) * (division / 4);
+      this.emitRepeatHit(pad);
+      this.repeatTimer = setInterval(() => {
+        if (!this.noteRepeatEnabled() || this.repeatPad?.id !== pad.id) {
+          this.stopPadRepeat();
+          return;
+        }
+        this.emitRepeatHit(pad);
+      }, intervalMs);
+    }, 320);
+  }
+
+  stopPadRepeat(): void {
+    if (this.repeatDelay) clearTimeout(this.repeatDelay);
+    if (this.repeatTimer) clearInterval(this.repeatTimer);
+    this.repeatDelay = null;
+    this.repeatTimer = null;
+    this.repeatPad = null;
+  }
+
+  private emitRepeatHit(pad: PerformancePad): void {
+    this.padHit.emit(pad);
   }
 
   // ── MIDI Note Mapping ─────────────────────────────────────
@@ -333,10 +394,16 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
     this.activePressure.set(Math.max(0, Math.min(1, pressure)));
 
     this.longPressPadId.set(null);
-    this.longPressTimer = setTimeout(() => {
-      this.haptic.heavy();
-      this.longPressPadId.set(pad.id);
-    }, this.LONG_PRESS_MS);
+    // Holding a pad for repeat is the gesture while repeat is on; the
+    // long-press menu returns as soon as repeat is switched off.
+    if (!this.noteRepeatEnabled()) {
+      this.longPressTimer = setTimeout(() => {
+        this.haptic.heavy();
+        this.longPressPadId.set(pad.id);
+        this.stopPadRepeat();
+      }, this.LONG_PRESS_MS);
+    }
+    this.startPadRepeat(pad);
   }
 
   onPointerMove(pad: PerformancePad, event: PointerEvent): void {
@@ -351,6 +418,7 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
       clearTimeout(this.longPressTimer);
       this.longPressTimer = null;
     }
+    this.stopPadRepeat();
     this.pressedPadId.set(null);
     this.activePressure.set(0);
     this.longPressPadId.set(null);
@@ -360,6 +428,7 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
     event.preventDefault();
     this.pressedPadId.set(null);
     this.activePressure.set(0);
+    this.stopPadRepeat();
 
     if (this.longPressTimer) {
       clearTimeout(this.longPressTimer);
@@ -389,6 +458,7 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
 
   toggleStage(): void {
     const open = !this.stageOpen();
+    if (open) this.stopPadRepeat();
     this.stageOpen.set(open);
     if (open) {
       // The dialog lives inside @if, so the view query resolves only after the
@@ -468,6 +538,7 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.learnTimeout) clearTimeout(this.learnTimeout);
+    this.stopPadRepeat();
     const dialog = this.stageDialogRef?.nativeElement;
     if (dialog?.open && typeof dialog.close === "function") dialog.close();
     // This component is hosted persistently in the studio, so this is a safety net.
