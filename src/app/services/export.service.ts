@@ -990,16 +990,18 @@ export class ExportService {
           : -3;
       const staticPan = panForTrack(track);
       if (!preChannel) {
-        // Live topology: panner → M/S width matrix → pan-law compensation
-        // → fader. The law attenuates the centre so a StereoPanner's
-        // equal-power +3 dB centre matches the live pan law.
+        // Live topology: M/S width matrix → panner → pan-law compensation
+        // → fader. Width comes first so narrowing a panned track does not
+        // sum its left/right sides back to the centre. The law attenuates
+        // the centre so a StereoPanner's equal-power +3 dB centre matches
+        // the live pan law.
         panComp = offline.createGain();
-        panComp.gain.value = panLawGain(
-          panLane ? 0 : staticPan,
-          panLaw,
-        );
+        panComp.gain.value = panLawGain(panLane ? 0 : staticPan, panLaw);
         panComp.connect(input);
-        let panTarget: AudioNode = panComp;
+        panner = offline.createStereoPanner();
+        panner.pan.value = panLane ? 0 : staticPan;
+        panner.connect(panComp);
+        input = panner;
         const staticWidth = widthForTrack(track);
         if (
           widthLane ||
@@ -1007,18 +1009,9 @@ export class ExportService {
         ) {
           widthStage = createStereoWidthStage(offline, staticWidth ?? 0);
           if (widthStage) {
-            widthStage.output.connect(panComp);
-            panTarget = widthStage.input;
+            widthStage.output.connect(panner);
+            input = widthStage.input;
           }
-        }
-        input = panComp;
-        if (panLane || track.type === 'bus') {
-          panner = offline.createStereoPanner();
-          panner.pan.value = panLane ? 0 : staticPan;
-          panner.connect(panTarget);
-          input = panner;
-        } else if (widthStage) {
-          input = widthStage.input;
         }
       }
       const sidechainTrigger = sidechainTargets.get(track.id);
@@ -1214,8 +1207,9 @@ export class ExportService {
           typeof this.musicManager.arrangementNotes === 'function'
             ? this.musicManager.arrangementNotes(track, this.stepAtBar(bars))
             : track.notes ?? [];
-        const notePan =
-          preChannel || laneFor(track.id, 'pan') ? 0 : panForTrack(track);
+        // Track pan lives on the channel panner after the width stage, so
+        // it is not baked into each note before the M/S matrix.
+        const notePan = 0;
         this.scheduleTrackNotes(offline, input, notes,
           track.synthParams ?? { type: 'sine' }, timing,
           notePan,
@@ -1224,11 +1218,8 @@ export class ExportService {
       for (const clip of track.clips ?? []) {
         if (clip.type !== 'audio') continue;
         const pan = offline.createStereoPanner();
-        pan.pan.value = preChannel
-          ? 0
-          : laneFor(track.id, 'pan')
-            ? 0
-            : panForTrack(track);
+        // Track pan is applied on the channel panner after the width stage.
+        pan.pan.value = 0;
         const fader = offline.createGain();
         pan.connect(fader);
         fader.connect(input);

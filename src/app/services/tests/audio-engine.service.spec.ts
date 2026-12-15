@@ -785,6 +785,20 @@ describe('AudioEngineService', () => {
     expect(stage.sideL.gain.setTargetAtTime).not.toHaveBeenCalled();
   });
 
+  it('puts the width stage before the channel pan so narrowing keeps a panned track in place', () => {
+    service.updateTrack('106', { pan: -0.8, stereoWidth: -1, gain: 0.8 });
+    const stage = (service as any).trackStereoWidthStages.get('106');
+    const panner = (service as any).trackWidthNodes.get('106');
+    const filter = (service as any).trackFilterNodes.get('106');
+    const panComp = (service as any).trackPanLawGains.get('106');
+
+    expect(stage).toBeTruthy();
+    expect(filter.connect).toHaveBeenCalledWith(stage.input);
+    expect(stage.output.connect).toHaveBeenCalledWith(panner);
+    expect(panner.connect).toHaveBeenCalledWith(panComp);
+    expect(panner.connect).not.toHaveBeenCalledWith(stage.input);
+  });
+
   it('snaps width on an immediate automation start instead of gliding from static width', () => {
     service.updateTrack('105', { stereoWidth: 1 });
     const stage = (service as any).trackStereoWidthStages.get('105');

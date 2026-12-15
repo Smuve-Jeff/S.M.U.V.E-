@@ -1846,8 +1846,10 @@ describe("ExportService", () => {
         }),
       ]);
 
-      expect(recording.panners).toHaveLength(1);
-      expect(recording.panners[0].pan.value).toBeCloseTo(-0.6, 5);
+      const busPanner = recording.panners.find(
+        (node) => Math.abs(node.pan.value + 0.6) < 1e-6,
+      );
+      expect(busPanner).toBeTruthy();
     });
 
     it("keeps a soloed group bus's members audible in the bounce", async () => {
@@ -1960,11 +1962,14 @@ describe("ExportService", () => {
       } finally {
         delete audioEngineMock.panLaw;
       }
-      // The note keeps its stored pan; width does not turn into pan.
-      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][7]).toBeCloseTo(
-        -0.4,
-        5,
+      // Track pan lives on the channel panner, after the width stage.
+      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][7]).toBe(0);
+      const channelPanner = recording.panners.find(
+        (node) => Math.abs(node.pan.value + 0.4) < 1e-6,
       );
+      expect(channelPanner).toBeTruthy();
+      const merger = recording.offline.createChannelMerger.mock.results.at(-1)!.value;
+      expect(merger.connect).toHaveBeenCalledWith(channelPanner);
       const panComp = recording.gains.find(
         (node) =>
           Math.abs(node.gain.value - panLawGain(-0.4, -4.5)) < 1e-6,
@@ -2000,15 +2005,42 @@ describe("ExportService", () => {
       } finally {
         delete audioEngineMock.panLaw;
       }
-      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][7]).toBeCloseTo(
-        -0.4,
-        5,
+      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][7]).toBe(0);
+      const channelPanner = recording.panners.find(
+        (node) => Math.abs(node.pan.value + 0.4) < 1e-6,
       );
+      expect(channelPanner).toBeTruthy();
       const panComp = recording.gains.find(
         (node) =>
           Math.abs(node.gain.value - panLawGain(-0.4, -4.5)) < 1e-6,
       );
       expect(panComp).toBeTruthy();
+    });
+
+    it("narrows a panned track before panning so it stays off-centre", async () => {
+      const recording = recordingContext();
+      audioEngineMock.panLaw = jest.fn(() => -3);
+      audioEngineMock.scheduleOfflineNote.mockClear();
+      try {
+        await render(recording, [
+          track({
+            pan: -0.8,
+            stereoWidth: -1,
+            notes: [{ id: "n", step: 0, midi: 60, length: 1, velocity: 0.8 }],
+          }),
+        ]);
+      } finally {
+        delete audioEngineMock.panLaw;
+      }
+
+      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][7]).toBe(0);
+      const channelPanner = recording.panners.find(
+        (node) => Math.abs(node.pan.value + 0.8) < 1e-6,
+      );
+      expect(channelPanner).toBeTruthy();
+      const merger = recording.offline.createChannelMerger.mock.results.at(-1)!.value;
+      expect(merger.connect).toHaveBeenCalledWith(channelPanner);
+      expect(channelPanner!.connect).toHaveBeenCalled();
     });
 
     it("keeps inserts but skips live channel controls for a freeze source", async () => {
@@ -2586,7 +2618,14 @@ describe("ExportService", () => {
             gain.connect.mock.calls.some(([target]: any[]) => target === fader),
         );
         expect(panComp).toBeTruthy();
-        expect(node.connect).toHaveBeenCalledWith(panComp);
+        const channelPanner = recording.panners.find(
+          (panner) =>
+            panner.connect.mock.calls.some(
+              ([target]: any[]) => target === panComp,
+            ),
+        );
+        expect(channelPanner).toBeTruthy();
+        expect(node.connect).toHaveBeenCalledWith(channelPanner);
       } finally {
         create.mockRestore();
         store.restore();

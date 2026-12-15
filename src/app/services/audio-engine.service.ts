@@ -5101,6 +5101,8 @@ export class AudioEngineService {
       // Complete Pro Signal Chain
       const phase = this.ctx.createGain(); // Phase Inversion Node
       const width = this.ctx.createStereoPanner(); // Track pan
+      const storedPan = this.tracksMap.get(id)?.pan ?? 0;
+      width.pan.value = storedPan;
       const stereoWidthStage = createStereoWidthStage(
         this.ctx,
         this.tracksMap.get(id)?.stereoWidth,
@@ -5108,10 +5110,7 @@ export class AudioEngineService {
       const panComp = this.ctx.createGain(); // Pan-law centre compensation
       const fader = this.ctx.createGain(); // Post-fader Gain
       const output = this.ctx.createGain(); // Final Track Out
-      panComp.gain.value = panLawGain(
-        this.tracksMap.get(id)?.pan ?? 0,
-        this.panLaw()
-      );
+      panComp.gain.value = panLawGain(storedPan, this.panLaw());
 
       // Channel filter: sits after the insert rack so a `cutoff` automation
       // lane sweeps the whole channel (notes and clips), not just new voices.
@@ -5134,14 +5133,17 @@ export class AudioEngineService {
 
       phase.connect(rack.input);
       rack.output.connect(channelFilter);
-      channelFilter.connect(width);
+      // Width first, then pan: narrowing a panned track must not sum its
+      // left/right sides back to the centre. The pan-law compensation stays
+      // after the panner so it still matches the live pan law.
       if (stereoWidthStage) {
-        width.connect(stereoWidthStage.input);
-        stereoWidthStage.output.connect(panComp);
+        channelFilter.connect(stereoWidthStage.input);
+        stereoWidthStage.output.connect(width);
         this.trackStereoWidthStages.set(id, stereoWidthStage);
       } else {
-        width.connect(panComp);
+        channelFilter.connect(width);
       }
+      width.connect(panComp);
       panComp.connect(fader);
       const abTrim = this.ctx.createGain();
       fader.connect(abTrim);
@@ -6208,15 +6210,17 @@ export class AudioEngineService {
       // Re-route the target track signal through the worklet
       const targetPhase = this.trackPhaseNodes.get(targetTrackId);
       const targetWidth = this.trackWidthNodes.get(targetTrackId);
+      const targetWidthStage = this.trackStereoWidthStages.get(targetTrackId);
+      const targetInput = targetWidthStage?.input ?? targetWidth;
       const triggerOutput = this.trackOutputs.get(triggerTrackId) || this.trackFaderGains.get(triggerTrackId);
 
-      if (targetPhase && targetWidth && triggerOutput) {
-        // Disconnect the existing phase → width connection
+      if (targetPhase && targetInput && triggerOutput) {
+        // Disconnect the existing phase → rack connection
         targetPhase.disconnect();
 
-        // Re-route: phase → worklet (input 0) → width
+        // Re-route: phase → worklet (input 0) → width stage → pan
         targetPhase.connect(workletNode);
-        workletNode.connect(targetWidth);
+        workletNode.connect(targetInput);
 
         // Route: trigger output → worklet (input 1) — for envelope detection only
         // The trigger signal enters on input 1, channels 0-1
@@ -6252,13 +6256,16 @@ export class AudioEngineService {
       workletNode.disconnect();
       routing.triggerGain.disconnect();
 
-      // Restore direct routing: phase → width
+      // Restore the normal channel: phase → rack → filter → width → pan.
       const targetPhase = this.trackPhaseNodes.get(targetTrackId);
+      const targetRack = this.trackEffectsRacks.get(targetTrackId);
+      const targetWidthStage = this.trackStereoWidthStages.get(targetTrackId);
       const targetWidth = this.trackWidthNodes.get(targetTrackId);
+      const targetInput = targetRack?.input ?? targetWidthStage?.input ?? targetWidth;
 
-      if (targetPhase && targetWidth) {
+      if (targetPhase && targetInput) {
         targetPhase.disconnect();
-        targetPhase.connect(targetWidth);
+        targetPhase.connect(targetInput);
       }
 
       this.sidechainWorklets.delete(key);

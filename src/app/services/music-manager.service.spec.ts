@@ -120,7 +120,7 @@ describe('MusicManagerService clip glue workflows', () => {
     expect(params.midiCc[0].cutoff).toBeCloseTo(20, 5);
   });
 
-  it('keeps live pan separate from stereo width for notes and audio clips', () => {
+  it('keeps live pan on the channel panner, separate from stereo width', () => {
     const track = service.tracks()[0];
     service.tracks.set([
       {
@@ -158,11 +158,15 @@ describe('MusicManagerService clip glue workflows', () => {
     const noteCall = engineMock.triggerAttack.mock.calls.find(
       (call) => call[0] === track.id,
     )!;
-    expect(noteCall[6]).toBeCloseTo(-0.2, 6);
+    // Track pan is not baked into the voice or clip before the width stage.
+    expect(noteCall[6]).toBe(0);
     expect(triggerSampler).toHaveBeenCalled();
-    expect(triggerSampler.mock.calls[0][4]).toBeCloseTo(-0.2, 6);
+    expect(triggerSampler.mock.calls[0][4]).toBe(0);
     expect(engineMock.updateTrack).toHaveBeenCalledWith(track.id, {
       stereoWidth: 0.6,
+    });
+    expect(engineMock.updateTrack).toHaveBeenCalledWith(track.id, {
+      pan: -0.2,
     });
   });
 

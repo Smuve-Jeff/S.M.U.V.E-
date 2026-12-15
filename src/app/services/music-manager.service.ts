@@ -2475,15 +2475,25 @@ export class MusicManagerService {
     this.engine.updateTrack(id, { phaseInvert: inverted });
   }
 
-  /** True when an enabled width lane with keyframes owns this track's width. */
-  private hasActiveStereoWidthLane(id: string): boolean {
+  /** True when an enabled lane with keyframes owns this track parameter. */
+  private hasActiveLane(id: string, parameter: string): boolean {
     return (this.automation?.lanes?.() ?? []).some(
       (lane) =>
         lane.enabled &&
         lane.points.length > 0 &&
         lane.target.trackId === id &&
-        lane.target.parameter === 'stereoWidth',
+        lane.target.parameter === parameter,
     );
+  }
+
+  /** True when an enabled width lane with keyframes owns this track's width. */
+  private hasActiveStereoWidthLane(id: string): boolean {
+    return this.hasActiveLane(id, 'stereoWidth');
+  }
+
+  /** True when an enabled pan lane with keyframes owns this track's pan. */
+  private hasActivePanLane(id: string): boolean {
+    return this.hasActiveLane(id, 'pan');
   }
 
   updateStereoWidth(id: string, val: number) {
@@ -5179,6 +5189,11 @@ export class MusicManagerService {
           stereoWidth: normalizedTrack.stereoWidth ?? 0,
         });
       }
+      // Track pan belongs on the channel panner, after the width stage. A
+      // pan lane owns that panner while it is active.
+      if (!this.hasActivePanLane(t.id)) {
+        this.engine.updateTrack?.(t.id, { pan: trackPan });
+      }
 
       // Sprint A3 Phase 4/5 — comp playback: a section-assigned take wins for
       // this step (sectional comp), else the active take snapshot, else the
@@ -5292,7 +5307,8 @@ export class MusicManagerService {
                   break;
               }
 
-              const notePan = n.notePan ?? trackPan;
+              // Track pan is applied after the width stage, not per voice.
+              const notePan = n.notePan ?? 0;
               const ratchet = t.type === 'drum' ? drumRatchetCount(n.params) : 1;
               const noteTicks = Math.max(1, stepsToTicks(n.length * lengthMul));
               const ratchetTicks = ratchet > 1
@@ -5512,7 +5528,7 @@ export class MusicManagerService {
                 // same split the offline bounce uses (channel gain × clip
                 // gain). Streamed clips used to skip clip gain entirely.
                 (clip as any).clipGain ?? 1.0,
-                trackPan,
+                0,
                 clipDur,
                 rate,
                 fadeInSec,
@@ -5542,7 +5558,7 @@ export class MusicManagerService {
                 playbackBuffer,
                 swungTime,
                 (clip as any).clipGain ?? 1.0,
-                trackPan,
+                0,
                 clipDur,
                 rate,
                 fadeInSec,
