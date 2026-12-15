@@ -1414,3 +1414,221 @@ describe('Beginner wizard footer reach', () => {
     expect(css).not.toMatch(/@media \(min-width: 1025px\) and \(max-height/);
   });
 });
+
+/**
+ * The drum view is the one Studio view that stacks an instrument inside the
+ * canvas. On a portrait phone the body is the flex filler left after the
+ * header, the pattern bar and the action bar. It fits all 16 pads, the BAR row
+ * and the first step row at 390x844 only because the beginner strip is hidden
+ * in this view, the canvas pays no scroll-end reserve, and every band around
+ * the pads is trimmed to spacing — never to a smaller control.
+ *
+ * At 360x640 the shell hands the view 387px: 139px of Studio header, a 56px
+ * dock and a 56px tab bar take the rest. The same stack at the 44px touch
+ * floor needs at least 446px even with every padding and gap at zero (measured
+ * in the browser: the first step row still ended 62px under the fold), so the
+ * body scrolls there. These guards keep the trims on the whole portrait phone
+ * range (360 included), keep them on box spacing only, and keep the 44px floor
+ * and the 48px phone pad tile so nothing buys room from a target.
+ */
+describe('Drum machine portrait phone fit', () => {
+  const drumCss = (): string =>
+    readFileSync(
+      join(ROOT, 'src/app/studio/drum-machine/drum-machine.component.css'),
+      'utf8',
+    );
+
+  /** The body of the CSS block opened by the `{` at `open`. */
+  const blockBody = (css: string, open: number): string => {
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open + 1, i);
+      }
+    }
+    throw new Error('unclosed CSS block');
+  };
+
+  /** The portrait phone fit block near the end of the drum sheet. */
+  const portraitFit = (): string => {
+    const css = drumCss();
+    const at = css.indexOf(
+      '@media (max-width: 768px) and (orientation: portrait) {',
+    );
+    expect(at).toBeGreaterThan(-1);
+    return blockBody(css, css.indexOf('{', at)).replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+  };
+
+  /** The declarations of the rule `selector` inside `block`. */
+  const declarations = (block: string, selector: string): string[] => {
+    const rule = rules(block).find((r) => r.selector === selector);
+    if (!rule) throw new Error(`missing ${selector}`);
+    return rule.body
+      .split(';')
+      .map((text) => text.trim())
+      .filter((text) => text.length > 0);
+  };
+
+  it('hides the beginner strip inside the drum view on phones only', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const rule = rules(css).find(
+      (r) =>
+        r.selector ===
+        '.comp-drum-view .studio-primary-canvas > app-beginner-step-hint',
+    );
+    expect(rule).toBeTruthy();
+    expect(rule!.body).toMatch(/display:\s*none/);
+    expect(
+      enclosingAtRules(css, rule!.index).some((query) =>
+        /@media \(max-width: 768px\)\s*$/.test(query),
+      ),
+    ).toBe(true);
+  });
+
+  it('drops the canvas scroll-end padding for the drum view on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const rule = rules(css).find(
+      (r) => r.selector === '.comp-drum-view .studio-primary-canvas',
+    );
+    expect(rule).toBeTruthy();
+    expect(rule!.body).toMatch(/padding-bottom:\s*0;/);
+    expect(
+      enclosingAtRules(css, rule!.index).some((query) =>
+        query.includes('@media (max-width: 932px), (pointer: coarse)'),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps the phone pad tile at 48px', () => {
+    const css = drumCss();
+    const pad = rules(css).find(
+      (r) =>
+        r.selector === '.dm-pad' && /(?:^|;)\s*height:\s*48px/.test(r.body),
+    );
+    expect(pad).toBeTruthy();
+    expect(pad!.body).toMatch(/min-height:\s*48px/);
+    expect(
+      enclosingAtRules(css, pad!.index).some((query) =>
+        /@media \(max-width: 768px\)\s*$/.test(query),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps the portrait trims that make the 390x844 view fit', () => {
+    const fit = portraitFit();
+    const expectDecl = (selector: string, ...wanted: RegExp[]) => {
+      const decls = declarations(fit, selector);
+      for (const re of wanted) {
+        if (!decls.some((decl) => re.test(decl))) {
+          throw new Error(
+            `${selector} lost ${re} — got: ${decls.join('; ')}`,
+          );
+        }
+      }
+    };
+    expectDecl('.dm-shell', /^gap:\s*6px$/, /^padding-bottom:\s*4px$/);
+    expectDecl('.dm-header', /^padding:\s*4px 9px$/);
+    expectDecl(
+      '.dm-pattern-context',
+      /^padding:\s*4px 9px$/,
+      /^gap:\s*4px 8px$/,
+    );
+    expectDecl('.dm-pads', /^padding:\s*6px$/, /^gap:\s*5px$/);
+    // The FL skin states `body .comp-shell .dm-step-grid { padding: 6px }`;
+    // only this deeper selector puts the BAR row flush inside the grid.
+    expectDecl('.dm-shell .dm-body .dm-step-grid', /^padding:\s*0$/);
+    expectDecl('.dm-step-bar-tabs', /^padding:\s*2px 8px$/);
+    expectDecl(
+      '.dm-mobile-actions',
+      /^min-height:\s*56px$/,
+      /^padding:\s*4px 8px calc\(4px \+ env\(safe-area-inset-bottom, 0px\)\)$/,
+    );
+  });
+
+  it('trims only box spacing, never a control size', () => {
+    const spacing =
+      /^(?:padding(?:-(?:top|right|bottom|left|inline|block))?|(?:row-|column-)?gap)$/;
+    const offences: string[] = [];
+    for (const rule of rules(portraitFit())) {
+      if (!rule.selector) continue;
+      for (const decl of rule.body.split(';')) {
+        const text = decl.trim();
+        if (!text) continue;
+        const sep = text.indexOf(':');
+        const prop = sep < 0 ? text : text.slice(0, sep).trim();
+        const value = sep < 0 ? '' : text.slice(sep + 1).trim();
+        if (spacing.test(prop)) continue;
+        // The action bar's own height may be stated; it must stay above the
+        // 44px touch floor its buttons follow.
+        const barHeight =
+          rule.selector === '.dm-mobile-actions' &&
+          (prop === 'min-height' || prop === 'height') &&
+          /^(\d+)px$/.test(value) &&
+          Number(value.slice(0, -2)) >= 44;
+        if (barHeight) continue;
+        offences.push(`${rule.selector} — ${text}`);
+      }
+    }
+    expect(offences).toEqual([]);
+  });
+
+  it('applies its trims to the whole portrait phone range', () => {
+    const css = drumCss();
+    expect(
+      css.split('@media (max-width: 768px) and (orientation: portrait) {')
+        .length - 1,
+    ).toBe(1);
+    // No narrower portrait block may take over (or drop below) 360x640.
+    const portraitQueries =
+      css.match(/@media[^{]*orientation:\s*portrait[^{]*\{/g) ?? [];
+    expect(portraitQueries.filter((query) => /min-width/.test(query))).toEqual(
+      [],
+    );
+  });
+
+  it('keeps the 44px touch floor in portrait; only short landscape lowers it', () => {
+    const surface = readFileSync(
+      join(ROOT, 'src/app/studio/shared/platform-ux.css'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\//g, '');
+    const lowered = [...surface.matchAll(/--studio-tap-floor:\s*(\d+)px/g)];
+    expect(lowered.length).toBeGreaterThan(0);
+    for (const match of lowered) {
+      const queries = enclosingAtRules(surface, match.index!);
+      if (Number(match[1]) < 44) {
+        expect(
+          queries.some((query) => /orientation:\s*landscape/.test(query)),
+        ).toBe(true);
+      }
+      expect(
+        queries.some((query) => /orientation:\s*portrait/.test(query)),
+      ).toBe(false);
+    }
+  });
+
+  it('keeps the 56px dock and tab bar on the short portrait tier', () => {
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    const at = surface.indexOf(
+      '@media (max-width: 480px) and (max-height: 700px) and (orientation: portrait) {',
+    );
+    expect(at).toBeGreaterThan(-1);
+    const tier = blockBody(surface, surface.indexOf('{', at));
+    expect(tier).toMatch(/--transport-dock-height:\s*56px;/);
+    expect(tier).toMatch(/--mobile-nav-height:\s*56px;/);
+    expect(tier).toMatch(/--studio-mobile-dock-height:\s*56px;/);
+  });
+});
