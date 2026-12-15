@@ -767,6 +767,22 @@ describe('AudioEngineService', () => {
     expect(
       stage.sideR.gain.setTargetAtTime.mock.calls.at(-1)![0],
     ).toBeCloseTo(0, 6);
+
+    // Width 0 is neutral and is not rescheduled while it stays the same.
+    service.updateTrack('104', { stereoWidth: 0 });
+    expect(stage.sideL.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      1,
+      0,
+      0.05,
+    );
+    expect(stage.sideR.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      -1,
+      0,
+      0.05,
+    );
+    stage.sideL.gain.setTargetAtTime.mockClear();
+    service.updateTrack('104', { stereoWidth: 0 });
+    expect(stage.sideL.gain.setTargetAtTime).not.toHaveBeenCalled();
   });
 
   it('keeps the VCA multiplier when the channel fader or mute changes', () => {

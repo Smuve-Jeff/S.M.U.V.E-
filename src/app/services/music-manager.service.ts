@@ -257,7 +257,7 @@ export interface TrackModel extends StudioTrack {
    * under a solo.
    */
   soloSafe?: boolean;
-  /** Pro: Stereo Width / Pan amount (-1..1) */
+  /** Pro: Stereo Width amount (-1..1); 0 is neutral, -1 is mono. */
   stereoWidth?: number;
   /** Pro: Map of auxBusId -> level (0..1) */
   auxSends?: Record<string, number>;
@@ -5153,10 +5153,20 @@ export class MusicManagerService {
       this.engine.setBaseFaderGain(t.id, t.gain);
       const normalizedTrack = normalizeTrackPanWidth(t);
       const trackPan = normalizedTrack.pan ?? 0;
-      // Keep the live channel's M/S width stage in sync with the saved track.
-      this.engine.updateTrack?.(t.id, {
-        stereoWidth: normalizedTrack.stereoWidth ?? 0,
-      });
+      // Keep the live channel's M/S width stage in sync with the saved track,
+      // unless an enabled stereoWidth automation lane already drives it.
+      const widthAutomated = (this.automation?.lanes?.() ?? []).some(
+        (lane) =>
+          lane.enabled &&
+          lane.points.length > 0 &&
+          lane.target.trackId === t.id &&
+          lane.target.parameter === 'stereoWidth',
+      );
+      if (!widthAutomated) {
+        this.engine.updateTrack?.(t.id, {
+          stereoWidth: normalizedTrack.stereoWidth ?? 0,
+        });
+      }
 
       // Sprint A3 Phase 4/5 — comp playback: a section-assigned take wins for
       // this step (sectional comp), else the active take snapshot, else the

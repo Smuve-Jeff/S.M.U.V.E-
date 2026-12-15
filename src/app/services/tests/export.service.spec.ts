@@ -1441,6 +1441,39 @@ describe("ExportService", () => {
       expect(cutoffRamps.at(-1)![0]).toBeCloseTo(200, 5);
     });
 
+    it("bounces a stereoWidth lane onto the mid/side side gains", async () => {
+      const recording = recordingContext();
+      (service as any).automation.lanes.set([
+        lane("stereoWidth", [
+          { time: 0, value: 0 },
+          { time: 4, value: 1 },
+        ]),
+      ]);
+
+      try {
+        await render(recording, [track({ stereoWidth: 0 })]);
+      } finally {
+        (service as any).automation.lanes.set([]);
+      }
+
+      const sideL = recording.gains.find(
+        (node) =>
+          node.gain.linearRampToValueAtTime.mock.calls.length > 0 &&
+          node.gain.value === 1,
+      );
+      const sideR = recording.gains.find(
+        (node) =>
+          node.gain.linearRampToValueAtTime.mock.calls.length > 0 &&
+          node.gain.value === -1,
+      );
+      expect(sideL).toBeTruthy();
+      expect(sideR).toBeTruthy();
+      expect(curveValueAt(sideL!.gain, 2)).toBeCloseTo(1.5, 5);
+      expect(curveValueAt(sideR!.gain, 2)).toBeCloseTo(-1.5, 5);
+      expect(curveValueAt(sideL!.gain, 4)).toBeCloseTo(2, 5);
+      expect(curveValueAt(sideR!.gain, 4)).toBeCloseTo(-2, 5);
+    });
+
     it("feeds a raised send into a real reverb return in the bounce", async () => {
       const recording = recordingContext();
       const impulse = { duration: 2, sampleRate: 44100 } as AudioBuffer;

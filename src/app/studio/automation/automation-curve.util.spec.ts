@@ -9,6 +9,7 @@ describe('automation-curve.util', () => {
   it('resolves ranges per parameter family, honoring explicit min/max', () => {
     expect(laneRange('volume')).toEqual({ min: 0, max: 1 });
     expect(laneRange('pan')).toEqual({ min: -1, max: 1 });
+    expect(laneRange('stereoWidth')).toEqual({ min: -1, max: 1 });
     expect(laneRange('cutoff', 100, 5000)).toEqual({ min: 100, max: 5000 });
     expect(laneRange('cutoff')).toMatchObject({
       min: 20,
@@ -28,6 +29,7 @@ describe('automation-curve.util', () => {
     expect(laneParameterLabel('sendB')).toBe('SEND B');
     expect(laneParameterLabel('reverb')).toBe('REVERB SEND');
     expect(laneParameterLabel('cutoff')).toBe('CHANNEL CUTOFF');
+    expect(laneParameterLabel('stereoWidth')).toBe('STEREO WIDTH');
     expect(laneParameterLabel('cc_11')).toBe('CC 11');
   });
 

@@ -1398,6 +1398,29 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     expect(service.tracks()[0].stereoWidth).toBeCloseTo(0.6, 6);
   });
 
+  it('does not overwrite an enabled stereoWidth automation lane on each step', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([
+      makeTrack({
+        stereoWidth: 0.2,
+        notes: [{ id: 'w', midi: 60, step: 0, length: 1, velocity: 0.8 }],
+      }),
+    ]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const lane = automation.addLane('track-1', 'stereoWidth', {
+      min: -1,
+      max: 1,
+    });
+    automation.addPoint(lane.id, 0, 0.8);
+
+    service.playStep(0, 1, 0.25);
+
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      stereoWidth: 0.2,
+    });
+  });
+
   it('coalesces repeated stereo width changes into one undo entry', () => {
     service.tracks.set([makeTrack({ pan: -0.3, stereoWidth: 0.1 })]);
     const engine = (service as any).engine;

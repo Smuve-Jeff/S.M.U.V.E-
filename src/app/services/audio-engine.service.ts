@@ -62,8 +62,7 @@ export function clampStereoWidth(width: number): number {
  * 0 is neutral (gain 1), -1 collapses to mono (gain 0), +1 doubles the side.
  */
 export function stereoWidthSideGain(width: number | undefined): number {
-  if (typeof width !== 'number' || !Number.isFinite(width)) return 1;
-  return 1 + clampStereoWidth(width);
+  return 1 + clampStereoWidth(width ?? 0);
 }
 
 /** A per-channel mid/side stereo width stage (input → matrix → output). */
@@ -99,13 +98,11 @@ export function createStereoWidthStage(
     const mid = ctx.createGain();
     const sidePos = ctx.createGain();
     const sideNeg = ctx.createGain();
-    const side = ctx.createGain();
     const sideL = ctx.createGain();
     const sideR = ctx.createGain();
     mid.gain.value = 0.5;
     sidePos.gain.value = 0.5;
     sideNeg.gain.value = -0.5;
-    side.gain.value = 1;
     const sideGain = stereoWidthSideGain(width);
     sideL.gain.value = sideGain;
     sideR.gain.value = -sideGain;
@@ -113,10 +110,10 @@ export function createStereoWidthStage(
     splitter.connect(mid, 1);
     splitter.connect(sidePos, 0);
     splitter.connect(sideNeg, 1);
-    sidePos.connect(side);
-    sideNeg.connect(side);
-    side.connect(sideL);
-    side.connect(sideR);
+    sidePos.connect(sideL);
+    sidePos.connect(sideR);
+    sideNeg.connect(sideL);
+    sideNeg.connect(sideR);
     mid.connect(merger, 0, 0);
     sideL.connect(merger, 0, 0);
     mid.connect(merger, 0, 1);
@@ -5668,12 +5665,17 @@ export class AudioEngineService {
         );
     }
 
-    if (patch.stereoWidth !== undefined) {
+    const hasWidthPatch = Object.prototype.hasOwnProperty.call(
+      patch,
+      'stereoWidth',
+    );
+    const nextWidth = hasWidthPatch ? (patch.stereoWidth ?? 0) : undefined;
+    if (hasWidthPatch) {
       const stage = this.trackStereoWidthStages.get(idStr);
-      if (stage)
+      if (stage && this.tracksMap.get(idStr)?.stereoWidth !== nextWidth)
         setStereoWidthStageWidth(
           stage,
-          patch.stereoWidth,
+          nextWidth,
           this.ctx.currentTime,
           0.05
         );
@@ -5699,6 +5701,7 @@ export class AudioEngineService {
     this.tracksMap.set(idStr, {
       ...(this.tracksMap.get(idStr) || {}),
       ...patch,
+      ...(hasWidthPatch ? { stereoWidth: nextWidth } : {}),
     });
   }
 
