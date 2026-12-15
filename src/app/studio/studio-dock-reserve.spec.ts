@@ -80,51 +80,81 @@ const reserveFiles = (): string[] =>
     .filter(({ css }) => DOCK_RESERVE.test(css))
     .map(({ file }) => file);
 
-/** Flat `selector { body }` pairs; enough to read a single rule's property. */
-const rules = (css: string): { selector: string; body: string }[] => {
-  const found: { selector: string; body: string }[] = [];
+/**
+ * Flat `selector { body }` pairs, with the offset the rule starts at so its
+ * enclosing media queries can be read back.
+ */
+const rules = (css: string): { selector: string; body: string; index: number }[] => {
+  const found: { selector: string; body: string; index: number }[] = [];
   const pattern = /([^{}]*)\{([^{}]*)\}/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(css)) !== null) {
-    found.push({ selector: match[1].trim(), body: match[2] });
+    found.push({ selector: match[1].trim(), body: match[2], index: match.index });
   }
   return found;
 };
 
-/** The pixel values the chrome heights currently resolve to, per tier. */
-const chromeHeightPixels = (): number[] => {
-  const values = new Set<number>();
-  const pattern = new RegExp(
-    `--(?:${CHROME_HEIGHTS.join('|')})\\s*:\\s*(\\d+)px`,
-    'g',
-  );
-  for (const { css } of sheets()) {
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(css)) !== null) {
-      values.add(Number(match[1]));
+/** The at-rule preludes that wrap the rule at `index`, outermost first. */
+const enclosingAtRules = (css: string, index: number): string[] => {
+  const stack: string[] = [];
+  let pending = '';
+  for (let i = 0; i < index; i += 1) {
+    const char = css[i];
+    if (char === '{') {
+      stack.push(pending.trim());
+      pending = '';
+    } else if (char === '}') {
+      stack.pop();
+      pending = '';
+    } else {
+      pending += char;
     }
   }
-  return [...values].sort((a, b) => a - b);
+  return stack;
+};
+
+/** Selector parts that name the shell itself, not something inside it. */
+const SHELL_ONLY =
+  /^(?:body|html|:host|:host-context\([^)]*\)|\.dark-mode|\.comp-shell(?:\.[a-z-]+)*)$/;
+
+/**
+ * `true` when the selector names a view or other part inside the shell, as in
+ * `.comp-drum-view .comp-bottombar`. A shell-only prefix still counts as the
+ * plain phone bar, so `body .comp-shell .comp-bottombar` is not view-scoped.
+ */
+const viewScoped = (selector: string): boolean => {
+  const parts = selector.split(/[\s>+~]+/).filter((part) => part.length > 0);
+  const bar = parts.findIndex((part) => part.includes('.comp-bottombar'));
+  if (bar < 0) return false;
+  return parts.slice(0, bar).some((part) => !SHELL_ONLY.test(part));
 };
 
 /**
- * Tab-bar rules that pin `height`/`min-height` to a pixel value the chrome
- * heights already use. A compact bar may legitimately be shorter (the drum
- * view's 40px bar, the 44px short tier), so only a copy of a tier height fails.
+ * Tab-bar rules that pin `height`/`min-height` to a literal instead of reading
+ * the chrome height.
+ *
+ * A literal is allowed only where the rule is not the plain phone bar: a rule
+ * scoped to a view (the drum view's 40px bar) or one inside a short-viewport
+ * query (the 44px keyboard tier). Anywhere else the number is a copy of a tier
+ * height, so it fails whether or not it still matches one: a stale 68px fails
+ * after the tiers move to 70, and a made-up 58px fails too.
  */
 const copiedTabBarHeights = (): string[] => {
-  const tierValues = new Set(chromeHeightPixels());
   const offences: string[] = [];
 
   for (const { file, css } of sheets()) {
-    for (const { selector, body } of rules(css)) {
+    for (const { selector, body, index } of rules(css)) {
       if (!selector.includes('.comp-bottombar')) continue;
+      if (viewScoped(selector)) continue;
+      if (enclosingAtRules(css, index).some((rule) => /max-height\s*:/.test(rule))) {
+        continue;
+      }
       const heights = /(?:^|[;{])\s*(?:min-)?height\s*:\s*(\d+)px/g;
       let match: RegExpExecArray | null;
       while ((match = heights.exec(body)) !== null) {
-        if (tierValues.has(Number(match[1]))) {
-          offences.push(`${file} — ${selector} — ${match[1]}px`);
-        }
+        offences.push(
+          `${file} — ${selector} — ${match[1]}px (a view-scoped or short-height rule may pin a literal)`,
+        );
       }
     }
   }

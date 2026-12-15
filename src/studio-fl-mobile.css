@@ -1535,9 +1535,10 @@ body .comp-shell :is(
     min-height: 32px;
     padding: 6px 10px;
   }
-  /* Bottom panel bar: 56px touch rows, FL indicator on top edge */
+  /* Bottom panel bar: 56px touch rows, FL indicator on top edge. No height
+     floor here: the bar takes its height from --mobile-nav-height, and a 62px
+     floor only restated that number. */
   body .comp-shell .comp-bottombar {
-    min-height: 62px;
     padding: 5px 6px max(env(safe-area-inset-bottom, 6px), 8px);
   }
   body .comp-shell .comp-tab {
