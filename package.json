@@ -65,9 +65,9 @@
     "artifacts:clean:verbose": "node scripts/clean-qa-artifacts.mjs --verbose"
   },
   "dependencies": {
-    "@angular-devkit/build-angular": "21.2.26",
+    "@angular-devkit/build-angular": "21.2.33",
     "@angular/animations": "21.2.25",
-    "@angular/cli": "21.2.26",
+    "@angular/cli": "21.2.33",
     "@angular/common": "21.2.25",
     "@angular/compiler": "21.2.25",
     "@angular/compiler-cli": "21.2.25",
@@ -116,7 +116,7 @@
     "wait-on": "^9.0.5",
     "webm-muxer": "^5.1.4",
     "yazl": "^3.3.1",
-    "zod": "^4.4.3",
+    "zod": "^4.6.6",
     "zone.js": "^0.15.1"
   },
   "devDependencies": {
