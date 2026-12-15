@@ -187,4 +187,19 @@ describe("createUnifiedApp", () => {
     expect([200, 503]).toContain(res.status);
     expect(res.headers.get("content-type")).toContain("application/json");
   });
+
+  it("allows API calls from the Capacitor Android WebView origin", async () => {
+    const res = await fetch(`${base}/api/health`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://localhost",
+        "Access-Control-Request-Method": "GET",
+      },
+    });
+
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-origin")).toBe(
+      "https://localhost",
+    );
+  });
 });

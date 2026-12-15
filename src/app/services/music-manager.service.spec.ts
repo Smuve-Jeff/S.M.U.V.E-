@@ -14,6 +14,7 @@ import { AutomationService } from '../studio/automation.service';
 import { IdeasGeneratorService } from './ideas-generator.service';
 import { StudioDeviceProfileService } from './studio-device-profile.service';
 import { stepTiming } from '../studio/timing/ppq';
+import { OfflineBounceService } from '../studio/offline-bounce.service';
 
 describe('MusicManagerService clip glue workflows', () => {
   let service: MusicManagerService;
@@ -3211,5 +3212,133 @@ describe('MusicManagerService slide glide + pad tune', () => {
     const call = engineMock.triggerAttack.mock.calls.find((entry) => entry[0] === track.id)!;
     expect(call[1]).toBeCloseTo(55, 4);
     expect(call[9].glideTo).toBeCloseTo(110, 4);
+  });
+});
+
+describe('MusicManagerService track freeze processing', () => {
+  const getTrackEffectsRack = jest.fn(() => ({
+    inserts: [],
+    addInsert: jest.fn(),
+    removeInsert: jest.fn(),
+    moveInsert: jest.fn(),
+    toggleInsert: jest.fn(),
+  }));
+  const engineMock = {
+    tempo: signal(120),
+    visualStep: signal(0),
+    setSongLengthSteps: jest.fn(),
+    triggerAttack: jest.fn(),
+    setBaseFaderGain: jest.fn(),
+    updateTrack: jest.fn(),
+    setTrackAbMatchGainDb: jest.fn(),
+    installTrackPluginInsert: jest.fn(),
+    releaseTrackPluginInsert: jest.fn(),
+    removeTrackRouting: jest.fn(),
+    setTrackBus: jest.fn(),
+    meterAtStep: jest.fn(() => ({ beats: 4, unit: 4 })),
+    ctx: {
+      decodeAudioData: jest.fn().mockResolvedValue({ duration: 2 } as AudioBuffer),
+    },
+    getTrackEffectsRack,
+  };
+  const bounceTrack = jest.fn().mockResolvedValue({
+    blob: { arrayBuffer: jest.fn().mockResolvedValue(new ArrayBuffer(8)) },
+  });
+
+  let service: MusicManagerService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    bounceTrack.mockResolvedValue({
+      blob: { arrayBuffer: jest.fn().mockResolvedValue(new ArrayBuffer(8)) },
+    });
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        MusicManagerService,
+        HistoryService,
+        { provide: AudioEngineService, useValue: engineMock },
+        {
+          provide: OfflineBounceService,
+          useValue: { isBouncing: () => false, bounceTrack },
+        },
+        { provide: ProjectService, useValue: { currentProject: signal(null) } },
+        { provide: PluginStoreService, useValue: { preload: jest.fn() } },
+        { provide: InstrumentsService, useValue: { getPresets: () => [] } },
+        { provide: StemSeparationService, useValue: {} },
+        { provide: StudioRecordingEngineService, useValue: {} },
+        {
+          provide: LoggingService,
+          useValue: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+        },
+        {
+          provide: TakeManagerService,
+          useValue: { getCompNotesForStepNow: () => [] },
+        },
+      ],
+    });
+    service = TestBed.inject(MusicManagerService);
+    service.tracks.set([
+      {
+        id: 'track-1',
+        name: 'Lead',
+        type: 'midi',
+        instrumentId: 'subtractive-elite',
+        muted: false,
+        soloed: false,
+        volume: 0.8,
+        gain: 0.5,
+        pan: 0.2,
+        clips: [],
+        notes: [{ id: 'n1', midi: 60, step: 0, length: 2, velocity: 0.8 }],
+        steps: new Array(64).fill(false),
+        fxSlots: [{ id: 'fx1', type: 'EQ', params: {}, enabled: true }],
+        pluginIds: ['smuve.saturation.v2'],
+        sendA: 0.3,
+        sendB: 0,
+        activePatternSlotId: 'slot-0',
+      } as any,
+    ]);
+  });
+
+  it('freezes with a pre-channel render and clears the baked rack from the live channel', async () => {
+    await expect(service.freezeTrack('track-1')).resolves.toBe(true);
+
+    expect(bounceTrack).toHaveBeenCalledWith(
+      'track-1',
+      'wav-32-float',
+      1.0,
+      { preChannel: true },
+    );
+    const engine = (service as any).engine;
+    const frozen = service.tracks().find((track) => track.id === 'track-1')!;
+    expect(frozen.fxSlots).toEqual([]);
+    expect(frozen.pluginIds).toEqual([]);
+    expect(frozen.frozenBackup?.fxSlots).toHaveLength(1);
+    expect(frozen.frozenBackup?.pluginIds).toEqual(['smuve.saturation.v2']);
+    expect(frozen.sendA).toBe(0.3);
+    expect(frozen.gain).toBe(0.5);
+    // The live rack and plugin insert were re-synced so the baked chain cannot
+    // process again on frozen playback.
+    expect(getTrackEffectsRack).toHaveBeenCalledWith('track-1');
+    expect(engine.installTrackPluginInsert).toHaveBeenLastCalledWith(
+      'track-1',
+      [],
+      expect.any(Function),
+    );
+
+    const callsAfterFreeze = getTrackEffectsRack.mock.calls.length;
+    expect(service.unfreezeTrack('track-1')).toBe(true);
+    const thawed = service.tracks().find((track) => track.id === 'track-1')!;
+    expect(thawed.fxSlots).toHaveLength(1);
+    expect(thawed.pluginIds).toEqual(['smuve.saturation.v2']);
+    expect(engine.installTrackPluginInsert).toHaveBeenLastCalledWith(
+      'track-1',
+      ['smuve.saturation.v2'],
+      expect.any(Function),
+    );
+    expect(getTrackEffectsRack.mock.calls.length).toBeGreaterThan(
+      callsAfterFreeze,
+    );
   });
 });

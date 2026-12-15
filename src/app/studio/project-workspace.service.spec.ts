@@ -1379,6 +1379,51 @@ describe("ProjectWorkspaceService", () => {
     }
   });
 
+  it('manual save queues one cloud version with base64 audio and keeps local audio binary', async () => {
+    authUser.set({ id: 'artist_1' });
+    cloudQueuePush.mockClear();
+    const clipId = 'clip-manual-cloud';
+    stemAudioCache.set(
+      clipId,
+      createFakeAudioBuffer([[0.15, -0.25, 0.35]]),
+    );
+    tracks.set([
+      {
+        id: 'track-audio',
+        type: 'audio',
+        notes: [],
+        clips: [
+          {
+            id: clipId,
+            type: 'audio',
+            start: 0,
+            length: 1,
+            audioRefId: clipId,
+          },
+        ],
+      },
+    ]);
+
+    await service.manualSave();
+
+    expect(cloudQueuePush).toHaveBeenCalledTimes(1);
+    const [, , payload] = cloudQueuePush.mock.calls[0];
+    const channels = (payload as any).audioAssets[0].channels;
+    expect(channels[0]).toEqual(expect.any(String));
+    expect(channels[0]).toMatch(/^f32b64:/);
+
+    // The exact payload survives JSON transport and restores the audio.
+    const wire = JSON.parse(JSON.stringify(payload));
+    expect(wire.audioAssets[0].channels[0]).toBe(channels[0]);
+    stemAudioCache.clear();
+    service.restoreFromSnapshot(wire);
+    expect(stemAudioCache.has(clipId)).toBe(true);
+
+    // The local durable record still uses typed arrays, not encoded strings.
+    const stored = saveItem.mock.calls.find(([store]) => store === 'projects')?.[1];
+    expect(stored.audioAssets[0].channels[0]).toBeInstanceOf(Float32Array);
+  });
+
   it('queues binary audio as compact base64 channels through the versioned contract', async () => {
     authUser.set({ id: 'artist_1' });
     cloudQueuePush.mockClear();

@@ -76,17 +76,25 @@
     <meta name="apple-mobile-web-app-title" content="S.M.U.V.E" />
     <!-- Environment Configuration -->
     <script>
-      window.env = {
-        SESSION_TIMEOUT: 3600000,
-        // The unified server hosts this Angular bundle AND the Express API on
-        // the SAME origin, so every endpoint is derived from location.origin at
-        // runtime. This can never point at a dead or renamed hostname, works on
-        // any custom domain, and keeps same-origin calls free of CORS.
-        API_URL: window.location.origin + '/api',
-        AUTH_API_URL: window.location.origin + '/api',
-        // Socket.io endpoint (same host as the API, minus /api path).
-        SOCKET_URL: window.location.origin,
-      };
+      (function () {
+        // The unified server hosts the Angular bundle AND the Express API on
+        // the same origin. Capacitor's Android WebView serves local assets
+        // from https://localhost, so bundled builds must use the deployed host.
+        var productionOrigin = 'https://smuvejeffpresents.com';
+        var nativeLocalOrigin =
+          window.location.origin === 'https://localhost' ||
+          window.location.origin === 'capacitor://localhost';
+        var origin = nativeLocalOrigin
+          ? productionOrigin
+          : window.location.origin;
+        window.env = {
+          SESSION_TIMEOUT: 3600000,
+          API_URL: origin + '/api',
+          AUTH_API_URL: origin + '/api',
+          // Socket.io endpoint (same host as the API, minus /api path).
+          SOCKET_URL: origin,
+        };
+      })();
     </script>
   </head>
   <body>

@@ -1,4 +1,4 @@
-interface SmuveEnv {
+export interface SmuveEnv {
   AUTH_SALT?: string;
   SESSION_TIMEOUT?: number;
   API_URL?: string;
@@ -6,40 +6,108 @@ interface SmuveEnv {
   SOCKET_URL?: string;
 }
 
-const env: SmuveEnv =
-  typeof window !== 'undefined' ? ((window as any).env as SmuveEnv) || {} : {};
-const normalizeBaseUrl = (url: string): string => url.replace(/\/+$/, '');
+interface CapacitorRuntimeGlobal {
+  getPlatform?: () => string;
+  isNativePlatform?: () => boolean;
+}
 
-export const APP_SECURITY_CONFIG = {
-  auth_salt: env.AUTH_SALT || 'SMUVE_SALT_V4_SECURE_HASH',
-  session_timeout: env.SESSION_TIMEOUT || 3600000,
-  // Local dev defaults: window.env in src/index.html overrides these with the
-  // live tunnel URLs (https://api.smuvejeffpresents.com/api) in production.
-  api_url: normalizeBaseUrl(env.API_URL || 'http://localhost:4000/api'),
-  auth_api_url: normalizeBaseUrl(
-    env.AUTH_API_URL || 'http://localhost:4000/api'
-  ),
-  // Socket.io endpoint — same host as the API with the /api suffix removed.
-  // An explicit SOCKET_URL override wins; otherwise derive from API_URL so the
-  // socket always talks to the same tunnel as the REST API.
-  socket_url: normalizeBaseUrl(
-    env.SOCKET_URL ||
-      (env.API_URL || 'http://localhost:4000/api').replace(/\/api\/?$/, '')
-  ),
-  // Demo auth is useful when developing with no API, but must never silently
-  // mask a production API outage or CORS/deployment problem.
-  legacy_auth_fallback: (() => {
-    const configuredUrl = env.AUTH_API_URL || 'http://localhost:4000/api';
-    // A relative URL is the supported Angular dev-proxy shape and is safe to
-    // use for local development. Absolute URLs are allowed only for loopback.
-    if (configuredUrl.startsWith('/')) return true;
-    try {
-      const host = new URL(configuredUrl).hostname;
-      return host === 'localhost' || host === '127.0.0.1';
-    } catch {
-      return false;
-    }
-  })(),
-  pbkdf2_iterations: 210000,
-  key_length: 512,
-};
+interface RuntimeWindowLike {
+  Capacitor?: CapacitorRuntimeGlobal;
+  location?: { origin?: string };
+}
+
+/** The unified production host serves both the Studio and the API. */
+export const PRODUCTION_API_ORIGIN = "https://smuvejeffpresents.com";
+const LOCAL_DEV_API_URL = "http://localhost:4000/api";
+
+const normalizeBaseUrl = (url: string): string => url.replace(/\/+$/, "");
+
+function isLoopbackOrRelativeUrl(value: string | undefined): boolean {
+  if (!value || value.startsWith("/")) return true;
+  try {
+    const host = new URL(value).hostname;
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host === "[::1]"
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detect the bundled Android app. Capacitor serves local assets from
+ * `https://localhost`; a normal web build keeps its HTTP(S) origin.
+ */
+export function detectNativeAndroidRuntime(
+  runtimeWindow: RuntimeWindowLike | undefined =
+    typeof window !== "undefined"
+      ? (window as unknown as RuntimeWindowLike)
+      : undefined,
+): boolean {
+  if (!runtimeWindow) return false;
+  const capacitor = runtimeWindow.Capacitor;
+  if (capacitor?.getPlatform?.() === "android") return true;
+  const origin = runtimeWindow.location?.origin;
+  return origin === "https://localhost" || origin === "capacitor://localhost";
+}
+
+/**
+ * Resolve API, auth and socket endpoints. Native Android must never call the
+ * Capacitor loopback origin; an absent or loopback override resolves to the
+ * deployed production origin. Web builds keep their same-origin/development
+ * behaviour.
+ */
+export function buildSecurityConfig(
+  env: SmuveEnv = {},
+  nativeAndroid = false,
+) {
+  const configuredValue = (value: string | undefined): string | undefined =>
+    usableOverride(value, nativeAndroid);
+
+  const defaultApi = nativeAndroid
+    ? `${PRODUCTION_API_ORIGIN}/api`
+    : LOCAL_DEV_API_URL;
+  const api_url = normalizeBaseUrl(configuredValue(env.API_URL) ?? defaultApi);
+  const auth_api_url = normalizeBaseUrl(
+    configuredValue(env.AUTH_API_URL) ?? api_url,
+  );
+  const socketFallback = api_url.replace(/\/api\/?$/, "");
+  const socket_url = normalizeBaseUrl(
+    configuredValue(env.SOCKET_URL) ?? socketFallback,
+  );
+
+  return {
+    auth_salt: env.AUTH_SALT || "SMUVE_SALT_V4_SECURE_HASH",
+    session_timeout: env.SESSION_TIMEOUT || 3600000,
+    api_url,
+    auth_api_url,
+    socket_url,
+    // Demo auth is useful when developing with no API, but must never silently
+    // mask a production API outage or CORS/deployment problem.
+    legacy_auth_fallback: isLoopbackOrRelativeUrl(auth_api_url),
+    pbkdf2_iterations: 210000,
+    key_length: 512,
+  };
+}
+
+function usableOverride(
+  value: string | undefined,
+  nativeAndroid: boolean,
+): string | undefined {
+  if (!value) return undefined;
+  if (nativeAndroid && isLoopbackOrRelativeUrl(value)) return undefined;
+  return value;
+}
+
+const runtimeEnv: SmuveEnv =
+  typeof window !== "undefined"
+    ? ((window as unknown as { env?: SmuveEnv }).env as SmuveEnv) || {}
+    : {};
+
+export const APP_SECURITY_CONFIG = buildSecurityConfig(
+  runtimeEnv,
+  detectNativeAndroidRuntime(),
+);

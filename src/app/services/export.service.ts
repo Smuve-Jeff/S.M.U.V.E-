@@ -1,7 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
 import {
   AudioEngineService,
+  panLawGain,
   tempoRampSeconds,
+  type PanLawDb,
   type VoiceControlPoint,
 } from './audio-engine.service';
 import { InstrumentsService, scheduleOfflinePresetSample } from './instruments.service';
@@ -61,6 +63,34 @@ interface TempoTimeline {
   stepAtTime(time: number): number;
   secondsForSteps(startStep: number, steps: number): number;
   minStepSeconds: number;
+}
+
+interface OfflineWasmChainSlot {
+  id: string;
+  kernel: string;
+  params: number[];
+}
+
+interface OfflineWasmChainNode {
+  node: AudioNode & { port?: { postMessage(message: unknown): void } };
+  chain: OfflineWasmChainSlot[];
+}
+
+interface OfflineWasmAutomation {
+  node: OfflineWasmChainNode["node"];
+  chain: OfflineWasmChainSlot[];
+  bindings: Array<{
+    lane: AutomationLane;
+    slotIndex: number;
+    paramIndex: number;
+    min: number;
+    max: number;
+  }>;
+}
+
+interface OfflineAutomationScheduler {
+  add(lanes: AutomationLane[], apply: (time: number) => void): void;
+  flush(): void;
 }
 
 /** Steps-per-beat grid used across the app (16th-note grid). */
@@ -160,6 +190,9 @@ export class ExportService {
   private instruments = inject(InstrumentsService);
   private logger = inject(LoggingService);
   private pluginStore = inject(PluginStoreService);
+  /** Offline contexts with the live plugin-chain and sidechain worklets. */
+  private readonly offlineWorkletContexts = new WeakSet<object>();
+  private readonly offlineSidechainContexts = new WeakSet<object>();
   /** Read-only here: the bounce samples the same curves playback evaluates. */
   private automation = inject(AutomationService);
   private vcaBuses = inject(VcaBusService, { optional: true });
@@ -600,6 +633,12 @@ export class ExportService {
        * chain, so it can be mastered again later without re-rendering.
        */
       preMaster?: boolean;
+      /**
+       * Render selected tracks before the live channel controls (phase,
+       * cutoff, pan/law, VCA, fader and sends). Track freeze uses this so the
+       * baked clip enters those controls once, not twice.
+       */
+      preChannel?: boolean;
       /** Ignore the project's solo state — a stem set must contain every track. */
       ignoreSolo?: boolean;
       /** Delivery sample rate (default 44.1 kHz). */
@@ -624,6 +663,25 @@ export class ExportService {
     const timing = this.buildTempoTimeline();
     const tracks = this.musicManager.tracks();
     const byId = new Map(tracks.map((track) => [track.id, track]));
+    const preChannel = options.preChannel === true;
+    const sidechainTargets = new Map<string, string>();
+    if (!options.onlyTrackIds && !preChannel) {
+      for (const route of this.offlineSidechainRoutes()) {
+        if (byId.has(route.triggerTrackId) && byId.has(route.targetTrackId)) {
+          sidechainTargets.set(route.targetTrackId, route.triggerTrackId);
+        }
+      }
+    }
+    const offlineWasmIds = new Set<string>();
+    for (const track of tracks) {
+      if (options.onlyTrackIds && !options.onlyTrackIds.has(track.id)) continue;
+      for (const id of this.offlineTrackInsertState(track).pluginIds) {
+        offlineWasmIds.add(id);
+      }
+    }
+    if (!options.onlyTrackIds && !options.preMaster) {
+      for (const id of this.offlineMasterPluginIds()) offlineWasmIds.add(id);
+    }
 
     const lastEventStep = tracks.reduce((end, track) => Math.max(
       end,
@@ -685,8 +743,18 @@ export class ExportService {
         : 44100;
 
     const offline = new OfflineAudioContext(2, Math.ceil(totalSeconds * sampleRate), sampleRate);
+    const automationScheduler = this.createOfflineAutomationScheduler(
+      offline,
+      totalSeconds,
+    );
     const master = offline.createGain();
     master.gain.value = this.engine.masterGain.gain.value;
+    if (offlineWasmIds.size > 0) {
+      await this.prepareOfflineWasmChains(offline, [...offlineWasmIds]);
+    }
+    if (sidechainTargets.size > 0) {
+      await this.prepareOfflineSidechainWorklet(offline);
+    }
 
     // ── Automation ──────────────────────────────────────────────────────
     // Each enabled lane is sampled on a grid finer than the shortest musical
@@ -704,6 +772,7 @@ export class ExportService {
       lane: AutomationLane;
       paramId: string;
     }> = [];
+    const wasmAutomation: OfflineWasmAutomation[] = [];
 
     if (!options.onlyTrackIds) {
       const masterLane = laneFor('master', 'volume', 'gain');
@@ -723,7 +792,14 @@ export class ExportService {
     if (options.onlyTrackIds || options.preMaster) {
       master.connect(offline.destination);
     } else {
-      this.connectMasterChain(offline, master, totalSeconds, timing, lanes);
+      this.connectMasterChain(
+        offline,
+        master,
+        totalSeconds,
+        timing,
+        lanes,
+        automationScheduler,
+      );
     }
     reportProgress(10);
 
@@ -818,9 +894,17 @@ export class ExportService {
       );
     }
 
-    type OfflineChannel = { input: AudioNode; channel: GainNode };
+    type OfflineChannel = {
+      input: AudioNode;
+      channel: GainNode;
+      postFader: AudioNode;
+    };
     const channels = new Map<string, OfflineChannel>();
     const building = new Set<string>();
+    const sidechainConnections: Array<{
+      node: AudioNode;
+      triggerTrackId: string;
+    }> = [];
 
     /**
      * Build a channel once, recursively resolving its parent bus first.
@@ -850,15 +934,17 @@ export class ExportService {
       const audible = soloIgnored
         ? !track.muted
         : isTrackAudibleUnderSolo(track, tracks);
-      channel.gain.value = audible
-        ? Math.max(0, Math.min(1.5, track.gain ?? track.volume ?? 0.8))
-        : 0;
+      channel.gain.value = preChannel
+        ? 1
+        : audible
+          ? Math.max(0, Math.min(1.5, track.gain ?? track.volume ?? 0.8))
+          : 0;
       let sendSource: AudioNode = channel;
 
       // VCA is a control multiplier, not an audio bus. Give the channel its own
       // post-fader gain node so an offline curve can ride the group without
       // overwriting the track fader's own automation.
-      const vcaId = this.vcaBuses?.assignments()[track.id];
+      const vcaId = preChannel ? undefined : this.vcaBuses?.assignments()[track.id];
       if (vcaId) {
         const vcaGain = offline.createGain();
         const vcaBus = this.vcaBuses!.buses().find((bus) => bus.id === vcaId);
@@ -884,74 +970,143 @@ export class ExportService {
 
       let input: AudioNode = channel;
       let panner: StereoPannerNode | null = null;
+      let panComp: GainNode | null = null;
       let channelFilter: BiquadFilterNode | null = null;
       const panLane = laneFor(track.id, 'pan');
       const cutoffLane = laneFor(track.id, 'cutoff');
-      if (panLane || track.type === 'bus') {
-        panner = offline.createStereoPanner();
-        panner.pan.value = panLane
-          ? 0
-          : Math.max(-1, Math.min(1, track.pan ?? 0));
-        panner.connect(input);
-        input = panner;
+      const panLaw: PanLawDb =
+        typeof (this.engine as Partial<AudioEngineService>).panLaw === 'function'
+          ? this.engine.panLaw()
+          : -3;
+      const staticPan = Math.max(-1, Math.min(1, track.pan ?? 0));
+      if (!preChannel) {
+        // Live topology: panner → pan-law compensation → fader. The law
+        // attenuates the centre so a StereoPanner's equal-power +3 dB centre
+        // matches the 0 / -3 / -4.5 dB choice on the live mixer.
+        panComp = offline.createGain();
+        panComp.gain.value = panLawGain(
+          panLane ? 0 : staticPan,
+          panLaw,
+        );
+        panComp.connect(input);
+        input = panComp;
+        if (panLane || track.type === 'bus') {
+          panner = offline.createStereoPanner();
+          panner.pan.value = panLane ? 0 : staticPan;
+          panner.connect(input);
+          input = panner;
+        }
       }
-      if (cutoffLane) {
-        channelFilter = offline.createBiquadFilter();
-        channelFilter.type = 'lowpass';
-        channelFilter.frequency.value = AudioEngineService.CHANNEL_FILTER_DEFAULT_HZ;
-        channelFilter.Q.value = 0.0001;
-        channelFilter.connect(input);
-        input = channelFilter;
-      }
+      const sidechainTrigger = sidechainTargets.get(track.id);
+      const sidechainNode = sidechainTrigger
+        ? this.createOfflineSidechainNode(offline)
+        : null;
+      if (sidechainNode) {
+        // Live sidechain splice: phase → sidechain → width, so the rack and
+        // channel filter are bypassed on the ducked track.
+        sidechainNode.connect(input);
+        input = sidechainNode;
+        sidechainConnections.push({
+          node: sidechainNode,
+          triggerTrackId: sidechainTrigger!,
+        });
+      } else {
+        if (!preChannel && cutoffLane) {
+          channelFilter = offline.createBiquadFilter();
+          channelFilter.type = 'lowpass';
+          channelFilter.frequency.value = AudioEngineService.CHANNEL_FILTER_DEFAULT_HZ;
+          channelFilter.Q.value = 0.0001;
+          channelFilter.connect(input);
+          input = channelFilter;
+        }
 
-      // Insert rack: the enabled macro slots, in the order the rack shows them.
-      const fxSlots = track.fxSlots ?? [];
-      for (let index = fxSlots.length - 1; index >= 0; index -= 1) {
-        const slot = fxSlots[index];
-        if (slot.enabled === false) continue;
-        const pluginId = FX_TYPE_TO_PLUGIN_ID[slot.type];
-        if (!pluginId) continue;
-        try {
-          const plugin = PluginRegistry.create(
-            pluginId,
-            offline as unknown as AudioContext,
+        const trackRendered =
+          !options.onlyTrackIds || options.onlyTrackIds.has(track.id);
+        const inserts = trackRendered
+          ? this.offlineTrackInsertState(track)
+          : { pluginIds: [] as string[], fxSlots: [] as TrackModel["fxSlots"] };
+        // Live WASM plugin chain sits after the macro rack and before the
+        // channel filter. Build it first so the macro slots can feed it.
+        if (inserts.pluginIds.length > 0) {
+          const chain = this.createOfflinePluginNode(
+            offline,
+            inserts.pluginIds,
+            1,
+            `track “${track.name}”`,
           );
-          if (!plugin) continue;
-          bindFxSlotParams(plugin, slot.params);
-          const prefix = `plugin:${pluginId}:`;
-          for (const lane of lanes) {
-            if (
-              lane.enabled &&
-              lane.target.trackId === track.id &&
-              lane.target.parameter.startsWith(prefix)
-            ) {
-              pluginAutomation.push({
-                plugin,
-                lane,
-                paramId: lane.target.parameter.slice(prefix.length),
-              });
-            }
+          if (chain) {
+            chain.node.connect(input);
+            input = chain.node;
+            const automation = this.offlineWasmAutomation(
+              chain,
+              track.id,
+              lanes,
+            );
+            if (automation) wasmAutomation.push(automation);
           }
-          plugin.output.connect(input);
-          input = plugin.input;
-        } catch (error) {
-          this.logger.warn(
-            `Export: the ${slot.type} insert on “${track.name}” could not be rendered offline.`,
-            error,
-          );
+        }
+
+        // Insert rack: the enabled macro slots, in the order the rack shows them.
+        const fxSlots = inserts.fxSlots;
+        for (let index = fxSlots.length - 1; index >= 0; index -= 1) {
+          const slot = fxSlots[index];
+          const pluginId = FX_TYPE_TO_PLUGIN_ID[slot.type];
+          if (!pluginId) continue;
+          try {
+            const plugin = PluginRegistry.create(
+              pluginId,
+              offline as unknown as AudioContext,
+            );
+            if (!plugin) continue;
+            bindFxSlotParams(plugin, slot.params);
+            const prefix = `plugin:${pluginId}:`;
+            for (const lane of lanes) {
+              if (
+                lane.enabled &&
+                lane.target.trackId === track.id &&
+                lane.target.parameter.startsWith(prefix)
+              ) {
+                pluginAutomation.push({
+                  plugin,
+                  lane,
+                  paramId: lane.target.parameter.slice(prefix.length),
+                });
+              }
+            }
+            plugin.output.connect(input);
+            input = plugin.input;
+          } catch (error) {
+            this.logger.warn(
+              `Export: the ${slot.type} insert on “${track.name}” could not be rendered offline.`,
+              error,
+            );
+          }
         }
       }
 
+      // Phase inversion sits before the inserts in the live channel.
+      if (!preChannel && track.phaseInvert) {
+        const phase = offline.createGain();
+        phase.gain.value = -1;
+        phase.connect(input);
+        input = phase;
+      }
+
       const levelLane = laneFor(track.id, 'volume', 'gain');
-      if (audible && levelLane) {
+      if (!preChannel && audible && levelLane) {
         this.scheduleLaneCurve(channel.gain, levelLane, totalSeconds,
           timing.minStepSeconds, (value) => Math.max(0, Math.min(1.5, value)));
       }
-      if (audible && panLane && panner) {
+      if (!preChannel && audible && panLane && panner) {
         this.scheduleLaneCurve(panner.pan, panLane, totalSeconds,
           timing.minStepSeconds, (value) => Math.max(-1, Math.min(1, value)));
       }
-      if (audible && cutoffLane && channelFilter) {
+      if (!preChannel && audible && panLane && panComp) {
+        this.scheduleLaneCurve(panComp.gain, panLane, totalSeconds,
+          timing.minStepSeconds,
+          (value) => panLawGain(Math.max(-1, Math.min(1, value)), panLaw));
+      }
+      if (!preChannel && audible && cutoffLane && channelFilter) {
         this.scheduleLaneCurve(channelFilter.frequency, cutoffLane,
           totalSeconds, timing.minStepSeconds,
           (value) => Math.max(20, Math.min(20000, value)));
@@ -963,7 +1118,7 @@ export class ExportService {
       const sendBLane = laneFor(track.id, 'sendB');
       const staticSendA = Math.max(0, Math.min(1, track.sendA ?? 0));
       const staticSendB = Math.max(0, Math.min(1, track.sendB ?? 0));
-      if (audible && (sendALane || staticSendA > 0)) {
+      if (!preChannel && audible && (sendALane || staticSendA > 0)) {
         const bus = ensureReverbReturn();
         if (bus) {
           const send = offline.createGain();
@@ -976,7 +1131,7 @@ export class ExportService {
           }
         }
       }
-      if (audible && (sendBLane || staticSendB > 0)) {
+      if (!preChannel && audible && (sendBLane || staticSendB > 0)) {
         const bus = ensureEchoReturn();
         if (bus) {
           const send = offline.createGain();
@@ -990,7 +1145,7 @@ export class ExportService {
         }
       }
 
-      const result = { input, channel };
+      const result = { input, channel, postFader: sendSource };
       channels.set(track.id, result);
       building.delete(track.id);
       return result;
@@ -1002,6 +1157,10 @@ export class ExportService {
     for (const [index, track] of tracks.entries()) {
       buildChannel(track);
       reportProgress(10 + ((index + 1) / Math.max(1, tracks.length)) * 10);
+    }
+    for (const connection of sidechainConnections) {
+      const trigger = channels.get(connection.triggerTrackId);
+      if (trigger) trigger.postFader.connect(connection.node, 0, 1);
     }
 
     for (const [index, track] of tracks.entries()) {
@@ -1015,20 +1174,29 @@ export class ExportService {
       const input = built.input;
 
       if (track.type !== 'audio') {
-        const notes = track.type === 'drum' || this.instruments.isSamplePreset(track.instrumentId)
-          ? this.musicManager.arrangementNotes(track, this.stepAtBar(bars))
-          : track.notes ?? [];
+        // Every non-audio track uses the arrangement projection: it honours
+        // clip windows, pattern clips, fractional starts and drum cycles. A
+        // plain synth track used to read raw `track.notes`, so a clip placed
+        // at bar 4 played at bar 1 in the export.
+        const notes =
+          typeof this.musicManager.arrangementNotes === 'function'
+            ? this.musicManager.arrangementNotes(track, this.stepAtBar(bars))
+            : track.notes ?? [];
+        const notePan =
+          preChannel || laneFor(track.id, 'pan') ? 0 : (track.pan ?? 0);
         this.scheduleTrackNotes(offline, input, notes,
           track.synthParams ?? { type: 'sine' }, timing,
-          laneFor(track.id, 'pan') ? 0 : (track.pan ?? 0),
+          notePan,
           track.instrumentId, track.type === 'drum', track.id);
       }
       for (const clip of track.clips ?? []) {
         if (clip.type !== 'audio') continue;
         const pan = offline.createStereoPanner();
-        pan.pan.value = laneFor(track.id, 'pan')
+        pan.pan.value = preChannel
           ? 0
-          : Math.max(-1, Math.min(1, track.pan ?? 0));
+          : laneFor(track.id, 'pan')
+            ? 0
+            : Math.max(-1, Math.min(1, track.pan ?? 0));
         const fader = offline.createGain();
         pan.connect(fader);
         fader.connect(input);
@@ -1129,10 +1297,293 @@ export class ExportService {
     }
 
     reportProgress(72);
-    this.schedulePluginAutomation(offline, pluginAutomation, totalSeconds);
+    this.schedulePluginAutomation(automationScheduler, pluginAutomation);
+    this.scheduleWasmAutomation(automationScheduler, wasmAutomation);
+    automationScheduler.flush();
     const rendered = await offline.startRendering();
     reportProgress(92);
     return rendered;
+  }
+
+  /** Live insert state for a track: active WASM chain plus macro slots in budget. */
+  private offlineTrackInsertState(track: TrackModel): {
+    pluginIds: string[];
+    fxSlots: TrackModel["fxSlots"];
+  } {
+    const manager = this.musicManager as Partial<MusicManagerService>;
+    const bypassed =
+      typeof manager.isTrackInsertsBypassed === 'function'
+        ? manager.isTrackInsertsBypassed(track)
+        : track.insertsBypassed === true ||
+          (typeof manager.isGlobalInsertsBypassed === 'function' &&
+            manager.isGlobalInsertsBypassed());
+    if (bypassed) return { pluginIds: [], fxSlots: [] };
+    const bypassedIds = new Set(track.bypassedPluginIds ?? []);
+    const pluginIds = (track.pluginIds ?? []).filter(
+      (id) => typeof id === 'string' && !!id && !bypassedIds.has(id),
+    );
+    const rawLimit =
+      typeof manager.effectLimit === 'function'
+        ? manager.effectLimit()
+        : Number.POSITIVE_INFINITY;
+    const limit = Number.isFinite(rawLimit)
+      ? Math.max(0, Math.floor(rawLimit))
+      : Number.POSITIVE_INFINITY;
+    const room = Math.max(0, limit - pluginIds.length);
+    const fxSlots: TrackModel["fxSlots"] = [];
+    for (const slot of track.fxSlots ?? []) {
+      if (fxSlots.length >= room) break;
+      if (slot.enabled === false) continue;
+      if (!FX_TYPE_TO_PLUGIN_ID[slot.type]) continue;
+      fxSlots.push(slot);
+    }
+    return { pluginIds, fxSlots };
+  }
+
+  /** Sidechain routes currently connected on the live engine, one per target. */
+  private offlineSidechainRoutes(): Array<{
+    triggerTrackId: string;
+    targetTrackId: string;
+  }> {
+    const engine = this.engine as Partial<AudioEngineService>;
+    const read = engine.getSidechainRouting;
+    if (typeof read !== 'function') return [];
+    let raw: unknown;
+    try {
+      raw = read.call(engine);
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(raw)) return [];
+    const routes = new Map<string, string>();
+    for (const entry of raw) {
+      if (!entry || typeof entry.triggerTrackId !== 'string') continue;
+      const targets = Array.isArray(entry.targetTrackIds)
+        ? entry.targetTrackIds
+        : [];
+      for (const target of targets) {
+        if (
+          typeof target !== 'string' ||
+          !target ||
+          target === entry.triggerTrackId
+        ) {
+          continue;
+        }
+        routes.set(target, entry.triggerTrackId);
+      }
+    }
+    return [...routes].map(([targetTrackId, triggerTrackId]) => ({
+      triggerTrackId,
+      targetTrackId,
+    }));
+  }
+
+  /** Master-bus WASM plugin ids currently installed on the live engine. */
+  private offlineMasterPluginIds(): string[] {
+    const engine = this.engine as Partial<AudioEngineService> & {
+      masterPluginIds?: () => string[];
+    };
+    if (typeof engine.masterPluginIds !== 'function') return [];
+    try {
+      const ids = engine.masterPluginIds();
+      return Array.isArray(ids)
+        ? ids.filter((id): id is string => typeof id === 'string' && !!id)
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Load every plugin kernel and, when the host supports it, register the
+   * plugin-chain worklet on this offline context before graph building.
+   */
+  private async prepareOfflineWasmChains(
+    offline: OfflineAudioContext,
+    pluginIds: string[],
+  ): Promise<void> {
+    if (pluginIds.length === 0) return;
+    const store = this.pluginStore as Partial<PluginStoreService>;
+    if (typeof store.preload === 'function') {
+      try {
+        await store.preload(pluginIds);
+      } catch (error) {
+        this.logger.warn(
+          'Export: one or more WASM plugin modules did not load offline.',
+          error,
+        );
+      }
+    }
+    const ctx = offline as any;
+    const WorkletNode = (globalThis as any).AudioWorkletNode;
+    if (
+      typeof WorkletNode !== 'function' ||
+      typeof ctx?.audioWorklet?.addModule !== 'function'
+    ) {
+      this.logger.warn(
+        'Export: offline AudioWorklet is unavailable; live plugin chains are skipped.',
+      );
+      return;
+    }
+    try {
+      await ctx.audioWorklet.addModule(
+        'assets/worklets/plugin-chain-processor.worklet.js',
+      );
+      this.offlineWorkletContexts.add(offline);
+    } catch (error) {
+      this.logger.warn(
+        'Export: the plugin-chain worklet could not load offline; live plugin chains are skipped.',
+        error,
+      );
+    }
+  }
+
+  /** Register the live sidechain worklet on this offline context. */
+  private async prepareOfflineSidechainWorklet(
+    offline: OfflineAudioContext,
+  ): Promise<void> {
+    const ctx = offline as any;
+    const WorkletNode = (globalThis as any).AudioWorkletNode;
+    if (
+      typeof WorkletNode !== 'function' ||
+      typeof ctx?.audioWorklet?.addModule !== 'function'
+    ) {
+      return;
+    }
+    try {
+      await ctx.audioWorklet.addModule(
+        'assets/worklets/sidechain-processor.worklet.js',
+      );
+      this.offlineSidechainContexts.add(offline);
+    } catch (error) {
+      this.logger.warn(
+        'Export: the sidechain worklet could not load offline; sidechain routing is skipped.',
+        error,
+      );
+    }
+  }
+
+  /** Build the same two-input sidechain worklet the live path uses. */
+  private createOfflineSidechainNode(offline: OfflineAudioContext): AudioNode | null {
+    if (!this.offlineSidechainContexts.has(offline)) return null;
+    try {
+      const WorkletNode = (globalThis as any).AudioWorkletNode;
+      return new WorkletNode(offline, 'sidechain-processor', {
+        numberOfInputs: 2,
+        numberOfOutputs: 1,
+        channelCount: 2,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'speakers',
+      }) as AudioNode;
+    } catch (error) {
+      this.logger.warn(
+        'Export: the sidechain node could not be created offline.',
+        error,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Build an offline insert node for a live WASM plugin chain with the same
+   * `plugin-chain-processor` worklet live playback uses. Returns null when
+   * the chain cannot be hosted; the caller leaves the signal dry.
+   */
+  private createOfflinePluginNode(
+    offline: OfflineAudioContext,
+    pluginIds: string[],
+    channels: 1 | 2,
+    label: string,
+  ): OfflineWasmChainNode | null {
+    if (!this.offlineWorkletContexts.has(offline)) return null;
+    const store = this.pluginStore as Partial<PluginStoreService>;
+    const chain: OfflineWasmChainSlot[] = [];
+    for (const id of pluginIds) {
+      if (
+        typeof id !== 'string' ||
+        !id ||
+        typeof store.liveInsertSlot !== 'function'
+      ) {
+        continue;
+      }
+      let slot: { id: string; kernel: string; params: Float32Array } | null =
+        null;
+      try {
+        slot = store.liveInsertSlot(id);
+      } catch (error) {
+        this.logger.warn(
+          `Export: plugin '${id}' could not resolve offline.`,
+          error,
+        );
+      }
+      if (!slot) continue;
+      chain.push({
+        id: slot.id || id,
+        kernel: slot.kernel || 'identity',
+        params: Array.from(slot.params ?? new Float32Array(0)),
+      });
+    }
+    if (chain.length === 0) return null;
+
+    try {
+      const WorkletNode = (globalThis as any).AudioWorkletNode;
+      const node = new WorkletNode(offline, 'plugin-chain-processor', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: channels,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'speakers',
+        outputChannelCount: [channels],
+        processorOptions: { channels, chain },
+      });
+      return { node: node as AudioNode, chain };
+    } catch (error) {
+      this.logger.warn(
+        `Export: the plugin-chain node on ${label} could not be created offline.`,
+        error,
+      );
+      return null;
+    }
+  }
+
+  /** Bind `plugin:<id>:<param>` lanes to slots in one offline WASM chain. */
+  private offlineWasmAutomation(
+    built: OfflineWasmChainNode,
+    trackId: string,
+    lanes: AutomationLane[],
+  ): OfflineWasmAutomation | null {
+    const store = this.pluginStore as Partial<PluginStoreService>;
+    if (typeof store.manifestFor !== 'function') return null;
+    const bindings: OfflineWasmAutomation["bindings"] = [];
+    for (let slotIndex = 0; slotIndex < built.chain.length; slotIndex += 1) {
+      const slot = built.chain[slotIndex];
+      const manifest = store.manifestFor(slot.id);
+      if (!manifest) continue;
+      const prefix = `plugin:${slot.id}:`;
+      for (const lane of lanes) {
+        if (
+          !lane.enabled ||
+          lane.target.trackId !== trackId ||
+          !lane.target.parameter.startsWith(prefix)
+        ) {
+          continue;
+        }
+        const paramId = lane.target.parameter.slice(prefix.length);
+        const paramIndex = manifest.params.findIndex((p) => p.id === paramId);
+        if (paramIndex < 0) continue;
+        const spec = manifest.params[paramIndex];
+        bindings.push({
+          lane,
+          slotIndex,
+          paramIndex,
+          min: Number.isFinite(spec.min) ? spec.min : -Infinity,
+          max: Number.isFinite(spec.max) ? spec.max : Infinity,
+        });
+      }
+    }
+    return bindings.length > 0
+      ? { node: built.node, chain: built.chain, bindings }
+      : null;
   }
 
   /**
@@ -1148,14 +1599,42 @@ export class ExportService {
     totalSeconds: number,
     timing: TempoTimeline,
     lanes: AutomationLane[],
+    scheduler: OfflineAutomationScheduler,
   ): OfflineMasterChain | null {
+    let chainInput = input;
+    const masterPluginIds = this.offlineMasterPluginIds();
+    if (masterPluginIds.length > 0) {
+      const chain = this.createOfflinePluginNode(
+        offline,
+        masterPluginIds,
+        2,
+        'the master bus',
+      );
+      if (chain) {
+        chainInput.connect(chain.node);
+        chainInput = chain.node;
+        const automation = this.offlineWasmAutomation(
+          chain,
+          'master',
+          lanes,
+        );
+        if (automation) {
+          this.scheduleWasmAutomation(scheduler, [automation]);
+        }
+      }
+    }
     const hasBandLanes = lanes.some(
       (lane) =>
         lane.enabled &&
         lane.target.trackId === 'master' &&
         /^band[1-5](Threshold|Ratio|Attack|Release|Knee)$/.test(lane.target.parameter),
     );
-    const chain = connectOfflineMasterChain(offline, input, this.engine, hasBandLanes);
+    const chain = connectOfflineMasterChain(
+      offline,
+      chainInput,
+      this.engine,
+      hasBandLanes,
+    );
     if (!chain) return null;
     const laneFor = (trackId: string, ...params: string[]) =>
       lanes.find(
@@ -1260,9 +1739,25 @@ export class ExportService {
     source.buffer = preMaster;
     const input = offline.createGain();
     source.connect(input);
+    const masterPluginIds = this.offlineMasterPluginIds();
+    if (masterPluginIds.length > 0) {
+      await this.prepareOfflineWasmChains(offline, masterPluginIds);
+    }
+    const automationScheduler = this.createOfflineAutomationScheduler(
+      offline,
+      preMaster.duration,
+    );
     // connectOfflineMasterChain wires its own fallback path when the host
     // cannot build the full graph; the real chain terminates at destination.
-    this.connectMasterChain(offline, input, preMaster.duration, timing, lanes);
+    this.connectMasterChain(
+      offline,
+      input,
+      preMaster.duration,
+      timing,
+      lanes,
+      automationScheduler,
+    );
+    automationScheduler.flush();
     source.start(0);
     return offline.startRendering();
   }
@@ -1499,57 +1994,113 @@ export class ExportService {
   }
 
   /**
+   * Collect non-AudioParam automation callbacks and run all callbacks at the
+   * same timestamp inside one suspend/resume pair. Overlapping macro, track
+   * WASM and master WASM lanes must not schedule competing suspends.
+   */
+  private createOfflineAutomationScheduler(
+    offline: OfflineAudioContext,
+    totalSeconds: number,
+  ): OfflineAutomationScheduler {
+    const callbacks = new Map<number, Array<(time: number) => void>>();
+    return {
+      add: (lanes, apply) => {
+        apply(0);
+        const times = new Set<number>();
+        for (const lane of lanes) {
+          for (const point of lane.points) {
+            if (point.time > 0.001 && point.time < totalSeconds - 0.02) {
+              times.add(Math.round(point.time * 1000) / 1000);
+            }
+          }
+        }
+        for (const time of times) {
+          const list = callbacks.get(time) ?? [];
+          list.push(apply);
+          callbacks.set(time, list);
+        }
+      },
+      flush: () => {
+        if (callbacks.size === 0) return;
+        const suspend = (offline as unknown as {
+          suspend?: (when: number) => Promise<void>;
+        }).suspend;
+        if (typeof suspend !== 'function') return;
+        for (const time of [...callbacks.keys()].sort((a, b) => a - b)) {
+          const applyAll = callbacks.get(time)!;
+          void suspend.call(offline, time).then(() => {
+            try {
+              for (const apply of applyAll) apply(time);
+            } finally {
+              void offline.resume().catch(() => {});
+            }
+          }).catch(() => {});
+        }
+      },
+    };
+  }
+
+  /**
    * Plugin DSP parameters are not guaranteed to be AudioParams. Suspend the
    * offline render at each lane point, push the sampled value through
    * `setParam`, then resume — this keeps every registered FX plugin automatable
    * without a second, plugin-specific scheduling API.
    */
   private schedulePluginAutomation(
-    offline: OfflineAudioContext,
+    scheduler: OfflineAutomationScheduler,
     entries: Array<{
       plugin: { setParam(id: string, value: number): void };
       lane: AutomationLane;
       paramId: string;
     }>,
-    totalSeconds: number,
   ): void {
     if (entries.length === 0) return;
-    const suspend = (offline as unknown as {
-      suspend?: (when: number) => Promise<void>;
-    }).suspend;
-    if (typeof suspend !== 'function') return;
-
-    // A curve that starts at time zero must not lose its first value to the
-    // slot's static default before the first suspend point arrives.
-    for (const entry of entries) {
-      const initial = this.automation.getValueAtTime(entry.lane.id, 0);
-      if (initial !== null && Number.isFinite(initial)) {
-        entry.plugin.setParam(entry.paramId, initial);
-      }
-    }
-
-    const times = new Set<number>();
-    for (const entry of entries) {
-      for (const point of entry.lane.points) {
-        if (point.time > 0.001 && point.time < totalSeconds - 0.02) {
-          times.add(Math.round(point.time * 1000) / 1000);
+    scheduler.add(entries.map((entry) => entry.lane), (time) => {
+      for (const entry of entries) {
+        const value = this.automation.getValueAtTime(entry.lane.id, time);
+        if (value !== null && Number.isFinite(value)) {
+          entry.plugin.setParam(entry.paramId, value);
         }
       }
-    }
-    for (const time of [...times].sort((a, b) => a - b)) {
-      void suspend.call(offline, time).then(() => {
-        try {
-          for (const entry of entries) {
-            const value = this.automation.getValueAtTime(entry.lane.id, time);
-            if (value !== null && Number.isFinite(value)) {
-              entry.plugin.setParam(entry.paramId, value);
-            }
+    });
+  }
+
+  /** Push lane-driven WASM chain params to each worklet at lane points. */
+  private scheduleWasmAutomation(
+    scheduler: OfflineAutomationScheduler,
+    entries: OfflineWasmAutomation[],
+  ): void {
+    if (entries.length === 0) return;
+    scheduler.add(
+      entries.flatMap((entry) => entry.bindings.map((b) => b.lane)),
+      (time) => {
+        for (const entry of entries) {
+          let changed = false;
+          for (const binding of entry.bindings) {
+            const value = this.automation.getValueAtTime(binding.lane.id, time);
+            if (value === null || !Number.isFinite(value)) continue;
+            const slot = entry.chain[binding.slotIndex];
+            if (!slot) continue;
+            const clamped = Math.max(binding.min, Math.min(binding.max, value));
+            if (slot.params[binding.paramIndex] === clamped) continue;
+            slot.params[binding.paramIndex] = clamped;
+            changed = true;
           }
-        } finally {
-          void offline.resume().catch(() => {});
+          if (!changed) continue;
+          try {
+            entry.node.port?.postMessage({
+              type: 'chain',
+              slots: entry.chain.map((slot) => ({
+                ...slot,
+                params: [...slot.params],
+              })),
+            });
+          } catch {
+            /* a closed context detaches the port; the chain stays at last params */
+          }
         }
-      }).catch(() => {});
-    }
+      },
+    );
   }
 
   private scheduleLaneCurve(

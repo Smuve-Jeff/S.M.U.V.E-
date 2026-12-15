@@ -38,10 +38,18 @@ app.use(morgan(NODE_ENV === "production" ? "combined" : "dev"));
 // Protect HTTP headers (security)
 app.use(helmet());
 
-// Enable access from allowed origins (comma-separated in FRONTEND_URL)
-const allowedOrigins = FRONTEND_URL.split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+// Enable access from allowed origins (comma-separated in FRONTEND_URL).
+// Capacitor serves bundled Android/iOS builds from these local origins, so
+// native API calls to the production host need them in the allow-list.
+const CAPACITOR_APP_ORIGINS = ["https://localhost", "capacitor://localhost"];
+const allowedOrigins = Array.from(
+  new Set([
+    ...FRONTEND_URL.split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    ...CAPACITOR_APP_ORIGINS,
+  ]),
+);
 app.use(
   cors({
     origin: allowedOrigins,

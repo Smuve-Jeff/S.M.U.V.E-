@@ -3710,9 +3710,10 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     if (this.projectWorkspace.isSaving()) return false;
     this.haptic.medium();
     try {
-      const bundle = await this.projectWorkspace.manualSave();
-      // Every manual save becomes a restorable cloud version.
-      void this.pushVersionSnapshot(bundle, true);
+      // manualSave() already queues one cloud-safe version (base64 audio
+      // channels). Do not push the binary local bundle here; that would upload
+      // the same save twice and can corrupt the cloud copy.
+      await this.projectWorkspace.manualSave();
       this.snackbarService.success("Project saved");
       this.studioTelemetry.trackEvent("project_saved", undefined, true);
       if (this.showSetsBrowser()) void this.refreshLocalSets();

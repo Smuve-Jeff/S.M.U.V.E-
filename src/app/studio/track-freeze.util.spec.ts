@@ -2,7 +2,6 @@ import type { TrackModel } from "../services/music-manager.service";
 import {
   buildFrozenTrack,
   frozenClipBars,
-  frozenClipGain,
   isTrackFrozen,
   restoreFrozenTrack,
 } from "./track-freeze.util";
@@ -56,14 +55,6 @@ describe("track freeze helpers", () => {
     expect(frozenClipBars(2, 120, { beats: 0, unit: 3 })).toBe(1);
   });
 
-  it("compensates the fader so a baked track is not gained twice", () => {
-    // The bounce already rendered through gain 0.5.
-    expect(frozenClipGain(0.5)).toBe(2);
-    expect(frozenClipGain(1)).toBe(1);
-    // A near-silent fader is clamped instead of producing an enormous clip gain.
-    expect(frozenClipGain(0)).toBe(20);
-  });
-
   it("replaces the pattern with one audio clip and keeps a backup", () => {
     const track = makeTrack();
     const frozen = buildFrozenTrack(track, {
@@ -84,11 +75,45 @@ describe("track freeze helpers", () => {
       start: 0,
       length: 1.5,
       audioRefId: "frozen_1",
-      clipGain: 2,
+      // Freeze renders before the live channel, so the clip stays unity and
+      // the fader is applied once on playback.
+      clipGain: 1,
     });
     expect(frozen.frozenBackup?.notes).toHaveLength(2);
     expect(frozen.frozenBackup?.clips).toHaveLength(1);
     expect(frozen.frozenBackup?.bakedAt).toBe(1000);
+  });
+
+  it("clears baked inserts from the frozen channel and restores them on thaw", () => {
+    const fxSlots = [
+      { id: "eq", type: "EQ", params: { gain: 3 }, enabled: true },
+      { id: "comp", type: "Compressor", params: {}, enabled: true },
+    ] as any;
+    const pluginIds = ["smuve.saturation.v2", "smuve.eq.mastering.v2"];
+    const bypassedPluginIds = ["smuve.eq.mastering.v2"];
+    const track = makeTrack({ fxSlots, pluginIds, bypassedPluginIds, sendA: 0.4 });
+    const frozen = buildFrozenTrack(track, {
+      clipId: "frozen_1",
+      durationSeconds: 2,
+      tempo: 120,
+      now: 1,
+    });
+
+    // The rack and live plugin chain are baked into the audio: running either
+    // again would double-process every insert. Sends and fader were not baked.
+    expect(frozen.fxSlots).toEqual([]);
+    expect(frozen.pluginIds).toEqual([]);
+    expect(frozen.bypassedPluginIds).toEqual([]);
+    expect(frozen.sendA).toBe(0.4);
+    expect(frozen.gain).toBe(0.5);
+    expect(frozen.frozenBackup?.fxSlots).toEqual(fxSlots);
+    expect(frozen.frozenBackup?.pluginIds).toEqual(pluginIds);
+    expect(frozen.frozenBackup?.bypassedPluginIds).toEqual(bypassedPluginIds);
+
+    const thawed = restoreFrozenTrack(frozen);
+    expect(thawed.fxSlots).toEqual(fxSlots);
+    expect(thawed.pluginIds).toEqual(pluginIds);
+    expect(thawed.bypassedPluginIds).toEqual(bypassedPluginIds);
   });
 
   it("restores notes, clips and the pattern slot on thaw", () => {

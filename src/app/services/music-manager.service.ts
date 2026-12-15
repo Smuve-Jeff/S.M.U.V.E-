@@ -1729,6 +1729,21 @@ export class MusicManagerService {
     this.syncFxSlotsToRack(trackId, track.fxSlots ?? []);
   }
 
+  /**
+   * Re-mirror both insert stages after a patch that replaced the whole track:
+   * the macro rack and the live WASM plugin chain. Freeze and thaw clear or
+   * restore both baked stages, so the live graph must follow them.
+   */
+  private syncTrackInsertChains(trackId: string): void {
+    this.syncTrackFxChain(trackId);
+    const track = this.tracks().find((t) => t.id === trackId);
+    this.engine.installTrackPluginInsert(
+      trackId,
+      track ? this.activePluginIds(track) : [],
+      this.liveChainFor,
+    );
+  }
+
   /** Single writer for a track's macro FX chain. */
   private writeFxSlots(trackId: string, slots: FxSlot[]): void {
     this.tracks.update((ts) =>
@@ -4869,7 +4884,14 @@ export class MusicManagerService {
     if (this.offlineBounce.isBouncing()) return false;
 
     this.logger.info(`Freezing track ${track.name}…`);
-    const result = await this.offlineBounce.bounceTrack(trackId, "wav-32-float");
+    // Bake the inserts only. Phase, cutoff, pan/law, VCA, fader and sends stay
+    // live on the frozen channel and are applied once during playback.
+    const result = await this.offlineBounce.bounceTrack(
+      trackId,
+      "wav-32-float",
+      1.0,
+      { preChannel: true },
+    );
     if (!result) return false;
 
     let buffer: AudioBuffer;
@@ -4899,11 +4921,13 @@ export class MusicManagerService {
         this.tracks.update((ts) =>
           ts.map((t) => (t.id === trackId ? frozen : t)),
         );
+        this.syncTrackInsertChains(trackId);
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((t) => (t.id === trackId ? snapshot : t)),
         );
+        this.syncTrackInsertChains(trackId);
       },
     );
     this.logger.info(
@@ -4925,11 +4949,13 @@ export class MusicManagerService {
         this.tracks.update((ts) =>
           ts.map((t) => (t.id === trackId ? thawed : t)),
         );
+        this.syncTrackInsertChains(trackId);
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((t) => (t.id === trackId ? snapshot : t)),
         );
+        this.syncTrackInsertChains(trackId);
       },
     );
     return true;

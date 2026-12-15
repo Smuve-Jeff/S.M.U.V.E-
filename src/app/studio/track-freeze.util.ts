@@ -10,6 +10,18 @@ export interface FrozenTrackBackup {
   steps: TrackModel["steps"];
   clips: TrackModel["clips"];
   activePatternSlotId: TrackModel["activePatternSlotId"];
+  /**
+   * Macro insert rack before the freeze. Its processing is baked into the
+   * frozen clip, so the frozen track runs an empty rack until it is thawed.
+   */
+  fxSlots?: TrackModel["fxSlots"];
+  /**
+   * Live WASM plugin chain before the freeze. Its processing is baked into the
+   * frozen clip too, so the frozen track runs without the chain until thawed.
+   */
+  pluginIds?: TrackModel["pluginIds"];
+  /** Bypass choices for the frozen plugin chain, restored on thaw. */
+  bypassedPluginIds?: TrackModel["bypassedPluginIds"];
   /** Epoch ms the bake was made, shown in the UI. */
   bakedAt: number;
   /** Length of the rendered clip, in bars. */
@@ -59,19 +71,6 @@ export function frozenClipBars(
   return Math.max(0.25, Math.ceil(rawBars * 4) / 4);
 }
 
-/**
- * Make the frozen clip unity against the fader that is still live.
- *
- * The offline bounce renders THROUGH the track's channel gain (so a bounce
- * matches what you hear). If that rendered audio then plays through the same
- * fader again the gain is applied twice. Dividing it back out here means the
- * frozen track's fader keeps doing exactly what it did before the freeze.
- */
-export function frozenClipGain(trackGain: number | undefined): number {
-  const gain = Number.isFinite(trackGain) ? (trackGain as number) : 1;
-  return 1 / Math.max(0.05, gain);
-}
-
 export function isTrackFrozen(
   track: Pick<TrackModel, "id"> & { frozenBackup?: FrozenTrackBackup },
 ): boolean {
@@ -100,6 +99,9 @@ export function buildFrozenTrack(
     steps: track.steps ?? [],
     clips: track.clips ?? [],
     activePatternSlotId: track.activePatternSlotId,
+    fxSlots: track.fxSlots ?? [],
+    pluginIds: track.pluginIds ?? [],
+    bypassedPluginIds: track.bypassedPluginIds ?? [],
     bakedAt: options.now,
     bars,
     clipId: options.clipId,
@@ -112,7 +114,9 @@ export function buildFrozenTrack(
     length: bars,
     type: "audio" as const,
     audioRefId: options.clipId,
-    clipGain: frozenClipGain(track.gain),
+    // Freeze renders before the live channel: phase, cutoff, sends, VCA,
+    // pan/law and the fader are not baked, so they run once at playback.
+    clipGain: 1,
   } as TrackModel["clips"][number];
 
   return {
@@ -120,6 +124,12 @@ export function buildFrozenTrack(
     notes: [],
     steps: new Array(Math.max(1, track.steps?.length ?? 64)).fill(false),
     clips: [clip],
+    // The macro insert rack and live WASM plugin chain are baked into the
+    // clip. Keeping them live would process the same inserts twice on every
+    // frozen playback.
+    fxSlots: [],
+    pluginIds: [],
+    bypassedPluginIds: [],
     frozenBackup: backup,
   } as TrackModel;
 }
@@ -135,5 +145,8 @@ export function restoreFrozenTrack(track: TrackModel): TrackModel {
     steps: backup.steps,
     clips: backup.clips,
     activePatternSlotId: backup.activePatternSlotId,
+    fxSlots: backup.fxSlots ?? rest.fxSlots ?? [],
+    pluginIds: backup.pluginIds ?? rest.pluginIds ?? [],
+    bypassedPluginIds: backup.bypassedPluginIds ?? rest.bypassedPluginIds ?? [],
   };
 }

@@ -1253,6 +1253,28 @@ describe("StudioComponent", () => {
     );
   });
 
+  it("saves through the workspace queue without a second direct cloud push", async () => {
+    mockProjectWorkspace.manualSave = jest.fn().mockResolvedValue({
+      metadata: { id: "proj_1", name: "One Save" },
+      tracks: [],
+      // A binary local bundle must never be sent from the save handler.
+      audioAssets: [{ channels: [new Float32Array([0.25])] }],
+    });
+    const pushSpy = jest
+      .spyOn(component, "pushVersionSnapshot")
+      .mockResolvedValue(undefined);
+
+    try {
+      await expect(component.saveProject()).resolves.toBe(true);
+
+      expect(mockProjectWorkspace.manualSave).toHaveBeenCalledTimes(1);
+      expect(pushSpy).not.toHaveBeenCalled();
+      expect(mockSnackbar.success).toHaveBeenCalledWith("Project saved");
+    } finally {
+      pushSpy.mockRestore();
+    }
+  });
+
   it("mirrors the Stage FX toggle into the executive preferences", () => {
     component.toggleStageFx();
     expect(mockUserProfileService.updateProfile).toHaveBeenCalledWith(

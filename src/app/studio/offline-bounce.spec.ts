@@ -146,6 +146,36 @@ describe("OfflineBounceService", () => {
 
 
 
+  it("passes preChannel to the renderer for a freeze bounce", async () => {
+    const track = { id: 'lead', type: 'midi', instrumentId: 'subtractive-elite', gain: 0.5, pan: 0.2, clips: [], notes: [] };
+    mockMusicManager.tracks = () => [track];
+    const exporter = TestBed.inject(ExportService);
+    const buffer = {
+      duration: 4,
+      length: 4 * 48000,
+      sampleRate: 48000,
+      numberOfChannels: 2,
+      getChannelData: () => new Float32Array(4 * 48000),
+    };
+    const render = jest
+      .spyOn(exporter, "renderProjectOffline")
+      .mockResolvedValue(buffer as any);
+    try {
+      const result = await service.bounceTrack('lead', 'wav-32-float', 1, {
+        preChannel: true,
+      });
+      expect(result).toBeTruthy();
+      if (result) URL.revokeObjectURL(result.url);
+
+      const options = render.mock.calls[0][0] as any;
+      expect(options.onlyTrackIds.has('lead')).toBe(true);
+      expect(options.ignoreSolo).toBe(true);
+      expect(options.preChannel).toBe(true);
+    } finally {
+      render.mockRestore();
+    }
+  });
+
   it("should start in idle state", () => {
     expect(service.progress().state).toBe("idle");
     expect(service.isBouncing()).toBe(false);

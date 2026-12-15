@@ -885,6 +885,8 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
       origin: [
         "https://smuvejeffpresents.com",
         "https://www.smuvejeffpresents.com",
+        "https://localhost",
+        "capacitor://localhost",
         "http://localhost:4200",
       ],
       methods: ["GET", "POST"],

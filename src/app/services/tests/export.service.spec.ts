@@ -1,6 +1,6 @@
 import { TestBed } from "@angular/core/testing";
 import { ExportService } from "../export.service";
-import { AudioEngineService } from "../audio-engine.service";
+import { AudioEngineService, panLawGain } from "../audio-engine.service";
 import { MusicManagerService } from "../music-manager.service";
 import { LoggingService } from "../logging.service";
 import { VideoEngineService } from "../video-engine.service";
@@ -1266,6 +1266,37 @@ describe("ExportService", () => {
       return { offline, gains, panners, filters, convolvers, delays };
     }
 
+    function installWorklet(recording: ReturnType<typeof recordingContext>) {
+      const nodes: any[] = [];
+      const original = (globalThis as any).AudioWorkletNode;
+      class FakeWorkletNode {
+        port = { postMessage: jest.fn(), onmessage: null };
+        connect = jest.fn();
+        disconnect = jest.fn();
+        constructor(
+          public context: any,
+          public name: string,
+          public options: any,
+        ) {
+          nodes.push(this);
+        }
+      }
+      (globalThis as any).AudioWorkletNode = FakeWorkletNode;
+      (recording.offline as any).audioWorklet = {
+        addModule: jest.fn().mockResolvedValue(undefined),
+      };
+      return {
+        nodes,
+        restore: () => {
+          if (original === undefined) {
+            delete (globalThis as any).AudioWorkletNode;
+          } else {
+            (globalThis as any).AudioWorkletNode = original;
+          }
+        },
+      };
+    }
+
     function lane(
       parameter: string,
       points: Array<{ time: number; value: number }>,
@@ -1336,6 +1367,7 @@ describe("ExportService", () => {
     async function render(
       recording: ReturnType<typeof recordingContext>,
       tracks: any[],
+      options: Record<string, unknown> = {},
     ) {
       const original = (globalThis as any).OfflineAudioContext;
       (globalThis as any).OfflineAudioContext = jest.fn(
@@ -1346,7 +1378,7 @@ describe("ExportService", () => {
       (service as any).musicManager.tracks = jest.fn(() => tracks);
       (service as any).musicManager.activeLoopBars = jest.fn(() => 4);
       try {
-        await service.renderProjectOffline();
+        await service.renderProjectOffline(options);
       } finally {
         if (original === undefined) {
           delete (globalThis as any).OfflineAudioContext;
@@ -1816,6 +1848,135 @@ describe("ExportService", () => {
       expect(audioEngineMock.scheduleOfflineNote).toHaveBeenCalledTimes(1);
     });
 
+    it("uses clip-aware arrangement notes for non-drum synth tracks", async () => {
+      const recording = recordingContext();
+      const manager = (service as any).musicManager;
+      const raw = { id: "raw", step: 0, midi: 60, length: 4, velocity: 0.8 };
+      // A synth clip placed at bar 2 projects to step 16; the raw note list
+      // still starts at step 0.
+      manager.arrangementNotes = jest.fn(() => [{ ...raw, step: 16 }]);
+      audioEngineMock.scheduleOfflineNote.mockClear();
+
+      await render(recording, [
+        track({ instrumentId: "subtractive-elite", notes: [raw] }),
+      ]);
+
+      expect(manager.arrangementNotes).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "midi" }),
+        64,
+      );
+      // 120 BPM, step 16 = 2 s. Reading raw track.notes played at 0 s.
+      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][3]).toBeCloseTo(
+        2,
+        5,
+      );
+    });
+
+    it("inverts phase before the inserts in the bounce", async () => {
+      const recording = recordingContext();
+
+      await render(recording, [track({ phaseInvert: true })]);
+
+      expect(
+        recording.gains.some((node) => node.gain.value === -1),
+      ).toBe(true);
+    });
+
+    it("applies the live pan law and follows pan automation in the bounce", async () => {
+      const recording = recordingContext();
+      audioEngineMock.panLaw = jest.fn(() => -4.5);
+      (service as any).automation.lanes.set([
+        lane("pan", [
+          { time: 0, value: 0 },
+          { time: 4, value: 1 },
+        ]),
+      ]);
+
+      try {
+        await render(recording, [track({ pan: 0 })]);
+      } finally {
+        (service as any).automation.lanes.set([]);
+      }
+
+      // -4.5 dB law attenuates the equal-power +3 dB centre by 1.5 dB.
+      const panComp = recording.gains.find(
+        (node) =>
+          Math.abs(node.gain.value - panLawGain(0, -4.5)) < 1e-6,
+      );
+      expect(panComp).toBeTruthy();
+      // Hard left converges to unity under every law, exactly like live.
+      expect(
+        panComp!.gain.linearRampToValueAtTime.mock.calls.at(-1)![0],
+      ).toBeCloseTo(1, 5);
+    });
+
+    it("keeps inserts but skips live channel controls for a freeze source", async () => {
+      const recording = recordingContext();
+      const created: any[] = [];
+      const create = jest
+        .spyOn(PluginRegistry, "create")
+        .mockImplementation((id: string) => {
+          const plugin = {
+            id,
+            input: { connect: jest.fn() },
+            output: { connect: jest.fn() },
+          };
+          created.push(plugin);
+          return plugin as any;
+        });
+      const raw = { id: "n", step: 0, midi: 60, length: 4, velocity: 0.8 };
+      (service as any).musicManager.arrangementNotes = jest.fn(() => [raw]);
+      (service as any).automation.lanes.set([
+        lane("cutoff", [
+          { time: 0, value: 20000 },
+          { time: 4, value: 400 },
+        ]),
+      ]);
+      audioEngineMock.scheduleOfflineNote.mockClear();
+
+      try {
+        await render(
+          recording,
+          [
+            track({
+              gain: 0.5,
+              pan: 0.35,
+              phaseInvert: true,
+              sendA: 0.6,
+              sendB: 0.4,
+              fxSlots: [
+                { id: "eq", type: "EQ", params: {}, enabled: true },
+              ],
+              notes: [raw],
+            }),
+          ],
+          { onlyTrackIds: new Set(["lead"]), preChannel: true },
+        );
+      } finally {
+        create.mockRestore();
+        (service as any).automation.lanes.set([]);
+      }
+
+      // Inserts are baked into the freeze source.
+      expect(created).toHaveLength(1);
+      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][1]).toBe(
+        created[0].input,
+      );
+      // Channel controls stay live on the frozen track, so the freeze source
+      // must not bake them a second time.
+      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][7]).toBe(0);
+      expect(recording.panners).toHaveLength(0);
+      expect(recording.filters).toHaveLength(0);
+      expect(recording.convolvers).toHaveLength(0);
+      expect(recording.delays).toHaveLength(0);
+      expect(recording.gains.some((node) => node.gain.value === 0.5)).toBe(
+        false,
+      );
+      expect(recording.gains.some((node) => node.gain.value === -1)).toBe(
+        false,
+      );
+    });
+
     it("chains a track's enabled insert slots into the bounce in rack order", async () => {
       const recording = recordingContext();
       const created: any[] = [];
@@ -2130,6 +2291,509 @@ describe("ExportService", () => {
     });
   });
 
+  describe("offline WASM plugin inserts", () => {
+    const param = () => ({
+      value: 0,
+      setValueAtTime: jest.fn(),
+      linearRampToValueAtTime: jest.fn(),
+      setTargetAtTime: jest.fn(),
+    });
+
+    function recordingContext() {
+      const gains: any[] = [];
+      const panners: any[] = [];
+      const filters: any[] = [];
+      const offline: any = {
+        destination: {},
+        createGain: jest.fn(() => {
+          const node = { gain: param(), connect: jest.fn() };
+          gains.push(node);
+          return node;
+        }),
+        createStereoPanner: jest.fn(() => {
+          const node = { pan: param(), connect: jest.fn() };
+          panners.push(node);
+          return node;
+        }),
+        createBiquadFilter: jest.fn(() => {
+          const node = {
+            type: "lowpass",
+            frequency: param(),
+            Q: param(),
+            connect: jest.fn(),
+          };
+          filters.push(node);
+          return node;
+        }),
+        createBufferSource: jest.fn(() => ({
+          buffer: null,
+          connect: jest.fn(),
+          playbackRate: { setValueAtTime: jest.fn() },
+          start: jest.fn(),
+          stop: jest.fn(),
+        })),
+        startRendering: jest.fn().mockResolvedValue({}),
+      };
+      return { offline, gains, panners, filters };
+    }
+
+    function installWorklet(recording: ReturnType<typeof recordingContext>) {
+      const nodes: any[] = [];
+      const original = (globalThis as any).AudioWorkletNode;
+      class FakeWorkletNode {
+        port = { postMessage: jest.fn(), onmessage: null };
+        connect = jest.fn();
+        disconnect = jest.fn();
+        constructor(
+          public context: any,
+          public name: string,
+          public options: any,
+        ) {
+          nodes.push(this);
+        }
+      }
+      (globalThis as any).AudioWorkletNode = FakeWorkletNode;
+      (recording.offline as any).audioWorklet = {
+        addModule: jest.fn().mockResolvedValue(undefined),
+      };
+      return {
+        nodes,
+        restore: () => {
+          if (original === undefined) {
+            delete (globalThis as any).AudioWorkletNode;
+          } else {
+            (globalThis as any).AudioWorkletNode = original;
+          }
+        },
+      };
+    }
+
+    function track(overrides: Record<string, unknown> = {}) {
+      return {
+        id: "lead",
+        name: "Lead",
+        type: "midi",
+        muted: false,
+        soloed: false,
+        gain: 0.8,
+        volume: 0.8,
+        pan: 0,
+        sendA: 0,
+        sendB: 0,
+        notes: [],
+        clips: [],
+        synthParams: { type: "sine" },
+        ...overrides,
+      };
+    }
+
+    async function render(
+      recording: ReturnType<typeof recordingContext>,
+      tracks: any[],
+      options: Record<string, unknown> = {},
+    ) {
+      const original = (globalThis as any).OfflineAudioContext;
+      (globalThis as any).OfflineAudioContext = jest.fn(() => recording.offline);
+      (service as any).engine.masterGain = { gain: { value: 1 } };
+      (service as any).engine.tempo = jest.fn(() => 120);
+      (service as any).musicManager.tracks = jest.fn(() => tracks);
+      (service as any).musicManager.activeLoopBars = jest.fn(() => 4);
+      try {
+        await service.renderProjectOffline(options);
+      } finally {
+        if (original === undefined) {
+          delete (globalThis as any).OfflineAudioContext;
+        } else {
+          (globalThis as any).OfflineAudioContext = original;
+        }
+      }
+    }
+
+    function installPluginStore() {
+      const store = (service as any).pluginStore;
+      const preload = jest.spyOn(store, "preload").mockResolvedValue(undefined);
+      const liveInsertSlot = jest
+        .spyOn(store, "liveInsertSlot")
+        .mockImplementation((id: string) => ({
+          id,
+          kernel: id === "smuve.master.v2"
+            ? "process"
+            : id.includes("eq")
+              ? "eq"
+              : "saturate",
+          params: new Float32Array([0.4, 1, 0]),
+        }));
+      return { preload, liveInsertSlot, restore: () => {
+        preload.mockRestore();
+        liveInsertSlot.mockRestore();
+      } };
+    }
+
+    it("renders a track's live WASM plugin chain offline in rack order", async () => {
+      const recording = recordingContext();
+      const worklet = installWorklet(recording);
+      const store = installPluginStore();
+      const created: any[] = [];
+      const create = jest
+        .spyOn(PluginRegistry, "create")
+        .mockImplementation((id: string) => {
+          const plugin = {
+            id,
+            input: { connect: jest.fn() },
+            output: { connect: jest.fn() },
+          };
+          created.push(plugin);
+          return plugin as any;
+        });
+      try {
+        await render(recording, [
+          track({
+            notes: [{ id: "n", step: 0, midi: 60, length: 1, velocity: 0.8 }],
+            fxSlots: [{ id: "eq", type: "EQ", params: {}, enabled: true }],
+            pluginIds: ["smuve.eq.mastering.v2", "smuve.saturation.v2"],
+          }),
+        ]);
+
+        expect(store.preload).toHaveBeenCalledWith([
+          "smuve.eq.mastering.v2",
+          "smuve.saturation.v2",
+        ]);
+        expect(recording.offline.audioWorklet.addModule).toHaveBeenCalledWith(
+          "assets/worklets/plugin-chain-processor.worklet.js",
+        );
+        expect(worklet.nodes).toHaveLength(1);
+        const node = worklet.nodes[0];
+        expect(node.name).toBe("plugin-chain-processor");
+        expect(node.options.channelCount).toBe(1);
+        expect(node.options.processorOptions.channels).toBe(1);
+        expect(
+          node.options.processorOptions.chain.map((slot: any) => slot.id),
+        ).toEqual(["smuve.eq.mastering.v2", "smuve.saturation.v2"]);
+        expect(node.options.processorOptions.chain[0].kernel).toBe("eq");
+        const params = node.options.processorOptions.chain[0].params;
+        expect(params).toHaveLength(3);
+        expect(params[0]).toBeCloseTo(0.4, 6);
+        expect(params[1]).toBe(1);
+        expect(params[2]).toBe(0);
+        // Source → macro rack → WASM chain → live channel controls.
+        expect(created).toHaveLength(1);
+        expect(created[0].output.connect).toHaveBeenCalledWith(node);
+        const fader = recording.gains[1];
+        const panComp = recording.gains.find(
+          (gain) =>
+            gain !== fader &&
+            gain.connect.mock.calls.some(([target]: any[]) => target === fader),
+        );
+        expect(panComp).toBeTruthy();
+        expect(node.connect).toHaveBeenCalledWith(panComp);
+      } finally {
+        create.mockRestore();
+        store.restore();
+        worklet.restore();
+      }
+    });
+
+    it("skips bypassed WASM inserts and honours whole-chain bypass", async () => {
+      const recording = recordingContext();
+      const worklet = installWorklet(recording);
+      const store = installPluginStore();
+      try {
+        await render(recording, [
+          track({
+            pluginIds: [
+              "smuve.eq.mastering.v2",
+              "smuve.saturation.v2",
+            ],
+            bypassedPluginIds: ["smuve.eq.mastering.v2"],
+          }),
+        ]);
+        expect(store.preload).toHaveBeenCalledWith(["smuve.saturation.v2"]);
+        expect(worklet.nodes).toHaveLength(1);
+        expect(
+          worklet.nodes[0].options.processorOptions.chain.map(
+            (slot: any) => slot.id,
+          ),
+        ).toEqual(["smuve.saturation.v2"]);
+
+        store.preload.mockClear();
+        recording.offline.audioWorklet.addModule.mockClear();
+        worklet.nodes.length = 0;
+        await render(recording, [
+          track({
+            pluginIds: ["smuve.saturation.v2"],
+            insertsBypassed: true,
+          }),
+        ]);
+        expect(store.preload).not.toHaveBeenCalled();
+        expect(recording.offline.audioWorklet.addModule).not.toHaveBeenCalled();
+        expect(worklet.nodes).toHaveLength(0);
+      } finally {
+        store.restore();
+        worklet.restore();
+      }
+    });
+
+    it("bakes a track's live WASM chain into a freeze source", async () => {
+      const recording = recordingContext();
+      const worklet = installWorklet(recording);
+      const store = installPluginStore();
+      try {
+        await render(
+          recording,
+          [
+            track({
+              gain: 0.5,
+              pluginIds: ["smuve.saturation.v2"],
+            }),
+          ],
+          { onlyTrackIds: new Set(["lead"]), preChannel: true },
+        );
+        // Freeze renders inserts (macro and WASM) but not channel controls.
+        expect(worklet.nodes).toHaveLength(1);
+        expect(worklet.nodes[0].options.channelCount).toBe(1);
+        expect(
+          worklet.nodes[0].options.processorOptions.chain.map(
+            (slot: any) => slot.id,
+          ),
+        ).toEqual(["smuve.saturation.v2"]);
+        expect(recording.panners).toHaveLength(0);
+        expect(recording.filters).toHaveLength(0);
+        expect(recording.gains.some((node) => node.gain.value === 0.5)).toBe(
+          false,
+        );
+      } finally {
+        store.restore();
+        worklet.restore();
+      }
+    });
+
+    it("honours macro bypass and the live effect budget", async () => {
+      const recording = recordingContext();
+      const worklet = installWorklet(recording);
+      const store = installPluginStore();
+      const manager = (service as any).musicManager;
+      const created: any[] = [];
+      const create = jest
+        .spyOn(PluginRegistry, "create")
+        .mockImplementation((id: string) => {
+          const plugin = {
+            id,
+            input: { connect: jest.fn() },
+            output: { connect: jest.fn() },
+          };
+          created.push(plugin);
+          return plugin as any;
+        });
+      const slots = [
+        { id: "eq", type: "EQ", params: {}, enabled: true },
+        { id: "rev", type: "Reverb", params: {}, enabled: true },
+      ];
+      try {
+        // One WASM insert uses the single effect slot, so no macro renders.
+        manager.effectLimit = jest.fn(() => 1);
+        await render(recording, [
+          track({ fxSlots: slots, pluginIds: ["smuve.saturation.v2"] }),
+        ]);
+        expect(worklet.nodes).toHaveLength(1);
+        expect(created).toHaveLength(0);
+
+        // With no WASM insert, one macro slot fits the budget.
+        await render(recording, [
+          track({ fxSlots: slots, pluginIds: [] }),
+        ]);
+        expect(created).toHaveLength(1);
+        expect(created[0].id).toBe("smuve.eq.v1");
+
+        // Whole-chain bypass disables both WASM and macro inserts.
+        created.length = 0;
+        store.preload.mockClear();
+        await render(recording, [
+          track({
+            fxSlots: slots,
+            pluginIds: ["smuve.saturation.v2"],
+            insertsBypassed: true,
+          }),
+        ]);
+        expect(created).toHaveLength(0);
+        expect(store.preload).not.toHaveBeenCalled();
+      } finally {
+        delete manager.effectLimit;
+        create.mockRestore();
+        store.restore();
+        worklet.restore();
+      }
+    });
+
+    it("renders live sidechain routing offline", async () => {
+      const recording = recordingContext();
+      const worklet = installWorklet(recording);
+      const previous = audioEngineMock.getSidechainRouting;
+      audioEngineMock.getSidechainRouting = jest.fn(() => [
+        { triggerTrackId: "kick", targetTrackIds: ["bass"] },
+      ]);
+      audioEngineMock.scheduleOfflineNote.mockClear();
+      try {
+        await render(recording, [
+          track({
+            id: "kick",
+            name: "Kick",
+            notes: [{ id: "k", step: 0, midi: 36, length: 1, velocity: 0.8 }],
+          }),
+          track({
+            id: "bass",
+            name: "Bass",
+            notes: [{ id: "b", step: 0, midi: 36, length: 1, velocity: 0.8 }],
+          }),
+        ]);
+        expect(recording.offline.audioWorklet.addModule).toHaveBeenCalledWith(
+          "assets/worklets/sidechain-processor.worklet.js",
+        );
+        expect(worklet.nodes).toHaveLength(1);
+        const node = worklet.nodes[0];
+        expect(node.name).toBe("sidechain-processor");
+        expect(node.options.numberOfInputs).toBe(2);
+        expect(node.options.channelCount).toBe(2);
+        const calls = audioEngineMock.scheduleOfflineNote.mock.calls;
+        expect(calls).toHaveLength(2);
+        expect(calls[0][1]).not.toBe(node);
+        expect(calls[1][1]).toBe(node);
+        const trigger = recording.gains.find((gain) =>
+          gain.connect.mock.calls.some(
+            (args: any[]) => args[0] === node && args[2] === 1,
+          ),
+        );
+        expect(trigger).toBeTruthy();
+      } finally {
+        if (previous === undefined) delete audioEngineMock.getSidechainRouting;
+        else audioEngineMock.getSidechainRouting = previous;
+        audioEngineMock.scheduleOfflineNote.mockClear();
+        worklet.restore();
+      }
+    });
+
+    it("applies plugin parameter lanes to an offline WASM chain", async () => {
+      const recording = recordingContext();
+      recording.offline.suspend = jest.fn().mockResolvedValue(undefined);
+      recording.offline.resume = jest.fn().mockResolvedValue(undefined);
+      const worklet = installWorklet(recording);
+      const store = installPluginStore();
+      const automation = (service as any).automation;
+      const previous = automation.lanes();
+      automation.lanes.set([
+        {
+          id: "sat-amount",
+          target: {
+            trackId: "lead",
+            parameter: "plugin:smuve.saturation.v2:amount",
+          },
+          points: [
+            { time: 0, value: 0.9 },
+            { time: 1, value: 0.2 },
+          ],
+          enabled: true,
+          interpolation: "linear",
+          modulationDepth: 0,
+        },
+      ]);
+      try {
+        await render(recording, [
+          track({ pluginIds: ["smuve.saturation.v2"] }),
+        ]);
+        await Promise.resolve();
+        const node = worklet.nodes[0];
+        const messages = node.port.postMessage.mock.calls
+          .map(([message]: any[]) => message)
+          .filter((message: any) => message?.type === "chain");
+        expect(messages.length).toBeGreaterThanOrEqual(2);
+        expect(messages[0].slots[0].params[0]).toBeCloseTo(0.9, 6);
+        expect(messages[messages.length - 1].slots[0].params[0]).toBeCloseTo(
+          0.2,
+          6,
+        );
+        expect(recording.offline.suspend).toHaveBeenCalledWith(1);
+        expect(recording.offline.resume).toHaveBeenCalled();
+      } finally {
+        automation.lanes.set(previous);
+        store.restore();
+        worklet.restore();
+      }
+    });
+
+    it("groups macro, track WASM and master WASM lanes into one suspend per time", async () => {
+      const recording = recordingContext();
+      recording.offline.suspend = jest.fn().mockResolvedValue(undefined);
+      recording.offline.resume = jest.fn().mockResolvedValue(undefined);
+      const worklet = installWorklet(recording);
+      const store = installPluginStore();
+      const automation = (service as any).automation;
+      const previousLanes = automation.lanes();
+      const previousMasterIds = audioEngineMock.masterPluginIds;
+      audioEngineMock.masterPluginIds = jest.fn(() => ["smuve.master.v2"]);
+      const macroPlugin = {
+        id: "smuve.reverb.v1",
+        input: { connect: jest.fn() },
+        output: { connect: jest.fn() },
+        setParam: jest.fn(),
+      };
+      const create = jest
+        .spyOn(PluginRegistry, "create")
+        .mockReturnValue(macroPlugin as any);
+      const lane = (id: string, trackId: string, parameter: string, from: number, to: number) => ({
+        id,
+        target: { trackId, parameter },
+        points: [
+          { time: 0, value: from },
+          { time: 1, value: to },
+        ],
+        enabled: true,
+        interpolation: "linear",
+        modulationDepth: 0,
+      });
+      automation.lanes.set([
+        lane("macro-wet", "lead", "plugin:smuve.reverb.v1:wet", 10, 80),
+        lane("sat-amount", "lead", "plugin:smuve.saturation.v2:amount", 0.9, 0.2),
+        lane("master-threshold", "master", "plugin:smuve.master.v2:thresholdDb", -20, -6),
+      ]);
+      try {
+        await render(recording, [
+          track({
+            pluginIds: ["smuve.saturation.v2"],
+            fxSlots: [{ id: "rev", type: "Reverb", params: {}, enabled: true }],
+          }),
+        ]);
+        await Promise.resolve();
+        const trackNode = worklet.nodes.find(
+          (node) => node.options.channelCount === 1,
+        );
+        const masterNode = worklet.nodes.find(
+          (node) => node.options.channelCount === 2,
+        );
+        const lastChain = (node: any) => {
+          const messages = node.port.postMessage.mock.calls
+            .map(([message]: any[]) => message)
+            .filter((message: any) => message?.type === "chain");
+          return messages[messages.length - 1];
+        };
+        expect(recording.offline.suspend).toHaveBeenCalledTimes(1);
+        expect(recording.offline.suspend).toHaveBeenCalledWith(1);
+        expect(recording.offline.resume).toHaveBeenCalledTimes(1);
+        expect(macroPlugin.setParam).toHaveBeenLastCalledWith("wet", 80);
+        expect(lastChain(trackNode).slots[0].params[0]).toBeCloseTo(0.2, 6);
+        expect(lastChain(masterNode).slots[0].params[0]).toBeCloseTo(-6, 6);
+      } finally {
+        create.mockRestore();
+        automation.lanes.set(previousLanes);
+        if (previousMasterIds === undefined) {
+          delete audioEngineMock.masterPluginIds;
+        } else {
+          audioEngineMock.masterPluginIds = previousMasterIds;
+        }
+        store.restore();
+        worklet.restore();
+      }
+    });
+  });
+
   describe("offline master bus", () => {
     const bands = [
       { id: 1, threshold: -24, ratio: 3 },
@@ -2153,6 +2817,7 @@ describe("ExportService", () => {
       });
       const offline: any = {
         destination: {},
+        audioWorklet: { addModule: jest.fn().mockResolvedValue(undefined) },
         createGain: jest.fn(() => {
           const node = {
             gain: param(),
@@ -2261,6 +2926,72 @@ describe("ExportService", () => {
       expect(compressors[5].knee.value).toBe(0);
       const highShelf = filters.find((node) => node.type === "highshelf");
       expect(highShelf?.gain.value).toBe(1.5);
+    });
+
+    it("renders the live master WASM chain before the master bus processing", async () => {
+      const nodes: any[] = [];
+      const original = (globalThis as any).AudioWorkletNode;
+      class FakeWorkletNode {
+        port = { postMessage: jest.fn(), onmessage: null };
+        connect = jest.fn();
+        disconnect = jest.fn();
+        constructor(
+          public context: any,
+          public name: string,
+          public options: any,
+        ) {
+          nodes.push(this);
+        }
+      }
+      (globalThis as any).AudioWorkletNode = FakeWorkletNode;
+      audioEngineMock.masterPluginIds = jest.fn(() => ["smuve.master.v2"]);
+      const store = (service as any).pluginStore;
+      const preload = jest.spyOn(store, "preload").mockResolvedValue(undefined);
+      const liveInsertSlot = jest
+        .spyOn(store, "liveInsertSlot")
+        .mockImplementation((id: string) => ({
+          id,
+          kernel: "process",
+          params: new Float32Array([7, 8]),
+        }));
+      try {
+        const recording = await renderMaster();
+        expect(preload).toHaveBeenCalledWith(["smuve.master.v2"]);
+        expect(recording.offline.audioWorklet.addModule).toHaveBeenCalledWith(
+          "assets/worklets/plugin-chain-processor.worklet.js",
+        );
+        expect(nodes).toHaveLength(1);
+        expect(nodes[0].name).toBe("plugin-chain-processor");
+        expect(nodes[0].options.channelCount).toBe(2);
+        expect(nodes[0].options.processorOptions.channels).toBe(2);
+        expect(nodes[0].options.processorOptions.chain).toEqual([
+          { id: "smuve.master.v2", kernel: "process", params: [7, 8] },
+        ]);
+        // Master fader → live master chain → offline master bus processing.
+        expect(recording.gains[0].connect).toHaveBeenCalledWith(nodes[0]);
+        expect(nodes[0].connect).toHaveBeenCalledWith(recording.gains[1]);
+      } finally {
+        liveInsertSlot.mockRestore();
+        preload.mockRestore();
+        if (original === undefined) {
+          delete (globalThis as any).AudioWorkletNode;
+        } else {
+          (globalThis as any).AudioWorkletNode = original;
+        }
+      }
+    });
+
+    it("keeps the master WASM chain out of a stem render", async () => {
+      audioEngineMock.masterPluginIds = jest.fn(() => ["smuve.master.v2"]);
+      const store = (service as any).pluginStore;
+      const preload = jest.spyOn(store, "preload").mockResolvedValue(undefined);
+      try {
+        const recording = await renderMaster(new Set(["lead"]));
+        expect(preload).not.toHaveBeenCalled();
+        expect(recording.offline.audioWorklet.addModule).not.toHaveBeenCalled();
+      } finally {
+        preload.mockRestore();
+      }
     });
 
     it("matches live master lanes in the rendered chain", async () => {

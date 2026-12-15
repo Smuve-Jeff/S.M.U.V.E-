@@ -23,6 +23,14 @@ export interface BounceProgress {
   message: string;
 }
 
+export interface TrackBounceOptions {
+  /**
+   * Stop before the live channel (phase, cutoff, pan/law, VCA, fader, sends).
+   * Track freeze bakes the inserts only so the channel runs once at playback.
+   */
+  preChannel?: boolean;
+}
+
 export interface BounceResult {
   blob: Blob;
   url: string;
@@ -181,6 +189,7 @@ export class OfflineBounceService {
     trackId: string,
     format: BounceFormat = "wav-32-float",
     tailSeconds = 1.0,
+    options: TrackBounceOptions = {},
   ): Promise<BounceResult | null> {
     const track = this.musicManager.tracks().find((t) => t.id === trackId);
     if (!track) {
@@ -209,6 +218,7 @@ export class OfflineBounceService {
         onlyTrackIds: new Set([trackId]),
         ignoreSolo: true,
         sampleRate,
+        ...(options.preChannel ? { preChannel: true } : {}),
       });
       const totalDuration = renderedBuffer.duration;
       const totalBars =
