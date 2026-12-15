@@ -2488,15 +2488,37 @@ export class MusicManagerService {
   updateStereoWidth(id: string, val: number) {
     const t = this.tracks().find((x) => x.id === id);
     if (!t) return;
+    const oldPan = t.pan;
+    const oldWidth = t.stereoWidth;
     const width = Math.max(-1, Math.min(1, val / 100));
+    if (t.pan === width && t.stereoWidth === width) return;
     // Live playback uses the pan node for width. Mirror it into `pan` so
     // saved tracks and offline export use the same position.
-    this.tracks.update((ts) =>
-      ts.map((x) =>
-        x.id === id ? { ...x, pan: width, stereoWidth: width } : x,
-      )
+    this.runMerge(
+      'stereoWidth:' + id,
+      'Set Stereo Width · ' + t.name,
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) =>
+            x.id === id ? { ...x, pan: width, stereoWidth: width } : x,
+          )
+        );
+        this.engine.updateTrack(id, { pan: width });
+      },
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) => {
+            if (x.id !== id) return x;
+            const restored: TrackModel = { ...x, pan: oldPan };
+            if (oldWidth === undefined) delete restored.stereoWidth;
+            else restored.stereoWidth = oldWidth;
+            return restored;
+          })
+        );
+        this.engine.updateTrack(id, { pan: oldPan });
+      }
     );
-    this.engine.updateTrack(id, { pan: width });
+    this.automation.captureWrite(id, 'pan', width);
   }
 
   updateSend(id: string, send: 'A' | 'B', value: number) {
