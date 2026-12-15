@@ -2111,11 +2111,34 @@ body .comp-shell .comp-tab-create-hero .comp-tab-label {
     min-height: 34px !important;
   }
   /* The Controls popover is its own panel, not the 50px strip: its punch-in and
-     count-in buttons keep the 44px touch floor inside the popover. */
+     count-in buttons keep the 44px touch floor inside the popover. The rest of
+     the panel inherited the strip's 34px `.ctb-btn` box, and its click chips,
+     click power/test and export rows were 34-40px, so the whole popover takes
+     the floor here. */
+  body .comp-shell .ctb-secondary-panel .ctb-btn,
+  body .comp-shell .ctb-secondary-panel .ctb-undo-btn,
+  body .comp-shell .ctb-secondary-panel .ctb-loop-chip,
+  body .comp-shell .ctb-secondary-panel .ctb-loop-clear,
   body .comp-shell .ctb-secondary-panel .ctb-punch,
-  body .comp-shell .ctb-secondary-panel .ctb-countin-chip {
+  body .comp-shell .ctb-secondary-panel .ctb-countin-chip,
+  body .comp-shell .ctb-secondary-panel .ctb-click-chip,
+  body .comp-shell .ctb-secondary-panel .ctb-click-power,
+  body .comp-shell .ctb-secondary-panel .ctb-click-test,
+  body .comp-shell .ctb-secondary-panel .ctb-dropdown-action,
+  body .comp-shell .ctb-secondary-panel .ctb-export-actions .ctb-dropdown-action {
     min-width: 44px !important;
     min-height: 44px !important;
+  }
+  /* `.ctb-btn` also states a 34px width and height, so the icon buttons need
+     their box restated; the text chips only need the height. */
+  body .comp-shell .ctb-secondary-panel .ctb-btn {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  body .comp-shell .ctb-secondary-panel .ctb-click-power,
+  body .comp-shell .ctb-secondary-panel .ctb-click-test {
+    width: auto !important;
+    height: 44px !important;
   }
   body .comp-shell .ctb-secondary-trigger {
     min-width: 44px;

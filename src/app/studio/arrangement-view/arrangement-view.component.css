@@ -2647,8 +2647,23 @@
      other tier-wide touch rules. */
 
   .arrangement-overview-track {
-    height: 32px;
-    min-height: 32px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Coarse pointers in either orientation: the arrangement zoom slider and the
+   overview seek strip were the last two controls under the 44px floor (32px
+   and 24px boxes). The slider keeps its 72px width and grows its box; the
+   strip is the target itself, so its whole length is now 44px tall. */
+@media (pointer: coarse) {
+  .arrangement-zoom input[type='range'] {
+    min-height: 44px;
+  }
+
+  .arrangement-overview-track {
+    height: 44px;
+    min-height: 44px;
   }
 }
 
