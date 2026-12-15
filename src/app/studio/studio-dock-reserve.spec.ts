@@ -1418,18 +1418,23 @@ describe('Beginner wizard footer reach', () => {
 /**
  * The drum view is the one Studio view that stacks an instrument inside the
  * canvas. On a portrait phone the body is the flex filler left after the
- * header, the pattern bar and the action bar. It fits all 16 pads, the BAR row
- * and the first step row at 390x844 only because the beginner strip is hidden
- * in this view, the canvas pays no scroll-end reserve, and every band around
- * the pads is trimmed to spacing — never to a smaller control.
+ * header, the pattern bar and the action bar.
  *
- * At 360x640 the shell hands the view 387px: 139px of Studio header, a 56px
- * dock and a 56px tab bar take the rest. The same stack at the 44px touch
- * floor needs at least 446px even with every padding and gap at zero (measured
- * in the browser: the first step row still ended 62px under the fold), so the
- * body scrolls there. These guards keep the trims on the whole portrait phone
- * range (360 included), keep them on box spacing only, and keep the 44px floor
- * and the 48px phone pad tile so nothing buys room from a target.
+ * Tall portrait phones (390x844) fit all 16 pads in a 4x4 grid, the BAR row
+ * and the first step row only because the beginner strip is hidden in this
+ * view, the canvas pays no scroll-end reserve, and every band around the
+ * pads is trimmed to spacing — never to a smaller control.
+ *
+ * Short portrait phones (360x640) get 387px from the compact shell: 139px of
+ * Studio header, a 56px dock and a 56px tab bar take the rest. A 4x4 grid at
+ * the 44px floor needs 446px there, so the short tier changes the layout
+ * instead of the targets: pads move to six columns (three rows of the same
+ * 48px tile, 53px wide), the pattern bar folds to one row with stacked
+ * readouts, and the bands spend their height on buttons rather than padding
+ * (measured in the browser: the first step row ends 4.4px above the body
+ * edge). These guards keep both tiers honest: spacing trims only on the tall
+ * trims, the 48px pad tile, the 44px floor, and every control kept in the
+ * short one-row pattern bar.
  */
 describe('Drum machine portrait phone fit', () => {
   const drumCss = (): string =>
@@ -1462,6 +1467,33 @@ describe('Drum machine portrait phone fit', () => {
       /\/\*[\s\S]*?\*\//g,
       '',
     );
+  };
+
+  /** The short portrait tier that folds 360x640 into one screen. */
+  const shortPortraitFit = (): string => {
+    const css = drumCss();
+    const at = css.indexOf(
+      '@media (max-width: 480px) and (max-height: 700px) and (orientation: portrait) {',
+    );
+    expect(at).toBeGreaterThan(-1);
+    return blockBody(css, css.indexOf('{', at)).replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+  };
+
+  /** Declarations of every rule in the short portrait tier naming `selector`. */
+  const shortDeclarations = (selector: string): string[] => {
+    const found: string[] = [];
+    for (const rule of rules(shortPortraitFit())) {
+      const names = rule.selector.split(',').map((part) => part.trim());
+      if (!names.includes(selector)) continue;
+      for (const decl of rule.body.split(';')) {
+        const text = decl.trim();
+        if (text) found.push(text);
+      }
+    }
+    return found;
   };
 
   /** The declarations of the rule `selector` inside `block`. */
@@ -1630,5 +1662,108 @@ describe('Drum machine portrait phone fit', () => {
     expect(tier).toMatch(/--transport-dock-height:\s*56px;/);
     expect(tier).toMatch(/--mobile-nav-height:\s*56px;/);
     expect(tier).toMatch(/--studio-mobile-dock-height:\s*56px;/);
+  });
+
+  it('lays the short portrait pads out in a six-column grid', () => {
+    expect(shortDeclarations('.dm-pads')).toEqual(
+      expect.arrayContaining([
+        'grid-template-columns: repeat(6, minmax(0, 1fr))',
+        'padding: 0',
+        'gap: 0',
+      ]),
+    );
+    // 16 pads at six per row take three rows; pad 13 opens the last row one
+    // column in, so the four leftover tiles sit centred. The tile itself
+    // keeps the 48px phone height (no rule here resizes it).
+    expect(shortDeclarations('.dm-pad:nth-child(13)')).toContain(
+      'grid-column-start: 2',
+    );
+    expect(shortDeclarations('.dm-pad')).toEqual([]);
+  });
+
+  it('folds the short portrait pattern bar into one row without hiding a control', () => {
+    expect(shortDeclarations('.dm-pattern-context')).toEqual(
+      expect.arrayContaining([
+        'display: flex',
+        'grid-template-areas: none',
+        'flex-wrap: nowrap',
+        'gap: 3px',
+        'padding: 0 4px',
+      ]),
+    );
+    expect(shortDeclarations('.dm-pattern-actions')).toEqual(
+      expect.arrayContaining(['flex: 0 0 auto', 'width: auto']),
+    );
+    expect(shortDeclarations('.dm-context-btn')).toEqual(
+      expect.arrayContaining(['flex: 0 0 auto', 'min-width: 44px']),
+    );
+    expect(shortDeclarations('.dm-metronome-toggle')).toContain(
+      'flex: 0 0 auto',
+    );
+    expect(shortDeclarations('.dm-channel-readout')).toEqual(
+      expect.arrayContaining(['flex: 1 1 0', 'min-width: 0']),
+    );
+    expect(shortDeclarations('.dm-tempo-readout')).toEqual(
+      expect.arrayContaining(['flex-direction: column', 'gap: 0']),
+    );
+    expect(shortDeclarations('.dm-bar-readout')).toEqual(
+      expect.arrayContaining(['flex-direction: column', 'gap: 0']),
+    );
+    // Nothing in this tier may hide a control to buy the row.
+    expect(shortPortraitFit()).not.toMatch(/display:\s*none/);
+  });
+
+  it('spends the short portrait height on buttons rather than padding', () => {
+    expect(shortDeclarations('.dm-shell')).toEqual(
+      expect.arrayContaining(['gap: 2px', 'padding-bottom: 0']),
+    );
+    expect(shortDeclarations('.dm-header')).toEqual(
+      expect.arrayContaining(['padding-block: 0']),
+    );
+    expect(shortDeclarations('.dm-step-bar-tabs')).toEqual(
+      expect.arrayContaining(['padding: 0 8px']),
+    );
+    expect(shortDeclarations('.dm-mobile-actions')).toEqual(
+      expect.arrayContaining(['min-height: 48px', 'padding: 0 8px']),
+    );
+    expect(shortDeclarations('.dm-body')).toEqual(
+      expect.arrayContaining(['padding-bottom: 0']),
+    );
+  });
+
+  it('keeps every literal size in the short portrait tier at or above 44px', () => {
+    const small: string[] = [];
+    for (const rule of rules(shortPortraitFit())) {
+      if (!rule.selector) continue;
+      for (const decl of rule.body.split(';')) {
+        const text = decl.trim();
+        const size = /^(min-height|min-width|height|width):\s*(\d+)px$/.exec(
+          text,
+        );
+        if (size && Number(size[2]) < 44) {
+          small.push(`${rule.selector} — ${text}`);
+        }
+      }
+    }
+    expect(small).toEqual([]);
+  });
+
+  it('keeps the short portrait tier after the tall trims and before dark overrides', () => {
+    const css = drumCss();
+    const tall = css.indexOf(
+      '@media (max-width: 768px) and (orientation: portrait) {',
+    );
+    const short = css.indexOf(
+      '@media (max-width: 480px) and (max-height: 700px) and (orientation: portrait) {',
+    );
+    const dark = css.indexOf(':host-context(.dark-mode)');
+    expect(tall).toBeGreaterThan(-1);
+    expect(short).toBeGreaterThan(tall);
+    expect(dark).toBeGreaterThan(short);
+    // The tier keys off height, not width: 360x640 is inside it and the
+    // 390x844 phone stays on the 4x4 layout.
+    expect(
+      css.match(/@media[^{]*max-height:\s*700px[^{]*\{/g)?.length,
+    ).toBe(1);
   });
 });

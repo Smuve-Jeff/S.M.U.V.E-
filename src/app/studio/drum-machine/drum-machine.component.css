@@ -3209,6 +3209,85 @@ which parameter the step graph edits and needs a real thumb target. */
   }
 }
 
+/* ── Short portrait phones (360x640): the whole kit above the fold ──
+   At 360x640 the compact shell hands the view 387px. The 4x4 pads, the
+   two-row pattern bar and the 44px touch floor need 446px there, so this
+   tier changes the layout instead of the targets: pads sit in a six-column
+   grid (three rows of the same 48px tile, 53px wide), the pattern bar folds
+   to one row with the readouts stacked, and the bands around the body spend
+   their height on buttons rather than padding. The measured stack at
+   360x640 ends the first step row 4.4px above the body edge. Taller
+   portrait phones keep the 4x4 layout above. */
+@media (max-width: 480px) and (max-height: 700px) and (orientation: portrait) {
+  .dm-shell {
+    gap: 2px;
+    padding-bottom: 0;
+  }
+  .dm-header {
+    padding-block: 0;
+  }
+  .dm-pattern-context {
+    display: flex;
+    grid-template-areas: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 3px;
+    padding: 0 4px;
+  }
+  .dm-pattern-context-readout {
+    flex: 0 0 auto;
+    min-width: 0;
+    gap: 3px;
+    padding: 0;
+  }
+  .dm-tempo-readout,
+  .dm-bar-readout {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .dm-channel-readout {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .dm-pattern-actions {
+    flex: 0 0 auto;
+    width: auto;
+    margin-left: 0;
+    gap: 3px;
+  }
+  .dm-context-btn {
+    flex: 0 0 auto;
+    min-width: 44px;
+    padding: 0 4px;
+  }
+  .dm-metronome-toggle {
+    flex: 0 0 auto;
+    padding: 0 6px;
+  }
+  .dm-pads {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 0;
+    gap: 0;
+  }
+  /* 16 pads in six columns leave two cells on the last row: start pad 13
+     one column in so that row sits centred. */
+  .dm-pad:nth-child(13) {
+    grid-column-start: 2;
+  }
+  .dm-step-bar-tabs {
+    padding: 0 8px;
+  }
+  .dm-mobile-actions {
+    min-height: 48px;
+    padding: 0 8px;
+  }
+  .dm-body {
+    padding-bottom: 0;
+  }
+}
+
 /* Theme overrides, kept last on purpose: a rule with the same weight as
    the base rule only wins by coming later in the sheet. */
 :host-context(.dark-mode) .dm-steps-list {
