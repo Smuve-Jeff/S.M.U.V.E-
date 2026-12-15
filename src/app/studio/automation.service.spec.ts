@@ -209,11 +209,54 @@ describe("AutomationService", () => {
     expect(engineMock.applyProductionParameter).toHaveBeenCalledTimes(1);
   });
 
+  it("snaps the first width lane value when playback starts", () => {
+    const lane = service.addLane("1", "stereoWidth", { min: -1, max: 1 });
+    service.addPoint(lane.id, 0, -1);
+    service.addPoint(lane.id, 2, 1);
+
+    isPlaying.set(true);
+    visualStep.set(0);
+    TestBed.tick();
+
+    expect(engineMock.applyProductionParameter).toHaveBeenCalledWith(
+      "1",
+      "stereoWidth",
+      -1,
+      0.125,
+      true,
+    );
+  });
+
   it("maps transport steps to seconds at the current tempo", () => {
     tempo.set(120);
     expect(service.timeAtStep(16)).toBeCloseTo(2, 5);
     tempo.set(60);
     expect(service.timeAtStep(16)).toBeCloseTo(4, 5);
+  });
+
+  it("follows the engine tempo map when mapping steps to seconds", () => {
+    tempo.set(120);
+    (engineMock as any).secondsBetweenSteps = (start: number, end: number) =>
+      (end - start) * 0.25;
+    try {
+      expect(service.timeAtStep(16)).toBeCloseTo(4, 5);
+    } finally {
+      delete (engineMock as any).secondsBetweenSteps;
+    }
+  });
+
+  it("switches a step-interpolated lane exactly at the next keyframe", () => {
+    const lane = service.addLane("1", "stereoWidth", {
+      interpolation: "step",
+      min: -1,
+      max: 1,
+    });
+    service.addPoint(lane.id, 0, -1);
+    service.addPoint(lane.id, 2, 1);
+
+    expect(service.getValueAtTime(lane.id, 1.99)).toBeCloseTo(-1, 5);
+    expect(service.getValueAtTime(lane.id, 2)).toBeCloseTo(1, 5);
+    expect(service.sampleLane(lane.id, 2)).toBeCloseTo(1, 5);
   });
 
   it("only records automation while write is armed and playing", () => {

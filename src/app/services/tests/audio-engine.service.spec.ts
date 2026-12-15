@@ -785,6 +785,21 @@ describe('AudioEngineService', () => {
     expect(stage.sideL.gain.setTargetAtTime).not.toHaveBeenCalled();
   });
 
+  it('snaps width on an immediate automation start instead of gliding from static width', () => {
+    service.updateTrack('105', { stereoWidth: 1 });
+    const stage = (service as any).trackStereoWidthStages.get('105');
+    stage.sideL.gain.setTargetAtTime.mockClear();
+    stage.sideL.gain.setValueAtTime.mockClear();
+    stage.sideR.gain.setValueAtTime.mockClear();
+
+    service.applyProductionParameter('105', 'stereoWidth', -1, 0.125, true);
+
+    expect(stage.sideL.gain.cancelScheduledValues).toHaveBeenCalledWith(0);
+    expect(stage.sideL.gain.setValueAtTime).toHaveBeenCalledWith(0, 0);
+    expect(stage.sideR.gain.setValueAtTime.mock.calls.at(-1)![0]).toBeCloseTo(0, 6);
+    expect(stage.sideL.gain.setTargetAtTime).not.toHaveBeenCalled();
+  });
+
   it('keeps the VCA multiplier when the channel fader or mute changes', () => {
     service.ensureTrack({ id: 103, gain: 0.8, pan: 0 });
     const fader = (service as any).trackFaderGains.get('103');

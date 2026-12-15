@@ -138,6 +138,19 @@ export function setStereoWidthStageWidth(
       param.value = value;
       return;
     }
+    // A zero time constant is a snap: cancel the old glide (for example from
+    // the static width) so automation owns the stage from the first sample.
+    if (!(timeConstant > 0)) {
+      if (typeof param.cancelScheduledValues === 'function') {
+        param.cancelScheduledValues(when);
+      }
+      if (typeof param.setValueAtTime === 'function') {
+        param.setValueAtTime(value, when);
+      } else {
+        param.value = value;
+      }
+      return;
+    }
     param.setTargetAtTime(value, when, timeConstant);
   };
   apply(stage.sideL, gain);
@@ -5620,7 +5633,7 @@ export class AudioEngineService {
     return safe;
   }
 
-  updateTrack(id: string | number, patch: any) {
+  updateTrack(id: string | number, patch: any, immediateWidth = false) {
     const idStr = id.toString();
     this.getTrackOutput(idStr); // Ensure nodes exist
     if (patch.busId !== undefined) this.setTrackBus(idStr, patch.busId);
@@ -5673,12 +5686,15 @@ export class AudioEngineService {
     const nextWidth = hasWidthPatch ? (patch.stereoWidth ?? 0) : undefined;
     if (hasWidthPatch) {
       const stage = this.trackStereoWidthStages.get(idStr);
-      if (stage && this.tracksMap.get(idStr)?.stereoWidth !== nextWidth)
+      if (
+        stage &&
+        (this.tracksMap.get(idStr)?.stereoWidth !== nextWidth || immediateWidth)
+      )
         setStereoWidthStageWidth(
           stage,
           nextWidth,
           this.ctx.currentTime,
-          0.05
+          immediateWidth ? 0 : 0.05
         );
     }
 
@@ -5710,7 +5726,8 @@ export class AudioEngineService {
     trackId: string,
     parameter: string,
     value: number,
-    _duration: number = 0.01
+    _duration: number = 0.01,
+    immediate = false
   ) {
     if (trackId === '0' && parameter === 'tempo') {
       this.tempo.set(value);
@@ -5791,7 +5808,7 @@ export class AudioEngineService {
     // the graph's fader is driven by `gain`. `updateTrack` only moves the node
     // for `gain`, so a level lane used to draw a curve and change nothing.
     const field = parameter === 'volume' ? 'gain' : parameter;
-    this.updateTrack(trackId, { [field]: value });
+    this.updateTrack(trackId, { [field]: value }, field === 'stereoWidth' && immediate);
   }
 
   /**

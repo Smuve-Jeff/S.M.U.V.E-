@@ -1421,6 +1421,30 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     });
   });
 
+  it('keeps the static width slider from bumping an active stereoWidth lane', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([makeTrack({ stereoWidth: 0 })]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const lane = automation.addLane('track-1', 'stereoWidth', {
+      min: -1,
+      max: 1,
+    });
+    automation.addPoint(lane.id, 0, -1);
+
+    service.updateStereoWidth('track-1', 100);
+    expect(service.tracks()[0].stereoWidth).toBe(1);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      stereoWidth: 1,
+    });
+
+    history.undo();
+    expect(service.tracks()[0].stereoWidth).toBe(0);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      stereoWidth: 0,
+    });
+  });
+
   it('coalesces repeated stereo width changes into one undo entry', () => {
     service.tracks.set([makeTrack({ pan: -0.3, stereoWidth: 0.1 })]);
     const engine = (service as any).engine;

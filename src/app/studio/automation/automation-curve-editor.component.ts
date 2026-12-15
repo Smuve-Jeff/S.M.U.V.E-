@@ -555,6 +555,60 @@ export class AutomationCurveEditorComponent implements OnDestroy {
     return this.stepAtBarPosition(this.totalBars());
   }
 
+  /**
+   * MIDI CC lanes store keyframes in transport steps because the piano roll
+   * records them that way. Every other lane stores seconds, the same domain
+   * the transport and offline bounce sample.
+   */
+  private laneUsesStepTime(lane: AutomationLane): boolean {
+    return lane.target.parameter.startsWith('cc_');
+  }
+
+  private secondsAtStep(step: number): number {
+    const safeStep = Math.max(0, step);
+    const seconds = this.audio?.secondsBetweenSteps?.(0, safeStep);
+    if (typeof seconds === 'number' && Number.isFinite(seconds)) return seconds;
+    // No engine (unit tests): fall back to 120 BPM, 4 steps per beat.
+    return safeStep * 0.125;
+  }
+
+  private stepAtSeconds(seconds: number): number {
+    const target = Math.max(0, seconds);
+    if (target === 0) return 0;
+    if (typeof this.audio?.secondsBetweenSteps !== 'function') {
+      return target / 0.125;
+    }
+    let high = Math.max(64, target * 300 * 4 + 64);
+    while (this.secondsAtStep(high) < target) high *= 2;
+    let low = 0;
+    for (let i = 0; i < 50; i++) {
+      const middle = (low + high) / 2;
+      if (this.secondsAtStep(middle) < target) low = middle;
+      else high = middle;
+    }
+    return (low + high) / 2;
+  }
+
+  private laneTimeAtStep(lane: AutomationLane, step: number): number {
+    return this.laneUsesStepTime(lane) ? step : this.secondsAtStep(step);
+  }
+
+  private stepAtLaneTime(lane: AutomationLane, time: number): number {
+    return this.laneUsesStepTime(lane) ? time : this.stepAtSeconds(time);
+  }
+
+  private laneTimeToX(lane: AutomationLane, time: number): number {
+    return this.timeToX(this.stepAtLaneTime(lane, time));
+  }
+
+  private xToLaneTime(lane: AutomationLane, x: number): number {
+    return this.laneTimeAtStep(lane, this.xToTime(x));
+  }
+
+  private laneEndTime(lane: AutomationLane): number {
+    return this.laneTimeAtStep(lane, this.totalSteps());
+  }
+
   timeToX(time: number): number {
     return this.barPositionAt(time) * this.barWidth();
   }
@@ -638,7 +692,7 @@ export class AutomationCurveEditorComponent implements OnDestroy {
       lane.target.min,
       lane.target.max,
     );
-    const time = this.clampTime(this.xToTime(x));
+    const time = this.clampTime(lane, this.xToLaneTime(lane, x));
     const value = this.yToValue(y, range);
     this.automation.addPoint(lane.id, round4(time), round4(value));
     this.selectedLaneId.set(lane.id);
@@ -668,7 +722,7 @@ export class AutomationCurveEditorComponent implements OnDestroy {
     return this.automation.movePoint(
       laneId,
       index,
-      round4(this.clampTime(time)),
+      round4(this.clampTime(lane, time)),
       round4(clampedValue),
     );
   }
@@ -729,7 +783,7 @@ export class AutomationCurveEditorComponent implements OnDestroy {
     const nextIndex = this.movePointTo(
       lane.id,
       this.drag.index,
-      this.xToTime(local.x),
+      this.xToLaneTime(lane, local.x),
       this.yToValue(local.y, range),
     );
     if (nextIndex >= 0) this.drag = { laneId: lane.id, index: nextIndex };
@@ -766,31 +820,31 @@ export class AutomationCurveEditorComponent implements OnDestroy {
       lane.target.max,
     );
     const totalBars = this.totalBars();
-    const totalSteps = this.totalSteps();
+    const totalTime = this.laneEndTime(lane);
     const samples = Math.max(2, Math.round(totalBars * SAMPLES_PER_BAR));
     let path = '';
     for (let i = 0; i <= samples; i++) {
-      const time = (i / samples) * totalSteps;
+      const time = (i / samples) * totalTime;
       const value = this.automation.getValueAtTime(lane.id, time);
       if (value === null) {
         path = '';
         break;
       }
-      const x = this.timeToX(time);
+      const x = this.laneTimeToX(lane, time);
       const y = this.valueToY(value, range);
       path += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)} `;
     }
     const points = lane.points.map((point, index) => ({
-      x: this.timeToX(point.time),
+      x: this.laneTimeToX(lane, point.time),
       y: this.valueToY(point.value, range),
       index,
     }));
     return { lane, range, path: path.trim(), points };
   }
 
-  private clampTime(time: number): number {
+  private clampTime(lane: AutomationLane, time: number): number {
     if (!Number.isFinite(time)) return 0;
-    return Math.max(0, Math.min(this.totalSteps(), time));
+    return Math.max(0, Math.min(this.laneEndTime(lane), time));
   }
 }
 

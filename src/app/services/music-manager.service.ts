@@ -2475,12 +2475,31 @@ export class MusicManagerService {
     this.engine.updateTrack(id, { phaseInvert: inverted });
   }
 
+  /** True when an enabled width lane with keyframes owns this track's width. */
+  private hasActiveStereoWidthLane(id: string): boolean {
+    return (this.automation?.lanes?.() ?? []).some(
+      (lane) =>
+        lane.enabled &&
+        lane.points.length > 0 &&
+        lane.target.trackId === id &&
+        lane.target.parameter === 'stereoWidth',
+    );
+  }
+
   updateStereoWidth(id: string, val: number) {
     const t = this.tracks().find((x) => x.id === id);
     if (!t) return;
     const oldWidth = t.stereoWidth;
     const width = Math.max(-1, Math.min(1, val / 100));
     if (t.stereoWidth === width) return;
+    const syncEngine = (value: number) => {
+      // With an active lane the stored value is only a fallback for when the
+      // lane is cleared or disabled; pushing it live would bump the width
+      // until the next automation step restores the curve.
+      if (!this.hasActiveStereoWidthLane(id)) {
+        this.engine.updateTrack(id, { stereoWidth: value });
+      }
+    };
     this.runMerge(
       'stereoWidth:' + id,
       'Set Stereo Width · ' + t.name,
@@ -2488,7 +2507,7 @@ export class MusicManagerService {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === id ? { ...x, stereoWidth: width } : x))
         );
-        this.engine.updateTrack(id, { stereoWidth: width });
+        syncEngine(width);
       },
       () => {
         this.tracks.update((ts) =>
@@ -2500,7 +2519,7 @@ export class MusicManagerService {
             return restored;
           })
         );
-        this.engine.updateTrack(id, { stereoWidth: oldWidth ?? 0 });
+        syncEngine(oldWidth ?? 0);
       }
     );
     this.automation.captureWrite(id, 'stereoWidth', width);
@@ -5155,14 +5174,7 @@ export class MusicManagerService {
       const trackPan = normalizedTrack.pan ?? 0;
       // Keep the live channel's M/S width stage in sync with the saved track,
       // unless an enabled stereoWidth automation lane already drives it.
-      const widthAutomated = (this.automation?.lanes?.() ?? []).some(
-        (lane) =>
-          lane.enabled &&
-          lane.points.length > 0 &&
-          lane.target.trackId === t.id &&
-          lane.target.parameter === 'stereoWidth',
-      );
-      if (!widthAutomated) {
+      if (!this.hasActiveStereoWidthLane(t.id)) {
         this.engine.updateTrack?.(t.id, {
           stereoWidth: normalizedTrack.stereoWidth ?? 0,
         });

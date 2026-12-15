@@ -39,6 +39,9 @@ describe('AutomationCurveEditorComponent', () => {
     applyProductionParameter: jest.fn(),
     barPositionAtStep,
     stepAtBar,
+    // 120 BPM: one 16th-note step is 0.125 seconds.
+    secondsBetweenSteps: (start: number, end: number) =>
+      Math.max(0, end - start) * 0.125,
   };
 
   beforeEach(async () => {
@@ -162,15 +165,38 @@ describe('AutomationCurveEditorComponent', () => {
     expect(automation.lanes().length).toBe(1);
   });
 
-  it('converts lane-local pixels into time/value keyframes', () => {
+  it('converts lane-local pixels into time/value keyframes in seconds', () => {
     const lane = automation.ensureLane('t1', 'volume', { min: 0, max: 1 });
     component.addPointAt(lane, 50, component.laneHeight / 2);
 
     const point = automation.lanes()[0].points[0];
-    // barWidth 100px = 1 bar = 16 steps → x=50px is step 8.
-    expect(point.time).toBeCloseTo(8, 3);
+    // barWidth 100px = 1 bar = 16 steps = 2 s → x=50px is 1 s.
+    expect(point.time).toBeCloseTo(1, 3);
     // y at mid-height is value 0.5 on a 0–1 range.
     expect(point.value).toBeCloseTo(0.5, 2);
+  });
+
+  it('stores stereoWidth keyframes in seconds and draws them on the bar grid', () => {
+    fixture.componentRef.setInput('trackId', 't1');
+    component.addParameter.set('stereoWidth');
+    component.addLane();
+    const lane = automation.lanes()[0];
+    component.addPointAt(lane, 0, component.laneHeight - 8);
+    component.addPointAt(lane, component.barWidth(), 8);
+
+    expect(lane.target.parameter).toBe('stereoWidth');
+    expect(lane.points.map((point) => point.time)).toEqual([0, 2]);
+    expect(lane.points.map((point) => point.value)).toEqual([-1, 1]);
+    const view = component.laneViews()[0];
+    expect(view.points[1].x).toBeCloseTo(component.barWidth(), 3);
+  });
+
+  it('keeps CC keyframes in transport steps for the voice sampler', () => {
+    const lane = automation.ensureLane('t1', 'cc_1', { min: 0, max: 127 });
+    component.addPointAt(lane, 50, component.laneHeight / 2);
+
+    // CC lanes are recorded and sampled in steps, so x=50px stays step 8.
+    expect(automation.lanes()[0].points[0].time).toBeCloseTo(8, 3);
   });
 
   it('clamps keyframes to the lane range and song length', () => {
@@ -184,11 +210,11 @@ describe('AutomationCurveEditorComponent', () => {
   it('moves a keyframe, re-sorts the lane, and returns the new index', () => {
     const lane = automation.ensureLane('t1', 'volume', { min: 0, max: 1 });
     automation.addPoint(lane.id, 0, 0.2);
-    automation.addPoint(lane.id, 8, 0.8);
+    automation.addPoint(lane.id, 4, 0.8);
 
-    const newIndex = component.movePointTo(lane.id, 0, 12, 0.6);
+    const newIndex = component.movePointTo(lane.id, 0, 6, 0.6);
     expect(newIndex).toBe(1);
-    expect(automation.lanes()[0].points.map((p) => p.time)).toEqual([8, 12]);
+    expect(automation.lanes()[0].points.map((p) => p.time)).toEqual([4, 6]);
     expect(automation.lanes()[0].points[1].value).toBeCloseTo(0.6, 3);
   });
 
@@ -210,14 +236,14 @@ describe('AutomationCurveEditorComponent', () => {
   it('renders a sampled curve path and positioned points', () => {
     const lane = automation.ensureLane('t1', 'volume', { min: 0, max: 1 });
     automation.addPoint(lane.id, 0, 0.25);
-    automation.addPoint(lane.id, 16, 0.75);
+    automation.addPoint(lane.id, 2, 0.75);
 
     const view = component.laneViews()[0];
     expect(view.path.startsWith('M')).toBe(true);
     expect(view.path).toContain('L');
     expect(view.points).toHaveLength(2);
     expect(view.points[0].x).toBeCloseTo(0, 3);
-    expect(view.points[1].x).toBeCloseTo(100, 3); // step 16 = 1 bar
+    expect(view.points[1].x).toBeCloseTo(100, 3); // 2 s = 1 bar at 120 BPM
     expect(view.points[0].y).toBeGreaterThan(view.points[1].y); // higher value rises
   });
 

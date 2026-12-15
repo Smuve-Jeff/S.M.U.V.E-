@@ -126,9 +126,12 @@ export class AutomationService {
         return;
       }
       if (step === this.lastAutomationStep) return;
+      // First step after stop: snap width to the lane before sound starts
+      // instead of gliding away from the static control value.
+      const immediate = this.lastAutomationStep === -1;
       this.lastAutomationStep = step;
       if (this.lanes().length === 0) return;
-      this.applyAutomation(this.timeAtStep(step), this.stepDurationSeconds());
+      this.applyAutomation(this.timeAtStep(step), this.stepDurationSeconds(), immediate);
       this.extendLatchedWrites(step);
     });
   }
@@ -139,9 +142,17 @@ export class AutomationService {
     return 60 / bpm / 4;
   }
 
-  /** Song position in seconds for a step, on the 16-step bar grid. */
+  /** Song position in seconds for a step, following the engine tempo map. */
   timeAtStep(step: number): number {
-    return Math.max(0, step) * this.stepDurationSeconds();
+    const safeStep = Math.max(0, step);
+    const secondsBetween = (this.engine as any).secondsBetweenSteps;
+    if (typeof secondsBetween === "function") {
+      const seconds = secondsBetween.call(this.engine, 0, safeStep);
+      if (typeof seconds === "number" && Number.isFinite(seconds)) {
+        return seconds;
+      }
+    }
+    return safeStep * this.stepDurationSeconds();
   }
 
   private currentTempo(): number {
@@ -431,7 +442,7 @@ export class AutomationService {
       base = points[points.length - 1].value;
     } else {
       for (let i = 0; i < points.length - 1; i++) {
-        if (time >= points[i].time && time <= points[i + 1].time) {
+        if (time >= points[i].time && time < points[i + 1].time) {
           const ratio =
             (time - points[i].time) / (points[i + 1].time - points[i].time);
           base = this.interpolate(
@@ -705,7 +716,7 @@ export class AutomationService {
     return total;
   }
 
-  applyAutomation(time: number, duration: number) {
+  applyAutomation(time: number, duration: number, immediate = false) {
     const lanes = this.lanes();
     lanes.forEach((lane) => {
       if (!lane.enabled) return;
@@ -737,6 +748,7 @@ export class AutomationService {
           lane.target.parameter,
           value,
           duration,
+          immediate,
         );
       }
     });
