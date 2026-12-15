@@ -797,6 +797,41 @@ describe("DrumMachineComponent 808 slides, tune, kits and styles", () => {
     expect(track.notes.find((n) => n.midi === 36 && n.step === 0).isSlide).toBeFalsy();
   });
 
+  it("sets a pad choke group from the inspector and updates existing steps", () => {
+    const kick = component.pads().find((pad) => pad.midi === 36)!;
+    const snare = component.pads().find((pad) => pad.midi === 38)!;
+    component.toggleStep(kick.id, 0);
+    component.toggleStep(snare.id, 0);
+
+    component.setPadChokeGroup(kick.id, 2);
+    component.setPadChokeGroup(snare.id, 2);
+    expect(component.padChokeGroupNumber(component.pads().find((pad) => pad.id === kick.id)!)).toBe(2);
+
+    const buffer = { duration: 1, sampleRate: 48000 } as AudioBuffer;
+    const pads = component.pads();
+    pads.forEach((pad) => (pad.sampleBuffer = buffer));
+    const lastChoke = () => {
+      const args = (mockAudioEngine.triggerSampler as jest.Mock).mock.calls;
+      return args[args.length - 1]?.at(-1);
+    };
+    const updatedKick = component.pads().find((pad) => pad.id === kick.id)!;
+    const updatedSnare = component.pads().find((pad) => pad.id === snare.id)!;
+    component.triggerPad(updatedKick);
+    expect(lastChoke()).toBe(2);
+    component.triggerPad(updatedSnare);
+    expect(lastChoke()).toBe(2);
+
+    const notes = mockMusicManager.tracks()[0].notes;
+    expect(notes.find((n: any) => n.midi === 36 && n.step === 0).params.chokeGroup).toBe(2);
+    expect(notes.find((n: any) => n.midi === 38 && n.step === 0).params.chokeGroup).toBe(2);
+
+    component.setPadChokeGroup(kick.id, 0);
+    expect(component.padChokeGroupNumber(component.pads().find((pad) => pad.id === kick.id)!)).toBe(0);
+    expect(notes.find((n: any) => n.midi === 36 && n.step === 0).params.chokeGroup).toBeUndefined();
+    component.triggerPad(component.pads().find((pad) => pad.id === kick.id)!);
+    expect(lastChoke()).toBeUndefined();
+  });
+
   it("toggles an 808 slide from the step sheet and clears the bend when off", () => {
     component.toggleStep("pad-36", 0);
     component.openStepSheet(component.pads().find((p) => p.id === "pad-36")!, 0);

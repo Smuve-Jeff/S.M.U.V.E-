@@ -326,14 +326,17 @@ L > 1 week of focused work).
 is more than FL Mobile's step editor). The gap is content, not engine.
 
 **Gaps**
-- Small factory kit library and no kit browser with audition-in-context.
-- No per-pad choke groups / polyphony limit UI (engine-level choke may exist, UI does not).
 - No drag-a-sample-onto-a-pad flow (sampler has drop zones; drum pads do not).
+- No per-pad polyphony voice cap; choke groups cover the common cut-off behavior, while the device voice budget is global.
 
 **Improvements**
 - **S** — Kit browser with preview + "load into project".
 - **S** — Drop-to-pad sample assignment, reusing `SamplerComponent.onDrop`.
-- **S** — Choke/polyphony per pad.
+- ~~**S** — Choke per pad.~~ **Shipped 2026-12-15** — the pad inspector has
+  OFF / G1–G4 controls. The choice writes `params.chokeGroup`, updates existing
+  steps, and drives the engine's click-free choke groups.
+- ~~**S** — Per-pad choke groups UI.~~ **Closed 2026-12-15** — same inspector
+  control; pads in one group cut each other off.
 
 ## 8. Mixer
 

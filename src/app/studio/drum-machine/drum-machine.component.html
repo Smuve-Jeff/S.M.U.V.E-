@@ -410,6 +410,38 @@
           ></app-knob>
       </div>
 
+      <!-- Per-pad choke groups: the engine already cuts voices in the same
+           group click-free; this is the missing control surface. -->
+      <section class="dm-choke-panel" aria-label="Pad choke group">
+        <div class="dm-choke-head">
+          <span class="dm-choke-title">Choke group</span>
+          <span class="dm-choke-readout">
+            {{ padChokeGroupNumber(pad) === 0 ? 'OFF' : 'GROUP ' + padChokeGroupNumber(pad) }}
+          </span>
+        </div>
+        <div
+          class="dm-choke-options"
+          role="group"
+          [attr.aria-label]="'Choke group for ' + pad.name"
+        >
+          <button
+            *ngFor="let group of chokeGroupOptions"
+            type="button"
+            class="dm-choke-option"
+            [class.is-active]="padChokeGroupNumber(pad) === group.value"
+            [attr.aria-pressed]="padChokeGroupNumber(pad) === group.value"
+            [attr.aria-label]="'Choke ' + group.label + ' for ' + pad.name"
+            [title]="group.title"
+            (click)="setPadChokeGroup(pad.id, group.value)"
+          >
+            {{ group.label }}
+          </button>
+        </div>
+        <p class="dm-choke-hint">
+          Pads in one group cut each other off. OFF lets tails overlap.
+        </p>
+      </section>
+
       <!-- One-shot import/export: the pad keeps its kit identity, while the
            imported PCM becomes what live playback and bounces actually use. -->
       <section class="dm-sample-panel" aria-label="One-shot sample for selected pad">

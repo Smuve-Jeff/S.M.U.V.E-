@@ -1809,6 +1809,47 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
     this.haptic.light();
   }
 
+  readonly chokeGroupOptions = [
+    { value: 0, label: "OFF", title: "No choke — let this pad's tail overlap others" },
+    { value: 1, label: "G1", title: "Choke group 1 — pads in this group cut each other off" },
+    { value: 2, label: "G2", title: "Choke group 2 — pads in this group cut each other off" },
+    { value: 3, label: "G3", title: "Choke group 3 — pads in this group cut each other off" },
+    { value: 4, label: "G4", title: "Choke group 4 — pads in this group cut each other off" },
+  ] as const;
+
+  /** Effective choke group shown in the inspector; 0 means no choke. */
+  padChokeGroupNumber(pad: DrumPad): number {
+    return this.padChokeGroup(pad) ?? 0;
+  }
+
+  /** Set or clear a pad's choke group and re-label its existing steps. */
+  setPadChokeGroup(padId: string, group: number): void {
+    const pad = this.pads().find((p) => p.id === padId);
+    if (!pad) return;
+    const safe =
+      Number.isInteger(group) && group >= 0 && group <= 4 ? group : 0;
+    this.pads.update((ps) =>
+      ps.map((p) =>
+        p.id === padId
+          ? { ...p, params: { ...p.params, chokeGroup: safe } }
+          : p,
+      ),
+    );
+    const track = this.getDrumTrack();
+    if (track) {
+      const updates = track.notes.filter((n) => n.midi === pad.midi);
+      for (const note of updates) {
+        this.musicManager.updateNote(track.id, note.id, {
+          params: {
+            ...(note.params ?? {}),
+            chokeGroup: safe > 0 ? safe : undefined,
+          },
+        });
+      }
+    }
+    this.haptic.light();
+  }
+
   /**
    * Tap-to-audition entry point. Sound fires on pointer-down (not click) so
    * pads feel like real hardware — zero tap latency — and the inspector opens
