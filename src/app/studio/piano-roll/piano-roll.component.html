@@ -273,6 +273,16 @@
     >
       {{ noteRepeatRateLabel() }}
     </button>
+    <button
+      type="button"
+      class="pr-ai-chip"
+      (click)="randomizeNotes()"
+      title="Generate a random scale-locked pattern in this bar"
+      aria-label="Generate a random pattern in this bar"
+    >
+      <span class="material-symbols-outlined">casino</span>
+      <span>Random</span>
+    </button>
     <div class="pr-snap" role="group" aria-label="Quantization controls">
       <span class="pr-snap-label">Quantize</span>
       <select

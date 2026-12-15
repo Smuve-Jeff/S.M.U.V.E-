@@ -2983,6 +2983,64 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     this.haptic.light();
   }
 
+  /** Generate a random scale-locked pattern in the current bar. */
+  randomizeNotes() {
+    const track = this.selectedTrack();
+    if (!track) return;
+    const playhead = Math.max(0, Math.round(this.musicManager.currentStep()));
+    const engine = this.audioEngine as {
+      barAtStep?: (step: number) => number;
+    };
+    const bar =
+      typeof engine.barAtStep === "function"
+        ? engine.barAtStep(playhead)
+        : Math.floor(playhead / this.stepsPerBarAt(playhead));
+    const startStep = this.stepAtBarPosition(bar);
+    const steps = Math.max(
+      1,
+      Math.round(this.stepAtBarPosition(bar + 1) - startStep),
+    );
+    const pitchClasses = Array.from({ length: 12 }, (_, pc) => pc).filter(
+      (pc) => this.isInScale(pc),
+    );
+    if (
+      !this.musicManager.randomizeTrack(track.id, {
+        startStep,
+        steps,
+        grid: this.snapStepSize(),
+        pitchClasses,
+        baseMidi: this.focusedMidi(),
+      })
+    ) {
+      this.snackbar.info("Could not generate a pattern on this track");
+      return;
+    }
+    this.selectedNoteIds.set(new Set());
+    this.haptic.medium();
+    this.markDirty();
+    this.snackbar.info("Random pattern generated · Undo to restore");
+  }
+
+  /** Grid size in steps for the active Snap setting. */
+  private snapStepSize(): number {
+    switch (this.snap()) {
+      case "1/4":
+        return 4;
+      case "1/8":
+        return 2;
+      case "1/8T":
+        return 4 / 3;
+      case "1/16":
+        return 1;
+      case "1/32":
+        return 0.5;
+      case "off":
+        return 1;
+      default:
+        return 1;
+    }
+  }
+
   isBlackKey(midi: number): boolean {
     return [1, 3, 6, 8, 10].includes(midi % 12);
   }

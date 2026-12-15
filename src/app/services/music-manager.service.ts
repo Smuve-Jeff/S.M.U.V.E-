@@ -80,6 +80,23 @@ export interface TrackNote {
   notePan?: number;
 }
 
+export interface RandomizeTrackOptions {
+  /** First step of the window to regenerate. */
+  startStep?: number;
+  /** Number of steps in the generated window. */
+  steps?: number;
+  /** Onset grid inside the window, in steps. */
+  grid?: number;
+  /** Chance of a note on each grid slot (0.05..1). */
+  density?: number;
+  /** Register centre for the generated melody. */
+  baseMidi?: number;
+  /** Allowed pitch classes; empty or absent means chromatic. */
+  pitchClasses?: number[];
+  /** Optional random source for deterministic tests. */
+  rng?: () => number;
+}
+
 /** Last note handed to the scheduler, for the live PPQ diagnostics panel. */
 export interface ScheduledNoteTiming {
   trackId: string;
@@ -3755,6 +3772,106 @@ export class MusicManagerService {
         );
       }
     );
+  }
+
+  /**
+   * Replace the notes in one window with a generated pattern in the given
+   * scale/pitch classes. Notes outside the window stay untouched. The whole
+   * edit is one undoable command.
+   */
+  randomizeTrack(id: string, options: RandomizeTrackOptions = {}): boolean {
+    const t = this.tracks().find((x) => x.id === id);
+    if (!t) return false;
+    const startStep = Math.max(0, Math.round(Number(options.startStep) || 0));
+    const totalSteps = Math.max(1, Math.round(Number(options.steps) || 16));
+    const endStep = startStep + totalSteps;
+    const grid = Math.max(
+      0.25,
+      Math.min(totalSteps, Number(options.grid) || 1),
+    );
+    const density = Math.max(0.05, Math.min(1, options.density ?? 0.5));
+    const rng = options.rng ?? Math.random;
+    const baseMidi = Math.max(
+      0,
+      Math.min(127, Math.round(options.baseMidi ?? 60)),
+    );
+    const classes = new Set(
+      (options.pitchClasses?.length
+        ? options.pitchClasses
+        : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+      ).map((pc) => ((Math.round(pc) % 12) + 12) % 12),
+    );
+    const pitchesInRange = (range: number): number[] => {
+      const list: number[] = [];
+      for (
+        let midi = Math.max(0, baseMidi - range);
+        midi <= Math.min(127, baseMidi + range);
+        midi++
+      ) {
+        if (classes.has(((midi % 12) + 12) % 12)) list.push(midi);
+      }
+      return list;
+    };
+    let pitches = pitchesInRange(7);
+    if (pitches.length < 2) pitches = pitchesInRange(12);
+    if (pitches.length === 0) pitches = [baseMidi];
+    const pick = <T>(list: T[]): T => {
+      const roll = Math.min(0.999999, Math.max(0, rng()));
+      return list[Math.floor(roll * list.length)];
+    };
+    const slotCount = Math.max(1, Math.floor(totalSteps / grid + 1e-9));
+    const stamp = Date.now();
+    const generated: TrackNote[] = [];
+    for (let i = 0; i < slotCount; i++) {
+      if (rng() >= density) continue;
+      const offset = Math.round(i * grid * 1000) / 1000;
+      const lengthGrid = rng() > 0.75 ? grid * 2 : grid * 0.9;
+      const length = Math.max(
+        0.0625,
+        Math.min(
+          totalSteps - offset,
+          Math.round(lengthGrid * 1000) / 1000,
+        ),
+      );
+      generated.push({
+        id: `rnd_${stamp}_${i}_${generated.length}`,
+        midi: pick(pitches),
+        step: Math.round((startStep + offset) * 1000) / 1000,
+        length,
+        velocity: Math.round((0.55 + rng() * 0.4) * 100) / 100,
+      });
+    }
+    if (generated.length === 0) {
+      generated.push({
+        id: `rnd_${stamp}_fallback`,
+        midi: pick(pitches),
+        step: startStep,
+        length: Math.min(
+          totalSteps,
+          Math.max(0.25, Math.round(grid * 0.9 * 1000) / 1000),
+        ),
+        velocity: 0.8,
+      });
+    }
+    const before = this.clone(t.notes);
+    const kept = t.notes.filter(
+      (n) => n.step < startStep || n.step >= endStep,
+    );
+    const after = [...kept, ...generated];
+    this.runCommand(
+      'Randomise · ' + t.name,
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) => (x.id === id ? { ...x, notes: after } : x))
+        );
+      },
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) => (x.id === id ? { ...x, notes: before } : x))
+        );
+      }
+    );
+    return true;
   }
 
   // ── Pattern slots / scenes / takes (kept lightweight) ─────────────

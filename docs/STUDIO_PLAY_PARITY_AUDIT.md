@@ -34,7 +34,7 @@ us, or stop Play review from shipping us).
 | 2 | Transport bar | At parity | Tempo and meter maps ship in the transport with full edit panels; note-repeat also ships | S |
 | 3 | Arrangement view | Behind | Timeline follows the song; crossfades, ripple delete, track freeze and clip gain/reverse ship; still no insert-time range edit | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; no launch sync to external clock | S |
-| 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, MIDI-file drop and scale lock ship; no randomise note generator | S |
+| 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
 | 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI; pattern transforms ship in the pattern menu | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
 | 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
@@ -226,10 +226,11 @@ L > 1 week of focused work).
 - Koala Samurai: piano-roll editor for chopped samples.
 
 **Gaps**
-1. **Generative note tools are selection-scoped.** Humanize, Strum, Arpeggiate and
-   Note Repeat run on the selected notes from the piano-roll toolbar; Humanize
-   falls back to the whole track when nothing is selected. No randomise note
-   generator yet.
+1. ~~**No randomise note generator.**~~ **Closed 2026-12-15.** The Random button
+   generates a scale-locked pattern in the current bar at the active Snap grid.
+   Notes outside that bar stay untouched, and the whole pattern is one undoable
+   edit. Humanize, Strum, Arpeggiate and Note Repeat stay selection-scoped;
+   Humanize falls back to the whole track when nothing is selected.
 2. ~~**No scale-lock on drawing.**~~ **Closed (verified 2026-12-15).**
    `scaleLockEnabled` + `constrainMidiToScale` snap drawing and resizing to the
    selected key and scale, and the key/scale bar ships a Lock toggle.
@@ -251,6 +252,9 @@ L > 1 week of focused work).
   the Repeat processor repeats the selected notes across their own span as one
   undoable command at 1/4, 1/8, 1/8T or 1/16, with a rate cycle beside the chip.
 - **S** — Scale lock toggle that snaps new/resized notes to the detected or chosen scale.
+- ~~**S** — Randomise note generator.~~ **Shipped 2026-12-15** — the Random button
+  writes a scale-locked pattern in the current bar at the active Snap grid,
+  keeps notes outside the bar, and records one undo step.
 - ~~**S** — Selection ops: legato, scale-clip, transpose, invert, mirror and
   duplicate-to-next-bar.~~ **Shipped 3 Nov 2026**, alongside the velocity ramp.
 - ~~**S** — Curve-shaped velocity ramps on the existing selection ramp.~~
@@ -815,7 +819,7 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
     timeline makes long MIDI projects the next CPU cliff.
 
 ### P2 — depth and differentiation
-15. ~~Generator tools in the piano roll~~ **Humanize, Strum, Arp (2026-11-03) and Note Repeat (2026-12-15) ship**; no randomise generator (§5).
+15. ~~Generator tools in the piano roll~~ **Humanize, Strum, Arp (2026-11-03), Note Repeat and Randomise (2026-12-15) ship** (§5).
 16. DAWproject export (§19).
 17. Ableton Link / clock in (§19).
 18. Genre sound packs (§10).

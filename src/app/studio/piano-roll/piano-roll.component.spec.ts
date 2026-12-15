@@ -114,6 +114,7 @@ describe("PianoRollComponent", () => {
     humanizeTrack: jest.fn(),
     arpeggiateTrack: jest.fn(),
     repeatTrack: jest.fn(),
+    randomizeTrack: jest.fn(() => true),
     rampNoteVelocity: jest.fn(() => true),
     legatoNotes: jest.fn(() => true),
     clipNotesToScale: jest.fn(() => true),
@@ -849,6 +850,28 @@ describe("PianoRollComponent", () => {
 
     component.repeatNotes();
     expect(mockMusicManager.repeatTrack).toHaveBeenCalledWith("1", ["n1"], 4);
+  });
+
+  it("generates a random scale-locked pattern in the current bar", () => {
+    mockMusicManager.randomizeTrack.mockClear();
+    mockMusicManager.currentStep.set(24);
+    component.focusedMidi.set(64);
+    component.snap.set("1/8");
+    component.selectedNoteIds.set(new Set(["n1"]));
+
+    component.randomizeNotes();
+
+    expect(mockMusicManager.randomizeTrack).toHaveBeenCalledWith(
+      "1",
+      expect.objectContaining({
+        startStep: 16,
+        steps: 16,
+        grid: 2,
+        baseMidi: 64,
+        pitchClasses: [0, 2, 4, 5, 7, 9, 11],
+      }),
+    );
+    expect(component.selectedNoteIds().size).toBe(0);
   });
 
   it("passes the selected curve to the velocity ramp", () => {

@@ -3729,6 +3729,63 @@ describe('MusicManagerService per-scene follow rules', () => {
       expect(steps()).toEqual([0, 1, 2, 3]);
     });
 
+    it('generates a scale-locked pattern inside the window and keeps notes outside it', () => {
+      seed();
+      service.tracks.set([{
+        ...service.tracks()[0],
+        notes: [{ id: 'keep', midi: 62, step: 20, length: 1, velocity: 0.8 }],
+      } as any]);
+      const values = [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9];
+      let index = 0;
+      const rng = () => values[index++ % values.length];
+      const pitchClasses = [0, 2, 4, 5, 7, 9, 11];
+
+      expect(
+        service.randomizeTrack('track-1', {
+          startStep: 0,
+          steps: 16,
+          grid: 2,
+          density: 0.5,
+          baseMidi: 60,
+          pitchClasses,
+          rng,
+        }),
+      ).toBe(true);
+
+      const notes = service.tracks()[0].notes;
+      const generated = notes.filter((n) => n.id.startsWith('rnd_'));
+      expect(generated.length).toBeGreaterThan(0);
+      expect(generated.every((n) => n.step >= 0 && n.step < 16)).toBe(true);
+      expect(generated.every((n) => n.step % 2 === 0)).toBe(true);
+      expect(generated.every((n) => pitchClasses.includes(n.midi % 12))).toBe(true);
+      expect(generated.every((n) => n.midi >= 48 && n.midi <= 72)).toBe(true);
+      expect(generated.every((n) => n.velocity >= 0.55 && n.velocity <= 0.95)).toBe(true);
+      expect(notes.find((n) => n.id === 'keep')).toBeTruthy();
+
+      TestBed.inject(HistoryService).undo();
+      expect(service.tracks()[0].notes.map((n) => n.id)).toEqual(['keep']);
+      TestBed.inject(HistoryService).redo();
+      expect(service.tracks()[0].notes.some((n) => n.id.startsWith('rnd_'))).toBe(true);
+    });
+
+    it('places one note at the window start when randomisation picks no slots', () => {
+      seed();
+      service.randomizeTrack('track-1', {
+        startStep: 16,
+        steps: 16,
+        grid: 4,
+        density: 0.05,
+        pitchClasses: [0, 4, 7],
+        rng: () => 0.99,
+      });
+      const generated = service.tracks()[0].notes.filter((n) =>
+        n.id.startsWith('rnd_'),
+      );
+      expect(generated).toHaveLength(1);
+      expect(generated[0].step).toBe(16);
+      expect([0, 4, 7]).toContain(generated[0].midi % 12);
+    });
+
     it('repeats only the selected notes as one undo step', () => {
       seed();
       service.tracks.update((ts) =>
