@@ -1006,6 +1006,19 @@ describe('AudioEngineService', () => {
       expect.any(Number),
       expect.any(Number),
     );
+
+    // A muted channel must stay muted while the VCA or base fader moves.
+    service.updateTrack('103', { muted: true });
+    service.setVcaMultiplier('103', 0.25);
+    expect(fader.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(
+      0,
+      expect.any(Number),
+    );
+    service.setBaseFaderGain('103', 0.9);
+    expect(fader.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(
+      0,
+      expect.any(Number),
+    );
   });
 
   it('exposes the aux return settings the offline bounce rebuilds', () => {

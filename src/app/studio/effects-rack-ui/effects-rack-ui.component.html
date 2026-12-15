@@ -147,6 +147,21 @@
             BYPASSED
           </span>
           <b>{{ pluginManifest(id)?.name || id }}</b>
+          <span
+            class="er-plugin-gr"
+            *ngIf="showsGainReduction(id)"
+            role="meter"
+            aria-valuemin="0"
+            aria-valuemax="24"
+            [attr.aria-valuenow]="reductionDb(trackMeterKey(), id)"
+            [attr.aria-label]="'Gain reduction for ' + (pluginManifest(id)?.name || id)"
+          >
+            <span class="er-plugin-gr-label">GR</span>
+            <span class="er-plugin-gr-track" aria-hidden="true">
+              <i [style.width.%]="reductionPercent(trackMeterKey(), id)"></i>
+            </span>
+            <span class="er-plugin-gr-value">{{ reductionLabel(trackMeterKey(), id) }}</span>
+          </span>
         </header>
         <div class="er-plugin-knobs">
           <div class="er-plugin-knob" *ngFor="let param of pluginParams(id)">
@@ -186,6 +201,21 @@
         <header class="er-plugin-card-head">
           <span class="er-plugin-badge">MASTER</span>
           <b>{{ pluginManifest(id)?.name || id }}</b>
+          <span
+            class="er-plugin-gr"
+            *ngIf="showsGainReduction(id)"
+            role="meter"
+            aria-valuemin="0"
+            aria-valuemax="24"
+            [attr.aria-valuenow]="reductionDb('master', id)"
+            [attr.aria-label]="'Gain reduction for ' + (pluginManifest(id)?.name || id)"
+          >
+            <span class="er-plugin-gr-label">GR</span>
+            <span class="er-plugin-gr-track" aria-hidden="true">
+              <i [style.width.%]="reductionPercent('master', id)"></i>
+            </span>
+            <span class="er-plugin-gr-value">{{ reductionLabel('master', id) }}</span>
+          </span>
         </header>
         <div class="er-plugin-knobs">
           <div class="er-plugin-knob" *ngFor="let param of pluginParams(id)">

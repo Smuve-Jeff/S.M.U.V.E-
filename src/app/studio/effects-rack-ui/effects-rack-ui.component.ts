@@ -175,10 +175,14 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
 
   /** True per-slot peaks published by the plugin-chain worklet. */
   private meterLevels = computed<
-    Record<string, Array<{ id: string; peak: number }>>
+    Record<string, Array<{ id: string; peak: number; reduction: number }>>
   >(() => {
-    const levels = (this.audioEngine as { pluginMeterLevels?: () => Record<string, Array<{ id: string; peak: number }>> })
-      .pluginMeterLevels;
+    const levels = (this.audioEngine as {
+      pluginMeterLevels?: () => Record<
+        string,
+        Array<{ id: string; peak: number; reduction: number }>
+      >;
+    }).pluginMeterLevels;
     return typeof levels === "function" ? levels() : {};
   });
 
@@ -190,6 +194,43 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
     if (!entry || !Number.isFinite(entry.peak)) return 0;
     const peak = Math.max(0, Math.min(1, entry.peak));
     return Math.round(Math.sqrt(peak) * 100);
+  }
+
+  /** Meter key for the selected track's live insert chain. */
+  trackMeterKey(): string {
+    const track = this.selectedTrack();
+    return track ? `track:${track.id}` : "";
+  }
+
+  /** True when this insert reports gain reduction and should show a GR meter. */
+  showsGainReduction(pluginId: string): boolean {
+    const manifest = this.pluginManifest(pluginId);
+    if (!manifest) return false;
+    return (
+      (manifest.category === "Dynamics" && manifest.kernelName === "compressor") ||
+      manifest.category === "Mastering"
+    );
+  }
+
+  /** Live gain reduction in dB, clamped to the meter's 0–24 dB scale. */
+  reductionDb(chainKey: string, pluginId: string): number {
+    const entry = (this.meterLevels()[chainKey] ?? []).find(
+      (level) => level.id === pluginId,
+    );
+    if (!entry || !Number.isFinite(entry.reduction)) return 0;
+    const db = Math.max(0, Math.min(24, entry.reduction));
+    return db < 0.05 ? 0 : db;
+  }
+
+  /** 0–100 width for the gain-reduction meter. */
+  reductionPercent(chainKey: string, pluginId: string): number {
+    return Math.round((this.reductionDb(chainKey, pluginId) / 24) * 100);
+  }
+
+  /** Readout for the gain-reduction meter. */
+  reductionLabel(chainKey: string, pluginId: string): string {
+    const db = this.reductionDb(chainKey, pluginId);
+    return db > 0 ? `−${db.toFixed(1)} dB` : "0.0 dB";
   }
 
   pluginManifest(pluginId: string): DspPluginManifest | null {

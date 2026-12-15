@@ -20,7 +20,10 @@ import { IdeaRecipe, IdeaTrack } from './ideas-generator.service';
 import { StudioRecordingEngineService } from '../studio/studio-recording-engine.service';
 import { LoggingService } from './logging.service';
 import { NotificationService } from './notification.service';
-import { isTrackAudibleUnderSolo } from './mix-routing.util';
+import {
+  isTrackAudibleUnderSolo,
+  isTrackIsolatedBySolo,
+} from './mix-routing.util';
 import { StudioDeviceProfileService } from './studio-device-profile.service';
 import {
   copyPatternName,
@@ -456,6 +459,15 @@ export class MusicManagerService {
    * bundle so reopening a set keeps the same launch feel.
    */
   launchQuantize = signal<LaunchQuantize>("none");
+  /**
+   * Solo-in-place isolation (default on). With it on, solo also cuts every
+   * non-soloed source channel at its engine fader, so ringing notes, audio
+   * clips and sends stop immediately while the soloed channel keeps its full
+   * inserts, fader, pan, sends and bus path. Saved with the mix state.
+   */
+  soloInPlace = signal(true);
+  /** Source channels currently muted at the engine fader only because of solo. */
+  private soloIsolatedTrackIds = new Set<string>();
   currentStep = signal(0);
   activeSceneId = signal<string | null>(null);
   takesExpanded = signal<Record<string, boolean>>({});
@@ -744,6 +756,7 @@ export class MusicManagerService {
     const oldTracks = this.clone(this.tracks());
     const oldSelected = this.selectedTrackId();
     const oldLaunchQuantize = this.launchQuantize();
+    const oldSoloInPlace = this.soloInPlace();
     const oldFollowEnabled = this.sceneFollowEnabled();
     const oldFollowBars = this.sceneFollowBars();
     const oldFollowRules = { ...this.sceneFollowRules() };
@@ -753,6 +766,7 @@ export class MusicManagerService {
         this.tracks.set([]);
         this.selectedTrackId.set(null);
         this.launchQuantize.set("none");
+        this.soloInPlace.set(true);
         this.sceneFollowEnabled.set(false);
         this.sceneFollowBars.set(4);
         this.sceneFollowRules.set({});
@@ -761,14 +775,17 @@ export class MusicManagerService {
           this.addTrack('Piano', 'grand-piano');
           this.addTrack('Drums', 'trap-808-elite', 'drum');
         }
+        this.syncSoloIsolation();
       },
       () => {
         this.tracks.set(this.clone(oldTracks));
         this.selectedTrackId.set(oldSelected);
         this.launchQuantize.set(oldLaunchQuantize);
+        this.soloInPlace.set(oldSoloInPlace);
         this.sceneFollowEnabled.set(oldFollowEnabled);
         this.sceneFollowBars.set(oldFollowBars);
         this.sceneFollowRules.set(oldFollowRules);
+        this.syncSoloIsolation();
       }
     );
     this.history.clear();
@@ -998,6 +1015,7 @@ export class MusicManagerService {
 
     this.tracks.update((ts) => [...ts, newTrack]);
     this.selectedTrackId.set(id);
+    this.syncSoloIsolation();
     return id;
   }
 
@@ -1825,10 +1843,12 @@ export class MusicManagerService {
           return next;
         });
         this.selectedTrackId.set(copy.id);
+        this.syncSoloIsolation();
       },
       () => {
         this.tracks.update((ts) => ts.filter((t) => t.id !== copy.id));
         this.selectedTrackId.set(source.id);
+        this.syncSoloIsolation();
       }
     );
     return copy.id;
@@ -1858,6 +1878,7 @@ export class MusicManagerService {
             ),
         );
         if (this.selectedTrackId() === id) this.selectedTrackId.set(null);
+        this.syncSoloIsolation();
       },
       () => {
         this.tracks.update((ts) => {
@@ -1878,6 +1899,7 @@ export class MusicManagerService {
         }
         if (snapshot.busId) this.engine.setTrackBus(id, snapshot.busId);
         for (const memberId of busMembers) this.engine.setTrackBus(memberId, id);
+        this.syncSoloIsolation();
       }
     );
   }
@@ -1922,6 +1944,7 @@ export class MusicManagerService {
         );
         this.engine.updateTrack(trackId, livePatch(patch));
         if (patch.fxSlots) this.syncTrackFxChain(trackId);
+        this.syncSoloIsolation();
       },
       () => {
         this.tracks.update((ts) =>
@@ -1929,6 +1952,7 @@ export class MusicManagerService {
         );
         this.engine.updateTrack(trackId, livePatch(before));
         if (patch.fxSlots) this.syncTrackFxChain(trackId);
+        this.syncSoloIsolation();
       }
     );
     return true;
@@ -2339,12 +2363,14 @@ export class MusicManagerService {
           ts.map((x) => (x.id === id ? { ...x, muted: !x.muted } : x))
         );
         this.engine.updateTrack(id, { muted: !wasMuted });
+        this.syncSoloIsolation();
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === id ? { ...x, muted: wasMuted } : x))
         );
         this.engine.updateTrack(id, { muted: wasMuted });
+        this.syncSoloIsolation();
       }
     );
   }
@@ -2359,11 +2385,13 @@ export class MusicManagerService {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === id ? { ...x, soloed: !x.soloed } : x))
         );
+        this.syncSoloIsolation();
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === id ? { ...x, soloed: wasSoloed } : x))
         );
+        this.syncSoloIsolation();
       }
     );
   }
@@ -2382,13 +2410,55 @@ export class MusicManagerService {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === id ? { ...x, soloSafe: !x.soloSafe } : x))
         );
+        this.syncSoloIsolation();
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === id ? { ...x, soloSafe: wasSafe } : x))
         );
+        this.syncSoloIsolation();
       }
     );
+  }
+
+  /** Toggle solo-in-place isolation; returns the new state. */
+  setSoloInPlace(enabled: boolean): boolean {
+    const next = enabled === true;
+    if (this.soloInPlace() !== next) this.soloInPlace.set(next);
+    this.syncSoloIsolation();
+    return next;
+  }
+
+  toggleSoloInPlace(): boolean {
+    return this.setSoloInPlace(!this.soloInPlace());
+  }
+
+  /**
+   * Apply solo isolation to the engine faders. Called whenever solo state,
+   * solo-safe, routing, the track list or the mode changes. Only channels
+   * whose isolation changed are written, so a channel's own mute stays under
+   * the user's control.
+   */
+  syncSoloIsolation(): void {
+    const tracks = this.tracks();
+    const nextIsolated = new Set<string>();
+    for (const track of tracks) {
+      if (isTrackIsolatedBySolo(track, tracks, this.soloInPlace())) {
+        nextIsolated.add(track.id);
+      }
+    }
+    const byId = new Map(tracks.map((track) => [track.id, track]));
+    for (const id of this.soloIsolatedTrackIds) {
+      if (nextIsolated.has(id)) continue;
+      const track = byId.get(id);
+      if (!track) continue;
+      this.engine.updateTrack(id, { muted: !!track.muted });
+    }
+    for (const id of nextIsolated) {
+      if (this.soloIsolatedTrackIds.has(id)) continue;
+      this.engine.updateTrack(id, { muted: true });
+    }
+    this.soloIsolatedTrackIds = nextIsolated;
   }
 
   updateVolume(id: string, vol: number) {
@@ -3968,6 +4038,7 @@ export class MusicManagerService {
       ts.map((t) => (t.id === trackId ? { ...t, busId } : t))
     );
     this.engine.updateTrack(trackId, { busId });
+    this.syncSoloIsolation();
   }
 
   /**
@@ -4004,6 +4075,7 @@ export class MusicManagerService {
           ),
         );
         this.engine.setTrackBus(trackId, target);
+        this.syncSoloIsolation();
       },
       () => {
         this.tracks.update((ts) =>
@@ -4012,6 +4084,7 @@ export class MusicManagerService {
           ),
         );
         this.engine.setTrackBus(trackId, before);
+        this.syncSoloIsolation();
       },
     );
     return true;
@@ -4751,6 +4824,7 @@ export class MusicManagerService {
       this.tracks.set(this.clone(beforeTracks));
       this.selectedTrackId.set(beforeSel);
       setTempo(beforeBpm);
+      this.syncSoloIsolation();
     };
 
     this.history.execute({
@@ -4759,6 +4833,7 @@ export class MusicManagerService {
         this.tracks.set(newTracks);
         this.selectedTrackId.set(newTracks[0]?.id ?? null);
         setTempo(recipe.bpm);
+        this.syncSoloIsolation();
       },
       undo: restore,
     });
@@ -4899,6 +4974,7 @@ export class MusicManagerService {
       builtRefs.forEach((r) => this.stemAudioCache.delete(r.clipId));
       this.tracks.set(this.clone(beforeTracks));
       this.selectedTrackId.set(beforeSel);
+      this.syncSoloIsolation();
     };
 
     this.history.execute({
@@ -4924,6 +5000,7 @@ export class MusicManagerService {
           } as any);
         });
         this.tracks.set(newTracks);
+        this.syncSoloIsolation();
       },
       undo: restore,
     });
@@ -5019,6 +5096,7 @@ export class MusicManagerService {
     this.stemAudioCache.set(clipId, opts.buffer);
     this.tracks.update((ts) => [...ts, track]);
     this.selectedTrackId.set(trackId);
+    this.syncSoloIsolation();
   }
 
   // ── Track freeze / bounce-in-place ────────────────────────────────

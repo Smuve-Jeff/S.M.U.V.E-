@@ -943,7 +943,8 @@ export class AudioEngineService {
     const gain = this.trackFaderGains.get(trackId);
     if (!gain) return;
     const base = this.baseFaderGains.get(trackId) ?? gain.gain.value;
-    const target = Math.max(0, Math.min(1.5, base * clamped));
+    const muted = this.tracksMap.get(trackId)?.muted === true;
+    const target = muted ? 0 : Math.max(0, Math.min(1.5, base * clamped));
     const now = this.ctx.currentTime;
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(gain.gain.value, now);
@@ -966,7 +967,8 @@ export class AudioEngineService {
     const gain = this.trackFaderGains.get(trackId);
     if (!gain) return;
     const multiplier = this.vcaMultipliers.get(trackId) ?? 1;
-    const target = clamped * multiplier;
+    const muted = this.tracksMap.get(trackId)?.muted === true;
+    const target = muted ? 0 : clamped * multiplier;
     const now = this.ctx.currentTime;
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(gain.gain.value, now);
@@ -5513,7 +5515,7 @@ export class AudioEngineService {
    * the rack can meter every insert without a second analyser graph.
    */
   readonly pluginMeterLevels = signal<
-    Record<string, Array<{ id: string; peak: number }>>
+    Record<string, Array<{ id: string; peak: number; reduction: number }>>
   >({});
 
   /**
@@ -5525,7 +5527,7 @@ export class AudioEngineService {
   private ensurePluginMeterLevels() {
     if (!this.pluginMeterLevels) {
       (this as any).pluginMeterLevels = signal<
-        Record<string, Array<{ id: string; peak: number }>>
+        Record<string, Array<{ id: string; peak: number; reduction: number }>>
       >({});
     }
     return this.pluginMeterLevels;
@@ -5623,18 +5625,26 @@ export class AudioEngineService {
     node.port.onmessage = (event: MessageEvent) => {
       const data = event.data as {
         type?: string;
-        levels?: Array<{ id?: unknown; peak?: unknown }>;
+        levels?: Array<{ id?: unknown; peak?: unknown; reduction?: unknown }>;
       } | null;
       if (data?.type !== 'levels' || !Array.isArray(data.levels)) return;
       const levels = data.levels
         .filter(
-          (level): level is { id: string; peak: number } =>
+          (level): level is { id: string; peak: number; reduction?: unknown } =>
             !!level &&
             typeof level.id === 'string' &&
             typeof level.peak === 'number' &&
             Number.isFinite(level.peak)
         )
-        .map((level) => ({ id: level.id, peak: Math.max(0, level.peak) }));
+        .map((level) => ({
+          id: level.id,
+          peak: Math.max(0, level.peak),
+          reduction:
+            typeof level.reduction === 'number' &&
+            Number.isFinite(level.reduction)
+              ? Math.max(0, Math.min(60, level.reduction))
+              : 0,
+        }));
       this.ensurePluginMeterLevels().update((all) => ({ ...all, [meterKey]: levels }));
     };
 

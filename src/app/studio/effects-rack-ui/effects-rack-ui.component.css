@@ -164,10 +164,47 @@
 .er-plugin-card-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 6px;
   font-size: 10px;
   letter-spacing: 0.04em;
+}
+
+.er-plugin-gr {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 8px;
+  font-weight: 800;
+  color: var(--espresso-muted);
+}
+
+.er-plugin-gr-label {
+  color: var(--teal-500);
+  letter-spacing: 0.08em;
+}
+
+.er-plugin-gr-track {
+  width: 42px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(14, 124, 123, 0.16);
+  overflow: hidden;
+}
+
+.er-plugin-gr-track i {
+  display: block;
+  height: 100%;
+  background: var(--teal-500);
+  transition: width 80ms linear;
+}
+
+.er-plugin-gr-value {
+  min-width: 42px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .er-plugin-badge {

@@ -867,6 +867,9 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   readonly soloSafeChannels = computed(() =>
     this.musicManager.tracks().filter((track) => !!track.soloSafe),
   );
+  readonly soloInPlace = computed(
+    () => this.musicManager.soloInPlace?.() ?? true,
+  );
   readonly cellLaunchBoundaries = computed(() => {
     const rows: Array<{
       trackId: string;
@@ -3677,6 +3680,17 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
             this.sceneFollowBars() === 1 ? "" : "s"
           }; save the set to keep this default`
         : "Follow actions off — scenes stay where you launch them",
+    );
+  }
+
+  toggleProjectSoloInPlace(): void {
+    const enabled =
+      this.musicManager.toggleSoloInPlace?.() ?? !this.soloInPlace();
+    this.haptic.light();
+    this.snackbarService.info(
+      enabled
+        ? "Solo in place on — solo cuts other channels at the fader"
+        : "Solo in place off — solo gates new notes only",
     );
   }
 

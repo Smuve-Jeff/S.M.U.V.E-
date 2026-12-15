@@ -87,6 +87,12 @@ describe("StudioComponent", () => {
     replaceTrackNotes: jest.fn(),
     crossLinkRequest: signal(null),
     launchQuantize: signal<"none" | "1bar" | "2bar" | "4bar">("none"),
+    soloInPlace: signal(true),
+    toggleSoloInPlace: jest.fn(() => {
+      const next = !mockMusicManager.soloInPlace();
+      mockMusicManager.soloInPlace.set(next);
+      return next;
+    }),
     scenePlaybackActive: signal(false),
     sceneFollowEnabled: signal(false),
     sceneFollowBars: signal(4),
@@ -1702,6 +1708,7 @@ describe("StudioComponent", () => {
       // This spec overrides the template, so assert the panel's real inputs:
       // the saved-state computeds the Markup binds to.
       expect(component.monitorMono()).toBe(true);
+      expect(component.soloInPlace()).toBe(true);
       expect(component.soloSafeChannels().map((track) => track.name)).toEqual([
         "Guide Vox",
       ]);
@@ -1712,6 +1719,22 @@ describe("StudioComponent", () => {
         })),
       ).toEqual([{ label: "Guide Vox · Verse", value: "2 BARS" }]);
       expect(component.gridLaunchLabel()).toBe("2 BARS");
+    });
+
+    it("toggles solo-in-place mode from the saved mix state panel", () => {
+      mockMusicManager.soloInPlace.set(true);
+      component.toggleProjectSoloInPlace();
+      expect(mockMusicManager.toggleSoloInPlace).toHaveBeenCalled();
+      expect(component.soloInPlace()).toBe(false);
+      expect(mockSnackbar.info).toHaveBeenLastCalledWith(
+        expect.stringContaining("note"),
+      );
+
+      component.toggleProjectSoloInPlace();
+      expect(component.soloInPlace()).toBe(true);
+      expect(mockSnackbar.info).toHaveBeenLastCalledWith(
+        expect.stringContaining("Solo in place on"),
+      );
     });
 
     it("toggles the monitor from the panel and explains the saved state", () => {

@@ -83,7 +83,7 @@ function identityKernel(input, output) {
 function createCompressorKernel() {
   let envelope = 0;
 
-  return function compressor(input, output, params, sampleRate) {
+  const kernel = function compressor(input, output, params, sampleRate) {
     const thresholdDb = params[0] ?? -24;
     const ratio = params[1] ?? 4;
     const attack = params[2] ?? 0.003;
@@ -120,6 +120,8 @@ function createCompressorKernel() {
       output[i * 2 + 1] = clamp(sR * gainLin, -1, 1);
     }
   };
+  kernel.reduction = () => Math.max(0, envelope);
+  return kernel;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -131,7 +133,7 @@ function createCompressorKernel() {
 function createLimiterKernel() {
   let gainReduction = 1.0;
 
-  return function limiter(input, output, params, sampleRate) {
+  const kernel = function limiter(input, output, params, sampleRate) {
     const thresholdDb = params[0] ?? -0.3;
     const release = params[1] ?? 0.01;
     // Params[2] (lookahead samples) is carried for ABI parity with the offline
@@ -162,6 +164,8 @@ function createLimiterKernel() {
       output[idx + 1] = clamp(sR * finalGain, -1, 1);
     }
   };
+  kernel.reduction = () => Math.max(0, -linToDb(gainReduction));
+  return kernel;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -346,7 +350,7 @@ function createMasterChainKernel() {
   let afterComp = null;
   let afterSat = null;
 
-  return function process(input, output, params, sampleRate) {
+  const kernel = function process(input, output, params, sampleRate) {
     const length = input.length;
     if (!afterEq || afterEq.length !== length) {
       afterEq = new Float32Array(length);
@@ -364,6 +368,10 @@ function createMasterChainKernel() {
     saturationKernel(afterComp, afterSat, satParams, sampleRate);
     limiterKernel(afterSat, output, limParams, sampleRate);
   };
+  kernel.reduction = () =>
+    Math.max(0, compressorKernel.reduction ? compressorKernel.reduction() : 0) +
+    Math.max(0, limiterKernel.reduction ? limiterKernel.reduction() : 0);
+  return kernel;
 }
 
 /* ── Kernel registry ────────────────────────────────────────────────────── */
@@ -419,13 +427,18 @@ class PluginChainProcessor extends AudioWorkletProcessor {
     const next = [];
     for (const slot of slots) {
       if (!slot) continue;
+      const run = createKernelInstance(slot.kernel);
       next.push({
         id: slot.id || '',
         kernel: slot.kernel || 'identity',
         params: toFloat32(slot.params),
-        run: createKernelInstance(slot.kernel),
+        run,
         /** Peak since the last meter post, measured after this slot. */
         peak: 0,
+        /** Largest gain reduction since the last meter post, in dB. */
+        reduction: 0,
+        readReduction:
+          typeof run.reduction === 'function' ? run.reduction : null,
       });
     }
     this._slots = next;
@@ -475,6 +488,13 @@ class PluginChainProcessor extends AudioWorkletProcessor {
         if (magnitude > peak) peak = magnitude;
       }
       if (peak > slot.peak) slot.peak = peak;
+
+      if (slot.readReduction) {
+        const reduction = slot.readReduction();
+        if (Number.isFinite(reduction) && reduction > slot.reduction) {
+          slot.reduction = reduction;
+        }
+      }
     }
 
     for (let i = 0; i < frames; i++) {
@@ -493,8 +513,10 @@ class PluginChainProcessor extends AudioWorkletProcessor {
       this._meterFrames = 0;
       const levels = this._slots.map((slot) => {
         const peak = slot.peak;
+        const reduction = Math.max(0, Math.min(60, slot.reduction));
         slot.peak = 0;
-        return { id: slot.id, peak };
+        slot.reduction = 0;
+        return { id: slot.id, peak, reduction };
       });
       try {
         this.port.postMessage({ type: 'levels', levels });

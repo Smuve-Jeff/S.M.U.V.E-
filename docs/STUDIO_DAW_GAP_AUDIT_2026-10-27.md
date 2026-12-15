@@ -21,7 +21,13 @@ spec or by the real service path, not merely that a control is rendered.
 - VCAs, aux sends, per-channel phase invert, stereo width, buses: present.
 - Solo-safe, mono-sum monitoring and their saved state are implemented and shown
   in Project Details (closed this cycle).
-- Meters and gain staging exist; no solo-in-place isolation mode.
+- Meters and gain staging exist. **Closed:** solo-in-place isolation mode ships
+  in the Mixer header (`soloInPlace`, on by default, saved with the mix state
+  and shown in Project Details). Soloing cuts non-soloed source channels at
+  their engine fader so ringing tails, audio clips and sends stop, while soloed
+  channels keep their inserts, fader, pan, sends and bus routing. Solo-safe
+  channels and members of a soloed group bus stay open. The toggle falls back to
+  note-gated solo when off.
 
 ## Mastering / export
 
@@ -29,7 +35,11 @@ spec or by the real service path, not merely that a control is rendered.
   stems, MIDI, DAWproject, export presets (new), sample-rate choice: verified.
 - Dither on bit-depth reduction is implemented (`dither.util`, used by the
   WAV/FLAC encoders).
-- Plugin metering is file-based; no real-time LUFS meter in the transport.
+- Plugin metering is live. **Closed:** the transport shows a live integrated
+  LUFS and true-peak meter from the master BS.1770 loudness meter (`outputLufs`
+  / `outputTruePeak`). The Effects Rack shows per-insert peak and
+  compressor/mastering-chain gain-reduction meters from the plugin-chain
+  worklet (`pluginMeterLevels`).
 
 ## Piano roll / MIDI editing
 

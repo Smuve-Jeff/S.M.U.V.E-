@@ -53,6 +53,7 @@ describe("ProjectWorkspaceService", () => {
   let tempoSet: jest.Mock;
   let monitorMono: ReturnType<typeof signal<boolean>>;
   let launchQuantize: ReturnType<typeof signal<any>>;
+  let soloInPlace: ReturnType<typeof signal<boolean>>;
   let sceneFollowEnabled: ReturnType<typeof signal<boolean>>;
   let sceneFollowBars: ReturnType<typeof signal<number>>;
   let sceneFollowRules: ReturnType<typeof signal<Record<string, any>>>;
@@ -203,6 +204,7 @@ describe("ProjectWorkspaceService", () => {
     tempoSet = jest.fn();
     monitorMono = signal(false);
     launchQuantize = signal("none");
+    soloInPlace = signal(true);
     sceneFollowEnabled = signal(false);
     sceneFollowBars = signal(4);
     sceneFollowRules = signal<Record<string, any>>({});
@@ -254,6 +256,13 @@ describe("ProjectWorkspaceService", () => {
               launchQuantize.set(value);
               return value;
             },
+            soloInPlace,
+            setSoloInPlace: (value: boolean) => {
+              const next = value === true;
+              soloInPlace.set(next);
+              return next;
+            },
+            syncSoloIsolation: jest.fn(),
             sceneFollowEnabled,
             setSceneFollowEnabled: (enabled: boolean) => {
               sceneFollowEnabled.set(!!enabled);
@@ -1593,6 +1602,7 @@ describe("ProjectWorkspaceService", () => {
     ]);
     monitorMono.set(true);
     launchQuantize.set("4bar");
+    soloInPlace.set(false);
     sceneFollowEnabled.set(true);
     sceneFollowBars.set(8);
     sceneFollowRules.set({
@@ -1602,6 +1612,7 @@ describe("ProjectWorkspaceService", () => {
 
     const snapshot = service.createSnapshot();
     expect(snapshot.mixState.monitorMono).toBe(true);
+    expect(snapshot.mixState.soloInPlace).toBe(false);
     expect(snapshot.session?.launchQuantize).toBe("4bar");
     expect(snapshot.session?.followEnabled).toBe(true);
     expect(snapshot.session?.followBars).toBe(8);
@@ -1615,6 +1626,7 @@ describe("ProjectWorkspaceService", () => {
 
     monitorMono.set(false);
     launchQuantize.set("none");
+    soloInPlace.set(true);
     sceneFollowEnabled.set(false);
     sceneFollowBars.set(2);
     sceneFollowRules.set({});
@@ -1622,6 +1634,7 @@ describe("ProjectWorkspaceService", () => {
     service.restoreFromSnapshot(snapshot);
 
     expect(monitorMono()).toBe(true);
+    expect(soloInPlace()).toBe(false);
     expect(launchQuantize()).toBe("4bar");
     expect(sceneFollowEnabled()).toBe(true);
     expect(sceneFollowBars()).toBe(8);
@@ -2027,6 +2040,13 @@ describe("ProjectWorkspaceService", () => {
               launchQuantize.set(value);
               return value;
             },
+            soloInPlace,
+            setSoloInPlace: (value: boolean) => {
+              const next = value === true;
+              soloInPlace.set(next);
+              return next;
+            },
+            syncSoloIsolation: jest.fn(),
             sceneFollowEnabled,
             setSceneFollowEnabled: (enabled: boolean) => {
               sceneFollowEnabled.set(!!enabled);

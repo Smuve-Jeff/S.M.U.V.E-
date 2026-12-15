@@ -1283,6 +1283,7 @@ export class ProjectWorkspaceService {
     this.projectNotes.set('');
     this.audioIntegrity.set(null);
     this.musicManager.setLaunchQuantize("none");
+    this.musicManager.setSoloInPlace(true);
     this.musicManager.setSceneFollowEnabled(false);
     this.musicManager.setSceneFollowBars(4);
     this.musicManager.clearSceneFollowRules();
@@ -2601,6 +2602,8 @@ export class ProjectWorkspaceService {
         // Monitoring state travels with the set: reopening a club mix should
         // not silently put the engineer back in stereo.
         monitorMono: master.monitorMono,
+        // Solo-in-place isolation mode travels with the set too.
+        soloInPlace: this.musicManager.soloInPlace(),
       },
       formatVersion: PROJECT_FORMAT_VERSION,
       tempoMap: performance.tempoMap,
@@ -2730,6 +2733,8 @@ export class ProjectWorkspaceService {
     this.musicManager.setSceneFollowRules(
       bundle.session?.sceneFollowRules ?? {},
     );
+    // Older bundles predate the field; they open with isolation on.
+    this.musicManager.setSoloInPlace(bundle.mixState?.soloInPlace !== false);
     this.directorStateConsumer?.(bundle.director);
     this.isDirty.set(false);
     this.logger.info(
@@ -3159,6 +3164,7 @@ export class ProjectWorkspaceService {
     masterGain = this.musicManager.engine?.masterGain?.gain?.value ?? 0.8,
     notes = this.projectNotes(),
     monitorMono = this.musicManager.engine?.monoMonitoring?.() ?? false,
+    soloInPlace = this.musicManager.soloInPlace?.() ?? true,
     sessionLaunchQuantize = this.musicManager.launchQuantize(),
     sessionFollowEnabled = this.musicManager.sceneFollowEnabled(),
     sessionFollowBars = this.musicManager.sceneFollowBars(),
@@ -3183,6 +3189,7 @@ export class ProjectWorkspaceService {
       // permanently dirty and the status strip could never say "Saved locally".
       masterGain: Number(Number(masterGain).toFixed(4)),
       monitorMono,
+      soloInPlace,
       sessionLaunchQuantize,
       sessionFollowEnabled,
       sessionFollowBars,
@@ -3295,6 +3302,7 @@ export class ProjectWorkspaceService {
       typeof bundle.mixState?.monitorMono === "boolean"
         ? bundle.mixState.monitorMono
         : (this.musicManager.engine?.monoMonitoring?.() ?? false),
+      bundle.mixState?.soloInPlace !== false,
       bundle.session?.launchQuantize ?? "none",
       bundle.session?.followEnabled === true,
       bundle.session?.followBars ?? 4,

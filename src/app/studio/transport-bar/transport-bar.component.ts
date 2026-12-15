@@ -103,6 +103,30 @@ export class TransportBarComponent {
   isRecording = this.audioSession.isRecording;
   isStopped = this.audioSession.isStopped;
   masterVolume = this.audioSession.masterVolume;
+  /** Integrated master loudness (BS.1770 LUFS), measured live by the engine. */
+  outputLufs = this.audioEngine.outputLufs;
+  outputTruePeak = this.audioEngine.outputTruePeak;
+  readonly loudnessMeasured = computed(() => this.outputLufs() > -69.5);
+  readonly loudnessLabel = computed(() =>
+    this.loudnessMeasured() ? this.outputLufs().toFixed(1) : "—",
+  );
+  readonly truePeakLabel = computed(() => {
+    if (!this.loudnessMeasured()) return "—";
+    const peak = this.outputTruePeak?.();
+    return Number.isFinite(peak) && peak > -100
+      ? (peak as number).toFixed(1)
+      : "—";
+  });
+  readonly loudnessAriaLabel = computed(() => {
+    const lufs = this.loudnessMeasured()
+      ? this.loudnessLabel() + " LUFS"
+      : "not measured";
+    const peak =
+      this.truePeakLabel() === "—"
+        ? "not measured"
+        : this.truePeakLabel() + " dBTP";
+    return "Master loudness " + lufs + ", true peak " + peak;
+  });
   metronomeEnabled = this.audioEngine.metronomeEnabled;
   metronomeVolume = this.audioEngine.metronomeVolume;
   metronomeVolumePercent = computed(() =>

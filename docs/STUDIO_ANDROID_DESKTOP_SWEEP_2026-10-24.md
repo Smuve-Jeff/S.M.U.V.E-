@@ -392,7 +392,7 @@ opposite of an onboarding screen's job.
 | Drum Machine | Style card before grid (grid at y=1053); 149/186 controls < 44 | Grid visible; 132 controls < 24px | Strong per-step depth (probability, ratchet, polymeter); groove chips scroll but no affordance |
 | Mixer | ~300px header before strips; strips clipped pre-fix; 6-char names | Empty console area with 3 tracks; faders clipped pre-fix | No group/bus faders or N sends (FL/Cubasis); phase panel is not a per-strip tool |
 | Channel Rack | 121/121 controls < 44; 150px empty well | 121/121 < 44; 87 < 24 | No meters, no reorder drag on touch verified |
-| Effects Rack | Clean; 0 under 44 | 4/16 under 44 | Insert presets/GR meters still open (parity doc P2) |
+| Effects Rack | Clean; 0 under 44 | 4/16 under 44 | Insert presets + live GR meters shipped 2026-12-15 |
 | Vocal Suite | 5/25 under 44; deep comp stack | Layout fits | Strong; comping is ahead of FL Mobile/Cubasis Android |
 | Audio Recorder | 3/5 under 44 but reachable; monitor/gate/device switch | Same | Add latency calibration wizard (parity P1) |
 | Sampler | 5/6 controls < 44 (zones) | Fits | Zone editor is fine-motor heavy on a phone |
@@ -404,7 +404,7 @@ opposite of an onboarding screen's job.
 | Performer | 15/47 under 44; XY pad pointer-captured; multi-touch via `activePointers` | 11/47 | Strong; smart chords/MIDI panel reachable |
 | Performance | 0/10 under 44 | 0/10 | Good |
 | AI Produce | 1/10 under 44 | Fits | Strong differentiation |
-| Plugins | 1/32 under 44 | 32/32 < 44 | Good; no plugin gain-reduction meters |
+| Plugins | 1/32 under 44 | 32/32 < 44 | Good; live GR meters on compressor and mastering inserts |
 | Mastering | Overlapping labels; delivery cards clipped pre-fix; 2/25 under 44 | 12/25 < 44 | Preset idempotence + spectral delta vs reference still open |
 | DJ Booth | Controls below fold; 44/106 < 44; ambiguous load; 0 vs 128 BPM | Same layout, more room | No competitor ships a DJ deck inside the DAW — protect it, but make it operable on a phone |
 | Chord Editor | 7/24 under 44 | Same | Fine |

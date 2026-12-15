@@ -129,6 +129,12 @@ describe("MixerComponent", () => {
       message: 'Strip A/B matched',
     }),
     toggleSoloSafe: jest.fn(),
+    soloInPlace: signal(true),
+    toggleSoloInPlace: jest.fn(() => {
+      const next = !mockMusicManager.soloInPlace();
+      mockMusicManager.soloInPlace.set(next);
+      return next;
+    }),
     removeTrack: jest.fn(),
   };
 
@@ -157,6 +163,7 @@ describe("MixerComponent", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockPanLaw.set(-3);
+    mockMusicManager.soloInPlace.set(true);
     globalInsertsBypassed.set(false);
     momentaryGlobalInsertsBypassed.set(false);
     mockAutomation.lanes.set([]);
@@ -765,6 +772,23 @@ describe("MixerComponent", () => {
   it('toggles solo-safe on a real channel', () => {
     component.toggleSoloSafe('2');
     expect(mockMusicManager.toggleSoloSafe).toHaveBeenCalledWith('2');
+  });
+
+  it('toggles solo-in-place isolation from the console header', () => {
+    const button = () =>
+      fixture.nativeElement.querySelector(
+        '.mix-global-sip',
+      ) as HTMLButtonElement | null;
+    expect(button()).toBeTruthy();
+    expect(button()?.getAttribute('aria-pressed')).toBe('true');
+    expect(button()?.getAttribute('aria-label')).toContain('Solo in place on');
+
+    component.toggleSoloInPlace();
+    expect(mockMusicManager.toggleSoloInPlace).toHaveBeenCalledTimes(1);
+    fixture.detectChanges();
+
+    expect(button()?.getAttribute('aria-pressed')).toBe('false');
+    expect(button()?.getAttribute('aria-label')).toContain('Solo in place off');
   });
 
   it('clamps sends to the range MusicManagerService actually stores', () => {

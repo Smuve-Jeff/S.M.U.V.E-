@@ -64,6 +64,26 @@
 
     <button
       type="button"
+      class="mix-global-sip"
+      [class.active]="soloInPlace()"
+      [attr.aria-pressed]="soloInPlace()"
+      [attr.aria-label]="
+        soloInPlace()
+          ? 'Solo in place on — solo cuts other channels at the fader; switch off for note-only solo'
+          : 'Solo in place off — solo only gates new notes; switch on to isolate soloed channels in place'
+      "
+      [attr.title]="
+        soloInPlace()
+          ? 'Solo in Place ON: solo cuts other channels at the fader, including ringing tails and audio clips. Soloed channels keep inserts, sends and routing.'
+          : 'Solo in Place OFF: solo only stops new notes. Ringing tails and audio clips keep playing.'
+      "
+      (click)="toggleSoloInPlace()"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">filter_center_focus</span>
+      <span>Solo in Place</span>
+    </button>
+    <button
+      type="button"
       class="mix-ai-chip"
       (click)="applyNeuralMix()"
       [attr.aria-label]="'Apply a rough balance — randomized ±5% gain nudge, compressor where missing'"

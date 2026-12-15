@@ -28,6 +28,25 @@ export function isTrackAudibleUnderSolo(
   return hasSoloedBusAncestor(track, tracks);
 }
 
+/**
+ * Whether a channel must be muted at its fader only because solo-in-place is
+ * cutting it out of the mix.
+ *
+ * Soloed channels keep their full signal path (inserts, fader, pan, sends and
+ * bus). Non-soloed source channels are cut at the fader, so ringing tails,
+ * audio clips and their sends stop as soon as solo starts. Group buses stay
+ * open because they are summing paths, not sources; they carry only whichever
+ * members survive solo.
+ */
+export function isTrackIsolatedBySolo(
+  track: SoloRoutingTrack,
+  tracks: readonly SoloRoutingTrack[],
+  soloInPlace: boolean,
+): boolean {
+  if (!soloInPlace || track.muted || track.type === 'bus') return false;
+  return !isTrackAudibleUnderSolo(track, tracks);
+}
+
 function hasSoloedBusAncestor(
   track: SoloRoutingTrack,
   tracks: readonly SoloRoutingTrack[],

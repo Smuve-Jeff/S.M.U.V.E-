@@ -479,6 +479,109 @@ describe('MusicManagerService clip glue workflows', () => {
     ).toEqual(expect.arrayContaining(['kick', 'snare']));
   });
 
+  const soloChannel = (
+    id: string,
+    name: string,
+    overrides: Record<string, unknown> = {},
+  ) => ({
+    id,
+    name,
+    type: 'midi',
+    instrumentId: 'grand-piano',
+    muted: false,
+    soloed: false,
+    volume: 0.8,
+    gain: 0.8,
+    pan: 0,
+    clips: [],
+    steps: new Array(64).fill(false),
+    fxSlots: [],
+    sendA: 0,
+    sendB: 0,
+    effects: [],
+    patternSlots: [],
+    activePatternSlotId: null,
+    notes: [],
+    ...overrides,
+  });
+
+  it('cuts non-soloed channels at the engine fader and restores them when solo clears', () => {
+    service.tracks.set([
+      soloChannel('lead', 'Lead'),
+      soloChannel('pad', 'Pad', { soloSafe: true }),
+      soloChannel('bass', 'Bass'),
+    ] as any);
+    engineMock.updateTrack.mockClear();
+
+    service.toggleSolo('lead');
+    expect(engineMock.updateTrack).toHaveBeenCalledTimes(1);
+    expect(engineMock.updateTrack).toHaveBeenCalledWith('bass', { muted: true });
+    expect(engineMock.updateTrack).not.toHaveBeenCalledWith('pad', { muted: true });
+
+    engineMock.updateTrack.mockClear();
+    service.toggleSolo('lead');
+    expect(engineMock.updateTrack).toHaveBeenCalledTimes(1);
+    expect(engineMock.updateTrack).toHaveBeenCalledWith('bass', { muted: false });
+  });
+
+  it('keeps members of a soloed bus open during solo isolation', () => {
+    service.tracks.set([
+      soloChannel('kick', 'Kick', { busId: 'drum-bus' }),
+      soloChannel('snare', 'Snare', { busId: 'drum-bus' }),
+      soloChannel('bass', 'Bass'),
+      soloChannel('drum-bus', 'Drum Bus', { type: 'bus' }),
+    ] as any);
+    engineMock.updateTrack.mockClear();
+
+    service.toggleSolo('drum-bus');
+    expect(engineMock.updateTrack).toHaveBeenCalledWith('bass', { muted: true });
+    expect(engineMock.updateTrack).not.toHaveBeenCalledWith('kick', { muted: true });
+    expect(engineMock.updateTrack).not.toHaveBeenCalledWith('snare', { muted: true });
+  });
+
+  it('turns solo isolation off without turning off note gating', () => {
+    service.setSoloInPlace(false);
+    service.tracks.set([
+      soloChannel('lead', 'Lead'),
+      soloChannel('bass', 'Bass'),
+    ] as any);
+    engineMock.updateTrack.mockClear();
+
+    service.toggleSolo('lead');
+    expect(engineMock.updateTrack).not.toHaveBeenCalled();
+  });
+
+  it('restores isolated channels when the mode is switched off and cuts them again when switched on', () => {
+    service.tracks.set([
+      soloChannel('lead', 'Lead'),
+      soloChannel('bass', 'Bass'),
+    ] as any);
+    service.toggleSolo('lead');
+    expect(engineMock.updateTrack).toHaveBeenCalledWith('bass', { muted: true });
+
+    engineMock.updateTrack.mockClear();
+    service.setSoloInPlace(false);
+    expect(engineMock.updateTrack).toHaveBeenCalledWith('bass', { muted: false });
+
+    engineMock.updateTrack.mockClear();
+    service.setSoloInPlace(true);
+    expect(engineMock.updateTrack).toHaveBeenCalledWith('bass', { muted: true });
+  });
+
+  it('keeps a manually muted channel muted when solo clears', () => {
+    service.tracks.set([
+      soloChannel('lead', 'Lead'),
+      soloChannel('bass', 'Bass'),
+    ] as any);
+    service.toggleSolo('lead');
+    service.toggleMute('bass');
+    engineMock.updateTrack.mockClear();
+
+    service.toggleSolo('lead');
+    expect(engineMock.updateTrack).not.toHaveBeenCalled();
+    expect(service.tracks().find((track) => track.id === 'bass')?.muted).toBe(true);
+  });
+
   it('mute wins over solo-safe and the flag is undoable', () => {
     service.tracks.update((tracks) =>
       tracks.map((track) => ({ ...track, soloSafe: false }))

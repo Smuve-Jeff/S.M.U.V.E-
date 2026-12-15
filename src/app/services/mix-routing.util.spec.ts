@@ -1,4 +1,7 @@
-import { isTrackAudibleUnderSolo } from './mix-routing.util';
+import {
+  isTrackAudibleUnderSolo,
+  isTrackIsolatedBySolo,
+} from './mix-routing.util';
 
 describe('isTrackAudibleUnderSolo', () => {
   const channel = (overrides: Record<string, unknown> = {}) => ({
@@ -56,5 +59,49 @@ describe('isTrackAudibleUnderSolo', () => {
 
     expect(isTrackAudibleUnderSolo(soloedMember, [soloedMember, sibling, bus])).toBe(true);
     expect(isTrackAudibleUnderSolo(sibling, [soloedMember, sibling, bus])).toBe(false);
+  });
+});
+
+describe('isTrackIsolatedBySolo', () => {
+  const channel = (overrides: Record<string, unknown> = {}) => ({
+    id: 'channel',
+    type: 'midi',
+    muted: false,
+    soloed: false,
+    soloSafe: false,
+    ...overrides,
+  });
+
+  it('is off when solo-in-place is off or nothing is soloed', () => {
+    const track = channel();
+    const soloed = channel({ id: 'lead', soloed: true });
+    expect(isTrackIsolatedBySolo(soloed, [track, soloed], false)).toBe(false);
+    expect(isTrackIsolatedBySolo(track, [track, soloed], true)).toBe(true);
+    expect(isTrackIsolatedBySolo(track, [track], true)).toBe(false);
+  });
+
+  it('keeps soloed, solo-safe, muted and bus channels out of the isolation set', () => {
+    const soloed = channel({ id: 'lead', soloed: true });
+    const safe = channel({ id: 'guide', soloSafe: true });
+    const muted = channel({ id: 'muted', muted: true });
+    const bus = channel({ id: 'drum-bus', type: 'bus' });
+    const tracks = [soloed, safe, muted, bus];
+
+    expect(isTrackIsolatedBySolo(soloed, tracks, true)).toBe(false);
+    expect(isTrackIsolatedBySolo(safe, tracks, true)).toBe(false);
+    expect(isTrackIsolatedBySolo(muted, tracks, true)).toBe(false);
+    expect(isTrackIsolatedBySolo(bus, tracks, true)).toBe(false);
+  });
+
+  it('keeps members of a soloed bus open and isolates unrelated channels', () => {
+    const kick = channel({ id: 'kick', busId: 'drum-bus' });
+    const snare = channel({ id: 'snare', busId: 'drum-bus' });
+    const bass = channel({ id: 'bass' });
+    const bus = channel({ id: 'drum-bus', type: 'bus', soloed: true });
+    const tracks = [kick, snare, bass, bus];
+
+    expect(isTrackIsolatedBySolo(kick, tracks, true)).toBe(false);
+    expect(isTrackIsolatedBySolo(snare, tracks, true)).toBe(false);
+    expect(isTrackIsolatedBySolo(bass, tracks, true)).toBe(true);
   });
 });

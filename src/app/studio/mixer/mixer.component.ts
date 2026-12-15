@@ -90,6 +90,8 @@ export class MixerComponent implements OnInit, OnDestroy {
   masterMuted = this.audioSession.masterMuted;
   selectedTrackId = this.musicManager.selectedTrackId;
   tracks = this.musicManager.tracks;
+  /** Solo-in-place isolation mode: cuts non-soloed channels at the fader. */
+  readonly soloInPlace = this.musicManager.soloInPlace;
 
   /** Selected mixer pan law, shared with the engine's pan-stage compensation. */
   readonly panLaw = this.audioSession.engine.panLaw;
@@ -1045,6 +1047,10 @@ export class MixerComponent implements OnInit, OnDestroy {
   toggleSolo(id: string): void {
     this.haptic.preset("soloFlash");
     this.musicManager.toggleSolo(id);
+  }
+  toggleSoloInPlace(): void {
+    this.musicManager.toggleSoloInPlace();
+    this.haptic.light();
   }
   toggleSoloSafe(id: string): void {
     this.haptic.light();

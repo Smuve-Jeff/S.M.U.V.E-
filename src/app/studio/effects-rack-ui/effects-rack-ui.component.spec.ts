@@ -66,7 +66,7 @@ describe("EffectsRackUiComponent", () => {
     masterPluginIds: signal<string[]>([]),
     installMasterPluginInsertAfterWidth: jest.fn(),
     pluginMeterLevels: signal<
-      Record<string, Array<{ id: string; peak: number }>>
+      Record<string, Array<{ id: string; peak: number; reduction: number }>>
     >({}),
   };
 
@@ -98,7 +98,16 @@ describe("EffectsRackUiComponent", () => {
     manifestFor: jest.fn((id: string) => ({
       id,
       name: "Algorithmic Reverb",
-      kernelName: "process",
+      category:
+        id === "smuve.dynamics.v2" || id === "smuve.gate.v1"
+          ? "Dynamics"
+          : "Reverb",
+      kernelName:
+        id === "smuve.dynamics.v2"
+          ? "compressor"
+          : id === "smuve.gate.v1"
+            ? "gate"
+            : "process",
       params: [
         { id: "mix", label: "Mix", min: 0, max: 1, step: 0.01, default: 0.4 },
       ],
@@ -344,12 +353,35 @@ describe("EffectsRackUiComponent", () => {
     expect(component.meterPercent("track:track-1", "smuve.reverb.v2")).toBe(0);
 
     audioEngineMock.pluginMeterLevels.set({
-      "track:track-1": [{ id: "smuve.reverb.v2", peak: 0.25 }],
+      "track:track-1": [{ id: "smuve.reverb.v2", peak: 0.25, reduction: 0 }],
     });
 
     // sqrt(0.25) = 0.5 → half-scale meter.
     expect(component.meterPercent("track:track-1", "smuve.reverb.v2")).toBe(50);
     expect(component.meterPercent("master", "smuve.reverb.v2")).toBe(0);
+  });
+
+  it("shows live gain reduction for dynamics inserts", () => {
+    expect(component.reductionDb("track:track-1", "smuve.dynamics.v2")).toBe(0);
+    expect(component.reductionLabel("track:track-1", "smuve.dynamics.v2")).toBe(
+      "0.0 dB",
+    );
+    expect(component.showsGainReduction("smuve.dynamics.v2")).toBe(true);
+    expect(component.showsGainReduction("smuve.gate.v1")).toBe(false);
+    expect(component.showsGainReduction("smuve.reverb.v2")).toBe(false);
+
+    audioEngineMock.pluginMeterLevels.set({
+      "track:track-1": [
+        { id: "smuve.dynamics.v2", peak: 0.25, reduction: 6 },
+      ],
+    });
+
+    expect(component.reductionDb("track:track-1", "smuve.dynamics.v2")).toBe(6);
+    expect(component.reductionPercent("track:track-1", "smuve.dynamics.v2")).toBe(25);
+    expect(component.reductionLabel("track:track-1", "smuve.dynamics.v2")).toBe(
+      "−6.0 dB",
+    );
+    expect(component.reductionDb("master", "smuve.dynamics.v2")).toBe(0);
   });
 
   it("recalls a WASM preset through the plugin store and skips unknown params", () => {

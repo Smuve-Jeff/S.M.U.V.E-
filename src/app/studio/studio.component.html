@@ -2644,6 +2644,43 @@
         </div>
 
         <div class="comp-meta-field">
+          <label>Solo mode</label>
+          <div class="comp-meta-state-row">
+            <span
+              class="comp-meta-state-pill"
+              [class.is-on]="soloInPlace()"
+              [attr.aria-label]="
+                soloInPlace()
+                  ? 'Solo in place is on'
+                  : 'Solo is note-gated only'
+              "
+            >
+              <span class="material-symbols-outlined" aria-hidden="true">{{
+                soloInPlace() ? "filter_center_focus" : "music_note"
+              }}</span>
+              {{ soloInPlace() ? "SOLO IN PLACE" : "NOTE-GATED SOLO" }}
+            </span>
+            <button
+              type="button"
+              class="comp-meta-chip"
+              (click)="toggleProjectSoloInPlace()"
+              [attr.aria-pressed]="soloInPlace()"
+            >
+              {{ soloInPlace() ? "Use note-only solo" : "Isolate in place" }}
+            </button>
+          </div>
+          <span class="comp-meta-hint" *ngIf="soloInPlace()">
+            Soloing cuts every other channel at its fader, including ringing
+            tails and audio clips. Soloed channels keep inserts, sends and
+            routing.
+          </span>
+          <span class="comp-meta-hint" *ngIf="!soloInPlace()">
+            Soloing only stops new notes. Ringing tails and audio clips keep
+            playing.
+          </span>
+        </div>
+
+        <div class="comp-meta-field">
           <label>Solo-safe channels · {{ soloSafeChannels().length }}</label>
           <ul
             class="comp-meta-state-list"

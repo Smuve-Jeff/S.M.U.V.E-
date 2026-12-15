@@ -732,7 +732,53 @@
   display: block;
   font-family: var(--font-mono);
 }
+
+/* Real-time master loudness (BS.1770 integrated LUFS + true peak). */
+.ctb-lufs-meter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  height: 44px;
+  width: 76px;
+  min-width: 76px;
+  justify-self: start;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid var(--espresso-line);
+  border-radius: 12px;
+  background: var(--ivory-panel);
+  box-shadow: var(--shadow-ivory-sm);
+  font-family: var(--font-mono);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.ctb-secondary-panel > .ctb-lufs-meter {
+  min-width: 76px;
+}
+.ctb-lufs-label {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--espresso-muted);
+}
+.ctb-lufs-value {
+  font-size: 13px;
+  color: var(--espresso-text);
+}
+.ctb-lufs-meter.ctb-lufs-live .ctb-lufs-value {
+  color: var(--teal-500);
+}
+.ctb-lufs-peak {
+  font-size: 8px;
+  color: var(--espresso-muted);
+  white-space: nowrap;
+}
 @media (max-width: 640px) {
+  .ctb-lufs-meter {
+    padding-inline: 5px;
+  }
   .ctb-meter-out-eq {
     display: none;
   }

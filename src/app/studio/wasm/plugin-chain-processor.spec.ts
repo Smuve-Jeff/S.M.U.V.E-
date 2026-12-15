@@ -281,6 +281,37 @@ describe('plugin-chain-processor worklet', () => {
       expect(last.levels?.[0].peak).toBeGreaterThan(0);
       expect(last.levels?.[0].peak).toBeLessThanOrEqual(1);
     });
+
+    it('posts gain reduction for compressor and limiter slots', () => {
+      const cases = [
+        {
+          id: 'comp',
+          kernel: 'compressor',
+          params: [-24, 4, 0.003, 0.1, 6, 0],
+        },
+        {
+          id: 'lim',
+          kernel: 'limiter',
+          params: [-0.3, 0.01, 64, -0.1],
+        },
+      ];
+      for (const slot of cases) {
+        const processor = makeProcessor([slot]);
+        const posts: Array<{
+          type?: string;
+          levels?: Array<{ id: string; peak: number; reduction: number }>;
+        }> = [];
+        processor.port.postMessage = (message: any) => posts.push(message);
+
+        const loud = new Float32Array(QUANTUM).fill(0.99);
+        for (let i = 0; i < 20; i++) renderQuantum(processor, loud, loud);
+
+        const meterPosts = posts.filter((post) => post.type === 'levels');
+        const last = meterPosts[meterPosts.length - 1];
+        expect(last.levels?.[0].id).toBe(slot.id);
+        expect(last.levels?.[0].reduction).toBeGreaterThan(0);
+      }
+    });
   });
 
   describe('degradation', () => {

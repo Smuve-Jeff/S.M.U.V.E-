@@ -349,13 +349,13 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 - No third-party plugin format (none of the Android DAWs have one either — parity).
 - No insert preset browser ("Vocal air", "808 glue") — FL and Cubasis both ship
   effect presets; we ship parameter specs only.
-- No per-insert gain-reduction/reduction meter in the rack UI.
+- ~~No per-insert gain-reduction/reduction meter in the rack UI.~~ **Shipped 2026-12-15** — compressor and mastering-chain inserts show a live GR meter and dB readout.
 - Master worklet has no true-peak oversampling readout, so the limiter ceiling is
   a target, not a measured guarantee (see §14).
 
 **Improvements**
 - **S** — Factory insert presets per effect type, exposed in the rack's add menu.
-- **S** — GR meter on compressor/limiter slots (the analyser tap already exists).
+- ~~**S** — GR meter on compressor/limiter slots (the analyser tap already exists).~~ **Shipped 2026-12-15** for compressor and mastering-chain inserts.
 - **M** — Optional 4× oversampled true-peak detector in the master worklet, surfaced
   as "TP" in the mastering suite.
 
@@ -791,7 +791,7 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 16. DAWproject export (§19).
 17. Ableton Link / clock in (§19).
 18. Genre sound packs (§10).
-19. Insert presets + GR meters (§9).
+19. ~~Insert presets + GR meters (§9).~~ **Shipped 2026-12-15** — per-insert presets and live compressor/mastering-chain GR meters.
 20. ~~Capture-to-arrangement from session view (§4).~~ **Shipped 2026-11-03** — the scene action appends its pattern clips to the song end as one undoable edit.
 
 ### P3 — polish

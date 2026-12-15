@@ -848,6 +848,19 @@
     </div>
   </div>
 
+  <!-- Real-time master loudness (BS.1770 integrated LUFS + true peak) -->
+  <div
+    class="ctb-lufs-meter"
+    [class.ctb-lufs-live]="loudnessMeasured()"
+    aria-live="off"
+    [attr.aria-label]="loudnessAriaLabel()"
+    title="Real-time master loudness (BS.1770 integrated LUFS) and true peak — resets when playback starts"
+  >
+    <span class="ctb-lufs-label">LUFS</span>
+    <strong class="ctb-lufs-value">{{ loudnessLabel() }}</strong>
+    <span class="ctb-lufs-peak">TP {{ truePeakLabel() }}</span>
+  </div>
+
   <!-- Pro: Output meter (auto-adjusts visual under external devices) -->
   <div class="ctb-meter ctb-meter-out" aria-hidden="false">
     <div class="ctb-meter-bars">

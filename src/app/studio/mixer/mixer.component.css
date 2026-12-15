@@ -132,7 +132,8 @@
   font-size: 16px;
 }
 
-.mix-global-ab {
+.mix-global-ab,
+.mix-global-sip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -145,14 +146,18 @@
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.06em;
+  white-space: nowrap;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.mix-global-ab .material-symbols-outlined {
+.mix-global-ab .material-symbols-outlined,
+.mix-global-sip .material-symbols-outlined {
   font-size: 15px;
 }
 .mix-global-ab:hover:not(:disabled),
-.mix-global-ab:focus-visible {
+.mix-global-ab:focus-visible,
+.mix-global-sip:hover:not(:disabled),
+.mix-global-sip:focus-visible {
   border-color: var(--teal-500);
   color: var(--teal-500);
 }
@@ -160,6 +165,11 @@
   border-color: var(--amber-500, #c47a13);
   background: rgba(196, 122, 19, 0.14);
   color: var(--amber-600, #8a5208);
+}
+.mix-global-sip.active {
+  border-color: var(--teal-500);
+  background: rgba(20, 120, 110, 0.12);
+  color: var(--teal-500);
 }
 .mix-global-ab:disabled {
   opacity: 0.45;
@@ -254,7 +264,8 @@
 @media (max-width: 768px) {
   .mix-global-ab,
   .mix-global-hold,
-  .mix-global-match {
+  .mix-global-match,
+  .mix-global-sip {
     min-height: 44px;
   }
 }
@@ -2289,6 +2300,14 @@ the workspace. */
     justify-content: center;
   }
   .mix-phone-tools span:not(.material-symbols-outlined) {
+    display: none;
+  }
+  .mix-global-sip {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .mix-global-sip span:not(.material-symbols-outlined) {
     display: none;
   }
 }

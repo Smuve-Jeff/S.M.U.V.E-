@@ -134,6 +134,8 @@ describe("TransportBarComponent", () => {
     }),
     outputPeak: signal(0),
     outputRms: signal(0),
+    outputLufs: signal(-70),
+    outputTruePeak: signal(-120),
     outputLevelDb: () => -60,
     outputProfileLabel: signal("FLAT"),
     monitorBlend: signal(0.5),
@@ -432,6 +434,43 @@ describe("TransportBarComponent", () => {
       expect(details.querySelector(".ctb-volume-slider")).toBeTruthy();
       expect(details.querySelector(".ctb-output-group")).toBeTruthy();
       expect(details.querySelector(".ctb-ideas")).toBeTruthy();
+    });
+
+    it("shows a live integrated LUFS and true-peak meter in the transport", () => {
+      const details = fixture.nativeElement.querySelector(
+        ".ctb-secondary",
+      ) as HTMLDetailsElement;
+      details
+        .querySelector("summary")
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      fixture.detectChanges();
+      const meter = details.querySelector(".ctb-lufs-meter") as HTMLElement;
+      expect(meter).toBeTruthy();
+      expect(meter.textContent).toContain("LUFS");
+      expect(meter.querySelector(".ctb-lufs-value")?.textContent?.trim()).toBe(
+        "—",
+      );
+      expect(meter.querySelector(".ctb-lufs-peak")?.textContent?.trim()).toBe(
+        "TP —",
+      );
+      expect(meter.classList.contains("ctb-lufs-live")).toBe(false);
+
+      mockAudioEngine.outputLufs.set(-14.3);
+      mockAudioEngine.outputTruePeak.set(-1.2);
+      fixture.detectChanges();
+      expect(meter.querySelector(".ctb-lufs-value")?.textContent?.trim()).toBe(
+        "-14.3",
+      );
+      expect(meter.querySelector(".ctb-lufs-peak")?.textContent?.trim()).toBe(
+        "TP -1.2",
+      );
+      expect(meter.classList.contains("ctb-lufs-live")).toBe(true);
+      expect(meter.getAttribute("aria-label")).toBe(
+        "Master loudness -14.3 LUFS, true peak -1.2 dBTP",
+      );
+
+      mockAudioEngine.outputLufs.set(-70);
+      mockAudioEngine.outputTruePeak.set(-120);
     });
 
     it("labels the click toggle and exposes its level, test and count-in", () => {
