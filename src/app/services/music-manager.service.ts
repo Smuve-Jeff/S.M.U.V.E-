@@ -5166,6 +5166,7 @@ export class MusicManagerService {
       // while the bounce stayed at gain. Prime the fader (base × VCA) here and
       // let voice peaks carry only velocity / clip gain.
       this.engine.setBaseFaderGain(t.id, t.gain);
+      const trackPan = normalizeTrackPanWidth(t).pan ?? 0;
 
       // Sprint A3 Phase 4/5 — comp playback: a section-assigned take wins for
       // this step (sectional comp), else the active take snapshot, else the
@@ -5279,7 +5280,7 @@ export class MusicManagerService {
                   break;
               }
 
-              const notePan = n.notePan ?? t.pan;
+              const notePan = n.notePan ?? trackPan;
               const ratchet = t.type === 'drum' ? drumRatchetCount(n.params) : 1;
               const noteTicks = Math.max(1, stepsToTicks(n.length * lengthMul));
               const ratchetTicks = ratchet > 1
@@ -5499,7 +5500,7 @@ export class MusicManagerService {
                 // same split the offline bounce uses (channel gain × clip
                 // gain). Streamed clips used to skip clip gain entirely.
                 (clip as any).clipGain ?? 1.0,
-                t.pan,
+                trackPan,
                 clipDur,
                 rate,
                 fadeInSec,
@@ -5529,7 +5530,7 @@ export class MusicManagerService {
                 playbackBuffer,
                 swungTime,
                 (clip as any).clipGain ?? 1.0,
-                t.pan,
+                trackPan,
                 clipDur,
                 rate,
                 fadeInSec,

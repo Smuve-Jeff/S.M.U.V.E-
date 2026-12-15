@@ -120,6 +120,49 @@ describe('MusicManagerService clip glue workflows', () => {
     expect(params.midiCc[0].cutoff).toBeCloseTo(20, 5);
   });
 
+  it('uses the shared normalized pan for live notes and audio clips', () => {
+    const track = service.tracks()[0];
+    service.tracks.set([
+      {
+        ...track,
+        pan: 0,
+        stereoWidth: 0.6,
+        notes: [{ id: 'pan-note', midi: 60, step: 0, length: 1, velocity: 0.8 }],
+        clips: [
+          {
+            id: 'pan-midi-clip',
+            name: 'Notes',
+            start: 0,
+            length: 1,
+            type: 'midi',
+          },
+          {
+            id: 'pan-clip',
+            name: 'Audio',
+            start: 0,
+            length: 1,
+            type: 'audio',
+            audioData: { duration: 1, sampleRate: 48000, numberOfChannels: 1 },
+          } as any,
+        ],
+      },
+    ]);
+    const engine = (service as any).engine;
+    const triggerSampler = jest.fn();
+    engine.triggerSampler = triggerSampler;
+    engine.calculatePlaybackRate = jest.fn(() => 1);
+    engineMock.triggerAttack.mockClear();
+
+    service.playStep(0, 1, 0.25);
+
+    const noteCall = engineMock.triggerAttack.mock.calls.find(
+      (call) => call[0] === track.id,
+    )!;
+    expect(noteCall[6]).toBeCloseTo(0.6, 6);
+    expect(triggerSampler).toHaveBeenCalled();
+    expect(triggerSampler.mock.calls[0][4]).toBeCloseTo(0.6, 6);
+  });
+
   it('applies per-note aftertouch as a pressure offset on the voice', () => {
     const track = service.tracks()[0];
     track.notes = [
@@ -1348,6 +1391,30 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     service.updateTrackPan('track-1', -40);
     expect(service.tracks()[0].pan).toBeCloseTo(-0.4, 6);
     expect(service.tracks()[0].stereoWidth).toBeCloseTo(-0.4, 6);
+  });
+
+  it('coalesces repeated stereo width changes into one undo entry', () => {
+    service.tracks.set([makeTrack({ pan: -0.2, stereoWidth: -0.2 })]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+
+    service.updateStereoWidth('track-1', 10);
+    service.updateStereoWidth('track-1', 40);
+    service.updateStereoWidth('track-1', 70);
+
+    expect(history.undoCount()).toBe(1);
+    expect(service.tracks()[0].pan).toBeCloseTo(0.7, 6);
+    expect(service.tracks()[0].stereoWidth).toBeCloseTo(0.7, 6);
+
+    history.undo();
+    expect(service.tracks()[0].pan).toBeCloseTo(-0.2, 6);
+    expect(service.tracks()[0].stereoWidth).toBeCloseTo(-0.2, 6);
+    expect(engine.updateTrack).toHaveBeenLastCalledWith('track-1', { pan: -0.2 });
+
+    history.redo();
+    expect(service.tracks()[0].pan).toBeCloseTo(0.7, 6);
+    expect(service.tracks()[0].stereoWidth).toBeCloseTo(0.7, 6);
+    expect(engine.updateTrack).toHaveBeenLastCalledWith('track-1', { pan: 0.7 });
   });
 
   it('undoes and redoes stereo width changes', () => {

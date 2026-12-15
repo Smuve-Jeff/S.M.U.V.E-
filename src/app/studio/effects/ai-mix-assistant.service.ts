@@ -1,6 +1,7 @@
 import { Injectable, inject, signal, computed } from "@angular/core";
 import {
   MusicManagerService,
+  normalizeTrackPanWidth,
   TrackModel,
 } from "../../services/music-manager.service";
 import { AudioEngineService } from "../../services/audio-engine.service";
@@ -802,7 +803,7 @@ export class AiMixAssistantService {
   ): TrackAnalysis {
     const instType = this.inferInstrumentType(track);
     const freqProfile = this.inferFrequencyProfile(instType, index);
-    const stereoWidth = this.inferStereoWidth(instType);
+    const stereoWidth = this.resolveStereoWidth(track, instType);
     const transientContent = this.inferTransients(instType);
     const harmonicComplexity = this.inferHarmonics(instType);
     const suggestedRole = this.getSuggestedRole(instType, index, totalTracks);
@@ -1531,6 +1532,21 @@ export class AiMixAssistantService {
     if (instType === "vocal" || instType === "snare") return "balanced";
     if (index > 4) return "harsh";
     return "balanced";
+  }
+
+  private resolveStereoWidth(
+    track: TrackModel,
+    instType: string,
+  ): TrackAnalysis["stereoWidth"] {
+    const stored = normalizeTrackPanWidth(track).pan;
+    if (typeof stored === "number" && Number.isFinite(stored)) {
+      const width = Math.abs(stored);
+      if (width <= 0.05) return "mono";
+      if (width < 0.35) return "narrow";
+      if (width < 0.65) return "balanced";
+      return "wide";
+    }
+    return this.inferStereoWidth(instType);
   }
 
   private inferStereoWidth(instType: string): TrackAnalysis["stereoWidth"] {
