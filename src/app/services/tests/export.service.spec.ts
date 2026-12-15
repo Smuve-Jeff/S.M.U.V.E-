@@ -1910,6 +1910,32 @@ describe("ExportService", () => {
       ).toBeCloseTo(1, 5);
     });
 
+    it("uses live stereo width as the channel pan position in the bounce", async () => {
+      const recording = recordingContext();
+      audioEngineMock.panLaw = jest.fn(() => -4.5);
+      audioEngineMock.scheduleOfflineNote.mockClear();
+      try {
+        await render(recording, [
+          track({
+            pan: 0,
+            stereoWidth: 0.6,
+            notes: [{ id: "n", step: 0, midi: 60, length: 1, velocity: 0.8 }],
+          }),
+        ]);
+      } finally {
+        delete audioEngineMock.panLaw;
+      }
+      expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][7]).toBeCloseTo(
+        0.6,
+        5,
+      );
+      const panComp = recording.gains.find(
+        (node) =>
+          Math.abs(node.gain.value - panLawGain(0.6, -4.5)) < 1e-6,
+      );
+      expect(panComp).toBeTruthy();
+    });
+
     it("keeps inserts but skips live channel controls for a freeze source", async () => {
       const recording = recordingContext();
       const created: any[] = [];

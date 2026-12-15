@@ -767,6 +767,13 @@ export class ExportService {
           lane.target.trackId === trackId &&
           params.includes(lane.target.parameter),
       );
+    const panForTrack = (track: TrackModel): number => {
+      const raw = Number.isFinite(track.stereoWidth)
+        ? track.stereoWidth
+        : track.pan;
+      const value = Number.isFinite(raw) ? (raw as number) : 0;
+      return Math.max(-1, Math.min(1, value));
+    };
     const pluginAutomation: Array<{
       plugin: { setParam(id: string, value: number): void };
       lane: AutomationLane;
@@ -978,7 +985,7 @@ export class ExportService {
         typeof (this.engine as Partial<AudioEngineService>).panLaw === 'function'
           ? this.engine.panLaw()
           : -3;
-      const staticPan = Math.max(-1, Math.min(1, track.pan ?? 0));
+      const staticPan = panForTrack(track);
       if (!preChannel) {
         // Live topology: panner → pan-law compensation → fader. The law
         // attenuates the centre so a StereoPanner's equal-power +3 dB centre
@@ -1183,7 +1190,7 @@ export class ExportService {
             ? this.musicManager.arrangementNotes(track, this.stepAtBar(bars))
             : track.notes ?? [];
         const notePan =
-          preChannel || laneFor(track.id, 'pan') ? 0 : (track.pan ?? 0);
+          preChannel || laneFor(track.id, 'pan') ? 0 : panForTrack(track);
         this.scheduleTrackNotes(offline, input, notes,
           track.synthParams ?? { type: 'sine' }, timing,
           notePan,
@@ -1196,7 +1203,7 @@ export class ExportService {
           ? 0
           : laneFor(track.id, 'pan')
             ? 0
-            : Math.max(-1, Math.min(1, track.pan ?? 0));
+            : panForTrack(track);
         const fader = offline.createGain();
         pan.connect(fader);
         fader.connect(input);
