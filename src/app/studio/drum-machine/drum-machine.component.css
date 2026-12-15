@@ -2094,15 +2094,17 @@ which pushed the sequencer 426px below the fold on a 390px phone. They are a
   }
 
   /* Shorter pad tiles keep the sequencer within the first screen (the pads
-     stay 4-across and tappable). */
+     stay 4-across and tappable). 48px is the landscape phone tile: above the
+     44px touch floor, and four rows take 228px instead of 276px, so the step
+     grid's BAR row sits under the pads at 390x844 instead of below the fold. */
   .dm-pads {
     gap: 6px;
     padding: 8px;
   }
   .dm-pad {
     aspect-ratio: auto;
-    height: 60px;
-    min-height: 60px;
+    height: 48px;
+    min-height: 48px;
     padding: 4px;
   }
   .dm-pad-tier {
@@ -3167,6 +3169,43 @@ which parameter the step graph edits and needs a real thumb target. */
   .dm-steps-list {
     flex: 1 1 auto;
     overflow-y: auto;
+  }
+}
+
+/* ── Phone portrait fit: pads, BAR row and the first step row together ──
+   The body is the flex filler left after the bands around it. With the 48px
+   pad tile the first step row ended 45px under the fold at 390x844. These
+   trims free 53px from padding and gaps only: every button keeps its 44px
+   (or larger) target, nothing is hidden, and the shell chrome does not grow.
+   Portrait only, so the measured landscape layouts keep their own numbers. */
+@media (max-width: 768px) and (orientation: portrait) {
+  .dm-shell {
+    gap: 6px;
+    padding-bottom: 4px;
+  }
+  .dm-header {
+    padding: 4px 9px;
+  }
+  .dm-pattern-context {
+    padding: 4px 9px;
+    gap: 4px 8px;
+  }
+  .dm-pads {
+    padding: 6px;
+    gap: 5px;
+  }
+  /* The FL skin gives the step grid a 6px inset (body .comp-shell .dm-step-grid);
+     at phone width that inset cost more than the frame gave, so the BAR row
+     now sits flush inside the grid's own border. */
+  .dm-shell .dm-body .dm-step-grid {
+    padding: 0;
+  }
+  .dm-step-bar-tabs {
+    padding: 2px 8px;
+  }
+  .dm-mobile-actions {
+    min-height: 56px;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
   }
 }
 

@@ -5606,6 +5606,26 @@ button.comp-meta-state-pill:focus-visible {
   overflow: hidden;
 }
 
+/* Phones: the beginner step strip is a band inside the canvas, above whatever
+   view is open. Above the drum view it took 71px at 390px (the strip says to
+   open the Beat Machine, which this view already is) and the drum body, a
+   flex filler, got only 215px. Hidden in this view only; every other view and
+   wider screens keep the strip. No chrome height changes. */
+@media (max-width: 768px) {
+  .comp-drum-view .studio-primary-canvas > app-beginner-step-hint {
+    display: none;
+  }
+}
+
+/* The drum view scrolls its own body and pads its own scroll end, so the
+   canvas scroll-end reserve is a dead strip between the view and the dock.
+   8px at phone width; the view now meets the dock's top edge. */
+@media (max-width: 932px), (pointer: coarse) {
+  .comp-drum-view .studio-primary-canvas {
+    padding-bottom: 0;
+  }
+}
+
 /* Short landscape phones: the transport row and bottom navigation are
    essential, but the saved-status strip and desktop-sized chrome are not.
    Reclaim that height for the instrument without hiding any command. */
