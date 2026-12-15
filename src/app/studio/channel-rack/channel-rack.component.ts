@@ -530,6 +530,152 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
     );
   }
 
+  // ── Pattern transforms ────────────────────────────────────────────────
+  // The rack edits one pattern per track, but the step lane shows one bar at
+  // a time. These transforms act on that visible bar, so the result is what
+  // the artist sees. Every transform replaces the note list through
+  // MusicManagerService, which makes the whole change one undo step.
+
+  /** Notes whose start falls inside the visible 16-step bar. */
+  private notesInWindow(track: TrackModel): TrackNote[] {
+    const start = this.windowStart();
+    const end = start + LANE_STEPS;
+    return track.notes.filter((n) => n.step >= start && n.step < end);
+  }
+
+  private sortNotes(notes: TrackNote[]): TrackNote[] {
+    return [...notes].sort((a, b) => a.step - b.step || a.midi - b.midi);
+  }
+
+  private finishTransform(
+    track: TrackModel,
+    notes: TrackNote[],
+    action: string,
+    message: string,
+  ): void {
+    this.musicManager.replaceTrackNotes(track.id, this.sortNotes(notes), action);
+    this.patternMenuOpen.set(false);
+    this.snackbar.success(message);
+  }
+
+  /** Rotate every step in the visible bar left or right, wrapping the edges. */
+  shiftPattern(track: TrackModel, direction: -1 | 1): void {
+    const start = this.windowStart();
+    const end = start + LANE_STEPS;
+    if (this.notesInWindow(track).length === 0) {
+      this.snackbar.info(`Bar ${this.stepWindowBar() + 1} has no steps to shift`);
+      return;
+    }
+    let changed = false;
+    const next = track.notes.map((note) => {
+      if (note.step < start || note.step >= end) return note;
+      const cell = Math.floor(note.step);
+      const fraction = note.step - cell;
+      const shifted =
+        start + ((cell - start + direction + LANE_STEPS) % LANE_STEPS);
+      if (shifted + fraction !== note.step) changed = true;
+      return { ...note, step: shifted + fraction };
+    });
+    if (!changed) {
+      this.snackbar.info("That shift would not change this bar");
+      return;
+    }
+    this.finishTransform(
+      track,
+      next,
+      direction < 0 ? "Shift pattern left" : "Shift pattern right",
+      `Shifted bar ${this.stepWindowBar() + 1} ${
+        direction < 0 ? "left" : "right"
+      }`,
+    );
+  }
+
+  /** Mirror pitches around the middle of the visible bar. */
+  invertPattern(track: TrackModel): void {
+    const start = this.windowStart();
+    const end = start + LANE_STEPS;
+    const inWindow = this.notesInWindow(track);
+    if (inWindow.length === 0) {
+      this.snackbar.info(`Bar ${this.stepWindowBar() + 1} has no pitches to invert`);
+      return;
+    }
+    const pitches = inWindow.map((note) => note.midi);
+    const center = (Math.min(...pitches) + Math.max(...pitches)) / 2;
+    let changed = false;
+    const next = track.notes.map((note) => {
+      if (note.step < start || note.step >= end) return note;
+      const midi = Math.max(
+        0,
+        Math.min(127, Math.round(2 * center - note.midi)),
+      );
+      if (midi !== note.midi) changed = true;
+      return { ...note, midi };
+    });
+    if (!changed) {
+      this.snackbar.info("These pitches are already centered");
+      return;
+    }
+    this.finishTransform(
+      track,
+      next,
+      "Invert pattern pitches",
+      `Inverted pitches in bar ${this.stepWindowBar() + 1}`,
+    );
+  }
+
+  /** Copy the visible bar into the next bar, replacing that bar. */
+  doublePattern(track: TrackModel): void {
+    const start = this.windowStart();
+    const end = start + LANE_STEPS;
+    const source = this.notesInWindow(track);
+    if (source.length === 0) {
+      this.snackbar.info(`Bar ${this.stepWindowBar() + 1} has no steps to copy`);
+      return;
+    }
+    const outside = track.notes.filter(
+      (note) => note.step < start || note.step >= end + LANE_STEPS,
+    );
+    const stamp = Date.now();
+    const copies = source.map((note, index) => ({
+      ...note,
+      id: `${note.id}_copy_${stamp}_${index}`,
+      step: note.step + LANE_STEPS,
+    }));
+    this.finishTransform(
+      track,
+      [...outside, ...source, ...copies],
+      "Double pattern bar",
+      `Copied bar ${this.stepWindowBar() + 1} into bar ${
+        this.stepWindowBar() + 2
+      }`,
+    );
+  }
+
+  /** Clear the second half of the visible bar. */
+  halvePattern(track: TrackModel): void {
+    const start = this.windowStart();
+    const end = start + LANE_STEPS;
+    const half = start + LANE_STEPS / 2;
+    const removed = track.notes.filter(
+      (note) => note.step >= half && note.step < end,
+    );
+    if (removed.length === 0) {
+      this.snackbar.info(
+        `The second half of bar ${this.stepWindowBar() + 1} is empty`,
+      );
+      return;
+    }
+    const next = track.notes.filter(
+      (note) => note.step < half || note.step >= end,
+    );
+    this.finishTransform(
+      track,
+      next,
+      "Halve pattern bar",
+      `Cleared the second half of bar ${this.stepWindowBar() + 1}`,
+    );
+  }
+
   /**
    * Toggle the audible note at a lane cell. Clicking a lit cell removes the
    * note(s) on that step; clicking an empty cell adds one at the track's

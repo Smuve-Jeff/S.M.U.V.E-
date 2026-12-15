@@ -1562,13 +1562,64 @@ them. Desktop keeps the inline panel. */
   font-size: 17px;
 }
 
+/* Pattern transforms live under the pattern list. They act on the bar the
+   step lane is showing, so the menu names that bar. */
+.channel-pattern-transform {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(180, 200, 255, 0.14);
+}
+
+.channel-transform-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.channel-transform-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid rgba(180, 200, 255, 0.18);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.channel-transform-action.is-wide {
+  grid-column: span 2;
+}
+
+.channel-transform-action .material-symbols-outlined {
+  font-size: 16px;
+  opacity: 0.8;
+}
+
+.channel-transform-action:hover,
+.channel-transform-action:focus-visible {
+  border-color: var(--rack-teal);
+  background: color-mix(in srgb, var(--rack-teal) 12%, transparent);
+}
+
+.channel-transform-action:hover .material-symbols-outlined,
+.channel-transform-action:focus-visible .material-symbols-outlined {
+  opacity: 1;
+}
+
 /* Touch devices: every row action reaches the 44px target, and the menu
    docks to the header instead of trying to fit under a narrow chip. */
 @media (pointer: coarse) {
   .channel-pattern-trigger,
   .channel-pattern-select,
   .channel-pattern-new,
-  .channel-pattern-rename {
+  .channel-pattern-rename,
+  .channel-transform-action {
     min-height: 44px;
   }
 
@@ -1588,7 +1639,9 @@ them. Desktop keeps the inline panel. */
   }
 
   .channel-pattern-menu {
-    width: calc(100vw - 16px);
+    /* The menu is right-aligned to the pattern chip, which sits left of the
+       add-channel button. 16px left the panel 6px off the phone's left edge. */
+    width: calc(100vw - 32px);
   }
 }
 
@@ -1773,13 +1826,21 @@ them. Desktop keeps the inline panel. */
     height: 28px;
     min-height: 28px;
     padding: 0 8px;
-    overflow: hidden;
+    /* Keep the pattern menu and add-channel flyout visible; the header is only
+       28px tall, so clipping here hid both panels on a landscape phone. */
+    overflow: visible;
   }
 
   .channel-rack-header .channel-pattern-trigger {
     height: 28px;
     min-height: 28px;
     padding-block: 0;
+  }
+
+  /* The rack header sits low on a landscape phone. Keep the pattern menu
+     inside the viewport and let the list scroll to the transforms. */
+  .channel-pattern-menu {
+    max-height: 40vh;
   }
 
   .channel-rack-title {

@@ -81,6 +81,9 @@ tone parameters are now lane targets and are scheduled onto the offline master c
   per-channel scene columns, live scene launch, follow actions, back-to-song.
 - Fixed this cycle: launching a scene now changes playback, not just the
   highlighted cells.
+- **Closed 2026-12-15:** pattern transforms in the pattern menu act on the
+  visible bar — shift left/right with edge wrap, invert pitches, copy the bar
+  into the next bar, and clear the second half. Each is one undo step.
 
 ## Session View
 

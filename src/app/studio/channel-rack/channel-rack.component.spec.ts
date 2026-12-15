@@ -8,6 +8,7 @@ describe("ChannelRackComponent step lane", () => {
   let fixture: ComponentFixture<ChannelRackComponent>;
   let addNote: jest.Mock;
   let removeNotes: jest.Mock;
+  let replaceTrackNotes: jest.Mock;
   let updateSynthParams: jest.Mock;
   let selectedTrackId: ReturnType<typeof signal<string | null>>;
 
@@ -40,6 +41,7 @@ describe("ChannelRackComponent step lane", () => {
   beforeEach(async () => {
     addNote = jest.fn();
     removeNotes = jest.fn();
+    replaceTrackNotes = jest.fn();
     updateSynthParams = jest.fn();
     selectedTrackId = signal<string | null>("track-1");
     tracks.set([makeTrack({ synthParams: { type: "sawtooth" } })]);
@@ -64,6 +66,7 @@ describe("ChannelRackComponent step lane", () => {
             addTrack: jest.fn(),
             addNoteToTrack: addNote,
             removeNotes,
+            replaceTrackNotes,
             setActivePatternSlot: jest.fn(),
             createPatternSlot: jest.fn(() => "slot-new"),
             duplicatePatternSlot: jest.fn(() => "slot-copy"),
@@ -398,5 +401,102 @@ describe("ChannelRackComponent step lane", () => {
       "  Chorus  ",
     );
     expect(component.renamingPatternId()).toBeNull();
+  });
+
+  it("shifts notes in the visible bar and wraps the edges", () => {
+    const track = makeTrack({
+      notes: [
+        { id: "n1", midi: 60, step: 0, length: 1, velocity: 0.8 },
+        { id: "n2", midi: 64, step: 15, length: 1, velocity: 0.8 },
+        { id: "n3", midi: 67, step: 20, length: 1, velocity: 0.8 },
+      ],
+    });
+    tracks.set([track]);
+    component.patternMenuOpen.set(true);
+
+    component.shiftPattern(track, -1);
+
+    expect(replaceTrackNotes).toHaveBeenCalledWith(
+      "track-1",
+      expect.arrayContaining([
+        expect.objectContaining({ id: "n1", step: 15 }),
+        expect.objectContaining({ id: "n2", step: 14 }),
+        expect.objectContaining({ id: "n3", step: 20 }),
+      ]),
+      "Shift pattern left",
+    );
+    expect(component.patternMenuOpen()).toBe(false);
+  });
+
+  it("inverts pitches around the middle of the visible bar", () => {
+    const track = makeTrack({
+      notes: [
+        { id: "n1", midi: 60, step: 0, length: 1, velocity: 0.8 },
+        { id: "n2", midi: 72, step: 4, length: 1, velocity: 0.8 },
+      ],
+    });
+    tracks.set([track]);
+
+    component.invertPattern(track);
+
+    expect(replaceTrackNotes).toHaveBeenCalledWith(
+      "track-1",
+      expect.arrayContaining([
+        expect.objectContaining({ id: "n1", midi: 72 }),
+        expect.objectContaining({ id: "n2", midi: 60 }),
+      ]),
+      "Invert pattern pitches",
+    );
+  });
+
+  it("copies the visible bar into the next bar", () => {
+    const track = makeTrack({
+      notes: [
+        { id: "n1", midi: 60, step: 0, length: 1, velocity: 0.8 },
+        { id: "n2", midi: 64, step: 4, length: 1, velocity: 0.8 },
+      ],
+    });
+    tracks.set([track]);
+
+    component.doublePattern(track);
+
+    const [trackId, notes, action] = replaceTrackNotes.mock.calls[0];
+    expect(trackId).toBe("track-1");
+    expect(action).toBe("Double pattern bar");
+    expect(notes).toHaveLength(4);
+    expect(notes.filter((n: any) => n.step === 16)).toHaveLength(1);
+    expect(notes.filter((n: any) => n.step === 20)).toHaveLength(1);
+    expect(notes.find((n: any) => n.step === 16).id).not.toBe("n1");
+  });
+
+  it("clears the second half of the visible bar", () => {
+    const track = makeTrack({
+      notes: [
+        { id: "n1", midi: 60, step: 0, length: 1, velocity: 0.8 },
+        { id: "n2", midi: 64, step: 4, length: 1, velocity: 0.8 },
+        { id: "n3", midi: 67, step: 10, length: 1, velocity: 0.8 },
+        { id: "n4", midi: 69, step: 12, length: 1, velocity: 0.8 },
+      ],
+    });
+    tracks.set([track]);
+
+    component.halvePattern(track);
+
+    const [trackId, notes, action] = replaceTrackNotes.mock.calls[0];
+    expect(trackId).toBe("track-1");
+    expect(action).toBe("Halve pattern bar");
+    expect(notes.map((n: any) => n.id)).toEqual(["n1", "n2"]);
+  });
+
+  it("does not write history when the visible bar is empty", () => {
+    const track = makeTrack();
+    tracks.set([track]);
+
+    component.shiftPattern(track, 1);
+    component.invertPattern(track);
+    component.doublePattern(track);
+    component.halvePattern(track);
+
+    expect(replaceTrackNotes).not.toHaveBeenCalled();
   });
 });

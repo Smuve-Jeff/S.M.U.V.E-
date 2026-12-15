@@ -35,7 +35,7 @@ us, or stop Play review from shipping us).
 | 3 | Arrangement view | Behind | Timeline follows the song; overlap crossfades are equal-power in live and bounce (3 Nov 2026); meter changes retime bar-based clips and export windows (3 Nov 2026); still no drawn overlap gesture, ripple editing or track freeze | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions exist; no per-clip loop length or launch sync to external clock | S |
 | 5 | Piano roll | At parity | No arpeggiator/note-repeat generator, no strum/randomise, no MIDI-file drop | M |
-| 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI | S |
+| 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI; pattern transforms ship in the pattern menu | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
 | 8 | Mixer | Behind | Bus routing exists as an API but has no UI or signal path; sends are fixed A/B | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting, no per-slot preset browser, no metering per insert | M |
@@ -258,11 +258,14 @@ L > 1 week of focused work).
 - No per-lane step count UI (polymeter exists in the drum machine, not here).
 - No swing/shuffle per lane; swing is a global drum-track attribute.
 - No pattern *length* control per lane beyond the bar window.
-- No "flip/rotate/shift" pattern transforms.
+- ~~No "flip/rotate/shift" pattern transforms.~~ **Closed 2026-12-15** — shift
+  left/right, invert pitches, double and halve act on the visible bar from the
+  pattern menu, with undo.
 
 **Improvements**
 - **S** — Lane length + swing per lane, mirrored from `DrumMachineComponent.setPolymeter`.
-- **S** — Pattern transforms (shift left/right, invert, double/halve) with undo.
+- ~~**S** — Pattern transforms (shift left/right, invert, double/halve) with undo.~~
+  **Shipped 2026-12-15.**
 - **S** — Step velocity via long-press (the drum machine already has this gesture).
 
 ## 7. Drum machine

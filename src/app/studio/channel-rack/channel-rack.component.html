@@ -141,6 +141,75 @@
             >
             NEW PATTERN
           </button>
+
+          <!-- Pattern transforms act on the bar the step lane is showing. -->
+          <div class="channel-pattern-transform">
+            <div class="channel-pattern-menu-head">
+              <span>TRANSFORM BAR {{ stepWindowBar() + 1 }}</span>
+              <span class="channel-pattern-menu-track">{{ patternTrack.name }}</span>
+            </div>
+            <div
+              class="channel-transform-grid"
+              role="group"
+              aria-label="Pattern transforms for this bar"
+            >
+              <button
+                type="button"
+                class="channel-transform-action"
+                (click)="shiftPattern(patternTrack, -1)"
+                title="Move every step in this bar one step left, wrapping the edges"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true"
+                  >chevron_left</span
+                >
+                <span>Shift left</span>
+              </button>
+              <button
+                type="button"
+                class="channel-transform-action"
+                (click)="shiftPattern(patternTrack, 1)"
+                title="Move every step in this bar one step right, wrapping the edges"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true"
+                  >chevron_right</span
+                >
+                <span>Shift right</span>
+              </button>
+              <button
+                type="button"
+                class="channel-transform-action"
+                (click)="invertPattern(patternTrack)"
+                title="Mirror pitches around the middle of this bar"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true"
+                  >swap_vert</span
+                >
+                <span>Invert pitches</span>
+              </button>
+              <button
+                type="button"
+                class="channel-transform-action"
+                (click)="doublePattern(patternTrack)"
+                title="Copy this bar into the next bar, replacing that bar"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true"
+                  >content_copy</span
+                >
+                <span>Double bar</span>
+              </button>
+              <button
+                type="button"
+                class="channel-transform-action is-wide"
+                (click)="halvePattern(patternTrack)"
+                title="Clear the second half of this bar"
+              >
+                <span class="material-symbols-outlined" aria-hidden="true"
+                  >compress</span
+                >
+                <span>Halve bar</span>
+              </button>
+            </div>
+          </div>
         </div>
       </ng-container>
     </div>
