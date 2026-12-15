@@ -15,6 +15,7 @@ import {
   FX_TYPE_TO_PLUGIN_ID,
   drumRatchetCount,
   MusicManagerService,
+  normalizeTrackPanWidth,
   TrackNote,
   TrackModel,
 } from './music-manager.service';
@@ -767,13 +768,8 @@ export class ExportService {
           lane.target.trackId === trackId &&
           params.includes(lane.target.parameter),
       );
-    const panForTrack = (track: TrackModel): number => {
-      const raw = Number.isFinite(track.stereoWidth)
-        ? track.stereoWidth
-        : track.pan;
-      const value = Number.isFinite(raw) ? (raw as number) : 0;
-      return Math.max(-1, Math.min(1, value));
-    };
+    const panForTrack = (track: TrackModel): number =>
+      normalizeTrackPanWidth(track).pan ?? 0;
     const pluginAutomation: Array<{
       plugin: { setParam(id: string, value: number): void };
       lane: AutomationLane;
