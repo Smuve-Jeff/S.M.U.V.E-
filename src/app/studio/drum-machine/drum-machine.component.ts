@@ -140,6 +140,8 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
     return tracks.find((track) => track.id === this.musicManager.selectedTrackId()) ?? tracks[0] ?? null;
   });
   public sampleBusy = signal(false);
+  /** Pad currently under a file drag, for the drop-target highlight. */
+  public dragOverPadId = signal<string | null>(null);
   public viewMode = signal<"sequencer" | "knobs">("sequencer");
   public currentBar = signal(0);
   public barRange = [0, 1, 2, 3];
@@ -1995,8 +1997,42 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
     const file = input.files?.[0];
     input.value = '';
     const pad = this.selectedPad();
+    if (!file || !pad) return;
+    await this.importSampleForPad(pad.id, file);
+  }
+
+  /** Highlight a pad while an audio file drags over it. */
+  onPadDragOver(pad: DrumPad, event: DragEvent) {
+    if (!event.dataTransfer) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    if (this.dragOverPadId() !== pad.id) this.dragOverPadId.set(pad.id);
+  }
+
+  /** Clear the highlight once the pointer leaves the pad. */
+  onPadDragLeave(pad: DrumPad, event?: DragEvent) {
+    const next = event?.relatedTarget as Node | null;
+    const host = event?.currentTarget as HTMLElement | null;
+    if (next && host?.contains(next)) return;
+    if (this.dragOverPadId() === pad.id) this.dragOverPadId.set(null);
+  }
+
+  /** Load a dropped audio file into the pad under the pointer. */
+  async onPadDrop(pad: DrumPad, event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.dragOverPadId.set(null);
+    const file = event.dataTransfer?.files?.[0];
+    if (!file) return;
+    this.selectPad(pad.id);
+    await this.importSampleForPad(pad.id, file);
+  }
+
+  /** Validate, decode and assign one file to a specific pad. */
+  private async importSampleForPad(padId: string, file: File) {
+    const pad = this.pads().find((candidate) => candidate.id === padId);
     const track = this.getDrumTrack();
-    if (!file || !pad || !track) return;
+    if (!pad || !track) return;
     if (file.size > 32 * 1024 * 1024) {
       this.snack.error('One-shot is larger than 32 MB. Trim it before importing.');
       return;

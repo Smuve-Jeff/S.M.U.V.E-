@@ -282,9 +282,13 @@
         class="dm-pad"
         [class.selected]="selectedPadId() === pad.id"
         [class.playing]="isStepPlaying(pad)"
+        [class.dm-pad-drop]="dragOverPadId() === pad.id"
         [style.--pad-color]="pad.color"
         (pointerdown)="onPadPress(pad, $event)"
         (click)="onPadClick(pad, $event)"
+        (dragover)="onPadDragOver(pad, $event)"
+        (dragleave)="onPadDragLeave(pad, $event)"
+        (drop)="onPadDrop(pad, $event)"
         (contextmenu)="$event.preventDefault()"
         [attr.aria-label]="'Pad ' + pad.name + ', type ' + pad.type"
         [attr.aria-pressed]="selectedPadId() === pad.id"
@@ -497,6 +501,10 @@
             Clear
           </button>
         </div>
+
+        <p class="dm-drop-hint">
+          Drop a WAV, MP3, OGG, FLAC or M4A file on any pad to load it.
+        </p>
 
         <input
           #sampleInput

@@ -635,6 +635,60 @@ describe("DrumMachineComponent", () => {
     expect(input.value).toBe("");
   });
 
+  it("assigns a dropped audio file to the pad under the pointer and selects it", async () => {
+    const snare = component.pads().find((pad) => pad.midi === 38)!;
+    const sample = {
+      duration: 0.35,
+      sampleRate: 44100,
+      numberOfChannels: 1,
+      getChannelData: jest.fn(() => new Float32Array(8)),
+    } as unknown as AudioBuffer;
+    (mockAudioEngine.ctx as any).decodeAudioData = jest
+      .fn()
+      .mockResolvedValue(sample);
+    const file = {
+      name: "snare.wav",
+      size: 2048,
+      arrayBuffer: jest.fn().mockResolvedValue(new ArrayBuffer(8)),
+    };
+    const event = {
+      preventDefault: jest.fn(),
+      stopPropagation: jest.fn(),
+      relatedTarget: null,
+      currentTarget: null,
+      dataTransfer: { dropEffect: "none", files: [file] },
+    } as any;
+
+    component.onPadDragOver(snare, event);
+    expect(component.dragOverPadId()).toBe(snare.id);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(event.dataTransfer.dropEffect).toBe("copy");
+
+    await component.onPadDrop(snare, event);
+
+    expect(component.dragOverPadId()).toBeNull();
+    expect(component.selectedPadId()).toBe(snare.id);
+    const updated = component.pads().find((pad) => pad.id === snare.id)!;
+    expect(updated.sampleBuffer).toBe(sample);
+    expect(updated.sampleName).toBe("snare.wav");
+    expect(updated.sampleRefId).toMatch(/^drum-sample-pad-38-/);
+    expect(
+      (mockMusicManager.tracks()[0] as any).drumPadSamples,
+    ).toEqual([
+      expect.objectContaining({ id: snare.id, sampleRefId: updated.sampleRefId }),
+    ]);
+  });
+
+  it("clears a drag highlight when the pointer leaves the pad", () => {
+    const kick = component.pads()[0];
+    component.dragOverPadId.set(kick.id);
+    component.onPadDragLeave(kick, {
+      relatedTarget: null,
+      currentTarget: null,
+    } as any);
+    expect(component.dragOverPadId()).toBeNull();
+  });
+
   it("clears an imported one-shot back to the pad synth", () => {
     const pad = component.pads()[0];
     component.pads.update((pads) =>

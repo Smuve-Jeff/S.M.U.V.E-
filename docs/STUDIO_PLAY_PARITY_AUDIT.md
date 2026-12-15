@@ -30,20 +30,20 @@ us, or stop Play review from shipping us).
 
 | # | Component | Verdict | The single most important gap | Effort |
 |---|---|---|---|---|
-| 1 | Shell / navigation / onboarding | At parity | No first-run project template tour; help is a shortcuts sheet | S |
+| 1 | Shell / navigation / onboarding | At parity | Four genre starters and the task-based Studio Guide ship; no first-run template tour | S |
 | 2 | Transport bar | At parity | Tempo and meter maps, note-repeat, REC long-press punch-in and separate audio/play vs MIDI count-in ship | S |
 | 3 | Arrangement view | At parity | Timeline follows the song; crossfades, ripple delete, insert-time range edit, track freeze and clip gain/reverse ship | M |
-| 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; no launch sync to external clock | S |
+| 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; launches wait for external MIDI clock bars | S |
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
 | 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length, pattern transforms and long-press step velocity ship | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
 | 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting; factory and user insert presets, per-slot preset browser, live meters and gain-reduction readouts ship | M |
-| 10 | Instruments (synth/sampler/browser) | At parity | No patch search across instruments; no multi-timbral instrument instance | S |
-| 11 | Audio recording + vocal suite | **Ahead** | No latency-calibration wizard surface; monitoring is device-dependent | S |
-| 12 | Comping (take lane / vocal comp) | **Ahead** | Not discoverable outside the vocal flow | S |
-| 13 | DJ deck | **Ahead** | No record-a-set export; no external MIDI-clock *input* | S |
-| 14 | Mastering suite | Ahead | Reference A/B with loudness matching and one-tap delivery-target conform; no preset idempotence, no spectral delta, no FLAC | M |
+| 10 | Instruments (synth/sampler/browser) | At parity | Patch search spans all instruments; no multi-timbral instrument instance | S |
+| 11 | Audio recording + vocal suite | **Ahead** | No latency-calibration wizard surface; input trim, clip indicator, headphone feedback guard and one-tap latency MEASURE ship | S |
+| 12 | Comping (take lane / vocal comp) | **Ahead** | Arrangement strips expose take lanes on every track; flatten-to-clip and score chip remain open | S |
+| 13 | DJ deck | **Ahead** | No record-a-set export; external MIDI-clock input ships, no Ableton Link | S |
+| 14 | Mastering suite | Ahead | Reference A/B with loudness matching, spectral delta, one-tap delivery-target conform, idempotent presets and FLAC export ship | M |
 | 15 | Performance mode / pads / performer | At parity | All audited gaps closed: pad MIDI map, note repeat, scale lock and chord latch ship | S |
 | 16 | Automation | At parity | Aux returns, master volume and selected compressor/limiter/filter/tone parameters are lane targets; per-band threshold, ratio, attack, release and knee lanes are exposed and editable on each Mastering Suite band card | S |
 | 17 | Export / bounce / share | Behind | Stems, 24-bit, 48 kHz, FLAC and selectable lossy bitrates (MP3/AAC/Opus) now ship; no project interchange, no export job | **L** |
@@ -72,15 +72,22 @@ L > 1 week of focused work).
   template picker and interactive help; BandLab onboards with a genre pick instead of a manual.
 
 **Gaps**
-- There is no "start from a template" path that creates tracks, instruments and a
-  loop in one tap. `SmartCreationSheet` opens *tools*, not a finished 8-bar idea.
-- Help is a keyboard-shortcut overlay, not task help ("how do I comp a vocal?").
+- ~~There is no "start from a template" path that creates tracks, instruments and a
+  loop in one tap.~~ **Closed (verified 2026-12-15)** — `SmartCreationSheet`
+  `genreStarters` gives four genre starters (trap, R&B, lo-fi, drill);
+  `loadStarter` applies a generated recipe via `applyGeneratedRecipe` and sets the
+  starter BPM.
+- ~~Help is a keyboard-shortcut overlay, not task help ("how do I comp a vocal?").~~
+  **Closed (verified 2026-12-15)** — `studio-guide/` ships task lessons (first
+  loop, full song, whole-app) with steps, controls and auto-check completion,
+  alongside the shortcuts sheet.
 - Beginner mode is a toggle, not a progressive disclosure of advanced controls;
   the same dense panels remain mounted.
 
 **Improvements**
-- **S** — Template launch: 4 genre templates that build tracks + instruments +
-  a 4-bar pattern, reusing `SmartCreationSheet.loadStarter` and `MusicManagerService.addTrack`.
+- ~~**S** — Template launch: 4 genre templates that build tracks + instruments +
+  a 4-bar pattern, reusing `SmartCreationSheet.loadStarter` and `MusicManagerService.addTrack`.~~
+  **Shipped (verified 2026-12-15)** — four `genreStarters` with generated recipes.
 - **S** — Contextual coach marks on first visit per surface, stored in the same
   local memory key the creation sheet already uses.
 - **S** — Surface-level "what changed" badge after updates (FL/Cubasis both do this
@@ -334,12 +341,21 @@ L > 1 week of focused work).
 is more than FL Mobile's step editor). The gap is content, not engine.
 
 **Gaps**
-- No drag-a-sample-onto-a-pad flow (sampler has drop zones; drum pads do not).
+- ~~No drag-a-sample-onto-a-pad flow (sampler has drop zones; drum pads do not).~~
+  **Closed 2026-12-15** — every pad accepts a dragged audio file: `onPadDragOver`
+  highlights the target, `onPadDrop` selects that pad and decodes the file through
+  the shared `importSampleForPad` path (32 MB / 30 s limits, sample metadata,
+  project descriptor and undo-free pad update). The one-shot panel shows the drop
+  hint.
 - No per-pad polyphony voice cap; choke groups cover the common cut-off behavior, while the device voice budget is global.
 
 **Improvements**
-- **S** — Kit browser with preview + "load into project".
-- **S** — Drop-to-pad sample assignment, reusing `SamplerComponent.onDrop`.
+- ~~**S** — Kit browser with preview + "load into project".~~ **Shipped
+  (verified 2026-12-15)** — the `.dm-kit-bar` kit chips load factory kits into the
+  project.
+- ~~**S** — Drop-to-pad sample assignment, reusing `SamplerComponent.onDrop`.~~
+  **Shipped 2026-12-15** — pads accept dropped audio files through the shared
+  `importSampleForPad` decoder, with a highlighted drop target.
 - ~~**S** — Choke per pad.~~ **Shipped 2026-12-15** — the pad inspector has
   OFF / G1–G4 controls. The choice writes `params.chokeGroup`, updates existing
   steps, and drives the engine's click-free choke groups.
@@ -453,13 +469,17 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 3. **No streamed audition** for large samples in the browser (Koala/FL both preview
    without downloading); `SoundBrowser.previewPreset` synthesises, so this is only a
    gap for audio libraries.
-4. **No patch-level search across instruments** (search filters presets of one instrument).
+4. ~~**No patch-level search across instruments** (search filters presets of one instrument).~~
+   **Closed (verified 2026-12-15)** — `SoundBrowser.allPresets` is computed from
+   `instruments.getPresets()` and `presets` filters that full set by name, id, tags,
+   category and pack.
 5. **No user sample folders** with rescan/relink (import is per-file).
 
 **Improvements**
 - **M** — Ship 3 genre packs (trap/afrobeats/lo-fi) as JSON + audio, with a
   "load pack" action; this is content work, not engine work.
-- **S** — Global patch search across all instruments and sample tags.
+- ~~**S** — Global patch search across all instruments and sample tags.~~
+  **Shipped (verified 2026-12-15)** — `allPresets` spans every instrument preset.
 - **S** — Sample folder watch with relink on project load (reuse `SampleStreamer` source URL).
 
 ## 11. Audio recording, microphone interface and vocal suite
@@ -484,18 +504,23 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 finalize is better than most Android DAWs), **behind on surface polish**.
 
 **Gaps**
-- No in-app latency **wizard**: calibration exists as a service call
-  (`calibrateFromCurrentDevice`), but there is no guided "tap along" screen, so users
-  never discover it. Voloco's FAQ and reviews show exactly this complaint.
-- Monitoring is a plain toggle: no headphone/feedback guard (a grep for
-  "headphone"/"feedback" in `src/app/studio` returns no guard copy), no one-tap mute
-  on feedback, and no "monitor through the interface, not the speaker" hint.
-- No input gain/trim before the gate (clipping is unrecoverable).
+- No in-app latency **wizard**: the recorder has a one-tap MEASURE button that calls
+  `calibrateLatency`, but there is no guided tap-along wizard screen.
+- ~~Monitoring is a plain toggle: no headphone/feedback guard, no one-tap mute on
+  feedback, and no "monitor through the interface, not the speaker" hint.~~
+  **Closed (verified 2026-12-15)** — `audio-recorder-view` shows `monitorRisk` /
+  `monitorWarning` (headphones vs speakers), a one-tap `muteMonitoring` button and
+  the "Use headphones for live monitoring" hint.
+- ~~No input gain/trim before the gate (clipping is unrecoverable).~~ **Closed
+  (verified 2026-12-15)** — pre-capture `inputTrimDb` (± gain before the noise gate)
+  plus a latched `inputClipping` indicator ship in `audio-recorder-view`.
 - No punch-in/out region UI on the recorder (transport has the flag only).
 
 **Improvements**
 - **S** — Latency calibration wizard with click-track loopback and a stored offset.
-- **S** — Input trim + clip indicator before the capture buffer.
+  One-tap MEASURE exists; the guided wizard remains open.
+- ~~**S** — Input trim + clip indicator before the capture buffer.~~ **Shipped
+  (verified 2026-12-15)** — `inputTrimDb` + `inputClipping` in the recorder.
 - **S** — Punch region handles on the recorder waveform, wired to transport punch.
 
 ## 12. Comping (take lane and vocal comp view)
@@ -515,10 +540,14 @@ finalize is better than most Android DAWs), **behind on surface polish**.
 The gap is discovery and reach: comping lives in the vocal flow, not on every audio track.
 
 **Improvements**
-- **S** — Enable take-lane comping on any audio track from the arrangement strip,
-  not only the vocal path.
+- ~~**S** — Enable take-lane comping on any audio track from the arrangement strip,
+  not only the vocal path.~~ **Shipped (verified 2026-12-15)** — every arrangement
+  track strip has a TAKES toggle that expands `app-take-lane` for that track.
 - **S** — Comp flatten-to-clip command so a comp becomes a normal audio clip for export.
-- **S** — Show the comp score ("take 3 is best for bars 5–8") as a chip, not a modal.
+  `exportComp()` writes a comp mixdown, but it does not replace the track with a clip.
+- ~~**S** — Show the comp score ("take 3 is best for bars 5–8") as a chip, not a modal.~~
+  **Closed (verified 2026-12-15)** — `suggestBestTake` shows an inline suggestion
+  banner with the score and reasons; it is not a modal.
 
 ## 13. DJ deck
 
@@ -571,8 +600,8 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    `mastering-suite.component.ts` (`onReferenceChosen`, `referenceDeltaDb`,
    `matchReferenceLoudness`, `toggleReferenceAudition`, `clearReference`),
    `audio-engine.service.ts` (`setMasterMakeupDb`), new spec
-   `mastering-suite.component.spec.ts`. **Still open:** the loudness *match* is
-   broadband only — spectral/EQ delta overlay is still future work.
+   `mastering-suite.component.spec.ts`. `measureSpectralDelta` + the SPECTRAL DELTA
+   section also show per-band delta against the decoded reference.
 2. ~~**No delivery targets.**~~ **Closed 2026-10-23.** A "Delivery Targets" card lists
    the specs the platforms publish (Spotify −14/−1, Apple Music −16/−1, YouTube
    −14/−1, Podcast −16/−1.5, Club −9/−0.3); tapping one conforms `targetLufs` +
@@ -582,24 +611,29 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    applies the shortfall as master makeup so the next render lands on the target
    rather than just aiming at it. Evidence: `mastering-suite.component.ts`
    (`DeliveryTarget`, `applyDeliveryTarget`), suite spec (5 conform tests).
-   **Still open: nothing on conform; see gap 3 for preset idempotence.**
-3. **Presets overwrite targets only** — `applyPreset` sets goals but per-band deltas
-   are additive on current gains, so repeated preset taps drift the EQ.
+3. ~~**Presets overwrite targets only** — `applyPreset` sets goals but per-band deltas
+   are additive on current gains, so repeated preset taps drift the EQ.~~ **Closed
+   (verified 2026-12-15)** — `presetAnchorBands` stores the base bands for each
+   preset, so applying the same preset again sets absolute gains instead of
+   accumulating deltas.
 4. ~~**No 24-bit master**~~ **Closed 2026-10-23.** The transport's export menu now
-   carries "Export WAV (24-bit)" and the stem set writes 24-bit WAVs (§17). FLAC is
-   still absent.
+   carries "Export WAV (24-bit)", the stem set writes 24-bit WAVs, and lossless
+   FLAC master export ships through `flac-encoder.util.ts` (§17).
 5. **No album sequencing / DDP** — acceptable for a phone app; Cubasis doesn't either.
 
 **Improvements**
 - ~~**M** — Reference lane: import a track, loudness-match it.~~ **Shipped.**
-- **M** — Spectrum/EQ delta overlay against the reference (`analyzeBuffer` already
-  measures both sides).
+- ~~**M** — Spectrum/EQ delta overlay against the reference (`analyzeBuffer` already
+  measures both sides).~~ **Shipped (verified 2026-12-15)** — `spectral-delta.util`,
+  `measureSpectralDelta` and the SPECTRAL DELTA bars.
 - ~~**S** — Delivery target table + conform-to-target action.~~ **Shipped.**
-- **S** — Preset application should set absolute band gains (store base gains with
-  the preset) so it is idempotent.
+- ~~**S** — Preset application should set absolute band gains (store base gains with
+  the preset) so it is idempotent.~~ **Shipped (verified 2026-12-15)** —
+  `presetAnchorBands` anchors absolute band gains.
 - ~~**M** — 24-bit WAV master export (§17).~~ **Shipped.**
-- **M** — FLAC master export (needs a lossless encoder; WebCodecs has no FLAC
-  `AudioEncoder` to fall back on).
+- ~~**M** — FLAC master export (needs a lossless encoder; WebCodecs has no FLAC
+  `AudioEncoder` to fall back on).~~ **Shipped (verified 2026-12-15)** —
+  `flac-encoder.util.ts` writes lossless 16-bit FLAC.
 
 ## 15. Performance mode, pads and performer
 
@@ -691,15 +725,19 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    "Rendering…". The mixdown adds an ETA and a best-effort Cancel that aborts
    between render stages; transport WAV and stem exports have the same
    best-effort Cancel and a progress-derived ETA.
-6. **Video export is a separate flow** without a "share to social" preset (9:16 vs 16:9).
+6. ~~**Video export is a separate flow** without a "share to social" preset (9:16 vs 16:9).~~
+   **Closed (verified 2026-12-15)** — `video-engine.service.ts` has
+   `DELIVERY_PRESETS` and `SOCIAL_CUTDOWNS`; the Image & Video Lab exposes a
+   delivery preset picker and a Social Cutdowns rack that applies 9:16 cuts.
 
 **Improvements**
 - ~~**L** — Stem export.~~ **Shipped** — see gap 1 above. BPM is not appended to the
   filename yet; that is a one-line follow-up when the tempo map lands (§2).
 - ~~**M** — 16/24-bit choice.~~ **Shipped.**
 - ~~**M** — Sample-rate choice (44.1/48 kHz).~~ **Shipped.**
-- **M** — FLAC encoder (needs a WASM encoder; WebCodecs has no FLAC `AudioEncoder`),
-  plus a bitrate choice for MP3.
+- ~~**M** — FLAC encoder and a bitrate choice for MP3.~~ **Shipped
+  (verified 2026-12-15)** — lossless 16-bit FLAC via `flac-encoder.util.ts`, and
+  MP3/AAC/Opus bitrate selection in the export surface and delivery presets.
 - **S** — Export job sheet with progress, cancel and "share when done".
 - **M** — DAWproject export first (XML + media, no licensing), then import.
 
@@ -758,7 +796,8 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    Launchkey gets nothing — FL and Cubasis both work.
 2. **No USB/class-compliant audio input** (Audio Evolution and n-Track both support it;
    our recording path is the device microphone/WebRTC input).
-3. **No Ableton Link, no MIDI clock in** for the studio transport.
+3. **No Ableton Link** for the studio transport; external MIDI clock input ships
+   (`MidiClockSyncService`, transport/session/DJ listen mode and beat phase).
 4. **No DAWproject/AAF interchange** (Cubasis ships DAWproject since 3.7.5).
 
 **Improvements**
@@ -767,7 +806,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   already expects, including Bluetooth MIDI and hot-plug.
 - **M** — USB audio input via `@mediagrid/capacitor-native-audio` or an Android
   `AudioRecord` bridge feeding `RecordingCaptureBuffer`.
-- **M** — Link/clock sync service consumed by transport and session view.
+- ~~**M** — Link/clock sync service consumed by transport and session view.~~
+  **Clock-in shipped 2026-12-15** — transport, Session View and DJ booth follow
+  external MIDI clock; network Ableton Link remains open.
 - **M** — DAWproject export (then import), which buys interchange with Cubasis,
   Bitwig, Studio One and Reaper without inventing a format.
 
@@ -822,12 +863,19 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 **Gaps**
 - The timeline renderer redraws all 64 bars every frame when dirty; a longer song
   (§3) makes this the next performance cliff.
-- No explicit "low power" mode that disables WebGL visuals while keeping audio
-  (FL Mobile has battery-saving options).
-- Visual layers (stage FX, atmosphere) are separate from the audio power profile.
+- ~~No explicit "low power" mode that disables WebGL visuals while keeping audio
+  (FL Mobile has battery-saving options).~~ **Closed (verified 2026-12-15)** —
+  `UIService.performanceMode` / `isLowPower` plus the device profile's
+  `performance` tier throttle `StudioVisualSchedulerService`, the spectrum analyzer
+  and DJ meters; the shell auto-disables stage FX with a snackbar.
+- ~~Visual layers (stage FX, atmosphere) are separate from the audio power profile.~~
+  **Closed (verified 2026-12-15)** — the adaptive profile turns stage FX off when
+  the performance tier is active.
 
 **Improvements**
-- **S** — Low-power toggle: drop to 30 fps DOM meters, disable atmosphere/stage FX.
+- ~~**S** — Low-power toggle: drop to 30 fps DOM meters, disable atmosphere/stage FX.~~
+  **Shipped (verified 2026-12-15)** — `performanceMode` setting, throttled meter
+  loops and adaptive stage-FX off.
 - **M** — Viewport-culled draw range when the 64-bar cap is removed.
 
 ---
@@ -844,12 +892,12 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 
 ### P1 — what reviewers compare first
 7. ~~Tempo map + note repeat~~ **Tempo automation and note repeat ship**; ~~time-signature automation~~ **Meter automation shipped 2026-11-03**, including meter-aware clip and export retiming (§2, §3).
-8. FLAC export (§17) — 24-bit WAV and 44.1/48 kHz shipped 2026-10-23.
+8. ~~FLAC export (§17)~~ — 24-bit WAV, lossless FLAC and 44.1/48 kHz ship.
 9. Group/bus channels and N aux sends (§8).
 10. ~~Drawn clip crossfade~~ **Equal-power crossfade shipped 2026-11-03**, including the drag-drawn X-Fade tool; ripple delete and insert-time range editing ship 2026-12-15 (§3).
 11. Latency calibration wizard (§11).
 12. Background playback (§20).
-13. Mastering preset idempotence + spectral delta vs reference (§14).
+13. ~~Mastering preset idempotence + spectral delta vs reference (§14)~~ **Done 2026-12-15.**
 14. Track freeze / bounce-in-place (§3) — promoted from P2 because the longer
     timeline makes long MIDI projects the next CPU cliff.
 

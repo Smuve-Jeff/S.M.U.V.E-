@@ -2353,6 +2353,13 @@ which parameter the step graph edits and needs a real thumb target. */
   line-height: 1.35;
 }
 
+.dm-drop-hint {
+  margin: 0;
+  color: var(--espresso-muted);
+  font-size: 9px;
+  line-height: 1.35;
+}
+
 .dm-sample-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3665,4 +3672,13 @@ which parameter the step graph edits and needs a real thumb target. */
   background: var(--teal-100);
   border-color: var(--teal-500);
   color: var(--teal-300);
+}
+
+/* File drag target on a pad; !important beats the stage-2 and dark-mode pad skins. */
+.dm-pad.dm-pad-drop {
+  border-color: var(--teal-500) !important;
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--teal-500) 35%, transparent),
+    0 0 22px color-mix(in srgb, var(--teal-500) 45%, transparent) !important;
+  transform: scale(1.03);
 }
