@@ -14,7 +14,7 @@ spec or by the real service path, not merely that a control is rendered.
 | Export/import bundle | Verified | `downloadProjectBundle`, `importProjectBundle`, cloud sync queue. |
 | Version history | Verified | Stored snapshots (manual/autosave/recovery) listed and restorable. |
 | Templates | Verified | `ProjectTemplateService` (4 starters) clears, adds channels on real instrument ids and sets BPM; new spec added. |
-| Gap | — | User-authored templates are not saved; templates ship fixed. |
+| Gap | — | **Closed:** user-authored templates are saved, renamed, reordered, deleted and reloaded through `ProjectTemplateService.saveCurrentAsTemplate` / `userTemplates` and the Smart Creation sheet. |
 
 ## Mixer
 
@@ -28,6 +28,12 @@ spec or by the real service path, not merely that a control is rendered.
   channels keep their inserts, fader, pan, sends and bus routing. Solo-safe
   channels and members of a soloed group bus stay open. The toggle falls back to
   note-gated solo when off.
+
+## Transport
+
+- **Closed 2026-12-15:** the transport exposes the full meter map alongside the
+  tempo map. Add a time signature at the playhead bar, edit or remove markers,
+  or clear the map; every edit is undoable and playback follows the map.
 
 ## Mastering / export
 
@@ -118,15 +124,21 @@ tone parameters are now lane targets and are scheduled onto the offline master c
 
 ## Remaining candidate work
 
-1. Plugin-parameter automation (write + playback through the effects rack).
-2. Apply automation curves in offline export; the current render is live-faithful
-   for notes, gain, pan and clip fades but not for automation.
-3. CC lane playback (piano-roll CC curves are recorded/edited but silent).
+1. ~~Plugin-parameter automation (write + playback through the effects rack).~~
+   **Closed** — `AutomationService` applies `plugin:<id>:<param>` lanes and the
+   Effects Rack records write keyframes.
+2. ~~Apply automation curves in offline export; the current render is live-faithful
+   for notes, gain, pan and clip fades but not for automation.~~ **Closed** —
+   `ExportService` binds plugin, master, CC and level/pan lanes in the offline
+   render.
+3. ~~CC lane playback (piano-roll CC curves are recorded/edited but silent).~~
+   **Closed** — live voices and export sample the same CC curves.
 4. ~~MPE per-note expression and a fretboard view in the piano roll.~~ **Closed**
    — per-note MPE pitch, pressure and timbre ship, and the Piano Roll has a
    six-string fretboard view (tap a fret to add or select a note at the focused
    step).
-5. User-authored project templates.
-6. `OfflineBounceService.renderArrangement` is a simplified second renderer
+5. ~~User-authored project templates.~~ **Closed** — see the Templates row.
+6. ~~`OfflineBounceService.renderArrangement` is a simplified second renderer
    (oscillator + envelope only); the ExportService path is the faithful one and
-   the two should be consolidated.
+   the two should be consolidated.~~ **Closed** — full and per-track bounce now
+   both call `ExportService.renderProjectOffline`, so there is one renderer.

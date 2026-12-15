@@ -982,6 +982,63 @@ describe("TransportBarComponent", () => {
       command.undo();
       expect(component.timeSignature()).toBe("3/4");
     });
+
+    it("opens the meter map panel and edits markers with undo", () => {
+      const toggle = fixture.nativeElement.querySelector(
+        ".ctb-meter-map-btn",
+      ) as HTMLButtonElement;
+      expect(toggle).toBeTruthy();
+      toggle.click();
+      fixture.detectChanges();
+
+      const panel = fixture.nativeElement.querySelector(
+        "#ctb-meter-map",
+      ) as HTMLElement;
+      expect(panel).toBeTruthy();
+      expect(panel.textContent).toContain("Meter Map");
+
+      mockAudioEngine.visualStep.set(32);
+      component.addMeterMarkerAtPlayhead();
+      fixture.detectChanges();
+      expect(
+        component.meterMap.markers().map((marker) => ({
+          step: marker.step,
+          beats: marker.beats,
+          unit: marker.unit,
+        })),
+      ).toEqual([
+        { step: 0, beats: 4, unit: 4 },
+        { step: 32, beats: 4, unit: 4 },
+      ]);
+      expect(panel.querySelectorAll(".ctb-map-row")).toHaveLength(2);
+
+      const marker = component.meterMap.markers()[1];
+      component.setMeterMarkerSignature(marker.id, {
+        target: { value: "3/4" },
+      } as any);
+      fixture.detectChanges();
+      const markerOf = (id: string) =>
+        component.meterMap.markers().find((entry) => entry.id === id);
+      expect(markerOf(marker.id)).toMatchObject({ beats: 3, unit: 4 });
+
+      let command = mockHistory.coalesce.mock.calls.at(-1)![0];
+      command.undo();
+      expect(markerOf(marker.id)).toMatchObject({ beats: 4, unit: 4 });
+      command.execute();
+      expect(markerOf(marker.id)).toMatchObject({ beats: 3, unit: 4 });
+
+      component.removeMeterMarker(marker.id);
+      expect(component.meterMap.markers()).toHaveLength(1);
+      command = mockHistory.execute.mock.calls.at(-1)![0];
+      command.undo();
+      expect(component.meterMap.markers()).toHaveLength(2);
+
+      component.clearMeterMap();
+      expect(component.meterMap.markerCount()).toBe(0);
+      command = mockHistory.execute.mock.calls.at(-1)![0];
+      command.undo();
+      expect(component.meterMap.markerCount()).toBe(2);
+    });
   });
 
   describe("dB readouts", () => {

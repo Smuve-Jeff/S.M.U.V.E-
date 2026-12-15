@@ -28,7 +28,7 @@ import {
   recordTempoChange,
 } from "../../services/tempo-history";
 import { TempoMapService, clampTempoBpm } from "../tempo-map.service";
-import { MeterMapService } from "../meter-map.service";
+import { MeterMapService, METER_OPTIONS } from "../meter-map.service";
 import { MidiClockSyncService } from "../midi-clock-sync.service";
 import {
   CLICK_OUTPUTS,
@@ -337,6 +337,8 @@ export class TransportBarComponent {
   }
 
   tempoMapOpen = signal(false);
+  meterMapOpen = signal(false);
+  readonly meterOptions = METER_OPTIONS;
   /** Live PPQ timing diagnostics — tick clock, tempo ramp and last note. */
   timingDiagnosticsOpen = signal(false);
   /** Undo history panel: the stack's last 40 steps, newest first. */
@@ -513,6 +515,90 @@ export class TransportBarComponent {
     });
     this.haptic.medium();
     this.snack.info("Tempo map cleared — the song is back to one tempo");
+  }
+
+  /** Pin a meter change at the playhead's bar, using the meter in force. */
+  addMeterMarkerAtPlayhead(): void {
+    const bar = this.positionReadout().bar;
+    const step = this.barStartStep(bar - 1);
+    const existing = this.meterMap
+      .markers()
+      .find((marker) => marker.step === step);
+    if (existing) {
+      this.snack.info(`Meter change already at bar ${bar}`);
+      return;
+    }
+    const current =
+      this.meterMap.meterAtStep(step) ??
+      this.audioEngine.timeSignature?.() ?? { beats: 4, unit: 4 };
+    const before = this.meterMap.snapshot();
+    const marker = this.meterMap.addMarker(step, current.beats, current.unit);
+    if (!marker) {
+      this.snack.info(
+        "Meter must be 1–16 beats with a 2, 4, 8 or 16 denominator",
+      );
+      return;
+    }
+    const after = this.meterMap.snapshot();
+    this.history.execute({
+      name: `Add meter change · ${marker.beats}/${marker.unit}`,
+      execute: () => this.meterMap.restore(after),
+      undo: () => this.meterMap.restore(before),
+    });
+    this.haptic.light();
+    this.snack.info(
+      `Meter change at bar ${this.barLabelForStep(marker.step)}: ${marker.beats}/${marker.unit}`,
+    );
+  }
+
+  trackMeterMarker = (_index: number, marker: { id: string }) => marker.id;
+
+  meterMarkerLabel(marker: { beats: number; unit: number }): string {
+    return `${marker.beats}/${marker.unit}`;
+  }
+
+  setMeterMarkerSignature(id: string, event: Event): void {
+    const value = (event.target as HTMLSelectElement | null)?.value ?? "";
+    const [beats, unit] = value.split("/").map((part) => Number(part));
+    if (!Number.isFinite(beats) || !Number.isFinite(unit)) return;
+    const marker = this.meterMap.markers().find((entry) => entry.id === id);
+    if (!marker) return;
+    if (marker.beats === beats && marker.unit === unit) return;
+    const before = { beats: marker.beats, unit: marker.unit };
+    this.meterMap.updateMarker(id, { beats, unit });
+    this.history.coalesce({
+      name: "Set meter change",
+      mergeKey: `meter:marker:${id}`,
+      execute: () => this.meterMap.updateMarker(id, { beats, unit }),
+      undo: () => this.meterMap.updateMarker(id, before),
+    });
+  }
+
+  removeMeterMarker(id: string): void {
+    const before = this.meterMap.snapshot();
+    this.meterMap.removeMarker(id);
+    const after = this.meterMap.snapshot();
+    this.history.execute({
+      name: "Remove meter change",
+      execute: () => this.meterMap.restore(after),
+      undo: () => this.meterMap.restore(before),
+    });
+    this.haptic.light();
+  }
+
+  clearMeterMap(): void {
+    const before = this.meterMap.snapshot();
+    if (before.length === 0) return;
+    this.meterMap.clear();
+    this.history.execute({
+      name: "Clear meter map",
+      execute: () => this.meterMap.clear(),
+      undo: () => this.meterMap.restore(before),
+    });
+    this.haptic.medium();
+    this.snack.info(
+      "Meter map cleared — the song is back to one time signature",
+    );
   }
 
 

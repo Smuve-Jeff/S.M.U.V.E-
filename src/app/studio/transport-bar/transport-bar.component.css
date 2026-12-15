@@ -1831,6 +1831,36 @@
   opacity: 0.6;
 }
 
+.ctb-map-meter {
+  width: 5.2rem;
+  padding: 0 6px;
+}
+
+.ctb-meter-map-btn {
+  position: relative;
+  /* The button sits inside the dark position pill, so the default dark icon
+     would disappear. A fixed light teal stays visible with and without map
+     markers, even when the mobile theme remaps --teal-300 to amber. */
+  color: #6ee7e5;
+}
+
+.ctb-meter-map-btn:hover,
+.ctb-meter-map-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+/* studio-fl-mobile.css sets every .ctb-btn to --fl-text with a more specific
+   body .comp-shell selector. Keep the meter map teal inside the studio shell. */
+:host-context(.comp-shell) .ctb-meter-map-btn {
+  color: #6ee7e5;
+}
+
+:host-context(.comp-shell) .ctb-meter-map-btn:hover,
+:host-context(.comp-shell) .ctb-meter-map-btn:focus-visible {
+  color: #fff;
+}
+
 .ctb-map-remove {
   margin-left: auto;
   display: grid;
@@ -1883,6 +1913,25 @@
     left: 8px;
     right: 8px;
     width: auto;
+    max-height: min(52vh, 420px);
+  }
+}
+
+/* Portrait phones dock the transport at the bottom, and the dock clips its
+   children. Fixed positioning escapes that clip and opens the panel above
+   the dock. */
+@media (max-width: 768px) and (orientation: portrait) {
+  .ctb-tempo-map,
+  .ctb-history,
+  .ctb-hardware-panel {
+    position: fixed;
+    top: auto;
+    bottom: calc(
+      var(--mobile-nav-height, 68px) +
+      var(--transport-dock-height, 72px) +
+      env(safe-area-inset-bottom, 0px) + 6px
+    );
+    max-height: min(52vh, 420px);
   }
 }
 

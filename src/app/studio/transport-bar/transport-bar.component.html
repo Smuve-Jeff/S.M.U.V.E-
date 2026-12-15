@@ -249,6 +249,23 @@
         {{ sig }}
       </option>
     </select>
+    <button
+      type="button"
+      class="ctb-btn ctb-tempo-map-btn ctb-meter-map-btn"
+      [class.ctb-tempo-map-on]="meterMap.markerCount() > 0"
+      (click)="meterMapOpen.set(!meterMapOpen())"
+      [attr.aria-expanded]="meterMapOpen()"
+      aria-controls="ctb-meter-map"
+      [attr.aria-label]="
+        'Meter map — ' + meterMap.markerCount() + ' time-signature changes'
+      "
+      title="Meter map — time-signature changes across the song"
+    >
+      <span class="material-symbols-outlined">straighten</span>
+      <span class="ctb-tempo-map-count" *ngIf="meterMap.markerCount() > 0">{{
+        meterMap.markerCount()
+      }}</span>
+    </button>
     <span class="ctb-position-readout" aria-live="off" aria-hidden="false">
       <b class="ctb-pos-bar">{{ positionReadout().bar }}</b
       ><i>:</i><span class="ctb-pos-beat">{{ positionReadout().beat }}</span
@@ -408,6 +425,93 @@
         class="ctb-map-clear"
         *ngIf="tempoMap.markerCount() > 0"
         (click)="clearTempoMap()"
+      >
+        Clear map
+      </button>
+    </footer>
+  </section>
+
+  <!-- Meter map: time-signature changes across the song. -->
+  <section
+    class="ctb-tempo-map ctb-meter-map"
+    id="ctb-meter-map"
+    *ngIf="meterMapOpen()"
+    role="dialog"
+    aria-label="Meter map"
+  >
+    <header class="ctb-map-head">
+      <h3>Meter Map</h3>
+      <button
+        type="button"
+        class="ctb-map-close"
+        (click)="meterMapOpen.set(false)"
+        aria-label="Close meter map"
+      >
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </header>
+    <p class="ctb-map-hint">
+      Playback follows the map. Add a time signature at the playhead bar, then
+      edit it here — 2/4 to 12/8.
+    </p>
+
+    <div
+      class="ctb-map-list"
+      *ngIf="meterMap.markerCount() > 0; else noMeterMap"
+    >
+      <div
+        class="ctb-map-row"
+        *ngFor="let marker of meterMap.markers(); trackBy: trackMeterMarker"
+      >
+        <span class="ctb-map-bar">BAR {{ barLabelForStep(marker.step) }}</span>
+        <select
+          class="ctb-map-bpm ctb-map-meter"
+          [value]="meterMarkerLabel(marker)"
+          (change)="setMeterMarkerSignature(marker.id, $event)"
+          [attr.aria-label]="
+            'Time signature at bar ' + barLabelForStep(marker.step)
+          "
+        >
+          <option
+            *ngFor="let option of meterOptions"
+            [value]="option"
+            [selected]="option === meterMarkerLabel(marker)"
+          >
+            {{ option }}
+          </option>
+        </select>
+        <button
+          type="button"
+          class="ctb-map-remove"
+          (click)="removeMeterMarker(marker.id)"
+          [attr.aria-label]="
+            'Remove meter change at bar ' + barLabelForStep(marker.step)
+          "
+        >
+          <span class="material-symbols-outlined">delete</span>
+        </button>
+      </div>
+    </div>
+    <ng-template #noMeterMap>
+      <p class="ctb-map-empty">
+        No meter changes. The whole song runs in {{ timeSignature() }}.
+      </p>
+    </ng-template>
+
+    <footer class="ctb-map-actions">
+      <button
+        type="button"
+        class="ctb-map-add"
+        (click)="addMeterMarkerAtPlayhead()"
+      >
+        <span class="material-symbols-outlined">add</span>
+        Add at bar {{ positionReadout().bar }}
+      </button>
+      <button
+        type="button"
+        class="ctb-map-clear"
+        *ngIf="meterMap.markerCount() > 0"
+        (click)="clearMeterMap()"
       >
         Clear map
       </button>

@@ -31,7 +31,7 @@ us, or stop Play review from shipping us).
 | # | Component | Verdict | The single most important gap | Effort |
 |---|---|---|---|---|
 | 1 | Shell / navigation / onboarding | At parity | No first-run project template tour; help is a shortcuts sheet | S |
-| 2 | Transport bar | Behind | Tempo and meter automation ship in the arrangement; the transport still exposes only the global meter, not the full map (note-repeat now ships) | M |
+| 2 | Transport bar | At parity | Tempo and meter maps ship in the transport with full edit panels; note-repeat also ships | S |
 | 3 | Arrangement view | Behind | Timeline follows the song; overlap crossfades are equal-power in live and bounce (3 Nov 2026); meter changes retime bar-based clips and export windows (3 Nov 2026); still no drawn overlap gesture, ripple editing or track freeze | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions exist; no per-clip loop length or launch sync to external clock | S |
 | 5 | Piano roll | At parity | No arpeggiator/note-repeat generator, no strum/randomise, no MIDI-file drop | M |
@@ -101,11 +101,11 @@ L > 1 week of focused work).
 - Audio Evolution: gradual tempo changes and time-signature changes.
 
 **Gaps**
-1. **Fixed 4/4 and one global tempo.** `timeSignature = "4/4"` is a display string
-   in the transport; `Project.timeSignature` exists in `studio.types.ts` but nothing
-   edits or conducts it. Any song with a 6/8 bridge or a ritardando is out.
-2. **No note-repeat / arpeggiator in the transport.** Cubasis and FL both expose
-   note repeat from the transport; a grep for `noteRepeat` in `src/app` returns nothing.
+1. ~~**Fixed 4/4 and one global tempo.**~~ **Closed** — tempo and meter maps ship
+   in the arrangement and the transport. Both have full edit panels in the
+   transport: add at the playhead bar, edit, remove, clear, with undo.
+2. ~~**No note-repeat / arpeggiator in the transport.**~~ **Closed** — note-repeat
+   ships in the transport and the performer.
 3. **No external sync indication.** There is a DJ-side MIDI clock transmitter
    (`services/dj-midi.service.ts`) but the studio transport neither sends nor
    receives clock, and there is no Link-style phase indicator.
@@ -113,12 +113,14 @@ L > 1 week of focused work).
    is not reflected in the record button's long-press affordance.
 
 **Improvements**
-- **M** — Tempo map: `TempoEvent[]` on the project, consulted by
+- ~~**M** — Tempo map: `TempoEvent[]` on the project, consulted by
   `AudioEngineService.secondsPerStep` call sites and by `ExportService.renderProjectOffline`
-  (which currently assumes a single `tempo`), plus a tempo lane in the arrangement.
-- **S** — Time-signature events with a 6/8 and 7/8 grid in the piano roll/arrangement.
-- **S** — Note-repeat control on the transport that arms the existing
-  `performer` arpeggiator-lite path for the focused track.
+  (which currently assumes a single `tempo`), plus a tempo lane in the arrangement.~~
+  **Shipped** — the transport has the full tempo map panel.
+- ~~**S** — Time-signature events with a 6/8 and 7/8 grid in the piano roll/arrangement.~~
+  **Shipped 2026-12-15** — the transport meter map panel edits the whole map.
+- ~~**S** — Note-repeat control on the transport that arms the existing
+  `performer` arpeggiator-lite path for the focused track.~~ **Shipped.**
 - **S** — Link/clock status pill fed by the DJ MIDI service, so sync state is visible
   instead of a hidden setting.
 
