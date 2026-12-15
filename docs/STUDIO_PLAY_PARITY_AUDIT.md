@@ -32,7 +32,7 @@ us, or stop Play review from shipping us).
 |---|---|---|---|---|
 | 1 | Shell / navigation / onboarding | At parity | No first-run project template tour; help is a shortcuts sheet | S |
 | 2 | Transport bar | At parity | Tempo and meter maps, note-repeat and REC long-press punch-in ship; count-in is still global | S |
-| 3 | Arrangement view | Behind | Timeline follows the song; crossfades, ripple delete, track freeze and clip gain/reverse ship; still no insert-time range edit | M |
+| 3 | Arrangement view | At parity | Timeline follows the song; crossfades, ripple delete, insert-time range edit, track freeze and clip gain/reverse ship | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; no launch sync to external clock | S |
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
 | 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length, pattern transforms and long-press step velocity ship | S |
@@ -156,9 +156,11 @@ L > 1 week of focused work).
    `triggerSampler`, export and offline bounce use the same 24-step equal-power
    scheduler, removing the ~3 dB centre dip from the old linear pair. The X-Fade
    tool draws a shorter equal-power crossfade inside the overlap.
-3. **No range insert-time editing.** Ripple delete closes the removed range and
-   pulls later clips left (`deleteSelectedRippled`), but moving a clip still does
-   not insert time across the rest of the arrangement.
+3. ~~**No range insert-time editing.**~~ **Closed 2026-12-15.** The selected
+   clips mark a time range; the INS toolbar action and phone Clip actions sheet
+   insert that span of blank time at its start across every track. Later clips
+   shift right and clips crossing the insertion point split in place, as one
+   undoable edit.
 4. ~~**No track freeze / bounce-in-place for MIDI.**~~ **Closed 2026-12-15.**
    `MusicManagerService.freezeTrack` renders a MIDI track through the bounce path
    and swaps in a `frozenBackup` state; the Channel Rack freeze button thaws it
@@ -179,7 +181,9 @@ L > 1 week of focused work).
   equal-power fade on both edges.~~ **Shipped 2026-11-03** — selected clips use a
   full-overlap action, and the X-Fade tool lets the artist drag a shorter
   equal-power crossfade inside the overlap.
-- **S** — Range selection + ripple delete / insert-time on the selected range.
+- ~~**S** — Range selection + ripple delete / insert-time on the selected range.~~
+  **Shipped 2026-12-15** — ripple delete and insert-time both use the selected
+  clip span.
 - **M** — Track freeze: render a MIDI track through `OfflineBounceService`, store the
   buffer in `stemAudioCache`, mark the track `frozen`, and bypass live voices.
 - ~~**S** — Clip reverse + clip gain (a `clipGain` field applied in `triggerSampler`).~~
@@ -827,7 +831,7 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 7. ~~Tempo map + note repeat~~ **Tempo automation and note repeat ship**; ~~time-signature automation~~ **Meter automation shipped 2026-11-03**, including meter-aware clip and export retiming (§2, §3).
 8. FLAC export (§17) — 24-bit WAV and 44.1/48 kHz shipped 2026-10-23.
 9. Group/bus channels and N aux sends (§8).
-10. ~~Drawn clip crossfade~~ **Equal-power crossfade shipped 2026-11-03**, including the drag-drawn X-Fade tool; ripple editing remains (§3).
+10. ~~Drawn clip crossfade~~ **Equal-power crossfade shipped 2026-11-03**, including the drag-drawn X-Fade tool; ripple delete and insert-time range editing ship 2026-12-15 (§3).
 11. Latency calibration wizard (§11).
 12. Background playback (§20).
 13. Mastering preset idempotence + spectral delta vs reference (§14).

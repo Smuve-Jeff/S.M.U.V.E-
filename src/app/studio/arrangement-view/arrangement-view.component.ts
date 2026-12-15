@@ -2775,6 +2775,48 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     );
   }
 
+  /**
+   * Insert-time range edit: the selected clips mark a time span, and the same
+   * span of blank time is inserted at its start across every track. Later
+   * clips shift right and clips crossing the insertion point split in place.
+   */
+  insertTimeAtSelection(): void {
+    const ids = Array.from(this.selectedClipIds());
+    if (ids.length === 0) {
+      this.snackbar.info("Select a clip to mark the time range to insert");
+      return;
+    }
+    let start = Infinity;
+    let end = -Infinity;
+    ids.forEach((id) => {
+      const found = this.findClipOwner(id);
+      if (!found) return;
+      const clipStart = Number(found.clip.start ?? 0);
+      const clipEnd = clipStart + Math.max(0, Number(found.clip.length ?? 0));
+      start = Math.min(start, clipStart);
+      end = Math.max(end, clipEnd);
+    });
+    const width = end - start;
+    if (!Number.isFinite(width) || width <= 0) {
+      this.snackbar.info("Select a clip with length to mark the range");
+      return;
+    }
+    const moved = this.musicManager.insertTimeRange(start, width);
+    if (moved <= 0) {
+      this.snackbar.info("No clips to move at the selected time");
+      return;
+    }
+    const widthLabel =
+      Number.isInteger(width) ? `${width}` : width.toFixed(2).replace(/\.?0+$/, "");
+    this.haptic.medium();
+    this.markDirty();
+    this.snackbar.show(
+      `↪ Inserted ${widthLabel} bar${width === 1 ? "" : "s"} · moved ${moved} clip${
+        moved === 1 ? "" : "s"
+      }`,
+    );
+  }
+
   // ── Pattern-per-clip editing ─────────────────────────────────────
 
   /** A MIDI/drum clip can reference a pattern; audio clips cannot. */

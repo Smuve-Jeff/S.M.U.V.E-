@@ -79,6 +79,64 @@ describe('MusicManagerService clip glue workflows', () => {
     ]);
   });
 
+  describe('insert time range editing', () => {
+    it('shifts later clips across tracks, splits a crossing clip and undoes in one step', () => {
+      const base = service.tracks()[0];
+      service.tracks.set([
+        {
+          ...base,
+          clips: [
+            { id: 'clip-a', name: 'Pad', start: 0, length: 8, type: 'midi' },
+            { id: 'clip-b', name: 'Lead', start: 8, length: 4, type: 'midi' },
+          ],
+        },
+        {
+          ...base,
+          id: 'track-2',
+          name: 'Bass',
+          clips: [
+            { id: 'clip-c', name: 'Root', start: 2, length: 2, type: 'midi' },
+            { id: 'clip-d', name: 'Bass', start: 6, length: 2, type: 'midi' },
+          ],
+        },
+      ] as any);
+      const before = JSON.parse(JSON.stringify(service.tracks()));
+
+      const changed = service.insertTimeRange(4, 4);
+
+      expect(changed).toBe(3);
+      const [lead, bass] = service.tracks() as any[];
+      expect(lead.clips.map((c: any) => [c.id, c.start, c.length])).toEqual([
+        ['clip-a', 0, 4],
+        ['clip-a_ins', 8, 4],
+        ['clip-b', 12, 4],
+      ]);
+      expect(bass.clips.map((c: any) => [c.id, c.start, c.length])).toEqual([
+        ['clip-c', 2, 2],
+        ['clip-d', 10, 2],
+      ]);
+
+      history.undo();
+      expect(JSON.parse(JSON.stringify(service.tracks()))).toEqual(before);
+      history.redo();
+      expect(service.tracks()[0].clips[1].start).toBe(8);
+    });
+
+    it('ignores an empty or negative insert width', () => {
+      const base = service.tracks()[0];
+      service.tracks.set([
+        {
+          ...base,
+          clips: [{ id: 'clip-a', name: 'Pad', start: 4, length: 4, type: 'midi' }],
+        },
+      ] as any);
+
+      expect(service.insertTimeRange(4, 0)).toBe(0);
+      expect(service.insertTimeRange(4, -2)).toBe(0);
+      expect(service.tracks()[0].clips[0].start).toBe(4);
+    });
+  });
+
   it('turns every starter drum lane into playable kick, snare and hat notes', () => {
     const recipes = new IdeasGeneratorService().recipes;
     for (const recipe of recipes) {

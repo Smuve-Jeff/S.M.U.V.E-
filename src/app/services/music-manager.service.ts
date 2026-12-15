@@ -3161,6 +3161,59 @@ export class MusicManagerService {
     );
   }
 
+  /**
+   * Insert blank time across the whole arrangement as one undoable edit.
+   * Clips starting at or after `insertAt` move right by `width`; a clip that
+   * crosses `insertAt` is split so its tail moves with the gap. Returns the
+   * number of clips changed (0 when the range or arrangement has no target).
+   */
+  insertTimeRange(insertAt: number, width: number): number {
+    const at = Number(insertAt);
+    const gap = Number(width);
+    if (!Number.isFinite(at) || !Number.isFinite(gap) || at < 0 || gap <= 0) {
+      return 0;
+    }
+    const before = this.clone(this.tracks());
+    let changed = 0;
+    const after = before.map((track) => {
+      const clips = track.clips ?? [];
+      if (clips.length === 0) return track;
+      let trackChanged = false;
+      const nextClips: StudioClip[] = [];
+      clips.forEach((clip) => {
+        const start = Number(clip.start ?? 0);
+        const end = start + Math.max(0, Number(clip.length ?? 0));
+        if (start >= at) {
+          nextClips.push({ ...clip, start: start + gap });
+          changed++;
+          trackChanged = true;
+        } else if (end > at) {
+          const left = at - start;
+          const right = end - at;
+          nextClips.push({ ...clip, length: left });
+          nextClips.push({
+            ...clip,
+            id: `${clip.id}_ins`,
+            start: at + gap,
+            length: right,
+          });
+          changed++;
+          trackChanged = true;
+        } else {
+          nextClips.push(clip);
+        }
+      });
+      return trackChanged ? { ...track, clips: nextClips } : track;
+    });
+    if (changed === 0) return 0;
+    this.runCommand(
+      `Insert Time · ${Number(gap.toFixed(2))} bars`,
+      () => this.tracks.set(after),
+      () => this.tracks.set(before)
+    );
+    return changed;
+  }
+
   splitClip(trackId: string, clipId: string, bar: number) {
     const t = this.tracks().find((x) => x.id === trackId);
     const clip = t?.clips.find((c) => c.id === clipId);

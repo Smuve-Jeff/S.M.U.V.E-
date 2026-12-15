@@ -324,6 +324,17 @@
           >
           RIP
         </button>
+        <button
+          (click)="insertTimeAtSelection()"
+          class="mini-btn tactile-v42 executive-glass av-fade-btn"
+          title="Insert time — shift later clips right by the selected range"
+          aria-label="Insert time at the selected range"
+        >
+          <span class="material-symbols-outlined text-[10px]"
+            >format_indent_increase</span
+          >
+          INS
+        </button>
         <!-- Pattern picker: point the selected MIDI clip at another pattern
              (or capture the live one into a new slot first). Audio clips are
              not pattern-based and disable the control. -->
@@ -944,6 +955,12 @@
       <button type="button" class="studio-secondary-button" (click)="duplicateSelected(); closeClipActions()">
         <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
         Duplicate
+      </button>
+      <button type="button" class="studio-secondary-button" (click)="insertTimeAtSelection(); closeClipActions()">
+        <span class="material-symbols-outlined" aria-hidden="true"
+          >format_indent_increase</span
+        >
+        Insert time
       </button>
       <!-- Clipboard entries: the sheet is the only way to reach copy/paste on a
            touch screen, where there is no Ctrl+C. Paste closes like Copy does —

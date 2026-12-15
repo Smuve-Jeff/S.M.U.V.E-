@@ -155,6 +155,7 @@ describe("ArrangementViewComponent", () => {
     stemAudioCache: new Map<string, any>(),
     addTrack: jest.fn(),
     updateClip: jest.fn(),
+    insertTimeRange: jest.fn(() => 2),
     copyClips: jest.fn(() => 1),
     pasteClips: jest.fn(() => ["clip_pasted"]),
     hasClipClipboard: jest.fn(() => false),
@@ -1809,6 +1810,49 @@ describe("ArrangementViewComponent", () => {
       start: 0,
     });
     expect(component.selectedClipIds()).toEqual(new Set());
+  });
+
+  it("inserts time at the selected range start across all tracks", () => {
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Lead",
+        clips: [
+          { id: "clip-1", start: 4, length: 4, name: "Hook", type: "midi" },
+        ],
+        mute: false,
+        solo: false,
+      },
+      {
+        id: "2",
+        name: "Bass",
+        clips: [
+          { id: "clip-2", start: 8, length: 2, name: "Bass", type: "midi" },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1"]));
+
+    component.insertTimeAtSelection();
+
+    expect(mockMusicManager.insertTimeRange).toHaveBeenCalledWith(4, 4);
+    expect(mockSnackbar.show).toHaveBeenCalledWith(
+      expect.stringContaining("Inserted 4 bars"),
+    );
+    expect(component.selectedClipIds()).toEqual(new Set(["clip-1"]));
+  });
+
+  it("asks for a selection before inserting time", () => {
+    component.selectedClipIds.set(new Set());
+
+    component.insertTimeAtSelection();
+
+    expect(mockMusicManager.insertTimeRange).not.toHaveBeenCalled();
+    expect(mockSnackbar.info).toHaveBeenCalledWith(
+      expect.stringContaining("Select a clip"),
+    );
   });
 
   it("copies the selected clips without their ids", () => {
