@@ -92,11 +92,6 @@
     </nav>
   </div>
 
-  <p class="sc-swipe-hint" aria-hidden="true">
-    <span class="material-symbols-outlined">swipe</span>
-    <span>Swipe the panel to change mode</span>
-  </p>
-
   <!-- Combined Recently Used row — the same three catalogues, newest first -->
   <div class="sc-recent-row" *ngIf="recentItems().length" role="group" aria-label="Recently used">
     <span class="sc-recent-label">
@@ -119,12 +114,7 @@
   </div>
 
   <!-- Content Panels -->
-  <div
-    class="sc-content"
-    (touchstart)="onContentTouchStart($event)"
-    (touchend)="onContentTouchEnd($event)"
-    (touchcancel)="onContentTouchCancel()"
-  >
+  <div class="sc-content">
     <!-- 1. BEATS & LOOPS PANEL -->
     <section *ngIf="activeTab() === 'beats'" class="sc-panel animate-fade-in" aria-label="Genre beat starters">
       <div class="sc-panel-head">
