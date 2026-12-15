@@ -602,13 +602,33 @@ export class PluginStoreService {
     saveJson(COMMUNITY_KEY, next, 'localStorage');
   }
 
-  setParam(pluginId: string, paramId: string, value: number): void {
-    // An active plugin lane owns this value; static knobs and presets must
-    // not bump the live insert while automation is driving it.
+  private readonly paramFallbacks = new Map<string, number>();
+
+  private paramFallbackKey(pluginId: string, paramId: string): string {
+    return `${pluginId}\u0000${paramId}`;
+  }
+
+  /** Snapshot the static value before automation first drives this parameter. */
+  rememberParamFallback(pluginId: string, paramId: string): void {
+    const key = this.paramFallbackKey(pluginId, paramId);
+    if (this.paramFallbacks.has(key)) return;
+    const current = this.valuesFor(pluginId)[paramId];
+    if (typeof current === 'number' && Number.isFinite(current)) {
+      this.paramFallbacks.set(key, current);
+    }
+  }
+
+  /** Restore the saved static value when no plugin lane owns the parameter. */
+  restoreParamFallback(pluginId: string, paramId: string): void {
     if (this.laneGuard.hasActivePluginLane(pluginId, paramId)) return;
-    const manifest = this.manifestFor(pluginId);
-    const param = manifest?.params.find((p) => p.id === paramId);
-    const clamped = param ? clamp(value, param.min, param.max) : value;
+    const key = this.paramFallbackKey(pluginId, paramId);
+    const fallback = this.paramFallbacks.get(key);
+    if (fallback === undefined) return;
+    this.paramFallbacks.delete(key);
+    this.writeParam(pluginId, paramId, fallback);
+  }
+
+  private writeParam(pluginId: string, paramId: string, clamped: number): void {
     this.paramOverrides.update((all) => ({
       ...all,
       [pluginId]: { ...(all[pluginId] ?? {}), [paramId]: clamped },
@@ -622,6 +642,19 @@ export class PluginStoreService {
     } catch {
       // storage unavailable — ignore
     }
+  }
+
+  setParam(pluginId: string, paramId: string, value: number): void {
+    const manifest = this.manifestFor(pluginId);
+    const param = manifest?.params.find((p) => p.id === paramId);
+    const clamped = param ? clamp(value, param.min, param.max) : value;
+    // An active plugin lane owns the live value; a static edit only updates
+    // the fallback that restoreParamFallback will put back later.
+    if (this.laneGuard.hasActivePluginLane(pluginId, paramId)) {
+      this.paramFallbacks.set(this.paramFallbackKey(pluginId, paramId), clamped);
+      return;
+    }
+    this.writeParam(pluginId, paramId, clamped);
   }
 
   /** Effective (override-or-default) param values for a plugin. */

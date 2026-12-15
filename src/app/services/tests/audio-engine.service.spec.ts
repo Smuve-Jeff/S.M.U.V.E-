@@ -244,6 +244,92 @@ describe('AudioEngineService', () => {
     expect(echo).toHaveBeenCalledWith(0.6, mockAudioContext.currentTime, 0.05);
   });
 
+  it('restores static master and aux values after lane fallback', () => {
+    const guard = TestBed.inject(AutomationLaneGuardService);
+    service.setMasterOutputLevel(0.42);
+    service.setMasterMakeupDb(3);
+    service.setMasterToneEq({ lowShelfDb: 4, lowMidDb: -2, highShelfDb: 5 });
+    service.setMasterFilterHz(8000);
+    service.setMasterLimiterThreshold(-1.5);
+    service.configureCompressor({ threshold: -18, ratio: 4 });
+    service.setMasterReverbWet(0.3);
+    service.setMasterEchoWet(0.7);
+
+    const masterParams = [
+      'volume',
+      'makeup',
+      'lowShelf',
+      'lowMid',
+      'highShelf',
+      'filterHz',
+      'limiterThreshold',
+      'compressorThreshold',
+      'compressorRatio',
+    ];
+    for (const parameter of masterParams) {
+      service.captureAutomationFallback('master', parameter);
+    }
+    service.captureAutomationFallback('aux:reverb', 'volume');
+    service.captureAutomationFallback('aux:echo', 'volume');
+
+    const lanes = [
+      ...masterParams.map((parameter) => activeLane('master', parameter)),
+      activeLane('aux:reverb', 'volume'),
+      activeLane('aux:echo', 'volume'),
+    ];
+    guard.registerSource(() => lanes);
+    guard.withoutGuard(() => {
+      service.setMasterOutputLevel(0.9);
+      service.setMasterMakeupDb(-6);
+      service.setMasterToneEq({ lowShelfDb: -8, lowMidDb: 6, highShelfDb: -4 });
+      service.setMasterFilterHz(500);
+      service.setMasterLimiterThreshold(-4);
+      service.configureCompressor({ threshold: -30, ratio: 12 });
+      service.setMasterReverbWet(0.9);
+      service.setMasterEchoWet(0.1);
+    });
+    expect(service.masterGainValue()).toBe(0.9);
+    expect(service.getMasterMakeupDb()).toBe(-6);
+
+    guard.registerSource(() => []);
+    for (const parameter of masterParams) {
+      service.restoreAutomationFallback('master', parameter);
+    }
+    service.restoreAutomationFallback('aux:reverb', 'volume');
+    service.restoreAutomationFallback('aux:echo', 'volume');
+
+    expect(service.masterGainValue()).toBe(0.42);
+    expect(service.getMasterMakeupDb()).toBe(3);
+    expect(service.getMasterToneEq()).toMatchObject({
+      lowShelfDb: 4,
+      lowMidDb: -2,
+      highShelfDb: 5,
+    });
+    expect(service.getCompressorSettings()).toEqual({
+      threshold: -18,
+      ratio: 4,
+    });
+    expect(service.getMasteringTargets().truePeak).toBe(-1.5);
+    const filter = (service as any).masterEQ.frequency.setTargetAtTime as jest.Mock;
+    const reverb = (service as any).reverbWet.gain.setTargetAtTime as jest.Mock;
+    const echo = (service as any).echoWet.gain.setTargetAtTime as jest.Mock;
+    expect(filter).toHaveBeenLastCalledWith(
+      8000,
+      mockAudioContext.currentTime,
+      0.05,
+    );
+    expect(reverb).toHaveBeenLastCalledWith(
+      0.3,
+      mockAudioContext.currentTime,
+      0.05,
+    );
+    expect(echo).toHaveBeenLastCalledWith(
+      0.7,
+      mockAudioContext.currentTime,
+      0.05,
+    );
+  });
+
   it('should bypass saturation when amount is zero', () => {
     service.setSaturation(0.4);
     service.setSaturation(0);

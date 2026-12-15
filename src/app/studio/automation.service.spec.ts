@@ -13,6 +13,8 @@ describe("AutomationService", () => {
   const tempo = signal(120);
   const engineMock = {
     applyProductionParameter: jest.fn(),
+    captureAutomationFallback: jest.fn(),
+    restoreAutomationFallback: jest.fn(),
     setMasterReverbWet: jest.fn(),
     setMasterEchoWet: jest.fn(),
     setVcaMultiplier: jest.fn(),
@@ -20,7 +22,11 @@ describe("AutomationService", () => {
     visualStep,
     tempo,
   };
-  const pluginStoreMock = { setParam: jest.fn() };
+  const pluginStoreMock = {
+    setParam: jest.fn(),
+    rememberParamFallback: jest.fn(),
+    restoreParamFallback: jest.fn(),
+  };
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -410,6 +416,110 @@ describe("AutomationService", () => {
     fallback.mockClear();
     service.hydrateSnapshot({ lanes: [] });
     expect(fallback).toHaveBeenCalledWith("track-1", "sendA");
+  });
+
+  it("routes master and aux fallbacks to the engine only when no lane owns them", () => {
+    const volume = service.addLane("master", "volume", { min: 0, max: 1 });
+    service.addPoint(volume.id, 0, 0.5);
+    const gain = service.addLane("master", "gain", { min: 0, max: 1 });
+    service.addPoint(gain.id, 0, 0.4);
+    const reverb = service.addLane("aux:reverb", "volume", { min: 0, max: 1 });
+    service.addPoint(reverb.id, 0, 0.8);
+    const echo = service.addLane("aux:echo", "volume", { min: 0, max: 1 });
+    service.addPoint(echo.id, 0, 0.6);
+
+    service.applyAutomation(0, 0.05);
+    expect(engineMock.captureAutomationFallback).toHaveBeenCalledWith(
+      "master",
+      "volume",
+    );
+    expect(engineMock.captureAutomationFallback).toHaveBeenCalledWith(
+      "master",
+      "gain",
+    );
+    expect(engineMock.captureAutomationFallback).toHaveBeenCalledWith(
+      "aux:reverb",
+      "volume",
+    );
+    expect(engineMock.captureAutomationFallback).toHaveBeenCalledWith(
+      "aux:echo",
+      "volume",
+    );
+
+    service.removeLane(volume.id);
+    expect(engineMock.restoreAutomationFallback).not.toHaveBeenCalled();
+
+    service.removeLane(gain.id);
+    expect(engineMock.restoreAutomationFallback).toHaveBeenCalledWith(
+      "master",
+      "gain",
+    );
+
+    service.setLaneEnabled(reverb.id, false);
+    expect(engineMock.restoreAutomationFallback).toHaveBeenCalledWith(
+      "aux:reverb",
+      "volume",
+    );
+    service.setPoints(echo.id, []);
+    expect(engineMock.restoreAutomationFallback).toHaveBeenCalledWith(
+      "aux:echo",
+      "volume",
+    );
+  });
+
+  it("routes plugin fallback restore only after the last owning lane stops", () => {
+    const parameter = "plugin:smuve.reverb.v2:mix";
+    const laneA = service.addLane("track-1", parameter, { min: 0, max: 1 });
+    service.addPoint(laneA.id, 0, 0.4);
+    const laneB = service.addLane("track-2", parameter, { min: 0, max: 1 });
+    service.addPoint(laneB.id, 0, 0.7);
+
+    service.applyAutomation(0, 0.05);
+    expect(pluginStoreMock.rememberParamFallback).toHaveBeenCalledWith(
+      "smuve.reverb.v2",
+      "mix",
+    );
+    expect(pluginStoreMock.setParam).toHaveBeenCalled();
+
+    service.removeLane(laneA.id);
+    expect(pluginStoreMock.restoreParamFallback).not.toHaveBeenCalled();
+    service.removeLane(laneB.id);
+    expect(pluginStoreMock.restoreParamFallback).toHaveBeenCalledWith(
+      "smuve.reverb.v2",
+      "mix",
+    );
+  });
+
+  it("restores the saved VCA bus fader when its lane is disabled or removed", () => {
+    const vca = TestBed.inject(VcaBusService);
+    vca.replaceRouting([], {});
+    const bus = vca.createBus("Drums");
+    vca.assignTrack("track-1", bus.id);
+    vca.setBusFader(bus.id, 0.65);
+    const lane = service.addLane(`vca:${bus.id}`, "vca", {
+      min: 0,
+      max: 1.5,
+    });
+    service.addPoint(lane.id, 0, 0.25);
+    service.addPoint(lane.id, 1, 1.25);
+
+    try {
+      service.applyAutomation(0.5, 0.05);
+      engineMock.setVcaMultiplier.mockClear();
+      service.setLaneEnabled(lane.id, false);
+      expect(engineMock.setVcaMultiplier).toHaveBeenCalledWith(
+        "track-1",
+        0.65,
+      );
+
+      service.setLaneEnabled(lane.id, true);
+      vca.toggleBusMute(bus.id);
+      engineMock.setVcaMultiplier.mockClear();
+      service.removeLane(lane.id);
+      expect(engineMock.setVcaMultiplier).toHaveBeenCalledWith("track-1", 0);
+    } finally {
+      vca.replaceRouting([], {});
+    }
   });
 
   it("supports snapshot hydration", () => {

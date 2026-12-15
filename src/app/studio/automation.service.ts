@@ -90,20 +90,29 @@ export class AutomationService {
     return lane.enabled && lane.points.length > 0;
   }
 
-  private laneKey(trackId: string, parameter: string): string {
+  private laneKey(targetId: string, parameter: string): string {
+    // Plugin params are shared across tracks; VCA and aux ignores the
+    // parameter name and drives the whole target.
+    if (parameter.startsWith("plugin:")) return parameter;
+    if (targetId.startsWith("vca:") || targetId.startsWith("aux:")) {
+      return targetId;
+    }
     const canonical =
-      parameter === "volume"
-        ? "gain"
-        : parameter === "reverb"
-          ? "sendA"
-          : parameter;
-    return `${trackId}\u0000${canonical}`;
+      targetId === "master"
+        ? parameter === "gain"
+          ? "volume"
+          : parameter
+        : parameter === "volume"
+          ? "gain"
+          : parameter === "reverb"
+            ? "sendA"
+            : parameter;
+    return `${targetId}\u0000${canonical}`;
   }
 
   /** Restore the stored fallback for lanes that are active before but not now. */
   private restoreInactiveLanes(before: readonly AutomationLane[]): void {
-    if (!this.trackFallbackHandler) return;
-    const activeNow = new Set(
+    const activeKeys = new Set(
       this.lanes()
         .filter((lane) => this.isActiveLane(lane))
         .map((lane) => this.laneKey(lane.target.trackId, lane.target.parameter)),
@@ -111,10 +120,36 @@ export class AutomationService {
     const restored = new Set<string>();
     for (const lane of before) {
       if (!this.isActiveLane(lane)) continue;
-      const key = this.laneKey(lane.target.trackId, lane.target.parameter);
-      if (activeNow.has(key) || restored.has(key)) continue;
+      const { trackId, parameter } = lane.target;
+      const key = this.laneKey(trackId, parameter);
+      if (activeKeys.has(key) || restored.has(key)) continue;
       restored.add(key);
-      this.trackFallbackHandler(lane.target.trackId, lane.target.parameter);
+      if (parameter.startsWith("plugin:")) {
+        this.restorePluginFallback(parameter);
+      } else if (trackId.startsWith("vca:")) {
+        this.restoreVcaFallback(trackId.slice(4));
+      } else if (trackId === "master" || trackId.startsWith("aux:")) {
+        this.engine.restoreAutomationFallback(trackId, parameter);
+      } else {
+        this.trackFallbackHandler?.(trackId, parameter);
+      }
+    }
+  }
+
+  private restorePluginFallback(parameter: string): void {
+    const [, pluginId, paramId] = parameter.split(":");
+    if (pluginId && paramId) {
+      this.pluginStore?.restoreParamFallback(pluginId, paramId);
+    }
+  }
+
+  private restoreVcaFallback(busId: string): void {
+    if (!this.vcaBuses) return;
+    const bus = this.vcaBuses.buses().find((candidate) => candidate.id === busId);
+    if (!bus) return;
+    const level = bus.muted ? 0 : Math.max(0, Math.min(1.5, bus.faderValue));
+    for (const assignedTrackId of this.vcaBuses.trackIdsForBus(busId)) {
+      this.engine.setVcaMultiplier(assignedTrackId, level);
     }
   }
 
@@ -792,6 +827,10 @@ export class AutomationService {
           if (this.applyPluginParameter(lane.target.parameter, value)) return;
           if (this.applyVcaParameter(lane.target.trackId, value)) return;
           if (lane.target.trackId.startsWith("aux:")) {
+            this.engine.captureAutomationFallback(
+              lane.target.trackId,
+              lane.target.parameter,
+            );
             if (lane.target.trackId === "aux:reverb") {
               this.engine.setMasterReverbWet(Math.max(0, Math.min(1, value)));
             } else if (lane.target.trackId === "aux:echo") {
@@ -800,6 +839,10 @@ export class AutomationService {
             return;
           }
           if (lane.target.trackId === "master") {
+            this.engine.captureAutomationFallback(
+              "master",
+              lane.target.parameter,
+            );
             this.engine.applyProductionParameter("master", lane.target.parameter, value, duration);
             return;
           }
@@ -842,6 +885,7 @@ export class AutomationService {
     if (!parameter.startsWith("plugin:") || !this.pluginStore) return false;
     const [, pluginId, paramId] = parameter.split(":");
     if (!pluginId || !paramId) return false;
+    this.pluginStore.rememberParamFallback(pluginId, paramId);
     this.pluginStore.setParam(pluginId, paramId, value);
     return true;
   }

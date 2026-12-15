@@ -62,6 +62,8 @@ describe("ExportService", () => {
       ctx: mockCtx,
       masterGain: mockCtx.createGain(),
       limiter: mockCtx.createGain(),
+      captureAutomationFallback: jest.fn(),
+      restoreAutomationFallback: jest.fn(),
       masterAnalyser: {
         connect: jest.fn(),
         frequencyBinCount: 1024,

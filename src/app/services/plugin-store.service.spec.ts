@@ -152,6 +152,42 @@ describe('PluginStoreService (Sprint B1)', () => {
     guard.registerSource(() => []);
   });
 
+  it('restores the stored static param when a plugin lane stops owning it', () => {
+    const guard = TestBed.inject(AutomationLaneGuardService);
+    const originalAmount = svc.valuesFor('smuve.saturation.v2')['amount'];
+    guard.withoutGuard(() => {
+      svc.rememberParamFallback('smuve.saturation.v2', 'mix');
+      svc.setParam('smuve.saturation.v2', 'mix', 0.9);
+      svc.rememberParamFallback('smuve.saturation.v2', 'amount');
+      svc.setParam('smuve.saturation.v2', 'amount', 0.7);
+    });
+    guard.registerSource(() => [
+      {
+        id: 'lane-plugin',
+        target: {
+          trackId: 'track-1',
+          parameter: 'plugin:smuve.saturation.v2:mix',
+        },
+        points: [{ time: 0, value: 0.5 }],
+        enabled: true,
+        interpolation: 'linear',
+        modulationDepth: 0,
+      },
+    ]);
+
+    // A static edit during the lane only updates the saved fallback.
+    svc.setParam('smuve.saturation.v2', 'mix', 0.25);
+    expect(svc.valuesFor('smuve.saturation.v2')['mix']).toBe(0.9);
+    svc.restoreParamFallback('smuve.saturation.v2', 'mix');
+    expect(svc.valuesFor('smuve.saturation.v2')['mix']).toBe(0.9);
+
+    guard.registerSource(() => []);
+    svc.restoreParamFallback('smuve.saturation.v2', 'mix');
+    expect(svc.valuesFor('smuve.saturation.v2')['mix']).toBe(0.25);
+    svc.restoreParamFallback('smuve.saturation.v2', 'amount');
+    expect(svc.valuesFor('smuve.saturation.v2')['amount']).toBe(originalAmount);
+  });
+
   it('clamps param overrides to the manifest range', () => {
     svc.setParam('smuve.saturation.v2', 'amount', 5);
     const values = svc.valuesFor('smuve.saturation.v2');
