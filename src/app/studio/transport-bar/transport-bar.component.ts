@@ -647,16 +647,46 @@ export class TransportBarComponent implements OnDestroy {
   });
 
   // ── Pro: Count-in picker ───────────────────────────────
+  /** Count-in for Play and audio recording. */
   countInBars = signal<0 | 1 | 2>(0);
+  /** Count-in for MIDI recording. */
+  midiCountInBars = signal<0 | 1 | 2>(0);
   readonly countInOptions = [0, 1, 2] as const;
+
+  /** Mode of the next REC pass, based on its audio/MIDI destination track. */
+  activeRecordMode = computed<"audio" | "midi">(() => {
+    const tracks = (this.musicManager.tracks?.() ?? []) as Array<{
+      id?: string;
+      type?: string;
+    }>;
+    const destinations = this.audioSession.recordDestinations?.() ?? [];
+    const isAudioTrack = (track: { type?: string } | undefined) =>
+      track?.type === "audio" || track?.type === "vocal";
+    if (destinations.length > 0) {
+      const audioDestination = destinations.some((destination) =>
+        isAudioTrack(tracks.find((track) => track.id === destination.trackId)),
+      );
+      return audioDestination ? "audio" : "midi";
+    }
+    const selected = this.musicManager.selectedTrack?.() as
+      | { type?: string }
+      | null;
+    return isAudioTrack(selected ?? undefined) ? "audio" : "midi";
+  });
+
+  /** Count-in bars used by the next REC pass. */
+  recordCountInBars = computed<0 | 1 | 2>(() =>
+    this.activeRecordMode() === "audio" ? this.countInBars() : this.midiCountInBars(),
+  );
 
   /** Shared wording for the click toggle and the Click settings panel. */
   metronomeSummary = computed(() => {
     const countIn = this.countInBars();
+    const midi = this.midiCountInBars();
     const subdivision = CLICK_SUBDIVISION_LABELS[this.clickSubdivision()];
     return `Click ${this.metronomeEnabled() ? 'on' : 'off'} · volume ${this.metronomeVolumePercent()}% · ${
       subdivision === 'Off' ? 'beats' : subdivision
-    } · ${countIn === 0 ? 'count-in off' : `${countIn}-bar count-in`}`;
+    } · ${countIn === 0 ? 'audio count-in off' : `${countIn}-bar audio count-in`} · ${midi === 0 ? 'MIDI count-in off' : `${midi}-bar MIDI count-in`}`;
   });
 
   // ── Pro: History — undo/redo (backed by HistoryService) ──
@@ -942,9 +972,9 @@ export class TransportBarComponent implements OnDestroy {
     await this.audioSession.togglePlay();
   }
   toggleRecord(): void {
-    // Priming capture is async; the session owns the in-flight guard. The
-    // count-in picker applies to REC as well as Play.
-    void this.audioSession.toggleRecord(this.countInBars());
+    // Priming capture is async; the session owns the in-flight guard. REC
+    // uses the count-in for the destination mode (audio or MIDI).
+    void this.audioSession.toggleRecord(this.recordCountInBars());
   }
 
   /** Hold REC to arm/disarm punch-in; a quick tap still starts recording. */
@@ -1103,8 +1133,12 @@ export class TransportBarComponent implements OnDestroy {
   }
 
   // ── Pro: Count-in picker ───────────────────────────────
-  setCountIn(n: 0 | 1 | 2): void {
-    this.countInBars.set(n);
+  setCountIn(n: 0 | 1 | 2, mode: "audio" | "midi" = "audio"): void {
+    if (mode === "midi") {
+      this.midiCountInBars.set(n);
+    } else {
+      this.countInBars.set(n);
+    }
     this.haptic.light();
   }
 

@@ -846,6 +846,15 @@ describe("TransportBarComponent", () => {
   });
 
   describe("count-in", () => {
+    const originalTracks = mockMusicManager.tracks;
+    const originalSelected = mockMusicManager.selectedTrack;
+
+    afterEach(() => {
+      mockMusicManager.tracks = originalTracks;
+      mockMusicManager.selectedTrack = originalSelected;
+      mockAudioSession.recordDestinations.set([]);
+    });
+
     it("starts an audible count-in instead of instant play when armed", () => {
       component.countInBars.set(1);
       component.togglePlay();
@@ -855,12 +864,55 @@ describe("TransportBarComponent", () => {
       expect(playbackState()).toBe("playing");
     });
 
-    it("applies the same count-in before arming REC", () => {
-      component.countInBars.set(2);
+    it("uses the audio count-in for an audio record destination", () => {
+      mockMusicManager.selectedTrack = () => ({
+        id: "audio-1",
+        name: "Lead Vox",
+        type: "audio",
+      }) as any;
+      mockMusicManager.tracks = () => [
+        { id: "audio-1", name: "Lead Vox", type: "audio" },
+      ] as any;
+      mockAudioSession.recordDestinations.set([
+        { trackId: "audio-1", trackName: "Lead Vox" },
+      ]);
+      component.setCountIn(2, "audio");
+      component.setCountIn(1, "midi");
 
+      expect(component.activeRecordMode()).toBe("audio");
       component.toggleRecord();
 
-      expect(mockAudioSession.toggleRecord).toHaveBeenCalledWith(2);
+      expect(mockAudioSession.toggleRecord).toHaveBeenLastCalledWith(2);
+    });
+
+    it("uses the MIDI count-in for a MIDI record destination", () => {
+      mockMusicManager.selectedTrack = () => ({
+        id: "midi-1",
+        name: "Keys",
+        type: "midi",
+      }) as any;
+      mockMusicManager.tracks = () => [
+        { id: "midi-1", name: "Keys", type: "midi" },
+      ] as any;
+      mockAudioSession.recordDestinations.set([
+        { trackId: "midi-1", trackName: "Keys" },
+      ]);
+      component.setCountIn(2, "audio");
+      component.setCountIn(1, "midi");
+
+      expect(component.activeRecordMode()).toBe("midi");
+      component.toggleRecord();
+
+      expect(mockAudioSession.toggleRecord).toHaveBeenLastCalledWith(1);
+    });
+
+    it("keeps Play count-in separate from MIDI record count-in", () => {
+      component.setCountIn(1, "audio");
+      component.setCountIn(2, "midi");
+
+      component.togglePlay();
+
+      expect(mockAudioEngine.startCountIn).toHaveBeenLastCalledWith(1);
     });
 
     it("does not leave Play latched when the count-in never starts", () => {

@@ -728,35 +728,77 @@
     <div
       class="ctb-countin"
       role="group"
-      aria-label="Count-in bars before play / record"
+      aria-label="Count-in bars before play and record"
     >
       <span
         class="ctb-countin-label"
-        title="Count-in beats audibly before play &amp; record"
+        title="Count-in beats audibly before play and record"
         >Count-in</span
       >
-      <button
-        *ngFor="let n of countInOptions"
-        type="button"
-        class="ctb-countin-chip"
-        [class.ctb-countin-active]="countInBars() === n"
-        (click)="setCountIn(n)"
-        [attr.aria-label]="
-          n === 0
-            ? 'Turn OFF count-in (play &amp; record start immediately)'
-            : 'Set ' +
-              n +
-              '-bar count-in · click beat before play and record start'
-        "
-        [attr.aria-pressed]="countInBars() === n"
-        [attr.title]="
-          n === 0
-            ? 'No count-in · play &amp; record start on the next beat'
-            : 'Audible ' + n + '-bar count-in before play &amp; record'
-        "
+      <div
+        class="ctb-countin-row"
+        role="group"
+        aria-label="Audio and play count-in"
       >
-        {{ n === 0 ? 'OFF' : n + 'B' }}
-      </button>
+        <span
+          class="ctb-countin-mode"
+          [class.ctb-countin-mode-active]="activeRecordMode() === 'audio'"
+          title="Count-in for Play and audio track recording"
+          >Audio / Play</span
+        >
+        <button
+          *ngFor="let n of countInOptions"
+          type="button"
+          class="ctb-countin-chip"
+          [class.ctb-countin-active]="countInBars() === n"
+          (click)="setCountIn(n, 'audio')"
+          [attr.aria-label]="
+            n === 0
+              ? 'Turn OFF audio and play count-in'
+              : 'Set ' + n + '-bar audio and play count-in'
+          "
+          [attr.aria-pressed]="countInBars() === n"
+          [attr.title]="
+            n === 0
+              ? 'No audio count-in · play and audio record start immediately'
+              : 'Audible ' + n + '-bar count-in before play and audio record'
+          "
+        >
+          {{ n === 0 ? 'OFF' : n + 'B' }}
+        </button>
+      </div>
+      <div
+        class="ctb-countin-row"
+        role="group"
+        aria-label="MIDI recording count-in"
+      >
+        <span
+          class="ctb-countin-mode"
+          [class.ctb-countin-mode-active]="activeRecordMode() === 'midi'"
+          title="Count-in for MIDI track recording"
+          >MIDI Rec</span
+        >
+        <button
+          *ngFor="let n of countInOptions"
+          type="button"
+          class="ctb-countin-chip"
+          [class.ctb-countin-active]="midiCountInBars() === n"
+          (click)="setCountIn(n, 'midi')"
+          [attr.aria-label]="
+            n === 0
+              ? 'Turn OFF MIDI recording count-in'
+              : 'Set ' + n + '-bar MIDI recording count-in'
+          "
+          [attr.aria-pressed]="midiCountInBars() === n"
+          [attr.title]="
+            n === 0
+              ? 'No MIDI count-in · MIDI record starts immediately'
+              : 'Audible ' + n + '-bar count-in before MIDI record'
+          "
+        >
+          {{ n === 0 ? 'OFF' : n + 'B' }}
+        </button>
+      </div>
     </div>
     <div class="ctb-click-row" role="group" aria-label="Click subdivision">
       <span class="ctb-click-row-label">Subdivision</span>

@@ -31,7 +31,7 @@ us, or stop Play review from shipping us).
 | # | Component | Verdict | The single most important gap | Effort |
 |---|---|---|---|---|
 | 1 | Shell / navigation / onboarding | At parity | No first-run project template tour; help is a shortcuts sheet | S |
-| 2 | Transport bar | At parity | Tempo and meter maps, note-repeat and REC long-press punch-in ship; count-in is still global | S |
+| 2 | Transport bar | At parity | Tempo and meter maps, note-repeat, REC long-press punch-in and separate audio/play vs MIDI count-in ship | S |
 | 3 | Arrangement view | At parity | Timeline follows the song; crossfades, ripple delete, insert-time range edit, track freeze and clip gain/reverse ship | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; no launch sync to external clock | S |
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
@@ -110,8 +110,10 @@ L > 1 week of focused work).
 3. **No external sync indication.** There is a DJ-side MIDI clock transmitter
    (`services/dj-midi.service.ts`) but the studio transport neither sends nor
    receives clock, and there is no Link-style phase indicator.
-4. **Count-in is global, not per-record-mode** (audio vs MIDI). Punch-in state
-   now shows on the record button and a long press arms/disarms it.
+4. ~~**Count-in is global, not per-record-mode** (audio vs MIDI).~~ **Closed
+   2026-12-15** — count-in has separate audio/play and MIDI recording rows. REC
+   uses the count-in for the armed or selected destination track type. Punch-in
+   still shows on the record button and a long press arms/disarms it.
 
 **Improvements**
 - ~~**M** — Tempo map: `TempoEvent[]` on the project, consulted by
