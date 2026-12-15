@@ -1173,9 +1173,10 @@ body .comp-shell .dm-pad {
   border: 1px solid var(--fl-line);
   border-radius: var(--fl-radius-sm);
 }
+/* The pad shadow has one owner: drum-machine.component.css. This sheet only
+   renames the border. */
 body .comp-shell .dm-pad.selected {
   border-color: var(--fl-accent-line);
-  box-shadow: inset 0 0 0 1px var(--fl-accent-soft);
 }
 body .comp-shell .dm-pad.playing {
   background: var(--fl-panel-3);
@@ -1688,14 +1689,16 @@ body .comp-shell :is(
 }
 
 /* 13.1 Panel switchers (rail, dock) */
+/* Weight, not force: at 0,4,0 the skin still outranks the shell's own rail
+   rule, and the dark in-component rule can still win in dark mode. */
 body .comp-shell .comp-rail .comp-rail-item.comp-rail-active,
 body .comp-shell .comp-rail .comp-rail-item.comp-rail-active .material-symbols-outlined,
 body .comp-shell .comp-rail .comp-rail-item.comp-rail-active .comp-rail-label {
-  color: var(--fl-accent) !important;
+  color: var(--fl-accent);
 }
 body .comp-shell .comp-rail .comp-rail-item.comp-rail-active {
-  background: var(--fl-accent-soft) !important;
-  box-shadow: inset 2px 0 0 var(--fl-accent) !important;
+  background: var(--fl-accent-soft);
+  box-shadow: inset 2px 0 0 var(--fl-accent);
 }
 body .comp-shell .comp-bottombar .comp-tab.comp-tab-active,
 body .comp-shell .comp-bottombar .comp-tab.comp-tab-active .material-symbols-outlined,
@@ -1708,9 +1711,11 @@ body .comp-shell .comp-bottombar .comp-tab.comp-tab-active {
 }
 
 /* 13.2 Step sequencer (drum machine) */
+/* No !important in this block: the skin wins on weight alone, and forcing it
+   would silence the dark-mode rules in drum-machine.component.css. */
 body .comp-shell .dm-step.current {
-  background: var(--fl-accent-soft) !important;
-  box-shadow: inset 0 0 0 1px var(--fl-accent-line) !important;
+  background: var(--fl-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--fl-accent-line);
 }
 body .comp-shell .dm-step.on {
   background: linear-gradient(
@@ -1718,23 +1723,22 @@ body .comp-shell .dm-step.on {
     #ffc06a 0%,
     var(--fl-accent) 48%,
     #d97706 100%
-  ) !important;
-  border-color: #c96f08 !important;
-  box-shadow: 0 0 0 1px rgba(255, 154, 31, 0.28) !important;
+  );
+  border-color: #c96f08;
+  box-shadow: 0 0 0 1px rgba(255, 154, 31, 0.28);
 }
 body .comp-shell .dm-step.bar-end {
-  border-right-color: var(--fl-accent) !important;
+  border-right-color: var(--fl-accent);
 }
 body .comp-shell .dm-step.beat-end {
-  border-right-color: var(--fl-line) !important;
+  border-right-color: var(--fl-line);
 }
 body .comp-shell .dm-inspector {
-  background: var(--fl-panel) !important;
-  border-left-color: var(--fl-line) !important;
+  background: var(--fl-panel);
+  border-left-color: var(--fl-line);
 }
 body .comp-shell .dm-pad.selected {
-  border-color: var(--fl-accent) !important;
-  box-shadow: inset 0 0 0 1px var(--fl-accent-line) !important;
+  border-color: var(--fl-accent);
 }
 body .comp-shell .dm-pad.playing .dm-pad-led {
   background: var(--fl-accent) !important;
@@ -1757,9 +1761,9 @@ body .comp-shell .channel-rack-step-cell.current-step {
 }
 body .comp-shell .channel-item.selected,
 body .comp-shell .channel-rack-channel.selected {
-  background: var(--fl-accent-soft) !important;
-  border-color: var(--fl-accent-line) !important;
-  box-shadow: inset 2px 0 0 var(--fl-accent) !important;
+  background: var(--fl-accent-soft);
+  border-color: var(--fl-accent-line);
+  box-shadow: inset 2px 0 0 var(--fl-accent);
 }
 
 /* 13.4 Console (mixer) */
