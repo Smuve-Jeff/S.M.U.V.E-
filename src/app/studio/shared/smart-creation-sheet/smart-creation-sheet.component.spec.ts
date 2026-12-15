@@ -35,7 +35,7 @@ const touch = (
 const touchEvent = (type: string, clientY: number): Event =>
   touch(type, { clientY });
 
-/** Horizontal touch point, as used by the tab-swipe gesture. */
+/** Horizontal touch point, as used by a sideways content scroll. */
 const swipeEvent = (type: string, clientX: number, clientY = 400): Event =>
   touch(type, { clientX, clientY });
 
@@ -467,60 +467,27 @@ describe("SmartCreationSheetComponent", () => {
     );
   });
 
-  // ── Swipe between workflow tabs ────────────────────────────────────
+  // ── Horizontal scroll never changes workflow tabs ──────────────────
 
-  it("swipes forward and backward between workflow tabs", () => {
+  it("does not change tabs when the content scrolls sideways", () => {
     const content: HTMLElement =
       fixture.nativeElement.querySelector(".sc-content");
 
+    // A leftward scroll and a rightward scroll both leave the active tab alone.
     content.dispatchEvent(swipeEvent("touchstart", 300));
     content.dispatchEvent(swipeEvent("touchend", 180));
-    expect(component.activeTab()).toBe("vocals");
+    expect(component.activeTab()).toBe("beats");
 
     content.dispatchEvent(swipeEvent("touchstart", 180));
     content.dispatchEvent(swipeEvent("touchend", 300));
     expect(component.activeTab()).toBe("beats");
   });
 
-  it("walks the whole tab strip with repeated swipes", () => {
-    const content: HTMLElement =
-      fixture.nativeElement.querySelector(".sc-content");
-    const swipeLeft = () => {
-      content.dispatchEvent(swipeEvent("touchstart", 300));
-      content.dispatchEvent(swipeEvent("touchend", 160));
-    };
-
-    swipeLeft();
+  it("changes tabs only from an explicit tab click and shows no swipe hint", () => {
+    const tabs = fixture.nativeElement.querySelectorAll(".sc-tab");
+    tap(tabs[1] as HTMLElement);
     expect(component.activeTab()).toBe("vocals");
-    swipeLeft();
-    expect(component.activeTab()).toBe("chords");
-    swipeLeft();
-    expect(component.activeTab()).toBe("ai");
-
-    // No wrap-around past the last tab.
-    swipeLeft();
-    expect(component.activeTab()).toBe("ai");
-  });
-
-  it("ignores vertical scroll flicks and cancelled swipes", () => {
-    const content: HTMLElement =
-      fixture.nativeElement.querySelector(".sc-content");
-
-    // Mostly vertical travel — the scroller owns this gesture.
-    content.dispatchEvent(swipeEvent("touchstart", 300, 200));
-    content.dispatchEvent(swipeEvent("touchend", 200, 320));
-    expect(component.activeTab()).toBe("beats");
-
-    // Diagonal drift under the threshold must not flip tabs either.
-    content.dispatchEvent(swipeEvent("touchstart", 300, 400));
-    content.dispatchEvent(swipeEvent("touchend", 270, 405));
-    expect(component.activeTab()).toBe("beats");
-
-    // touchcancel (scroll takeover) drops the gesture.
-    content.dispatchEvent(swipeEvent("touchstart", 300));
-    content.dispatchEvent(new Event("touchcancel", { bubbles: true }));
-    content.dispatchEvent(swipeEvent("touchend", 160));
-    expect(component.activeTab()).toBe("beats");
+    expect(fixture.nativeElement.querySelector(".sc-swipe-hint")).toBeNull();
   });
 
   // ── Flick dismissal from the whole sheet chrome ─────────────────────

@@ -1219,11 +1219,10 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   viewDirection = signal<'forward' | 'backward'>('forward');
 
   /**
-   * The order swipe navigation walks. The first four entries are the bottom
-   * dock's own tabs — swipe must agree with the visible tab order or the
-   * gesture feels arbitrary — followed by the two "finish the record" stages a
-   * producer moves to next. Views outside the rail (session, plugins, …) are
-   * entered by their own control and leave the rail at its first entry.
+   * The order the visible navigation tabs walk. The first four entries are the
+   * bottom dock's own tabs, followed by the two "finish the record" stages a
+   * producer moves to next. Views outside the rail (session, plugins, …) enter
+   * by their own control and position at the start for direction tracking.
    */
   private readonly viewRail: readonly StudioView[] = [
     'arrangement',
@@ -1236,9 +1235,6 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /** True while the contextual inspector is available (not a phone). */
   showInspector = computed(() => !this.uiService.isCompactMobile());
-
-  /** Gesture state for canvas swipe navigation — cleared on every touchstart. */
-  private swipeOrigin: { x: number; y: number; at: number } | null = null;
 
   // ── Beginner Mode ─────────────────────────────────────
   /**
@@ -2626,7 +2622,7 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
           }
           // Second act confirms the exit — the pattern Android users expect
           // from a production app, instead of dropping a live session on one
-          // stray swipe.
+          // stray gesture.
           const now = Date.now();
           if (now - this.exitArmedAt < 2500) {
             // Unsaved-work guard: a dirty project must never vanish on a
@@ -2923,27 +2919,13 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   // ═══════════════════════════════════════════════════════════
-  // VIEW NAVIGATION — direction, swipe rail, inspector handoff
+  // VIEW NAVIGATION — direction, view rail, inspector handoff
   // ═══════════════════════════════════════════════════════════
 
-  /** Position in the swipe rail; anything off the rail sorts to the start. */
+  /** Position in the view rail; anything off the rail sorts to the start. */
   private viewRailIndex(view: StudioView): number {
     const index = this.viewRail.indexOf(view);
     return index === -1 ? 0 : index;
-  }
-
-  /**
-   * Move one step along the rail. Clamped at both ends: a DAW that wraps from
-   * Mastering back to the Arrangement on an accidental swipe loses work.
-   */
-  stepView(delta: number) {
-    const next = this.viewRailIndex(this.activeView()) + delta;
-    if (next < 0 || next >= this.viewRail.length) return false;
-    const target = this.viewRail[next];
-    if (target === this.activeView()) return false;
-    this.setActiveView(target);
-    this.haptic.light();
-    return true;
   }
 
   /** Mixer/Inspector → Effects Rack handoff, optionally focusing one insert. */
@@ -2959,60 +2941,6 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     );
     if (trackId) this.musicManager.selectedTrackId.set(trackId);
     this.setActiveView("effects-rack");
-  }
-
-  /** Phone-only gesture; stands down while anything is stacked over the canvas. */
-  private swipeNavigationEnabled(): boolean {
-    if (!this.uiService.isCompactMobile()) return false;
-    if (
-      this.mobileDrawerOpen() ||
-      this.mobilePanel() ||
-      this.showMobileToolsSheet()
-    ) {
-      return false;
-    }
-    if (this.showShortcuts()) return false;
-    return !this.showSmartCreationSheet();
-  }
-
-  /** True when the touch began on a surface that owns its own horizontal drag. */
-  private touchOwnedByCanvas(target: EventTarget | null): boolean {
-    const element = target as HTMLElement | null;
-    if (!element || typeof element.closest !== "function") return true;
-    const owned =
-      "canvas, input, textarea, select, [role='slider'], [data-swipe-ignore]," +
-      " .fader-rail, .fader-cap, .crossfader, .jog-wheel, .knob, .mix-strip," +
-      " .comp-drawer, .comp-panel, .comp-context-toolbar";
-    return !!element.closest(owned);
-  }
-
-  onCanvasTouchStart(event: TouchEvent) {
-    this.swipeOrigin = null;
-    if (!this.swipeNavigationEnabled()) return;
-    // A pinch is a zoom, never a view change.
-    if (event.touches.length !== 1) return;
-    if (this.touchOwnedByCanvas(event.target)) return;
-    const touch = event.touches[0];
-    this.swipeOrigin = { x: touch.clientX, y: touch.clientY, at: Date.now() };
-  }
-
-  onCanvasTouchEnd(event: TouchEvent) {
-    const origin = this.swipeOrigin;
-    this.swipeOrigin = null;
-    if (!origin || !this.swipeNavigationEnabled()) return;
-    const touch = event.changedTouches[0];
-    if (!touch) return;
-
-    const dx = touch.clientX - origin.x;
-    const dy = touch.clientY - origin.y;
-    // Horizontal intent, and decisively so: a scroll flick has more vertical
-    // travel and must never change view.
-    if (Math.abs(dx) < 64) return;
-    if (Math.abs(dx) < Math.abs(dy) * 1.6) return;
-    // A long press is not a swipe (Android has raised a callout by now).
-    if (Date.now() - origin.at > 700) return;
-
-    this.stepView(dx < 0 ? 1 : -1);
   }
 
   copyShareLink() {

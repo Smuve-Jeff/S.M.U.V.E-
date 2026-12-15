@@ -233,12 +233,6 @@ export class SmartCreationSheetComponent implements OnDestroy {
   private dragStartTime = 0;
   private isDragging = false;
 
-  /** Horizontal travel (px) before a content swipe counts as a tab change. */
-  readonly swipeThreshold = 56;
-  private swipeStartX = 0;
-  private swipeStartY = 0;
-  private swipeTracking = false;
-
   /** Packs/presets used last time — restored so one tap re-arms them. */
   readonly lastStarterId = signal<string | null>(null);
   readonly lastVocalPresetId = signal<string | null>(null);
@@ -691,41 +685,6 @@ export class SmartCreationSheetComponent implements OnDestroy {
     this.haptic.light();
     this.activeTab.set(tab);
     this.remember({ lastTab: tab });
-  }
-
-  // ── Swipe between workflow tabs (mobile) ──────────────────────
-
-  onContentTouchStart(event: TouchEvent): void {
-    const touch = event.touches?.[0];
-    if (!touch) return;
-    this.swipeStartX = touch.clientX;
-    this.swipeStartY = touch.clientY;
-    this.swipeTracking = true;
-  }
-
-  onContentTouchEnd(event: TouchEvent): void {
-    if (!this.swipeTracking) return;
-    this.swipeTracking = false;
-    const touch = event.changedTouches?.[0] ?? event.touches?.[0];
-    if (!touch) return;
-
-    const dx = touch.clientX - this.swipeStartX;
-    const dy = touch.clientY - this.swipeStartY;
-    // Horizontal intent only: a vertical flick belongs to the scroller, not the tabs.
-    if (Math.abs(dx) < this.swipeThreshold || Math.abs(dx) < Math.abs(dy) * 1.5)
-      return;
-    this.stepTab(dx < 0 ? 1 : -1);
-  }
-
-  /** System interrupted the swipe (scroll takeover, call, etc.) — drop it. */
-  onContentTouchCancel(): void {
-    this.swipeTracking = false;
-  }
-
-  private stepTab(direction: 1 | -1): void {
-    const next = SHEET_TABS[SHEET_TABS.indexOf(this.activeTab()) + direction];
-    if (!next) return;
-    this.setTab(next);
   }
 
   // ── Drag-to-dismiss gesture (mobile bottom sheet) ─────────────
