@@ -1480,11 +1480,18 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
     if (this.resizingNote) {
+      const resized = this.isSwiping;
       this.resizingNote = null;
       this.resizePreview.set(null);
       this.isSwiping = false;
-      this.haptic.light();
-      return;
+      if (resized) {
+        this.haptic.light();
+        return;
+      }
+      // A finger that pressed the note's resize band and never moved meant to
+      // tap the note. Returning here made that tap do nothing at all, which
+      // read as a dead button on a phone. Fall through to the tap path so the
+      // note is selected and previewed like any other tap.
     }
     if (this.draggingNotes) {
       const dragged = this.isSwiping;

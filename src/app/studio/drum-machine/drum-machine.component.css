@@ -3300,3 +3300,81 @@ which parameter the step graph edits and needs a real thumb target. */
 :host-context(.dark-mode) .dm-style-bar {
   background: linear-gradient(145deg, #141922 0%, #10151c 100%);
 }
+
+/* ============================================================
+   PHONE TAP SEPARATION — same contract as the Piano Roll header
+   Neighbouring controls keep a real gap so one thumb cannot cover two, a
+   pressed pad or step reads as pressed without hover, and a press never
+   selects a pad name as text. The step rows are width-bound, so their gaps
+   grow by only 2px; the chip rails scroll sideways and can afford 8px.
+   ============================================================ */
+@media (pointer: coarse) {
+  .dm-header,
+  .dm-pads,
+  .dm-step-grid,
+  .dm-pattern-context,
+  .dm-inspector {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .dm-header button,
+  .dm-pattern-context button,
+  .dm-step-bar-tabs button,
+  .dm-groove-chip,
+  .dm-kit-chip,
+  .dm-context-btn,
+  .dm-pad,
+  .dm-step {
+    touch-action: manipulation;
+  }
+
+  /* Scrolling rails: a wider gap costs no control. The kit chips wrap onto
+     several rows, so the row gap matters as much as the column gap. */
+  .dm-header-icons,
+  .dm-groove-chips,
+  .dm-kit-chips,
+  .dm-step-bar-tabs {
+    column-gap: 8px;
+  }
+
+  .dm-kit-chips {
+    row-gap: 8px;
+  }
+
+  /* 16 step cells sat edge to edge (0px apart, border only): on a 32px pad a
+     near miss painted the neighbouring step. This row is a sideways scroller
+     at phone width, so the extra width is free; the min-width keeps the cells
+     at 32px instead of squeezing them to pay for the gaps. */
+  .dm-step-row {
+    column-gap: 6px;
+    min-width: 682px;
+  }
+
+  /* Pressed feedback that survives a fingertip. */
+  .dm-pad:active,
+  .dm-step:active,
+  .dm-groove-chip:active,
+  .dm-kit-chip:active,
+  .dm-context-btn:active {
+    transform: scale(0.97);
+  }
+
+  /* The armed groove, kit, bar, pad and lit steps must read as on from arm's
+     length: there is no hover on a phone to confirm which one is chosen. */
+  .dm-groove-chip.dm-groove-chip-active,
+  .dm-kit-chip.dm-kit-chip-active,
+  .dm-bar-tab.active,
+  .dm-pad.selected {
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 255, 255, 0.5),
+      0 0 12px rgba(32, 215, 210, 0.4);
+  }
+
+  .dm-step.on {
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 255, 255, 0.55),
+      0 0 10px rgba(32, 215, 210, 0.45);
+  }
+}

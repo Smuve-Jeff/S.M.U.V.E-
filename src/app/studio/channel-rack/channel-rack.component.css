@@ -1854,3 +1854,63 @@ them. Desktop keeps the inline panel. */
     0 6px 18px rgba(0, 0, 0, 0.4),
     0 0 26px rgba(14, 124, 123, 0.25);
 }
+
+/* ============================================================
+   PHONE TAP SEPARATION — same contract as the Piano Roll header
+   Neighbouring controls keep a real gap so one thumb cannot cover two, a
+   pressed control reads as pressed without hover, and a press on a control
+   never selects the channel name as text. The step lane is the one place a
+   mis-tap paints the wrong step, so its pads get the widest gap the rail can
+   pay for; the rail scrolls sideways, so the width is free.
+   ============================================================ */
+@media (pointer: coarse) {
+  .channel-rack-header,
+  .channel-rack-header .rack-title,
+  .channel-rack-channel,
+  .channel-rack-step-lane {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .channel-rack-header button,
+  .channel-rack-channel button,
+  .channel-rack-step-cell {
+    touch-action: manipulation;
+  }
+
+  /* The bar pager chooses which 16 steps the pads show: the gap between its
+     numbers is the difference between bar 2 and bar 3. Its own rule is
+     `justify-content: flex-end`, and six 44px buttons need 284px in a 279px
+     lane: flex-end pushes the overflow off the LEFT edge, where an LTR
+     scroller cannot reach it, so the "‹" button was 5px cut and unpannable.
+     Start-aligning puts the overflow on the right, inside the scroll range. */
+  .channel-rack-bar-pager {
+    column-gap: 6px;
+    justify-content: flex-start;
+  }
+
+  /* 16 painted steps: a thumb-width gap would push the last step out of the
+     rail, so 6px is the most this row can spend and still fit a bar. */
+  .channel-rack-step-pads {
+    column-gap: 6px;
+  }
+
+  /* Pressed feedback that survives a fingertip. */
+  .channel-ms-btn:active,
+  .channel-rack-step-cell:active,
+  .lfo-wave-btn:active,
+  .lfo-target-btn:active,
+  .channel-rack-actions button:active {
+    transform: scale(0.96);
+  }
+
+  .channel-ms-btn.muted,
+  .channel-ms-btn.soloed,
+  .lfo-wave-btn.is-active,
+  .lfo-target-btn.is-active {
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 255, 255, 0.5),
+      0 0 12px rgba(32, 215, 210, 0.4);
+  }
+}

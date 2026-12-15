@@ -566,6 +566,16 @@
     font-size: 8px;
     line-height: 1;
   }
+
+  /* The track mute was 26px square: the smallest control on the grid, and the
+     44px floor above only raised its height. The element selector beats the
+     32px landscape rule that comes later, so it keeps one size for a thumb. */
+  button.sv-track-mute {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -681,5 +691,15 @@
     min-height: 0;
     overflow: auto;
     padding: 4px;
+  }
+}
+
+/* The touch-sized mute takes 18px more of the 104px phone track cell, which
+   left the name at about 24px. The cell keeps its 128px desktop width on a
+   touch phone: the grid wrapper scrolls sideways, so nothing is clipped. */
+@media (pointer: coarse) and (max-width: 720px) {
+  .sv-track-cell {
+    flex: 0 0 128px;
+    min-width: 128px;
   }
 }

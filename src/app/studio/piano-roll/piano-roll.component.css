@@ -2607,6 +2607,49 @@ it. Desktop is untouched — `.pr-velocity-drawer` is `display: contents` there.
   }
 }
 
+/* ---------- PHONE TOOL SEPARATION ----------
+The header packs eleven buttons into a 390px phone. At 34–36px with a 3px gap
+a thumb covered two tools at once, so a tap meant for Draw landed on Erase or
+Select. On a coarse pointer every tool keeps the 44px floor, the row keeps a
+real gap between neighbours, and it wraps rather than squeezing. The header's
+text also stops selecting or opening the long-press menu mid-session. */
+@media (pointer: coarse) {
+  .pr-header {
+    row-gap: 10px;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .pr-header button,
+  .pr-key-scale-bar button {
+    touch-action: manipulation;
+  }
+
+  .pr-header-tools {
+    gap: 8px;
+    row-gap: 8px;
+  }
+
+  .pr-header-tools .pr-tool,
+  .pr-header-tools .pr-tool-sm {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* A pressed tool must read as pressed from arm's length. There is no hover
+     on a phone, so the active tool gets a solid fill and a bright inner ring
+     that a fingertip cannot hide. */
+  .pr-header-tools .pr-tool.active,
+  .pr-header-tools .pr-tool[aria-pressed='true'] {
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 255, 255, 0.55),
+      0 0 14px rgba(32, 215, 210, 0.45);
+  }
+}
+
 /* Landscape phones: the CC record button and its output select sat at 24px,
    under the 32px these rows can afford. */
 @media (max-width: 932px) and (orientation: landscape) {

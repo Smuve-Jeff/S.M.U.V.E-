@@ -2816,3 +2816,214 @@
   color: #e4ece8;
   border-color: rgba(221, 237, 229, 0.14);
 }
+
+/* ============================================================
+   PHONE TAP SEPARATION — same contract as the Piano Roll header
+   On a touch screen neighbouring controls keep a real gap so one thumb
+   cannot cover two, a pressed control reads as pressed without hover, and a
+   press on a button never selects the track name as text. The track-header
+   column is width-bound (150px for four controls), so only the rails that
+   scroll sideways get a wider gap; the header's own gaps stay as they are.
+   ============================================================ */
+@media (pointer: coarse) {
+  .playlist-header,
+  .track-headers,
+  .track-header,
+  .arrangement-mobile-actions {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .playlist-header button,
+  .track-header button,
+  .grid-viewport button,
+  .arrangement-mobile-actions button {
+    touch-action: manipulation;
+  }
+
+  /* These rows scroll horizontally, so a wider gap costs no control. */
+  .header-actions,
+  .edit-tools,
+  .tool-selector,
+  .arrangement-mobile-actions {
+    column-gap: 8px;
+  }
+
+  /* The takes toggle lived at 8px type with a thin target beside the name. */
+  .takes-toggle {
+    min-height: 44px;
+    padding-inline: 8px;
+  }
+
+  .mini-btn:active,
+  .tool-btn:active,
+  .arrangement-mobile-action:active {
+    transform: translateY(1px);
+  }
+
+  /* Mute, solo and the armed tool must read as on from arm's length. */
+  .mini-btn.active-mute,
+  .mini-btn.active-solo,
+  .mini-btn.active-snap,
+  .tool-btn.active {
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 255, 255, 0.5),
+      0 0 12px rgba(32, 215, 210, 0.4);
+  }
+
+  /* Undo and redo are icon-only, so the 44px floor only raised their height:
+     the box stayed 28px wide and a thumb landed on the edge of one button or
+     on its neighbour. The header is a sideways rail at phone width, so the
+     extra width costs no control. */
+  .playlist-header .history-controls .mini-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  /* The pair sat 4px apart (Tailwind gap-1) on the same scrolling rail. */
+  .playlist-header .history-controls {
+    column-gap: 8px;
+  }
+
+  /* AUTO and AI VAR keep their Tailwind padding, which left them 25px tall
+     next to 44px neighbours: the two shortest targets in the mode group. */
+  .playlist-header .arrangement-header-modes {
+    column-gap: 8px;
+  }
+
+  .playlist-header .arrangement-header-modes > button {
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+    padding-inline: 10px;
+    font-size: 10px;
+  }
+
+  /* The tempo and meter "pin at playhead" chips were 32px tall. They sit in a
+     flex head row with free space, so the 44px floor costs no control. */
+  .arrangement-tempo-add {
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+}
+
+/* PORTRAIT PHONE TRACK HEADERS — M, S, duplicate and delete
+   Four 44px boxes in one row need 176px plus gaps and padding, which pushed
+   the column to 210px and left only 167px of timeline on a 390px phone. The
+   same four boxes stack as a 2 x 2 grid instead: 2 * 44 + 4 gap + 12 padding
+   = 104px of column, so the column stays at its phone width of 150px and the
+   timeline keeps 240px. The grid costs height — 32px name row + 2 * 44 + 4
+   gap = 124px — and fitPhoneTimeline gives a coarse portrait phone a 126px
+   lane for it. Nothing is clipped: the buttons sit inside the column and the
+   header inside its lane. */
+@media (pointer: coarse) and (orientation: portrait) {
+  /* `:is(.fitted-lanes, .compact-lanes)` also out-specifies the compact-lanes
+     284px column and the phone 150px rule they replace. */
+  .playlist-container:is(.fitted-lanes, .compact-lanes) .track-headers {
+    width: 150px;
+  }
+
+  /* The 932px rule pads this row 2px top and bottom, which made the name row
+     36px and the header 127px inside a 126px lane. The lane is exact. */
+  .playlist-container .track-header .track-top {
+    min-height: 0;
+    padding-block: 0;
+  }
+
+  /* These rules cannot key on `fitted-lanes`: that class follows rows under
+     80px, and this lane is 126px, so the grid would never apply. They name the
+     container and the header instead, and sit after the fitted rules that
+     would otherwise win at equal specificity. */
+  .playlist-container .track-header .track-controls {
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
+    column-gap: 4px;
+    row-gap: 4px;
+    justify-content: start;
+    height: auto;
+    min-height: 0;
+    /* 4px of side padding keeps the solo button clear of the take chip that
+       now sits beside the grid: the grid ends at 97px, the chip starts at
+       100px. */
+    padding: 0 4px;
+  }
+
+  .playlist-container .track-header .track-controls .mini-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  /* The take chip stays in the 32px name row only if it is 32px tall, which is
+     under the 44px tap floor. It moves out of the row instead: it takes the
+     empty slot to the right of the 2 x 2 grid (the grid ends at 98px, the chip
+     starts at 100px) as a full 44 x 44 target. The header stays 124px and the
+     name gets the whole row. The short TAKES / HIDE label still fits. */
+  .playlist-container .track-header .track-top .takes-toggle {
+    position: absolute;
+    top: 32px;
+    right: 6px;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .takes-toggle-full {
+    display: none;
+  }
+
+  .takes-toggle-compact {
+    display: inline;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+  }
+}
+
+/* LANDSCAPE PHONE TRACK HEADERS — the same four buttons
+   Landscape rows are only 36px and the header is one side-on row (name left,
+   controls right), so the 2 x 2 grid would not fit and 32px buttons stayed
+   under the 44px floor. The row goes to 48px (fitPhoneTimeline) and the four
+   buttons take 44x44 side by side: 4 * 44 + 3 * 3 gap + 3 padding = 188px of
+   controls, and the 340px column that also leaves room for the take chip and
+   an 8-character name still keeps about 420px of timeline on an 844px screen. */
+@media (pointer: coarse) and (orientation: landscape) {
+  .playlist-container:is(.fitted-lanes, .compact-lanes) .track-headers {
+    width: 340px;
+  }
+
+  .playlist-container .track-header .track-controls {
+    gap: 3px;
+    padding: 0 3px 0 0;
+  }
+
+  /* 44px tall from the coarse rule, but the chip was 42.9px wide. Make it a
+     full 44 x 44 target; the name loses 1px and the buttons do not move. */
+  .playlist-container .track-header .track-top .takes-toggle {
+    width: 44px;
+    min-width: 44px;
+  }
+
+  .playlist-container .track-header .track-controls .mini-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+}

@@ -864,12 +864,23 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     const laneCount = Math.max(1, this.visibleTracks().length);
     // Never shrink a row below the size its header controls need to stay
     // tappable; a band that cannot give that much is allowed to scroll instead.
-    const minLane = landscape ? 32 : 40;
+    // The track header takes its height from the lane, and a coarse phone
+    // header holds four 44px buttons: a 2 x 2 grid under the 32px name row in
+    // portrait (32 + 2 * 44 + 4 = 124px, so 126), and one 44px side-on row in
+    // landscape (48 with its padding). A shorter row would clip the header.
+    const coarse =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    const touchLane = coarse ? (landscape ? 48 : 126) : 0;
+    const minLane = landscape ? Math.max(32, touchLane) : Math.max(40, touchLane);
     // 32px is the hard floor, not a target. A band that only affords 32px rows
     // (a 740x360 phone lands there) reads as a squeezed strip, so landscape
     // keeps rows at 36 and scrolls the lane canvas — the rows stay tappable and
     // the third lane is a scroll away instead of a pixel-perfect squeeze.
-    const comfortLane = landscape ? 36 : minLane;
+    const comfortLane = landscape ? Math.max(36, touchLane) : minLane;
+    // A coarse landscape row cannot grow past its side-on header either: past
+    // 60px the header leaves compact-lanes and stacks its controls again.
+    const ceiling = coarse && landscape ? comfortLane : Math.max(64, touchLane);
     // Landscape keeps the smallest band, so the ruler gives pixels back to the
     // lanes there — and if even comfort-height rows do not quite fit, it is the
     // ruler that gives up the last few rather than the rows.
@@ -881,7 +892,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     if (ruler !== this.rulerHeight) this.rulerHeight = ruler;
     if (available > this.rulerHeight + minLane) {
       const fit = Math.floor((available - this.rulerHeight) / laneCount);
-      this.laneHeight.set(Math.max(comfortLane, Math.min(64, fit)));
+      this.laneHeight.set(Math.max(comfortLane, Math.min(ceiling, fit)));
     } else {
       // Even one floor-height row does not fit: hold the comfort size and let
       // the canvas scroll. A fixed fallback would either squeeze the rows or
