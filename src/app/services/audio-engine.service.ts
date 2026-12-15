@@ -12,6 +12,7 @@ import {
   type ClickOutput,
   type ClickSound,
   type ClickSubdivision,
+  type CountInBars,
 } from './transport-prefs';
 import {
   LoudnessMeter,
@@ -1025,6 +1026,10 @@ export class AudioEngineService {
   public clickSound = signal<ClickSound>('beep');
   /** Count-in level is absolute, independent of the click volume. */
   public countInLevel = signal(0.8);
+  /** Count-in bars for Play and audio recording. */
+  public countInBars = signal<CountInBars>(0);
+  /** Count-in bars for MIDI recording. */
+  public midiCountInBars = signal<CountInBars>(0);
   /** `mix` follows the master chain; `direct` gets its own edge. */
   public clickOutput = signal<ClickOutput>('mix');
   /** The click's own gain stage, so `direct` can bypass masterGain. */
@@ -6201,6 +6206,12 @@ export class AudioEngineService {
       if (prefs.countInLevel !== undefined) {
         this.countInLevel.set(prefs.countInLevel);
       }
+      if (prefs.countInBars !== undefined) {
+        this.countInBars.set(prefs.countInBars);
+      }
+      if (prefs.midiCountInBars !== undefined) {
+        this.midiCountInBars.set(prefs.midiCountInBars);
+      }
       if (prefs.clickOutput !== undefined) {
         this.clickOutput.set(prefs.clickOutput);
       }
@@ -6220,6 +6231,8 @@ export class AudioEngineService {
           clickSubdivision: this.clickSubdivision(),
           clickSound: this.clickSound(),
           countInLevel: this.countInLevel(),
+          countInBars: this.countInBars(),
+          midiCountInBars: this.midiCountInBars(),
           clickOutput: this.clickOutput(),
         }), 'localStorage');
     } catch {
@@ -6248,7 +6261,24 @@ export class AudioEngineService {
   setCountInLevel(val: number): number {
     const safe = Number.isFinite(val) ? val : this.countInLevel();
     this.countInLevel.set(Math.max(0, Math.min(1, safe)));
+    this.persistTransportPrefs();
     return this.countInLevel();
+  }
+
+  /** Persist the count-in bars for Play/audio or MIDI recording separately. */
+  setCountInBars(
+    value: number,
+    mode: 'audio' | 'midi' = 'audio',
+  ): CountInBars {
+    const safe: CountInBars =
+      !Number.isFinite(value) || value <= 0 ? 0 : value >= 2 ? 2 : 1;
+    if (mode === 'midi') {
+      this.midiCountInBars.set(safe);
+    } else {
+      this.countInBars.set(safe);
+    }
+    this.persistTransportPrefs();
+    return safe;
   }
 
   setClickOutput(value: ClickOutput): ClickOutput {

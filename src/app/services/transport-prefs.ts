@@ -29,9 +29,16 @@ export interface TransportPrefs {
   clickSound?: ClickSound;
   /** Count-in click level, 0-1, independent of the click volume. */
   countInLevel?: number;
+  /** Count-in bars before Play and audio recording. */
+  countInBars?: CountInBars;
+  /** Count-in bars before MIDI recording, separate from Play/audio. */
+  midiCountInBars?: CountInBars;
   /** Where the click is monitored: through the master chain, or direct. */
   clickOutput?: ClickOutput;
 }
+
+/** Whole count-in bars offered by the transport picker: off, 1 or 2. */
+export type CountInBars = 0 | 1 | 2;
 
 /** How many clicks the metronome puts inside one notated beat. */
 export const CLICK_SUBDIVISIONS = [
@@ -89,6 +96,8 @@ const isStep = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isLevel = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+const isCountInBars = (value: unknown): value is CountInBars =>
+  value === 0 || value === 1 || value === 2;
 const isOneOf = <T extends string>(
   value: unknown,
   allowed: readonly T[],
@@ -130,6 +139,12 @@ export function parseTransportPrefs(
     prefs.clickSound = record["clickSound"];
   }
   if (isLevel(record["countInLevel"])) prefs.countInLevel = record["countInLevel"];
+  if (isCountInBars(record["countInBars"])) {
+    prefs.countInBars = record["countInBars"];
+  }
+  if (isCountInBars(record["midiCountInBars"])) {
+    prefs.midiCountInBars = record["midiCountInBars"];
+  }
   if (isOneOf(record["clickOutput"], CLICK_OUTPUTS)) {
     prefs.clickOutput = record["clickOutput"];
   }
@@ -156,6 +171,8 @@ export function serializeTransportPrefs(prefs: TransportPrefs): string {
     clickSubdivision: prefs.clickSubdivision,
     clickSound: prefs.clickSound,
     countInLevel: prefs.countInLevel,
+    countInBars: prefs.countInBars,
+    midiCountInBars: prefs.midiCountInBars,
     clickOutput: prefs.clickOutput,
   });
 }

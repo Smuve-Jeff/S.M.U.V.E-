@@ -182,6 +182,31 @@ describe("MidiClockSyncService", () => {
     expect(engine.stop).toHaveBeenCalled();
   });
 
+  it("tracks beat phase and resets it on clock START", async () => {
+    await service.enable();
+    const interval = INTERVAL_FOR(120);
+    let now = 0;
+    jest.spyOn(performance, "now").mockImplementation(() => now);
+    for (let i = 0; i < 12; i++) {
+      now = i * interval;
+      send(0xf8);
+    }
+    expect(service.status()).toBe("locked");
+    expect(service.beatInBar()).toBe(1);
+    expect(service.beatPhasePercent()).toBe(50);
+
+    send(0xfa);
+    expect(service.pulseCount()).toBe(0);
+    expect(service.beatPhasePercent()).toBe(0);
+
+    for (let i = 0; i < 24; i++) {
+      now += interval;
+      send(0xf8);
+    }
+    expect(service.beatInBar()).toBe(2);
+    expect(service.beatPhasePercent()).toBe(0);
+  });
+
   it("restores the studio tempo when sync is switched off", async () => {
     await service.enable();
     const interval = INTERVAL_FOR(90);

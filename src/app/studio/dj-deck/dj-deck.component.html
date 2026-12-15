@@ -83,6 +83,41 @@
     </button>
   </div>
 
+  <!-- External clock listen mode: the booth could send MIDI clock output but
+       could not follow a hardware sequencer or another app. The phase meter
+       shows the incoming quarter-note phase and 4/4 beat count. -->
+  <div class="booth-clock-in" role="group" aria-label="External MIDI clock input">
+    <button
+      type="button"
+      class="clock-in-toggle"
+      [class.is-active]="midiClock.enabled()"
+      [attr.aria-pressed]="midiClock.enabled()"
+      (click)="toggleClockIn()"
+      [attr.aria-label]="'Listen for external MIDI clock — ' + midiClock.statusLabel()"
+      title="Follow a hardware sequencer or another app as the booth's clock"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">linked_services</span>
+      <span>CLOCK IN</span>
+    </button>
+    <span class="clock-in-status" aria-live="polite">{{ midiClock.statusLabel() }}</span>
+    <div
+      class="clock-in-phase"
+      role="meter"
+      aria-label="External clock beat phase"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      [attr.aria-valuenow]="midiClock.beatPhasePercent()"
+    >
+      <span
+        class="clock-in-phase-fill"
+        [style.width.%]="midiClock.beatPhasePercent()"
+      ></span>
+    </div>
+    <span class="clock-in-beat">
+      {{ midiClock.status() === 'locked' ? 'BEAT ' + midiClock.beatInBar() + '/4' : 'NO CLOCK' }}
+    </span>
+  </div>
+
   <!-- Phone: the crossfader is the booth's primary gesture, so it rides the
        first screen instead of living between the platters — on a 390px phone
        that block sat below the fold. The console copy is hidden at this width

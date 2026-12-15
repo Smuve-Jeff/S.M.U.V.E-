@@ -376,6 +376,23 @@ describe('AudioEngineService', () => {
     ).toBe(false);
   });
 
+  it('persists the Play/audio and MIDI count-in bars independently', () => {
+    localStorage.clear();
+    expect(service.setCountInBars(2, 'audio')).toBe(2);
+    expect(service.setCountInBars(1, 'midi')).toBe(1);
+    expect(service.countInBars()).toBe(2);
+    expect(service.midiCountInBars()).toBe(1);
+    expect(
+      JSON.parse(localStorage.getItem('smuve_studio_transport_prefs') || '{}'),
+    ).toMatchObject({ countInBars: 2, midiCountInBars: 1 });
+
+    expect(service.setCountInBars(5, 'audio')).toBe(2);
+    expect(service.setCountInBars(-1, 'midi')).toBe(0);
+    expect(
+      JSON.parse(localStorage.getItem('smuve_studio_transport_prefs') || '{}'),
+    ).toMatchObject({ countInBars: 2, midiCountInBars: 0 });
+  });
+
   it('applies and clamps the A/B level-match trim on the master output stage', () => {
     service.setAbMatchGainDb(99);
 

@@ -107,13 +107,15 @@ L > 1 week of focused work).
    transport: add at the playhead bar, edit, remove, clear, with undo.
 2. ~~**No note-repeat / arpeggiator in the transport.**~~ **Closed** — note-repeat
    ships in the transport and the performer.
-3. **No external sync indication.** There is a DJ-side MIDI clock transmitter
-   (`services/dj-midi.service.ts`) but the studio transport neither sends nor
-   receives clock, and there is no Link-style phase indicator.
+3. **No Ableton Link or Link-style phase grid.** The transport follows an
+   external MIDI clock with a status readout (`MidiClockSyncService`), and the
+   DJ booth has a listen mode with a beat phase meter. MIDI clock out from the
+   transport and Link remain open.
 4. ~~**Count-in is global, not per-record-mode** (audio vs MIDI).~~ **Closed
    2026-12-15** — count-in has separate audio/play and MIDI recording rows. REC
-   uses the count-in for the armed or selected destination track type. Punch-in
-   still shows on the record button and a long press arms/disarms it.
+   uses the count-in for the armed or selected destination track type. Both bar
+   choices and the count-in level persist in the transport prefs. Punch-in still
+   shows on the record button and a long press arms/disarms it.
 
 **Improvements**
 - ~~**M** — Tempo map: `TempoEvent[]` on the project, consulted by
@@ -512,7 +514,8 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 **Ships** (`dj-deck/`, 2 359 lines)
 - Two decks with platters, waveform overviews, hot cues, loops, beat-jump, FX pads,
   sampler pads, crossfader, channel meters, stem gains, scratch monitor,
-  deck loop region scaling, MIDI clock output, reactive visuals.
+  deck loop region scaling, MIDI clock output, external MIDI clock listen mode
+  with a beat phase meter, reactive visuals.
 
 **Baseline**
 - FL Mobile performance mode; Koala for live sample triggering; dedicated DJ apps
@@ -521,17 +524,14 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 **Verdict: ahead** — no Android DAW ships a deck this complete.
 
 **Gaps**
-- No "record this set" export (the studio recorder can capture master, but the DJ
-  surface has no one-tap set capture).
-- No external MIDI-clock **input** (only output via `DjMidiService`), so beat-matching
-  to hardware or another app is one-way.
-- No keylock/tempo-range control surfaced despite playback-rate support.
+- No Ableton Link beat phase; external clock input follows hardware MIDI clock
+  only (`MidiClockSyncService`), not network Link peers.
 - No library analysis persistence (BPM/key) across sessions in a visible form.
 
 **Improvements**
-- **S** — "Record set" button writing master to a WAV with a set-length timer.
-- **S** — Clock input (listen) mode with a phase meter, plus Link-compatible beat phase.
-- **S** — Keylock + tempo-range selector on the deck header.
+- ~~**S** — Clock input (listen) mode with a phase meter.~~ **Shipped 2026-12-15** —
+  the booth has a CLOCK IN button, live status, beat phase meter and 4/4 beat
+  count driven by `MidiClockSyncService`. Link-compatible phase remains open.
 - **S** — Persist analysed BPM/key per track and show it in the deck library.
 
 ## 14. Mastering suite

@@ -139,6 +139,8 @@ export class TransportBarComponent implements OnDestroy {
   clickOutput = this.audioEngine.clickOutput;
   countInLevel = this.audioEngine.countInLevel;
   countInLevelPercent = computed(() => Math.round(this.countInLevel() * 100));
+  countInBars = this.audioEngine.countInBars;
+  midiCountInBars = this.audioEngine.midiCountInBars;
 
   readonly clickSubdivisionOptions = CLICK_SUBDIVISIONS.map((value) => ({
     value,
@@ -647,10 +649,6 @@ export class TransportBarComponent implements OnDestroy {
   });
 
   // ── Pro: Count-in picker ───────────────────────────────
-  /** Count-in for Play and audio recording. */
-  countInBars = signal<0 | 1 | 2>(0);
-  /** Count-in for MIDI recording. */
-  midiCountInBars = signal<0 | 1 | 2>(0);
   readonly countInOptions = [0, 1, 2] as const;
 
   /** Mode of the next REC pass, based on its audio/MIDI destination track. */
@@ -1134,11 +1132,7 @@ export class TransportBarComponent implements OnDestroy {
 
   // ── Pro: Count-in picker ───────────────────────────────
   setCountIn(n: 0 | 1 | 2, mode: "audio" | "midi" = "audio"): void {
-    if (mode === "midi") {
-      this.midiCountInBars.set(n);
-    } else {
-      this.countInBars.set(n);
-    }
+    this.audioEngine.setCountInBars(n, mode);
     this.haptic.light();
   }
 

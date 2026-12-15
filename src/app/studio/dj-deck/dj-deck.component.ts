@@ -27,6 +27,7 @@ import { DatabaseService } from "../../services/database.service";
 import { UIService } from "../../services/ui.service";
 import { UserProfileService } from "../../services/user-profile.service";
 import { RecordingStatusService } from "../recording-status.service";
+import { MidiClockSyncService } from "../midi-clock-sync.service";
 import { SwipeContainerComponent } from "../shared/swipe-container/swipe-container.component";
 
 const RECORDING_TIMER_UPDATE_INTERVAL_MILLIS = 250;
@@ -156,6 +157,8 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   }));
   activeSamplePack = signal("pack-1");
   private djMidiService = inject(DjMidiService);
+  /** Follow an external MIDI clock on the booth, with a beat phase meter. */
+  readonly midiClock = inject(MidiClockSyncService);
   @ViewChild("waveformA") waveformA!: ElementRef<HTMLCanvasElement>;
   @ViewChild("waveformB") waveformB!: ElementRef<HTMLCanvasElement>;
   @ViewChild("meterA") meterA!: ElementRef<HTMLCanvasElement>;
@@ -244,6 +247,21 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
         ? "Hamster switch ON — crossfader reversed."
         : "Hamster switch OFF — crossfader back to normal.",
     );
+  }
+
+  async toggleClockIn(): Promise<void> {
+    this.haptics.impact("light");
+    if (this.midiClock.enabled()) {
+      this.midiClock.disable();
+      this.sessionNotice.set("External clock off — booth back on its own tempo.");
+      return;
+    }
+    await this.midiClock.enable();
+    if (this.midiClock.status() === "unsupported") {
+      this.sessionNotice.set("No MIDI input — external clock is unavailable.");
+      return;
+    }
+    this.sessionNotice.set("Listening for external clock — start the sequencer.");
   }
 
   private animFrame: number | null = null;

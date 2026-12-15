@@ -123,6 +123,8 @@ describe("TransportBarComponent", () => {
     ),
     clickSound: signal<'beep' | 'wood' | 'tick'>("beep"),
     countInLevel: signal(0.8),
+    countInBars: signal<0 | 1 | 2>(0),
+    midiCountInBars: signal<0 | 1 | 2>(0),
     clickOutput: signal<'mix' | 'direct'>("mix"),
     isPlaying: jest.fn(() => true),
     isCountIn: jest.fn(() => false),
@@ -156,6 +158,12 @@ describe("TransportBarComponent", () => {
     setClickSubdivision: jest.fn(),
     setClickSound: jest.fn(),
     setCountInLevel: jest.fn(),
+    setCountInBars: jest.fn((n: 0 | 1 | 2, mode: "audio" | "midi" = "audio") => {
+      const target =
+        mode === "midi" ? mockAudioEngine.midiCountInBars : mockAudioEngine.countInBars;
+      target.set(n);
+      return n;
+    }),
     setClickOutput: jest.fn(),
     getContext: jest.fn(() => null),
     masterGain: {},
@@ -922,6 +930,16 @@ describe("TransportBarComponent", () => {
       component.togglePlay();
 
       expect(playbackState()).toBe("stopped");
+    });
+
+    it("persists both count-in rows through the engine", () => {
+      component.setCountIn(2, "audio");
+      component.setCountIn(1, "midi");
+
+      expect(mockAudioEngine.setCountInBars).toHaveBeenCalledWith(2, "audio");
+      expect(mockAudioEngine.setCountInBars).toHaveBeenCalledWith(1, "midi");
+      expect(component.countInBars()).toBe(2);
+      expect(component.midiCountInBars()).toBe(1);
     });
   });
 

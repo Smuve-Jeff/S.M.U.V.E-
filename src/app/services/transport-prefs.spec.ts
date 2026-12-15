@@ -81,6 +81,8 @@ describe("transport prefs", () => {
           clickSubdivision: "triplets",
           clickSound: "wood",
           countInLevel: 0.35,
+          countInBars: 2,
+          midiCountInBars: 1,
           clickOutput: "direct",
         }),
       ),
@@ -91,6 +93,8 @@ describe("transport prefs", () => {
       clickSubdivision: "triplets",
       clickSound: "wood",
       countInLevel: 0.35,
+      countInBars: 2,
+      midiCountInBars: 1,
       clickOutput: "direct",
     });
 
@@ -100,6 +104,8 @@ describe("transport prefs", () => {
           clickSubdivision: "sixteenths?",
           clickSound: "cowbell",
           countInLevel: 4,
+          countInBars: 3,
+          midiCountInBars: "1",
           clickOutput: "cue",
         }),
       ),

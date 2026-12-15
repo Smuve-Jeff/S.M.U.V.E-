@@ -97,6 +97,19 @@ export class MidiClockSyncService {
   readonly bpm = signal<number | null>(null);
   readonly pulseCount = signal(0);
 
+  /** Beat phase within the current quarter note, 0-100, for UI meters. */
+  readonly beatPhasePercent = computed(() => {
+    if (!this.enabled() || this.status() !== "locked") return 0;
+    const phase = (this.pulseCount() % MIDI_CLOCK_PPQN) / MIDI_CLOCK_PPQN;
+    return Math.round(phase * 100);
+  });
+
+  /** Quarter-note count in the current 4/4 bar: 1-4. */
+  readonly beatInBar = computed(() => {
+    const pulsesPerBar = MIDI_CLOCK_PPQN * 4;
+    return Math.floor((this.pulseCount() % pulsesPerBar) / MIDI_CLOCK_PPQN) + 1;
+  });
+
   readonly statusLabel = computed(() => {
     switch (this.status()) {
       case "off":
@@ -258,9 +271,15 @@ export class MidiClockSyncService {
       return;
     }
 
-    if (status === 0xfa || status === 0xfb) {
-      // START from the top, CONTINUE from the playhead: both begin playback,
-      // and the clock's own phase keeps them aligned from here.
+    if (status === 0xfa) {
+      // START begins at the top, so the phase meter resets to beat 1.
+      this.pulseCount.set(0);
+      this.engine.start();
+      return;
+    }
+
+    if (status === 0xfb) {
+      // CONTINUE keeps the phase already tracked from the clock.
       this.engine.start();
       return;
     }

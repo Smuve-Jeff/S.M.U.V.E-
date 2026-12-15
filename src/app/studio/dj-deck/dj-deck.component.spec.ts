@@ -11,14 +11,33 @@ import { UIService } from "../../services/ui.service";
 import { UserProfileService } from "../../services/user-profile.service";
 import { initialDeckState } from "../../services/user-context.service";
 import { DjMidiService } from "../../services/dj-midi.service";
+import { MidiClockSyncService } from "../midi-clock-sync.service";
 
 describe("DjDeckComponent", () => {
   let component: DjDeckComponent;
   let mockExportService: { downloadBlob: jest.Mock };
   let mockDatabaseService: { saveProject: jest.Mock };
   let mockDeckService: any;
+  let mockMidiClock: any;
 
   beforeEach(() => {
+    mockMidiClock = {
+      enabled: signal(false),
+      status: signal("off"),
+      statusLabel: signal("OFF"),
+      beatPhasePercent: signal(0),
+      beatInBar: signal(1),
+      enable: jest.fn(async () => {
+        mockMidiClock.enabled.set(true);
+        mockMidiClock.status.set("waiting");
+        mockMidiClock.statusLabel.set("WAITING FOR CLOCK");
+      }),
+      disable: jest.fn(() => {
+        mockMidiClock.enabled.set(false);
+        mockMidiClock.status.set("off");
+        mockMidiClock.statusLabel.set("OFF");
+      }),
+    };
     mockExportService = {
       downloadBlob: jest.fn().mockResolvedValue(undefined),
     };
@@ -207,6 +226,7 @@ describe("DjDeckComponent", () => {
           },
         },
         { provide: DjMidiService, useValue: { initMidi: jest.fn() } },
+        { provide: MidiClockSyncService, useValue: mockMidiClock },
       ],
     });
 
@@ -221,6 +241,18 @@ describe("DjDeckComponent", () => {
     expect(payload.type).toBe("dj-session-snapshot");
     expect(payload.deckA.trackName).toBe("Track A");
     expect(userId).toBe("user-1");
+  });
+
+  it("listens for an external MIDI clock from the booth", async () => {
+    await component.toggleClockIn();
+
+    expect(mockMidiClock.enable).toHaveBeenCalled();
+    expect(component.midiClock.enabled()).toBe(true);
+    expect(component.sessionNotice()).toMatch(/listening for external clock/i);
+
+    await component.toggleClockIn();
+    expect(mockMidiClock.disable).toHaveBeenCalled();
+    expect(component.sessionNotice()).toMatch(/external clock off/i);
   });
 
   it("exports a DJ session snapshot as JSON", async () => {
