@@ -1033,6 +1033,46 @@ carry the sentence. 341px and wider (360 included) keep the word. */
   }
 }
 
+/* The durability pill's real 44px target on a portrait phone.
+   The chip is 20px tall in an 18px strip that sits on the very top edge of the
+   screen, so its centred 44px overlay ran off the top of the screen and the
+   strip clipped the rest — the real target was about 20px. The strip stops
+   clipping and the overlay grows down from the chip's top edge instead: 44px
+   from the screen edge, ending about 20px into the topbar. No height changes,
+   so the phone chrome keeps its size. While the warning shows, the top ~20px of
+   the project chip under the pill sends the tap to the download. */
+@media (pointer: coarse) and (max-width: 768px) and (orientation: portrait) {
+  /* `!important`: the phone tiers pin the strip to `overflow: hidden` with a
+     matching selector later in the bundle, and that clip is what limited the
+     tap area. It applies only while the warning pill is in the strip. */
+  body .comp-shell .studio-project-status:has(.studio-durability-status) {
+    position: relative !important;
+    z-index: 46 !important;
+    overflow: visible !important;
+  }
+
+  /* `!important`: the chip also clips its own overflow, which cut the overlay
+     at the chip's 20px box. */
+  body .comp-shell .studio-project-status .studio-durability-status {
+    overflow: visible !important;
+  }
+
+  /* 44px wide and 44px tall ON SCREEN: the chip is 20px in an 18px strip, so
+     its top sits 1.4px above the screen edge and its bottom at 18.6px. Anchoring
+     the bottom 25.5px below the chip puts the top at the screen edge and the
+     bottom at 44px. Narrowing the overlay to 44px cuts the covered part of the
+     project chip (which spans the whole pill width) from 77px to 44px wide. */
+  body .comp-shell .studio-project-status .studio-durability-status::after {
+    top: auto;
+    bottom: -25.5px;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    margin-left: -22px;
+    transform: none;
+  }
+}
+
 /* ---------------------------------------------------------------------------
    SMALL LANDSCAPE BANDS (740x360, 844x390) — three lanes, no scroll
    ---------------------------------------------------------------------------
