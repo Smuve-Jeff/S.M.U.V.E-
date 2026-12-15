@@ -1424,6 +1424,12 @@
     padding: 6px 12px;
     font-size: 10.5px;
   }
+
+  /* SAVE CURRENT and the sheet footer link were 40px rows, the last two
+     controls in the sheet under the 44px floor. */
+  .sc-link-btn {
+    min-height: 44px;
+  }
 }
 
 /* Proportional arrangement spans, with a readable legend under the track. */

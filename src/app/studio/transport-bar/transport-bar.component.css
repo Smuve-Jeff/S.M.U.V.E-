@@ -1546,6 +1546,13 @@
     min-height: 44px;
   }
 
+  /* The meter chip is a <select>, so it missed the button floor above: it was
+     36px wide on a 390px phone. It takes the same 44px box. */
+  select.ctb-timesig {
+    min-width: 44px;
+    height: 44px;
+  }
+
   /* The primary action is reachable with a thumb even mid-session. */
   .ctb-play {
     width: 52px;
