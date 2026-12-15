@@ -650,11 +650,20 @@ describe('Studio chrome tap targets', () => {
       .toBeGreaterThanOrEqual(30);
   });
 
-  it('puts every dark override after the base rule it overrides', () => {
-    // A dark rule ties on specificity with the base rule it restates, so the
-    // later rule wins the tie. If the base rule comes later, the dark rule is
-    // silently dead. Each dark rule must therefore sit after every rule that
-    // sets one of the same properties on the same last selector part.
+  it('puts every dark override after a base rule of equal weight', () => {
+    // The theme part is a selector on its own: `:host-context(.dark-mode) .x`
+    // weighs one class more than `.x`, so it wins wherever it sits. Order only
+    // decides the outcome against a later rule of equal or greater weight, such
+    // as `.dm-shell .x` or a repeated class. Only that case is a dead override;
+    // flagging every later base rule reported live rules as dead.
+    const weight = (selector: string): number => {
+      const text = selector.replace(/:host-context\([^)]*\)/g, ':host-context');
+      const classes = (text.match(/[.:][\w-]+|\[[^\]]*\]/g) ?? []).filter(
+        (token) => !token.startsWith('::'),
+      ).length;
+      const elements = (text.match(/(?:^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
+      return classes * 100 + elements;
+    };
     const lastPart = (selector: string) =>
       selector.trim().split(/\s+/).pop()!.replace(/:host-context\([^)]*\)/, '');
     const props = (body: string) =>
@@ -685,7 +694,7 @@ describe('Studio chrome tap targets', () => {
         if (!rule.dark) continue;
         const parts = rule.selector
           .split(',')
-          .map((part) => part.replace(/:host-context\([^)]*\)/g, '').trim())
+          .map((part) => part.trim())
           .filter(Boolean);
         const darkProps = props(rule.body);
         for (let j = i + 1; j < rules.length; j++) {
@@ -695,8 +704,16 @@ describe('Studio chrome tap targets', () => {
             darkProps.includes(name),
           );
           if (!shared.length) continue;
-          const laterParts = later.selector.split(',').map(lastPart);
-          if (parts.some((part) => laterParts.includes(lastPart(part)))) {
+          const beaten = parts.some((part) =>
+            later.selector
+              .split(',')
+              .map((other) => other.trim())
+              .some(
+                (other) =>
+                  lastPart(other) === lastPart(part) && weight(other) >= weight(part),
+              ),
+          );
+          if (beaten) {
             offenders.push(
               `${file}: ${rule.selector} -> ${later.selector} (${shared.join(',')})`,
             );

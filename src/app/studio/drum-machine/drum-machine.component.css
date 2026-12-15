@@ -3210,19 +3210,9 @@ which parameter the step graph edits and needs a real thumb target. */
   background: linear-gradient(180deg, #1a1712 0%, #14110b 100%);
   border-color: rgba(255, 255, 255, 0.08);
 }
-:host-context(.dark-mode) .dm-pad.selected {
-  border-color: var(--teal-500);
-  box-shadow:
-    0 0 0 2px var(--teal-soft-glow),
-    0 0 28px var(--teal-glow);
-}
 :host-context(.dark-mode) .dm-step {
   background: #1a1712;
   border-right-color: rgba(255, 255, 255, 0.04);
-}
-:host-context(.dark-mode) .dm-step.on {
-  background: linear-gradient(180deg, var(--teal-500) 0%, var(--teal-700) 100%);
-  box-shadow: 0 0 16px var(--teal-glow);
 }
 :host-context(.dark-mode) .dm-step.current {
   background: rgba(14, 124, 123, 0.14);
@@ -3377,4 +3367,19 @@ which parameter the step graph edits and needs a real thumb target. */
       inset 0 0 0 2px rgba(255, 255, 255, 0.55),
       0 0 10px rgba(32, 215, 210, 0.45);
   }
+}
+
+/* These two sit at the end on purpose: the phone block above restates
+   `box-shadow` on the same selectors, and a dark rule that comes first reads as
+   dead even though its extra :host-context() settles the tie. */
+:host-context(.dark-mode) .dm-pad.selected {
+  border-color: var(--teal-500);
+  box-shadow:
+    0 0 0 2px var(--teal-soft-glow),
+    0 0 28px var(--teal-glow);
+}
+
+:host-context(.dark-mode) .dm-step.on {
+  background: linear-gradient(180deg, var(--teal-500) 0%, var(--teal-700) 100%);
+  box-shadow: 0 0 16px var(--teal-glow);
 }
