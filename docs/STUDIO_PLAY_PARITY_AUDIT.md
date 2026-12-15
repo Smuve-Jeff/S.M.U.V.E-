@@ -33,7 +33,7 @@ us, or stop Play review from shipping us).
 | 1 | Shell / navigation / onboarding | At parity | No first-run project template tour; help is a shortcuts sheet | S |
 | 2 | Transport bar | At parity | Tempo and meter maps ship in the transport with full edit panels; note-repeat also ships | S |
 | 3 | Arrangement view | Behind | Timeline follows the song; crossfades, ripple delete, track freeze and clip gain/reverse ship; still no insert-time range edit | M |
-| 4 | Session view (clip launcher) | At parity | Follow-actions exist; no per-clip loop length or launch sync to external clock | S |
+| 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; no launch sync to external clock | S |
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, MIDI-file drop and scale lock ship; no randomise note generator | S |
 | 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI; pattern transforms ship in the pattern menu | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
@@ -189,6 +189,9 @@ L > 1 week of focused work).
 **Ships** (`session-view/`, `performance-grid/`)
 - Scene/clip grid, launch quantise, scene rename/duplicate, follow-actions,
   per-clip automation points and curves, long-press move/reorder, level meters.
+- Per-clip launch quantization and loop length (1, 2, 4 or 8 bars, or full
+  pattern) live on the pattern slot, so the engine repeats a short pattern
+  inside a longer scene or clip and project save/undo carry the setting.
 - `PerformanceGridComponent` adds a second, pad-style launcher.
 
 **Baseline**
@@ -197,16 +200,13 @@ L > 1 week of focused work).
 - FL Mobile: performance mode with clip triggering.
 
 **Gaps**
-- Launch quantise is a **single project-wide signal** (`launchQuantize = signal("none")`
-  in `session-view.component.ts`), so every scene and clip obeys one setting. Live/Koala
-  allow per-clip launch modes.
-- No per-clip loop length (a 2-bar clip cannot loop against a 4-bar scene).
 - No external sync: launching with a hardware sequencer or another app is impossible
   (see §19).
 - Scenes cannot be exported as a performance arrangement ("capture as arrangement").
 
 **Improvements**
-- **S** — Per-clip launch mode (trigger/toggle/repeat) and loop length in bars.
+- **S** — Per-clip launch mode (trigger/toggle/repeat); per-clip quantize and loop
+  length ship on the pattern slot.
 - **S** — "Capture to arrangement": replay the launch history into clips on the
   timeline, which turns a jam into an editable song.
 - **S** — Per-scene tempo override for transitions.

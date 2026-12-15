@@ -40,6 +40,7 @@ export interface TemplatePatternSlot {
   activeVersionId?: string;
   /** The slot's own launch boundary; null inherits the session grid. */
   launchQuantize?: LaunchQuantize | null;
+  loopBars?: number | null;
 }
 
 export interface ProjectTemplateTrack {
@@ -299,7 +300,12 @@ function isTemplatePatternSlot(value: unknown): value is TemplatePatternSlot {
         slot.versions.every(isTemplatePatternVersion))) &&
     (slot.activeVersionId === undefined ||
       typeof slot.activeVersionId === 'string') &&
-    isTemplateLaunchQuantize(slot.launchQuantize)
+    isTemplateLaunchQuantize(slot.launchQuantize) &&
+    (slot.loopBars === undefined ||
+      slot.loopBars === null ||
+      (Number.isInteger(slot.loopBars) &&
+        slot.loopBars >= 1 &&
+        slot.loopBars <= 32))
   );
 }
 
@@ -676,6 +682,7 @@ export class ProjectTemplateService {
                   }
                 : {}),
               launchQuantize: slot.launchQuantize ?? null,
+              loopBars: slot.loopBars ?? null,
             };
           })
           .slice(0, MAX_TEMPLATE_SLOTS);
@@ -961,6 +968,7 @@ export class ProjectTemplateService {
             activeVersionId,
             versions,
             launchQuantize: slot.launchQuantize ?? null,
+            loopBars: slot.loopBars ?? null,
           };
         },
       );

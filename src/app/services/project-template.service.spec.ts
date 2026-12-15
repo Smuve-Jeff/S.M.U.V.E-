@@ -66,6 +66,7 @@ describe("ProjectTemplateService", () => {
             id: "slot-1",
             name: "Chorus",
             launchQuantize: "4bar",
+            loopBars: 2,
             activeVersionId: "v2",
             versions: [
               {
@@ -228,6 +229,7 @@ describe("ProjectTemplateService", () => {
     expect(patterned?.tracks[0].activePatternSlotId).toBe("slot-0");
     expect(patterned?.tracks[0].patternSlots?.[0].launchQuantize).toBe("1bar");
     expect(patterned?.tracks[0].patternSlots?.[1].launchQuantize).toBe("4bar");
+    expect(patterned?.tracks[0].patternSlots?.[1].loopBars).toBe(2);
     expect(patterned?.tracks[0].patternSlots?.[1].notes[0].midi).toBe(69);
     expect(
       patterned?.tracks[0].patternSlots?.[1].versions?.map(
@@ -310,6 +312,7 @@ describe("ProjectTemplateService", () => {
             id: "slot-1",
             name: "Chorus",
             launchQuantize: "4bar",
+            loopBars: 2,
             activeVersionId: "v2",
             versions: expect.arrayContaining([
               expect.objectContaining({

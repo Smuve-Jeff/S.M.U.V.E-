@@ -43,6 +43,8 @@ export interface SessionClipView {
   slotId: string | null;
   /** Per-pattern launch boundary; null means follow the grid setting. */
   launchQuantize?: LaunchQuantize | null;
+  /** Per-pattern loop length in bars; null means the full pattern span. */
+  loopBars?: number | null;
 }
 
 interface SessionTrackView {
@@ -114,6 +116,7 @@ export class SessionViewComponent implements OnDestroy {
     "2bar",
     "4bar",
   ] as const;
+  readonly cellLoopOptions = [null, 1, 2, 4, 8] as const;
   readonly cellActionClip = signal<SessionClipView | null>(null);
   readonly queuedCellKey = signal<string | null>(null);
 
@@ -180,6 +183,7 @@ export class SessionViewComponent implements OnDestroy {
           hasContent: this.musicManager.patternSlotHasContent(track, slot),
           slotId: slot.id,
           launchQuantize: slot.launchQuantize ?? null,
+          loopBars: slot.loopBars ?? null,
         });
       });
     }
@@ -263,6 +267,39 @@ export class SessionViewComponent implements OnDestroy {
     return setting === "none"
       ? "Q OFF"
       : `Q ${setting.replace("bar", "B")}`;
+  }
+
+  cellLoopSetting(clip: SessionClipView): number | null {
+    return clip.loopBars ?? null;
+  }
+
+  cellLoopOptionLabel(bars: number | null): string {
+    if (bars === null) return "Full pattern";
+    return bars === 1 ? "1 bar" : `${bars} bars`;
+  }
+
+  cellLoopLabel(clip: SessionClipView): string {
+    return clip.loopBars ? this.cellLoopOptionLabel(clip.loopBars) : "Full pattern";
+  }
+
+  cellQuantizeBadge(clip: SessionClipView): string {
+    const quantize = this.cellQuantizeLabel(clip);
+    return clip.loopBars ? `${quantize} ↻${clip.loopBars}B` : quantize;
+  }
+
+  setCellLoopBars(clip: SessionClipView, bars: number | null): void {
+    if (!clip.slotId) return;
+    const saved = this.musicManager.setPatternSlotLoopBars(
+      clip.trackId,
+      clip.slotId,
+      bars,
+    );
+    if (!saved) {
+      this.snackbar.error("Could not change this pattern's loop length");
+      return;
+    }
+    this.closeCellActions();
+    this.haptic.light();
   }
 
   isCellQueued(clip: SessionClipView): boolean {

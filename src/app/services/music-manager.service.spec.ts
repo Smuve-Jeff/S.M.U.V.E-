@@ -365,6 +365,58 @@ describe('MusicManagerService clip glue workflows', () => {
     expect(service.tracks()[0].drumPatternLength).toBe(7);
   });
 
+  it('stores, undoes and applies per-clip loop length inside a longer clip or scene', () => {
+    const base = service.tracks()[0];
+    const track = {
+      ...base,
+      type: 'midi' as const,
+      activePatternSlotId: 'slot-a',
+      patternSlots: [{
+        id: 'slot-a',
+        name: 'Short Loop',
+        activeVersionId: 'v1',
+        versions: [],
+      }],
+      notes: [{ id: 'hit', midi: 60, step: 0, length: 1, velocity: 0.8 }],
+      clips: [{ id: 'clip', start: 0, length: 2, type: 'midi' as const, patternSlotId: 'slot-a' }],
+    } as any;
+    service.tracks.set([track]);
+    expect(service.setPatternSlotLoopBars(track.id, 'slot-a', 1)).toBe(true);
+    expect(service.tracks()[0].patternSlots![0].loopBars).toBe(1);
+    expect(service.arrangementNotes(service.tracks()[0]).map((n) => n.step)).toEqual([0, 16]);
+
+    engineMock.triggerAttack.mockClear();
+    for (let step = 0; step < 32; step++) service.playStep(step, step, 0.25);
+    expect(engineMock.triggerAttack.mock.calls.map((call) => call[2])).toEqual([0, 16]);
+
+    history.undo();
+    expect(service.tracks()[0].patternSlots![0].loopBars).toBeNull();
+    service.setPatternSlotLoopBars(track.id, 'slot-a', 1);
+    expect(service.setPatternSlotLoopBars(track.id, 'slot-a', null)).toBe(true);
+    expect(service.patternSlotLoopBars(service.tracks()[0], 'slot-a')).toBeNull();
+  });
+
+  it('loops a scene pattern by its slot length while scene playback follows it', () => {
+    const base = service.tracks()[0];
+    service.tracks.set([{
+      ...base,
+      type: 'midi' as const,
+      activePatternSlotId: 'slot-a',
+      patternSlots: [{
+        id: 'slot-a',
+        name: 'One Bar',
+        activeVersionId: 'v1',
+        versions: [],
+        loopBars: 1,
+      }],
+      notes: [{ id: 'hit', midi: 60, step: 0, length: 1, velocity: 0.8 }],
+    } as any]);
+    service.scenePlaybackActive.set(true);
+    engineMock.triggerAttack.mockClear();
+    for (const raw of [0, 16]) service.playStep(raw, raw, 0.25, raw);
+    expect(engineMock.triggerAttack.mock.calls.map((call) => call[2])).toEqual([0, 16]);
+  });
+
   it('keeps the Session grid launch boundary and resets it for a new project', () => {
     expect(service.launchQuantize()).toBe('none');
     expect(service.setLaunchQuantize('4bar')).toBe('4bar');

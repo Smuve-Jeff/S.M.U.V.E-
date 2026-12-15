@@ -185,6 +185,12 @@ export interface PatternSlot {
    * with the project and every Scene cell referencing this slot inherits it.
    */
   launchQuantize?: LaunchQuantize | null;
+  /**
+   * Pattern loop length in bars for this slot; null/absent lets the pattern
+   * run for the track or transport span. One bar lets a short clip repeat
+   * inside a longer scene or arrangement window.
+   */
+  loopBars?: number | null;
 }
 
 export interface SongSection {
@@ -3908,6 +3914,66 @@ export class MusicManagerService {
     return true;
   }
 
+  /**
+   * Set (or clear) the pattern slot's loop length in bars. Stored with the
+   * slot so project save/load and undo carry it with the pattern.
+   */
+  setPatternSlotLoopBars(
+    trackId: string,
+    slotId: string,
+    value: number | null,
+  ): boolean {
+    const track = this.tracks().find((candidate) => candidate.id === trackId);
+    const slot = track?.patternSlots?.find((candidate) => candidate.id === slotId);
+    if (!track || !slot) return false;
+    const normalize = (bars: unknown): number | null => {
+      if (bars === null || bars === undefined) return null;
+      const rounded = Math.round(Number(bars));
+      return Number.isFinite(rounded) && rounded >= 1 && rounded <= 32
+        ? rounded
+        : null;
+    };
+    const previous = normalize(slot.loopBars);
+    const next = normalize(value);
+    if (previous === next) return true;
+    this.runCommand(
+      "Set Loop Length · " + track.name,
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((candidate) =>
+            candidate.id === trackId
+              ? {
+                  ...candidate,
+                  patternSlots: (candidate.patternSlots ?? []).map((entry) =>
+                    entry.id === slotId
+                      ? { ...entry, loopBars: next }
+                      : entry,
+                  ),
+                }
+              : candidate,
+          ),
+        );
+      },
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((candidate) =>
+            candidate.id === trackId
+              ? {
+                  ...candidate,
+                  patternSlots: (candidate.patternSlots ?? []).map((entry) =>
+                    entry.id === slotId
+                      ? { ...entry, loopBars: previous }
+                      : entry,
+                  ),
+                }
+              : candidate,
+          ),
+        );
+      },
+    );
+    return true;
+  }
+
   renamePatternSlot(trackId: string, slotId: string, name: string): boolean {
     const track = this.tracks().find((t) => t.id === trackId);
     const slot = track?.patternSlots?.find((s) => s.id === slotId);
@@ -3984,6 +4050,9 @@ export class MusicManagerService {
                   name,
                   activeVersionId: versions.at(-1)?.id ?? `${newSlotId}-v0`,
                   versions,
+                  ...(source.loopBars !== undefined
+                    ? { loopBars: source.loopBars }
+                    : {}),
                 },
               ],
             };
@@ -5271,6 +5340,23 @@ export class MusicManagerService {
       ? length! : Math.max(1, this.engine.loopLengthSteps?.() ?? 64);
   }
 
+  /** Clip-level loop length in bars, or null when the slot inherits its track span. */
+  patternSlotLoopBars(track: TrackModel, slotId: string | null | undefined): number | null {
+    if (!slotId) return null;
+    const bars = track.patternSlots?.find((slot) => slot.id === slotId)?.loopBars;
+    return Number.isInteger(bars) && bars! >= 1 && bars! <= 32 ? bars! : null;
+  }
+
+  /** Pattern cycle in steps for a clip or slot, including its optional loop bars. */
+  patternSpanForSlot(track: TrackModel, slotId?: string | null): number {
+    const bars = this.patternSlotLoopBars(track, slotId);
+    if (bars) {
+      const steps = this.engine.stepsForBars?.(0, bars) ?? bars * 16;
+      return Math.max(1, Math.round(steps));
+    }
+    return this.drumPatternSpan(track);
+  }
+
   /** Convert a clip's bar-based start/length through the meter-aware clock. */
   private clipStartStep(clip: StudioClip): number {
     const bar = Math.max(0, clip.start || 0);
@@ -5301,14 +5387,16 @@ export class MusicManagerService {
     const end = clip ? start + this.clipStepLength(clip) : Infinity;
     const position = freeRunning || (start === 0 && end >= (this.engine.loopLengthSteps?.() ?? 64))
       ? patternStep : step - start;
-    const span = this.drumPatternSpan(track);
+    const span = this.patternSpanForSlot(
+      track,
+      clip?.patternSlotId ?? (freeRunning ? track.activePatternSlotId : null),
+    );
     return ((position % span) + span) % span;
   }
 
   /** Expand pattern clips to absolute note positions for offline rendering. */
   arrangementNotes(track: TrackModel, endStep?: number): TrackNote[] {
     const clips = track.clips ?? [];
-    const span = this.drumPatternSpan(track);
     // Existing projects with no explicit drum cycle keep their old export behavior.
     if (!clips.length && !(track.type === 'drum' && track.drumPatternLength && endStep !== undefined))
       return (track.notes ?? []).map((note) => this.noteWithDrumSwing(track, note));
@@ -5318,6 +5406,10 @@ export class MusicManagerService {
       if (clip.type === 'audio') continue;
       const start = this.clipStartStep(clip);
       const end = Math.min(endStep ?? Infinity, start + this.clipStepLength(clip));
+      const span = this.patternSpanForSlot(
+        track,
+        clip.patternSlotId ?? (clips.length ? null : track.activePatternSlotId),
+      );
       const notes = this.notesForClip(track, clip, track.notes ?? []);
       for (let base = start; base < end; base += span) {
         for (const note of notes) {
@@ -5461,7 +5553,11 @@ export class MusicManagerService {
           // pattern, so it must start the pattern where it starts. The old
           // global `step % 64` phase made a clip drawn at bar 8.5 begin on
           // pattern step 8 — i.e. play the wrong bar of its own pattern.
-          const patternSpan = this.drumPatternSpan(t);
+          const sceneLive = this.scenePlaybackActive() && t.type !== "audio";
+          const patternSpan = this.patternSpanForSlot(
+            t,
+            sceneLive ? t.activePatternSlotId : clip.patternSlotId,
+          );
           const continuousClip = startStep === 0 && endStep >= (this.engine.loopLengthSteps?.() ?? 64);
           const position = t.type === 'drum' && (this.scenePlaybackActive() || !clips.length || continuousClip)
             ? patternStep : step - startStep;

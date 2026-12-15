@@ -205,11 +205,11 @@
             *ngIf="clipFor(track.id, scene.id) as clip"
             (click)="openCellActions(clip); $event.stopPropagation()"
             [attr.aria-label]="
-              'Launch quantization for ' + clip.name + ': ' + cellQuantizeLabel(clip)
+              'Launch quantization and loop length for ' + clip.name + ': ' + cellQuantizeBadge(clip)
             "
-            title="Per-cell launch quantization"
+            title="Per-cell launch quantization and loop length"
           >
-            {{ cellQuantizeLabel(clip) }}
+            {{ cellQuantizeBadge(clip) }}
           </button>
         </div>
       </div>
@@ -332,29 +332,56 @@
   <app-studio-bottom-sheet
     [open]="!!cellActionClip()"
     [title]="cellActionClip()?.name ?? 'Clip'"
-    description="Choose when this cell starts. Global follows the Session launch setting."
+    description="Choose when this cell starts and how long its pattern loops. Global follows the Session launch setting."
     (closed)="closeCellActions()"
   >
-    <div class="sv-quantize" role="group" aria-label="Cell launch quantization">
-      <button
-        type="button"
-        class="sv-quantize-btn"
-        *ngFor="let q of quantizeCellOptions"
-        [class.is-on]="cellActionClip() && cellQuantizeSetting(cellActionClip()!) === q"
-        (click)="cellActionClip() && setCellQuantize(cellActionClip()!, q)"
-      >
-        {{
-          q === "global"
-            ? "Global · " + (launchQuantize() === "none" ? "off" : launchQuantize())
-            : q === "none"
-              ? "Off"
-              : q === "1bar"
-                ? "1 bar"
-                : q === "2bar"
-                  ? "2 bars"
-                  : "4 bars"
-        }}
-      </button>
+    <div class="sv-sheet-field">
+      <span>LAUNCH</span>
+      <div class="sv-quantize" role="group" aria-label="Cell launch quantization">
+        <button
+          type="button"
+          class="sv-quantize-btn"
+          *ngFor="let q of quantizeCellOptions"
+          [class.is-on]="cellActionClip() && cellQuantizeSetting(cellActionClip()!) === q"
+          (click)="cellActionClip() && setCellQuantize(cellActionClip()!, q)"
+        >
+          {{
+            q === "global"
+              ? "Global · " + (launchQuantize() === "none" ? "off" : launchQuantize())
+              : q === "none"
+                ? "Off"
+                : q === "1bar"
+                  ? "1 bar"
+                  : q === "2bar"
+                    ? "2 bars"
+                    : "4 bars"
+          }}
+        </button>
+      </div>
+    </div>
+    <div
+      class="sv-sheet-field"
+      *ngIf="cellActionClip() as clip"
+      role="group"
+      aria-label="Clip loop length"
+    >
+      <span>LOOP LENGTH</span>
+      <div class="sv-quantize" role="group" aria-label="How long this pattern loops">
+        <button
+          type="button"
+          class="sv-quantize-btn"
+          *ngFor="let bars of cellLoopOptions"
+          [class.is-on]="cellLoopSetting(clip) === bars"
+          [attr.aria-pressed]="cellLoopSetting(clip) === bars"
+          (click)="setCellLoopBars(clip, bars)"
+        >
+          {{ cellLoopOptionLabel(bars) }}
+        </button>
+      </div>
+      <span class="sv-sheet-hint">
+        Full pattern plays the whole pattern span. A bar length repeats this
+        pattern inside a longer scene or clip.
+      </span>
     </div>
   </app-studio-bottom-sheet>
 

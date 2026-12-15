@@ -453,6 +453,10 @@
   margin-bottom: 12px;
 }
 
+.sv-sheet-field .sv-quantize {
+  margin-bottom: 0;
+}
+
 .sv-quantize-btn {
   min-height: 38px;
   padding: 0 12px;

@@ -215,6 +215,23 @@ describe("SessionViewComponent", () => {
       return true;
     },
   );
+  const setPatternSlotLoopBars = jest.fn(
+    (trackId: string, slotId: string, value: number | null) => {
+      tracks.update((list) =>
+        list.map((track) =>
+          track.id === trackId
+            ? {
+                ...track,
+                patternSlots: (track.patternSlots ?? []).map((slot: any) =>
+                  slot.id === slotId ? { ...slot, loopBars: value } : slot,
+                ),
+              }
+            : track,
+        ),
+      );
+      return true;
+    },
+  );
   const duplicatePatternSlot = jest.fn(() => "slot-copy");
   const deletePatternSlot = jest.fn(() => null);
   const pruneSceneFollowRules = jest.fn();
@@ -294,6 +311,7 @@ describe("SessionViewComponent", () => {
     deletePatternSlot,
     pruneSceneFollowRules,
     setPatternSlotLaunchQuantize,
+    setPatternSlotLoopBars,
     toggleMute,
   };
 
@@ -567,6 +585,34 @@ describe("SessionViewComponent", () => {
         .clips()
         .find((candidate) => candidate.slotId === "slot-b")?.launchQuantize,
     ).toBeNull();
+  });
+
+  it("stores per-cell loop length on the pattern slot and shows it on the cell", () => {
+    const clip = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+
+    component.setCellLoopBars(clip, 2);
+    expect(setPatternSlotLoopBars).toHaveBeenCalledWith("t1", "slot-b", 2);
+    const updated = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+    expect(updated.loopBars).toBe(2);
+    expect(component.cellLoopSetting(updated)).toBe(2);
+    expect(component.cellLoopLabel(updated)).toBe("2 bars");
+    expect(component.cellQuantizeBadge(updated)).toContain("↻2B");
+
+    component.setCellLoopBars(updated, null);
+    expect(setPatternSlotLoopBars).toHaveBeenLastCalledWith(
+      "t1",
+      "slot-b",
+      null,
+    );
+    const cleared = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+    expect(cleared.loopBars).toBeNull();
+    expect(component.cellLoopLabel(cleared)).toBe("Full pattern");
   });
 
   it("creates a pattern when an empty cell is launched", () => {
