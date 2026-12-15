@@ -2005,4 +2005,159 @@ describe('Drum machine portrait phone fit', () => {
       /#0b4a46|rgba\(14,\s*124,\s*123/,
     );
   });
+
+  it('keeps the drum action inks readable on their fills', () => {
+    // Contrast audit fixes: white text on the Play, Generate KICK and
+    // Generate Style fills, dark take labels on the dark take chips, orange
+    // macros over a cream gradient stop, and light kit text on a white pill.
+    const css = drumCss().replace(/\/\*[\s\S]*?\*\//g, '');
+    const all = rules(css);
+    const parts = (selector: string): string[] =>
+      selector.split(',').map((part) => part.trim());
+    const decl = (body: string, prop: string): string => {
+      const text = body
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(`${prop}:`));
+      return text ? text.slice(prop.length + 1).trim() : '';
+    };
+    const baseRules = (selector: string) =>
+      all.filter(
+        (r) =>
+          !r.selector.includes(':host-context(') &&
+          parts(r.selector).includes(selector),
+      );
+
+    // Take chip label and remove button inherit the chip ink: dark on the
+    // active orange chip, amber on the dark inactive chip.
+    for (const selector of ['.dm-take-chip-load', '.dm-take-chip-remove']) {
+      const base = baseRules(selector).find((r) =>
+        /(?:^|;)\s*color:/.test(r.body),
+      );
+      expect(base).toBeTruthy();
+      expect(decl(base!.body, 'color')).toBe('inherit');
+      expect(base!.body).not.toMatch(/rgba\(36,\s*29,\s*21/);
+    }
+
+    // Macro buttons keep a dark theme surface; the old second stop faded to a
+    // light cream that swallowed the orange label.
+    const macroFill = baseRules('.dm-macro').find((r) =>
+      /linear-gradient/.test(r.body),
+    );
+    expect(macroFill).toBeTruthy();
+    expect(decl(macroFill!.body, 'background')).toMatch(/var\(--ivory-paper/);
+    expect(decl(macroFill!.body, 'background')).toMatch(/var\(--ivory-panel/);
+    expect(macroFill!.body).not.toMatch(/rgba\(245,\s*239,\s*224/);
+
+    // Inactive kit chips: light ink on the dark panel surface, not on a white
+    // translucent pill that washed the ink out.
+    const kitRules = all.filter(
+      (r) =>
+        !r.selector.includes(':host-context(') && r.selector === '.dm-kit-chip',
+    );
+    expect(kitRules.length).toBeGreaterThanOrEqual(2);
+    for (const r of kitRules) {
+      expect(decl(r.body, 'color')).toBe('var(--espresso-text)');
+      expect(decl(r.body, 'background')).toMatch(/var\(--ivory-paper\)/);
+      expect(r.body).not.toMatch(/rgba\(255,\s*255,\s*255,\s*0\.[45]/);
+    }
+
+    // Play, Generate KICK and Generate Style carry dark ink on their accent
+    // fills; the playing state keeps white ink on the red fill.
+    const play = baseRules('.dm-play-toggle').find((r) =>
+      /background:/.test(r.body),
+    );
+    expect(play).toBeTruthy();
+    expect(decl(play!.body, 'color')).toBe('var(--ivory-deep)');
+    const playing = baseRules('.dm-play-toggle.is-playing');
+    expect(playing.length).toBeGreaterThan(0);
+    expect(decl(playing[0].body, 'color')).toMatch(/^#fff(?:fff)?$/i);
+
+    const mobilePlay = baseRules('.dm-mobile-play').filter((r) =>
+      /background:/.test(r.body),
+    );
+    expect(mobilePlay.length).toBeGreaterThanOrEqual(2);
+    for (const r of mobilePlay) {
+      expect(decl(r.body, 'color')).toBe('var(--ivory-deep)');
+    }
+    const mobilePlaying = baseRules('.dm-mobile-play.is-playing');
+    expect(mobilePlaying.length).toBeGreaterThanOrEqual(2);
+    for (const r of mobilePlaying) {
+      expect(decl(r.body, 'color')).toMatch(/^#fff(?:fff)?$/i);
+    }
+
+    const generate = baseRules('.dm-ai-generate').find((r) =>
+      /(?:^|;)\s*color:/.test(r.body),
+    );
+    expect(generate).toBeTruthy();
+    expect(decl(generate!.body, 'color')).toBe('var(--ivory-deep)');
+
+    const globalCss = readFileSync(join(ROOT, 'src/styles.css'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    const styleApply = rules(globalCss).find(
+      (r) => r.selector === '.dm-style-apply',
+    );
+    expect(styleApply).toBeTruthy();
+    expect(decl(styleApply!.body, 'color')).toBe('var(--ivory-deep)');
+
+    // New Take is a solid accent pill with dark ink in both themes.
+    const newTake = all.find(
+      (r) =>
+        !r.selector.includes(':host-context(') &&
+        r.selector === '.dm-takes-new-btn',
+    );
+    expect(newTake).toBeTruthy();
+    expect(decl(newTake!.body, 'color')).toBe('var(--ivory-deep)');
+    expect(decl(newTake!.body, 'background')).toMatch(/var\(--teal-500/);
+    const newTakeHover = all.find(
+      (r) =>
+        !r.selector.includes(':host-context(') &&
+        r.selector === '.dm-takes-new-btn:hover',
+    );
+    expect(newTakeHover).toBeTruthy();
+    expect(decl(newTakeHover!.body, 'color')).toBe('var(--ivory-deep)');
+
+    // Click's on state uses the bright accent ink, not the dim teal-700.
+    const clickOn = all.find(
+      (r) =>
+        !r.selector.includes(':host-context(') &&
+        r.selector === '.dm-metronome-toggle.is-on',
+    );
+    expect(clickOn).toBeTruthy();
+    expect(decl(clickOn!.body, 'color')).toMatch(/var\(--teal-300\)/);
+    expect(decl(clickOn!.body, 'background')).toMatch(/var\(--teal-100\)/);
+
+    // The active take chip's gradient stays light enough for dark ink at the
+    // far corner, and the remove hover keeps readable ink on both chips.
+    const activeTake = baseRules('.dm-take-chip.dm-take-chip-active').find((r) =>
+      /linear-gradient/.test(r.body),
+    );
+    expect(activeTake).toBeTruthy();
+    expect(decl(activeTake!.body, 'background')).toMatch(
+      /var\(--neon-amber\),\s*var\(--orange[,)]/,
+    );
+    // The inactive take chip is a solid theme pill, so its amber ink stays
+    // readable even over the light base take bar, and its hover keeps a dark
+    // fill instead of a pale tint.
+    const takeChip = baseRules('.dm-take-chip').find((r) =>
+      /(?:^|;)\s*background:/.test(r.body),
+    );
+    expect(takeChip).toBeTruthy();
+    expect(decl(takeChip!.body, 'background')).toBe('var(--ivory-paper)');
+    const takeChipHover = baseRules('.dm-take-chip:hover');
+    expect(takeChipHover.length).toBeGreaterThan(0);
+    expect(decl(takeChipHover[0].body, 'background')).toMatch(
+      /color-mix\(in srgb, var\(--ivory-paper\) 82%, var\(--neon-amber\)\)/,
+    );
+    const removeHover = baseRules('.dm-take-chip-remove:hover');
+    expect(removeHover.length).toBeGreaterThan(0);
+    expect(decl(removeHover[0].body, 'color')).toBe('#ff9aa8');
+    const activeRemoveHover = baseRules(
+      '.dm-take-chip.dm-take-chip-active .dm-take-chip-remove:hover',
+    );
+    expect(activeRemoveHover.length).toBeGreaterThan(0);
+    expect(decl(activeRemoveHover[0].body, 'color')).toBe('#7f1d1d');
+  });
 });

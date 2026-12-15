@@ -2033,7 +2033,7 @@ input[type='range'] {
     var(--neon-pink) 0%,
     var(--neon-violet) 100%
   );
-  color: white;
+  color: var(--ivory-deep);
   border: none;
   border-radius: 8px;
   font-size: 10px;

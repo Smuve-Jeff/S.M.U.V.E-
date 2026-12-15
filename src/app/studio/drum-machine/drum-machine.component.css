@@ -678,8 +678,8 @@
   padding: 0.3rem 0.55rem;
   border-radius: 8px;
   border: 1px solid var(--ivory-line);
-  background: rgba(255, 255, 255, 0.5);
-  color: var(--espresso-300);
+  background: var(--ivory-paper);
+  color: var(--espresso-text);
   font-family: var(--elite-font);
   font-size: 0.65rem;
   font-weight: 800;
@@ -740,7 +740,7 @@
   padding: 0.2rem 0.45rem;
   border-radius: 6px;
   border: 1px solid rgba(255, 213, 79, 0.25);
-  background: rgba(255, 213, 79, 0.06);
+  background: var(--ivory-paper);
   color: var(--neon-amber);
   font-family: var(--elite-font);
   font-size: 0.6rem;
@@ -749,11 +749,11 @@
   transition: all 0.15s ease;
 }
 .dm-take-chip:hover {
-  background: rgba(255, 213, 79, 0.15);
+  background: color-mix(in srgb, var(--ivory-paper) 82%, var(--neon-amber));
   border-color: rgba(255, 213, 79, 0.5);
 }
 .dm-take-chip.dm-take-chip-active {
-  background: linear-gradient(135deg, var(--neon-amber), #c2410c);
+  background: linear-gradient(135deg, var(--neon-amber), var(--orange, #c2410c));
   color: var(--ivory-deep);
   border-color: var(--neon-amber);
   box-shadow: 0 0 10px rgba(255, 167, 38, 0.4);
@@ -918,7 +918,7 @@
   background: linear-gradient(
     180deg,
     var(--ivory-paper, #fbf7ec) 0%,
-    rgba(245, 239, 224, 0.6) 100%
+    var(--ivory-panel, #f5efe0) 100%
   );
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.7),
@@ -936,8 +936,9 @@
 
 /* Kit chips inside the inspector — grounded dark wells. */
 .dm-kit-chip {
-  background: rgba(255, 255, 255, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  background: var(--ivory-paper);
+  color: var(--espresso-text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 .dm-kit-chip.dm-kit-chip-active {
   box-shadow:
@@ -950,7 +951,7 @@
   position: relative;
   overflow: hidden;
   background: linear-gradient(135deg, var(--teal-500, #0e7c7b), var(--teal-700, #06403f));
-  color: #fff;
+  color: var(--ivory-deep);
   border: none;
   border-radius: 12px;
   padding: 12px 14px;
@@ -1052,9 +1053,9 @@
   gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(14, 124, 123, 0.45);
-  background: rgba(14, 124, 123, 0.1);
-  color: var(--teal-500, #0e7c7b);
+  border: 1px solid var(--teal-500, #0e7c7b);
+  background: var(--teal-500, #0e7c7b);
+  color: var(--ivory-deep);
   font-size: 9px;
   font-weight: 900;
   letter-spacing: 0.06em;
@@ -1068,8 +1069,8 @@
 }
 
 .dm-takes-new-btn:hover {
-  background: var(--teal-500, #0e7c7b);
-  color: #fff;
+  background: var(--teal-600, #0e7c7b);
+  color: var(--ivory-deep);
   box-shadow: 0 0 12px rgba(14, 124, 123, 0.35);
 }
 
@@ -1170,7 +1171,7 @@
 .dm-metronome-toggle.is-on {
   border-color: var(--teal-500);
   background: var(--teal-100);
-  color: var(--teal-700);
+  color: var(--teal-300);
 }
 
 .dm-context-btn {
@@ -1799,7 +1800,7 @@
   padding: 0 12px;
   border: 0;
   background: transparent;
-  color: rgba(36, 29, 21, 0.72);
+  color: inherit;
   font: inherit;
   font-size: 9px;
   font-weight: 900;
@@ -1813,14 +1814,17 @@
   border: 0;
   border-left: 1px solid rgba(61, 53, 42, 0.14);
   background: transparent;
-  color: rgba(36, 29, 21, 0.5);
+  color: inherit;
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
 
 .dm-take-chip-remove:hover {
-  color: var(--record, #ff1a4d);
+  color: #ff9aa8;
+}
+.dm-take-chip.dm-take-chip-active .dm-take-chip-remove:hover {
+  color: #7f1d1d;
 }
 
 /* ── Per-pad generate + graph target toggles ─────────────── */
@@ -2716,7 +2720,7 @@ which parameter the step graph edits and needs a real thumb target. */
     var(--teal-500, #0e7c7b) 0%,
     var(--teal-700, #06403f) 100%
   );
-  color: #fff;
+  color: var(--ivory-deep);
   font-size: 9px;
   font-weight: 900;
   letter-spacing: 0.1em;
@@ -2734,6 +2738,7 @@ which parameter the step graph edits and needs a real thumb target. */
 .dm-play-toggle.is-playing {
   border-color: #9f1239;
   background: linear-gradient(180deg, #e11d48 0%, #9f1239 100%);
+  color: #fff;
 }
 .dm-play-toggle:focus-visible {
   outline: 2px solid var(--teal-300, #5eead4);
@@ -2949,11 +2954,12 @@ which parameter the step graph edits and needs a real thumb target. */
       var(--teal-500, #0e7c7b) 0%,
       var(--teal-700, #06403f) 100%
     );
-    color: #fff;
+    color: var(--ivory-deep);
   }
   .dm-mobile-play.is-playing {
     border-color: #9f1239;
     background: linear-gradient(180deg, #e11d48 0%, #9f1239 100%);
+    color: #fff;
   }
 }
 
@@ -3066,11 +3072,12 @@ which parameter the step graph edits and needs a real thumb target. */
       var(--teal-500, #0e7c7b) 0%,
       var(--teal-700, #06403f) 100%
     );
-    color: #fff;
+    color: var(--ivory-deep);
   }
   .dm-mobile-play.is-playing {
     border-color: #9f1239;
     background: linear-gradient(180deg, #e11d48 0%, #9f1239 100%);
+    color: #fff;
   }
   .dm-mobile-action span:last-child {
     max-width: 100%;
