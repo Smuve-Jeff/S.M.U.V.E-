@@ -2009,9 +2009,9 @@ input[type='range'] {
   background: linear-gradient(
     180deg,
     var(--teal-500) 0%,
-    #00b8d4 100%
+    var(--teal-600) 100%
   ) !important;
-  color: white !important;
+  color: var(--ivory-deep) !important;
   border-color: var(--teal-300) !important;
   box-shadow: 0 0 14px var(--teal-glow);
 }

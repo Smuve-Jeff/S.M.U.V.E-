@@ -1892,17 +1892,6 @@ describe('Drum machine portrait phone fit', () => {
     }
     expect(missingBase).toEqual([]);
 
-    // The base active take chip paints dark ink over the amber gradient so the
-    // label stays readable in light mode; white text was unreadable on amber.
-    const baseTakeChip = all.find(
-      (r) =>
-        !r.selector.includes(':host-context(') &&
-        parts(r.selector).includes('.dm-take-chip.dm-take-chip-active') &&
-        /(?:^|;)\s*background:/.test(r.body),
-    );
-    expect(baseTakeChip).toBeTruthy();
-    expect(decl(baseTakeChip!.body, 'color')).toBe('var(--ivory-deep)');
-
     // The metronome's on state: tinted accent fill, accent border, bright ink.
     const met = all.find(
       (r) =>
@@ -1942,5 +1931,78 @@ describe('Drum machine portrait phone fit', () => {
     expect(decl(pressed!.body, 'color')).toMatch(/var\(--teal-300\)/);
     expect(hovered!.index).toBeGreaterThan(generic!.index);
     expect(pressed!.index).toBeGreaterThan(generic!.index);
+  });
+
+  it('keeps the base active chip inks dark in light mode', () => {
+    // The base active rules paint dark ink over their bright accent fills, so
+    // the labels stay readable in light mode; white text was unreadable on the
+    // amber and cyan gradients.
+    const css = drumCss().replace(/\/\*[\s\S]*?\*\//g, '');
+    const all = rules(css);
+    const parts = (selector: string): string[] =>
+      selector.split(',').map((part) => part.trim());
+    const decl = (body: string, prop: string): string => {
+      const text = body
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(`${prop}:`));
+      return text ? text.slice(prop.length + 1).trim() : '';
+    };
+
+    const baseInk = [
+      '.dm-groove-chip.dm-groove-chip-active',
+      '.dm-kit-chip.dm-kit-chip-active',
+      '.dm-polymeter-option.active',
+      '.dm-take-chip.dm-take-chip-active',
+      '.dm-slide-toggle.active',
+    ];
+    const gaps: string[] = [];
+    for (const selector of baseInk) {
+      const base = all.find(
+        (r) =>
+          !r.selector.includes(':host-context(') &&
+          parts(r.selector).includes(selector) &&
+          /(?:^|;)\s*background:/.test(r.body),
+      );
+      const ink = base ? decl(base.body, 'color') : '';
+      if (!/^var\(--ivory-deep\)(?:\s*!important)?$/.test(ink)) {
+        gaps.push(`${selector}: ${ink || 'missing'}`);
+      }
+    }
+    expect(gaps).toEqual([]);
+
+    // The style chip's active rule lives in the global sheet: dark ink and a
+    // theme-token gradient end instead of white on a hard-coded cyan stop.
+    const globalCss = readFileSync(join(ROOT, 'src/styles.css'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    const styleActive = rules(globalCss).find(
+      (r) => r.selector === '.dm-style-chip-active',
+    );
+    expect(styleActive).toBeTruthy();
+    expect(decl(styleActive!.body, 'color')).toMatch(
+      /^var\(--ivory-deep\)\s*!important$/,
+    );
+    expect(decl(styleActive!.body, 'background')).toMatch(/var\(--teal-600\)/);
+    expect(styleActive!.body).not.toMatch(/#00b8d4|white/i);
+
+    // The active Style button uses the tinted accent fill and its accent ink,
+    // not the old dark teal that vanished on the dark tint.
+    const phoneToolsActive = all.find(
+      (r) =>
+        !r.selector.includes(':host-context(') &&
+        parts(r.selector).includes('.dm-phone-tools.active') &&
+        /(?:^|;)\s*background:/.test(r.body),
+    );
+    expect(phoneToolsActive).toBeTruthy();
+    expect(decl(phoneToolsActive!.body, 'background')).toMatch(/var\(--teal-100\)/);
+    expect(decl(phoneToolsActive!.body, 'border-color')).toMatch(
+      /var\(--teal-500\)/,
+    );
+    expect(decl(phoneToolsActive!.body, 'color')).toMatch(/var\(--teal-300\)/);
+    expect(phoneToolsActive!.body).not.toMatch(
+      /#0b4a46|rgba\(14,\s*124,\s*123/,
+    );
   });
 });

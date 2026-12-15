@@ -612,7 +612,7 @@
 }
 .dm-groove-chip.dm-groove-chip-active {
   background: linear-gradient(135deg, var(--teal-500, #0e7c7b), var(--teal-700, #06403f));
-  color: #fff;
+  color: var(--ivory-deep);
   border-color: var(--teal-500, #0e7c7b);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.25) inset,
@@ -695,7 +695,7 @@
 }
 .dm-kit-chip.dm-kit-chip-active {
   background: linear-gradient(135deg, var(--teal-500), var(--teal-700));
-  color: #fff;
+  color: var(--ivory-deep);
   border-color: var(--teal-500);
   box-shadow: 0 0 12px rgba(14, 124, 123, 0.35);
 }
@@ -1327,7 +1327,7 @@
 .dm-slide-toggle.active {
   background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
   border-color: #b45309;
-  color: #fff;
+  color: var(--ivory-deep);
 }
 
 @media (max-width: 768px) {
@@ -2030,9 +2030,9 @@ which pushed the sequencer 426px below the fold on a 390px phone. They are a
   font-size: 17px;
 }
 .dm-phone-tools.active {
-  border-color: rgba(14, 124, 123, 0.65);
-  background: rgba(14, 124, 123, 0.16);
-  color: #0b4a46;
+  border-color: var(--teal-500);
+  background: var(--teal-100);
+  color: var(--teal-300);
 }
 
 @media (max-width: 768px) {
