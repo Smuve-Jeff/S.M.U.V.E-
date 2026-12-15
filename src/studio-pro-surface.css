@@ -201,11 +201,38 @@ body .comp-shell .comp-fab {
 }
 
 /* Never let a side overlay or the marquee intrude into the notch / camera
-   housing when the app runs full-bleed (viewport-fit=cover). */
+   housing when the app runs full-bleed (viewport-fit=cover). Panels and the
+   drawer are positioned against the shell's padding box, so they pay the inset
+   themselves. The topbar does not: it is an in-flow child of the shell, which
+   already pads its top. Padding the bar as well crushed a 50px bar to 3px of
+   content on a 47px notch. */
 body .comp-shell .comp-panel,
-body .comp-shell .comp-drawer,
-body .comp-shell .comp-topbar {
+body .comp-shell .comp-drawer {
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Panels are positioned against the shell's padding box, so the shell's side
+   padding does not move them. Inset their header and body themselves: on a
+   landscape phone (44px notch) the close button and the wide action rows used
+   to reach 27px into the right strip. 16px stays the floor on screens with no
+   inset. */
+body .comp-shell .comp-panel-header,
+body .comp-shell .comp-panel-body {
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+/* The phone tiers shrink `.comp-icon-btn` to 36px to save chrome. A panel
+   close button is the only way out of a full-height panel, so it stays at the
+   44px touch floor: this selector out-specifies the 36px tier rules. */
+@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) {
+  body .comp-shell .comp-panel-header .comp-icon-btn,
+  body .comp-shell .comp-drawer-header .comp-icon-btn {
+    width: 44px;
+    min-width: 44px !important;
+    height: 44px;
+    min-height: 44px !important;
+  }
 }
 
 /* ----------------------------------------------------------------------------
@@ -250,12 +277,16 @@ body .comp-shell .comp-chrome-rail {
     padding: 0 8px 6px;
   }
 
-  /* The lone MORE trigger shares the row; it stops drawing its own band. */
+  /* The lone MORE trigger shares the row; it stops drawing its own band. The
+     row keeps a 44px box and centres in the rail: at 36px the 44px trigger
+     centred on it and poked 4px above the band row. */
   body .comp-shell .comp-chrome-rail > .comp-topbar-tools {
     flex: 0 0 auto;
+    align-self: center;
+    align-items: center;
     margin: 0;
     padding: 0;
-    min-height: 0;
+    min-height: 44px;
     background: none;
     border: 0;
     box-shadow: none;
@@ -475,7 +506,7 @@ body .comp-shell .comp-chrome-rail {
   body .comp-shell .comp-chrome-rail .ai-band-player,
   body .comp-shell .comp-chrome-rail .ai-band-readout {
     padding: 4px 9px;
-    min-height: 36px;
+    min-height: 44px;
   }
   body .comp-shell .comp-chrome-rail .ai-band-label,
   body .comp-shell .comp-chrome-rail .ai-band-player-text,
@@ -524,9 +555,14 @@ body .comp-shell app-ai-band {
 /* b) The wizard's footer is sticky over the step cards from 1025px up, so the
       list needs the footer's height reserved at its end. Below that the
       component puts the footer in flow under a list that owns its own scroll,
-      so the cards only need a few pixels of clearance. */
+      so the cards only need a few pixels of clearance.
+      The desktop bar is 65px (8px padding around two 48px buttons), so the
+      reserve is 65px as well: the last line a pinned bar can cover is the bar's
+      own height. The footer's 22px top margin adds the visible gap at the end
+      of the scroll. This rule outranks the component sheet's own
+      `padding-bottom`, because `body .comp-shell` is more specific. */
 body .comp-shell .wizard-cards {
-  padding-bottom: 88px;
+  padding-bottom: 65px;
 }
 
 @media (max-width: 1024px) {
@@ -891,6 +927,25 @@ body .comp-shell .playlist-container .playlist-header .mini-btn {
 }
 
 /* ----------------------------------------------------------------------------
+   9b. THE 933–1024 BAND RESERVES THE CHIP'S SIDE FOOTPRINT
+   ----------------------------------------------------------------------------
+   The chip shows from 933px, but the per-control side reserves in the views
+   start at 1025px, so the narrow desktop band had no reserve at all. Rows that
+   scrolled sideways put their last small control under the chip: the session Q
+   badge, the channel rack's Next bar, the sound browser's row buttons, the
+   drum machine's step cells and twelve other views did it at 933–1024.
+
+   One reserve on the canvas covers every view in the band. The chip is 56px
+   wide and 14px from the window edge, and the canvas ends 10px in, so it
+   reaches 60px into the canvas; 68px leaves 8px of daylight. From 1025px the
+   views carry their own reserves, so this tier stops there. */
+@media (min-width: 933px) and (max-width: 1024px) {
+  body .comp-shell .studio-primary-canvas {
+    padding-right: 68px;
+  }
+}
+
+/* ----------------------------------------------------------------------------
    10. THE DURABILITY PILL KEEPS THE STRIP'S HEIGHT ON EVERY PHONE
    ----------------------------------------------------------------------------
    The pill is a `<button>`, so the shell's blanket phone rule
@@ -1024,8 +1079,8 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     padding: 2px 6px;
   }
   body .comp-shell.comp-shell .ai-band-player {
-    height: 32px;
-    min-height: 32px;
+    height: 44px;
+    min-height: 44px;
   }
 
   body .comp-shell.comp-shell .comp-bottombar {
@@ -1037,12 +1092,25 @@ carry the sentence. 341px and wider (360 included) keep the word. */
     padding: 1px 2px;
   }
 
-  /* One-letter key chips measured 28-29px wide: below the tap floor even though
-     they were 32px tall. The follow state pill was 28px tall. */
+  /* One-letter key chips measured 28-29px wide and the follow toggle 28px
+     tall. Both are real buttons in the Project info sheet, so they keep the
+     44px touch floor on phones. */
   body .comp-shell.comp-shell .comp-meta-chip {
-    min-width: 32px;
+    min-width: 44px;
+    min-height: 44px;
   }
   body .comp-shell.comp-shell .comp-meta-state-pill {
-    min-height: 32px;
+    min-height: 44px;
+  }
+}
+
+/* Just above the compact tier the tool labels return and the row needs every
+   pixel: at 1153 it was 1px over, and at 1280 it had no slack at all. A
+   tighter pad buys about 50px without dropping a single tool name. This lives
+   here, not in the component sheet, where `body` picks up a scope attribute
+   and the selector never matches. */
+@media (min-width: 1153px) and (max-width: 1365px) {
+  body .comp-shell .comp-topbar-tools .comp-tool-btn {
+    padding-inline: 8px;
   }
 }

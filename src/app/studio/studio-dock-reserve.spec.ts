@@ -194,6 +194,639 @@ describe('Studio phone dock reserve', () => {
   });
 });
 
+/**
+ * The bottom safe area has one owner: the tab bar. Its height is
+ * `--mobile-nav-height + env(safe-area-inset-bottom)` and its own bottom
+ * padding carries the inset, so its content always ends above the gesture
+ * strip. The shell host and `.comp-view` used to pad for the same inset too:
+ * on a notched phone that lifted the whole shell by the inset (an empty band
+ * under the bar) and left a second band at the end of every view above the
+ * dock — 2 × inset of canvas lost to one gesture bar.
+ */
+const HOST_BOTTOM_INSET =
+  /:host\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+const SHELL_BOTTOM_INSET =
+  /\.comp-shell\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+const VIEW_BOTTOM_INSET =
+  /\.comp-view\s*\{[^}]*padding-bottom\s*:\s*env\(\s*safe-area-inset-bottom/;
+
+const bottomInsetCopies = (): string[] => {
+  const studio = readFileSync(
+    join(ROOT, 'src/app/studio/studio.component.css'),
+    'utf8',
+  );
+  const copies = sheets()
+    .filter(({ css }) => VIEW_BOTTOM_INSET.test(css))
+    .map(({ file }) => file);
+  if (HOST_BOTTOM_INSET.test(studio)) {
+    copies.push('src/app/studio/studio.component.css — shell :host');
+  }
+  for (const { file, css } of sheets()) {
+    if (SHELL_BOTTOM_INSET.test(css) && !copies.includes(`${file} — .comp-shell`)) {
+      copies.push(`${file} — .comp-shell`);
+    }
+  }
+  return copies;
+};
+
+describe('Studio phone bottom inset', () => {
+  it('is paid by the tab bar only, not by the host or the view', () => {
+    expect(bottomInsetCopies()).toEqual([]);
+  });
+
+  it('stays in the tab-bar height, so the bar reaches the gesture strip', () => {
+    const refinement = readFileSync(
+      join(ROOT, 'src/app/studio/studio-shell-refinement.css'),
+      'utf8',
+    ).replace(/\s+/g, ' ');
+
+    expect(refinement).toMatch(
+      /\.comp-bottombar \{[^}]*height: calc\( var\(--mobile-nav-height[^}]*env\(safe-area-inset-bottom/,
+    );
+  });
+});
+
+/**
+ * The top safe area has one owner: the shell. Its first in-flow child is the
+ * status strip, so a top pad on the shell moves the whole chrome below the
+ * notch once. The topbar used to add the same inset to itself, inside a fixed
+ * 50px height: a 47px notch left 3px of content and clipped the rest.
+ */
+const SHELL_TOP_INSET =
+  /(?:^|[\s}])(?:body\s+)?\.comp-shell\s*\{[^}]*padding-top\s*:\s*env\(\s*safe-area-inset-top/;
+const TOPBAR_TOP_INSET =
+  /\.comp-topbar\s*\{[^}]*padding-top\s*:\s*env\(\s*safe-area-inset-top/;
+
+describe('Studio phone top inset', () => {
+  it('is paid once, by the shell', () => {
+    const owners = sheets()
+      .filter(({ css }) => SHELL_TOP_INSET.test(css))
+      .map(({ file }) => file)
+      .sort();
+
+    expect(owners).toEqual(['src/app/studio/studio.component.css']);
+  });
+
+  it('is not added again to the topbar', () => {
+    const offenders = sheets()
+      .filter(({ css }) => TOPBAR_TOP_INSET.test(css))
+      .map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * The side safe areas are paid once, by the shell, for the same reason as the
+ * top: every chrome row is an in-flow child. In landscape the notch sits on a
+ * side edge, and a row that adds the inset again double-pads the content.
+ */
+const shellSideInset = (css: string): boolean => {
+  const rule = /(?:^|[\s}])(?:body\s+)?\.comp-shell\s*\{([^}]*)\}/.exec(css);
+  if (!rule) return false;
+  const body = rule[1];
+  return (
+    /padding-left\s*:\s*env\(\s*safe-area-inset-left/.test(body) &&
+    /padding-right\s*:\s*env\(\s*safe-area-inset-right/.test(body)
+  );
+};
+
+const ROW_SIDE_INSET =
+  /\.comp-(?:topbar|topbar-tools|bottombar|footer)\s*\{[^}]*padding-(?:left|right)\s*:\s*max\([^;]*safe-area-inset-(?:left|right)/;
+
+describe('Studio phone side insets', () => {
+  it('are paid once, by the shell', () => {
+    const owners = sheets()
+      .filter(({ css }) => shellSideInset(css))
+      .map(({ file }) => file)
+      .sort();
+
+    expect(owners).toEqual(['src/app/studio/studio.component.css']);
+  });
+
+  it('are not added again by a shell row', () => {
+    const offenders = sheets()
+      .filter(({ css }) => ROW_SIDE_INSET.test(css))
+      .map(({ file }) => file);
+
+    expect(offenders).toEqual([]);
+  });
+});
+
+/**
+ * Fixed and absolutely positioned overlays cannot inherit the shell's safe
+ * area: the drawer is fixed to the viewport, and panels sit against the
+ * shell's padding box. They must read the side insets themselves, or their
+ * close buttons and wide action rows sit in the notch strip.
+ */
+describe('Studio fixed overlays', () => {
+  it('inset the panel header and body for the side safe areas', () => {
+    const css = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+    expect(css).toMatch(
+      /\.comp-panel-body \{[^}]*padding-left: max\(16px, env\(safe-area-inset-left[^}]*padding-right: max\(16px, env\(safe-area-inset-right/,
+    );
+  });
+
+  it('start the drawer at the left safe area', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-drawer \{[^}]*left: env\(safe-area-inset-left, 0px\)/,
+    );
+  });
+
+  it('inset the tools sheet for the side safe areas', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-tools-sheet \{[^}]*padding-left: env\(safe-area-inset-left, 0px\)[^}]*padding-right: env\(safe-area-inset-right, 0px\)/,
+    );
+  });
+});
+
+/**
+ * `.comp-meta-action-btn` has no padding or width of its own, so the Snap
+toggle shrank to the width of "ON" beside its label. In the import editor
+on a 360px phone that was a 19px target. These guards keep the word button
+wide enough to tap and keep the class that widens it in the markup.
+ */
+describe('Studio import editor targets', () => {
+  it('give the Snap toggle a tap-sized target', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /\.comp-import-slider-row \.comp-import-snap-btn \{[^}]*min-width: 64px/,
+    );
+    expect(html).toMatch(
+      /class="comp-meta-action-btn comp-import-snap-btn"[^>]*toggleImportSnap/,
+    );
+  });
+
+  it('let the Normalize row toggle from its label', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+
+    expect(css).toMatch(/\.comp-import-toggle-row \{[^}]*min-height: 44px/);
+    expect(html).toMatch(
+      /<label class="comp-import-slider-row comp-import-toggle-row">[\s\S]{0,400}?type="checkbox"[\s\S]{0,200}?toggleNormalize/,
+    );
+  });
+
+  it('give the import sliders a fingertip thumb on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,1200}?\.comp-import-slider-row \{\s*min-height: 44px/,
+    );
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,1400}?\.comp-import-slider::-webkit-slider-thumb \{\s*width: 22px;\s*height: 22px/,
+    );
+  });
+
+  it('give the import BPM field and Enhance select a 44px height on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,400}?\.comp-import-number,[\s\S]{0,80}?\.comp-import-select \{[\s\S]{0,120}?height: 44px/,
+    );
+  });
+
+  it('keep the import remove chip at the touch floor on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    expect(css).toMatch(
+      /@media \(max-width: 768px\)[\s\S]{0,80}?\.comp-import-remove \{[\s\S]{0,200}?min-width: 44px/,
+    );
+  });
+});
+
+/**
+ * The phone tiers shrink every `.comp-icon-btn` to 36px. A panel or drawer
+ * close button is the only way out of a full-height overlay, so it keeps the
+ * 44px touch floor. This guard keeps a rule that out-specifies those tiers,
+ * because the button is 36px again the moment it loses that specificity.
+ */
+describe('Studio panel close targets', () => {
+  it('keep the panel and drawer close buttons at the touch floor on phones', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    const rule = css.match(
+      /\.comp-panel-header \.comp-icon-btn,[\s\S]{0,160}?\.comp-drawer-header \.comp-icon-btn \{[^}]*\}/,
+    );
+
+    expect(rule?.[0]).toMatch(/min-width: 44px !important/);
+    expect(rule?.[0]).toMatch(/min-height: 44px !important/);
+  });
+});
+
+/**
+ * The AI band component states a 44px minimum for its roster chips, but the
+ * phone tiers had shrunk the player to 36px to save chrome. That is the only
+ * reachable control in the top chrome under the floor, so these guards keep
+ * the tier rules at 44.
+ */
+describe('Studio chrome tap targets', () => {
+  it('never force an icon button below the touch floor with !important', () => {
+    const offenders: string[] = [];
+    for (const { file, css } of sheets()) {
+      for (const block of css.matchAll(
+        /[^{}]*\.comp-icon-btn[^{}]*\{([^}]*)\}/g,
+      )) {
+        for (const min of block[1].matchAll(
+          /min-(?:width|height):\s*(\d+)px\s*!important/g,
+        )) {
+          if (Number(min[1]) < 44) {
+            offenders.push(`${file}: ${min[0]}`);
+          }
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('keep the short-landscape transport buttons at the touch floor', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = css.slice(
+      css.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    expect(tier).toMatch(/\.ctb-btn \{\s*width: 44px;\s*height: 44px/);
+    expect(tier).toMatch(
+      /\.ctb-toggle,[\s\S]{0,80}?\.ctb-nudge \{\s*width: 44px;\s*height: 44px;[\s\S]{0,80}?min-width: 44px !important/,
+    );
+  });
+
+  it('keep the AI band roster chips at the touch floor on phones', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    expect(mobile).toMatch(
+      /body \.comp-shell \.ai-band-player \{\s*min-height: 44px/,
+    );
+    expect(surface).toMatch(
+      /\.comp-chrome-rail \.ai-band-player,[\s\S]{0,240}?min-height: 44px/,
+    );
+  });
+
+  it('keep the short-landscape AI band roster chips at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    expect(tier).toMatch(/\.ai-band-player \{\s*min-height: 44px/);
+    expect(surface).toMatch(
+      /\.comp-shell\.comp-shell \.ai-band-player \{\s*height: 44px;\s*min-height: 44px/,
+    );
+  });
+
+  it('let the short-landscape topbar grow to hold its two rows', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    // A fixed height here clips the transport strip over the AI band, so the
+    // bar must size to its rows instead.
+    expect(tier).toMatch(
+      /\.comp-topbar \{\s*flex: 0 0 auto;\s*height: auto;\s*min-height: 50px/,
+    );
+    // The right cluster must stay on the first row. In flow it wrapped under
+    // the transport strip as a third row and the bar took 159px of the screen.
+    expect(tier).toMatch(
+      /\.comp-topbar-right \{\s*position: absolute;\s*top: 2px;\s*right: 8px/,
+    );
+  });
+
+  it('keep the short-landscape chrome triggers at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const tier = mobile.slice(
+      mobile.indexOf(
+        '@media (max-width: 1023px) and (orientation: landscape) and (max-height: 520px)',
+      ),
+    );
+
+    // The rail's MORE was 32px under the blanket rule; the strip's Controls
+    // trigger was 34px. Both are reachable chrome on a keyboard-open phone.
+    expect(tier).toMatch(
+      /\.comp-tool-btn\.comp-tool-more \{\s*min-height: 44px !important;\s*height: 44px !important/,
+    );
+    expect(tier).toMatch(
+      /\.ctb-secondary-trigger \{\s*min-width: 44px;\s*min-height: 44px/,
+    );
+  });
+
+  it('keep the phone shortcuts popover inside the viewport with a close', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+    const stage = readFileSync(
+      join(ROOT, 'src/app/studio/stage-2.0-atmosphere.css'),
+      'utf8',
+    );
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+
+    // It opened at 165px with no height cap and ran off a keyboard-open screen.
+    expect(mobile).toMatch(
+      /body \.comp-shell \.comp-kbd-popover \{[^}]*max-height: calc\(100dvh - 16px\)[^}]*overflow: hidden/,
+    );
+    // Keys scroll under a fixed header, so the close stays reachable.
+    expect(mobile).toMatch(
+      /body \.comp-shell \.comp-kbd-grid \{[^}]*overflow-y: auto/,
+    );
+    expect(stage).toMatch(
+      /\.comp-kbd-popover-close \{[^}]*width: 44px;[^}]*height: 44px;/,
+    );
+    expect(html).toMatch(
+      /class="comp-kbd-popover-close"[\s\S]{0,160}?aria-label="Close shortcuts"/,
+    );
+  });
+
+  it('never style a body theme class from a component sheet', () => {
+    // Angular stamps a scope attribute on every compound, so a rule that starts
+    // with a class on <body> (`.dark-mode .x`) can never match. Component sheets
+    // must use `:host-context(.class) .x`.
+    const bodyClasses = [
+      'dark-mode',
+      'light-mode',
+      'focus-mode',
+      'stage-fx-off',
+      'glow-active',
+      'perf-mode-active',
+    ];
+    // `.dark-mode .x` and `body.dark-mode .x` both start on <body>, which gets a
+    // scope attribute, so both are dead. A bare `body .x` is dead for the same
+    // reason, whatever the class on it.
+    const dead = new RegExp(
+      '(^|\\n)[ \\t]*(?:' +
+        `\\.(${bodyClasses.join('|')})` +
+        '|(?:body|html|:root)(?![\\w-])' +
+        ')[\\s,{:.#\\[]',
+      'g',
+    );
+    const offenders: string[] = [];
+    for (const file of readdirSync(join(ROOT, 'src/app'), {
+      recursive: true,
+    }) as string[]) {
+      if (!file.endsWith('.css')) continue;
+      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const hit of css.match(dead) ?? []) {
+        offenders.push(`${file}: ${hit.trim()}`);
+      }
+    }
+
+    expect(offenders).toEqual([]);
+    // The studio sheet keeps its dark rules as host-context rules.
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    expect((studio.match(/:host-context\(\.dark-mode\)/g) ?? []).length)
+      .toBeGreaterThanOrEqual(30);
+  });
+
+  it('puts every dark override after the base rule it overrides', () => {
+    // A dark rule ties on specificity with the base rule it restates, so the
+    // later rule wins the tie. If the base rule comes later, the dark rule is
+    // silently dead. Each dark rule must therefore sit after every rule that
+    // sets one of the same properties on the same last selector part.
+    const lastPart = (selector: string) =>
+      selector.trim().split(/\s+/).pop()!.replace(/:host-context\([^)]*\)/, '');
+    const props = (body: string) =>
+      body
+        .split(';')
+        .map((decl) => decl.split(':')[0]?.trim())
+        .filter((name): name is string => !!name && !name.startsWith('--'));
+    const offenders: string[] = [];
+
+    for (const file of readdirSync(join(ROOT, 'src/app'), {
+      recursive: true,
+    }) as string[]) {
+      if (!file.endsWith('.css')) continue;
+      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '');
+      const rules: { selector: string; body: string; dark: boolean }[] = [];
+      for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = match[1].replace(/^\s+|\s+$/g, '');
+        if (!selector || selector.startsWith('@')) continue;
+        rules.push({
+          selector,
+          body: match[2],
+          dark: selector.includes(':host-context('),
+        });
+      }
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        if (!rule.dark) continue;
+        const parts = rule.selector
+          .split(',')
+          .map((part) => part.replace(/:host-context\([^)]*\)/g, '').trim())
+          .filter(Boolean);
+        const darkProps = props(rule.body);
+        for (let j = i + 1; j < rules.length; j++) {
+          const later = rules[j];
+          if (later.dark) continue;
+          const shared = props(later.body).filter((name) =>
+            darkProps.includes(name),
+          );
+          if (!shared.length) continue;
+          const laterParts = later.selector.split(',').map(lastPart);
+          if (parts.some((part) => laterParts.includes(lastPart(part)))) {
+            offenders.push(
+              `${file}: ${rule.selector} -> ${later.selector} (${shared.join(',')})`,
+            );
+            break;
+          }
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('keep the narrow-desktop tool row inside the bar', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+
+    // 769-1152: the row overflowed and the last two tools sat outside it.
+    expect(css).toMatch(
+      /\.comp-tool-btn\.comp-tool-vocals\s*\.comp-tool-label,[\s\S]{0,220}?\.comp-tool-btn\.comp-tool-activity\s*\.comp-tool-label \{\s*display: none/,
+    );
+    // 1153-1365: labels return and the row needed every pixel (1px over at
+    // 1153, no slack at 1280). A tighter pad keeps every tool in the bar. It
+    // must live in a global sheet: in the component sheet `body` gets a scope
+    // attribute and the selector never matches.
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+    expect(surface).toMatch(
+      /@media \(min-width: 1153px\) and \(max-width: 1365px\) \{\s*body \.comp-shell \.comp-topbar-tools \.comp-tool-btn \{\s*padding-inline: 8px;/,
+    );
+  });
+
+  it('give the track panels a way in and a thumb-sized empty action', () => {
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.html'),
+      'utf8',
+    );
+    const compCss = readFileSync(
+      join(
+        ROOT,
+        'src/app/studio/vocal-comp-view/vocal-comp-view.component.css',
+      ),
+      'utf8',
+    );
+
+    // Both panels used to open only from a track's own editor.
+    expect(html).toMatch(
+      /\(click\)="toggleVocalComp\(\); toggleMobileToolsSheet\(false\)"/,
+    );
+    expect(html).toMatch(
+      /\(click\)="toggleBezierEditor\(\); toggleMobileToolsSheet\(false\)"/,
+    );
+    // The empty comp panel's only action was a 32px text link.
+    expect(compCss).toMatch(
+      /\.comp-vocal-empty-cta \{[^}]*min-height: 44px/,
+    );
+    // Desktop needs its own entry; the sheet entry is phone-only.
+    expect(html).toMatch(
+      /class="comp-tool-btn comp-tool-vocals"[\s\S]{0,200}?toggleVocalComp\(\)/,
+    );
+    // The curve editor says when there is no lane to write to.
+    expect(html).toMatch(
+      /class="comp-bezier-no-lane" \*ngIf="!bezierLaneId\(\)"/,
+    );
+  });
+
+  it('keep the Controls popover and bezier presets at the touch floor', () => {
+    const mobile = readFileSync(
+      join(ROOT, 'src/studio-fl-mobile.css'),
+      'utf8',
+    );
+
+    // The 34px strip rule reached into the popover and shrank punch/count-in.
+    expect(mobile).toMatch(
+      /\.ctb-secondary-panel \.ctb-punch,[\s\S]{0,120}?\.ctb-secondary-panel \.ctb-countin-chip \{[^}]*min-height: 44px !important/,
+    );
+    expect(mobile).toMatch(
+      /body \.comp-shell \.bezier-preset-btn \{\s*min-height: 44px/,
+    );
+  });
+
+  it('keep the rail MORE inside the band row', () => {
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    // At min-height 0 the 44px trigger centred on a 36px box and poked 4px
+    // above the band row.
+    expect(surface).toMatch(
+      /\.comp-chrome-rail > \.comp-topbar-tools \{[^}]*align-self: center;[^}]*min-height: 44px;/,
+    );
+  });
+
+  it('name only one phone chrome button MORE', () => {
+    const transport = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.html'),
+      'utf8',
+    );
+
+    // The band row's MORE opens the tools sheet; the strip's trigger opens the
+    // click/punch/clock controls. Two buttons read MORE in landscape before.
+    expect(transport).not.toMatch(/>More</);
+    expect(transport).toMatch(/<span>Controls<\/span>/);
+  });
+
+  it('keep the Project info key chips and FOLLOW toggle at the touch floor', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(
+      join(ROOT, 'src/studio-pro-surface.css'),
+      'utf8',
+    );
+
+    // The phone sheet: one-letter key chips were 32px wide, FOLLOW 32px tall.
+    expect(css).toMatch(
+      /@media \(max-width: 768px\) \{\s*button\.comp-meta-state-pill \{\s*min-height: 44px;\s*\}\s*\.comp-meta-chip \{\s*min-width: 44px;\s*min-height: 44px;/,
+    );
+    // Landscape phones: the same chips under the surface tier.
+    expect(surface).toMatch(
+      /\.comp-meta-chip \{\s*min-width: 44px;\s*min-height: 44px;/,
+    );
+  });
+});
+
 describe('Studio phone chrome heights', () => {
   it('are declared only by the sheets that own a device tier', () => {
     const declarers = sheets()
@@ -210,5 +843,498 @@ describe('Studio phone chrome heights', () => {
 
   it('do not pin the tab bar with a copied height', () => {
     expect(copiedTabBarHeights()).toEqual([]);
+  });
+});
+
+/**
+ * The assistant button is fixed over the bottom-right of the workspace, and the
+ * session view's last cell carries a launch-quantization badge in its bottom
+ * corner. At 1025x768 that badge sat under the button: a click at its centre
+ * opened the assistant instead of the quantization sheet. The grid now
+ * reserves a right gutter, so every badge ends left of the button.
+ *
+ * The gutter is not a number to keep in step with the button by hand. With no
+ * gutter, the badge's right edge is 52px in from the window edge, while the
+ * button's left edge is 70px in (56px wide, 14px inset). The button therefore
+ * covers the last 18px of the cell, and the reserve must be at least that plus
+ * 8px of daylight. Widen the button, move it further in, or shrink the gutter
+ * and this guard fails.
+ */
+describe('Session badge clearance from the assistant button', () => {
+  const session = (): string =>
+    readFileSync(
+      join(ROOT, 'src/app/studio/session-view/session-view.component.css'),
+      'utf8',
+    );
+
+  /** The desktop tier that holds the grid's right reserve. */
+  const desktopTier = (): string => {
+    const css = session();
+    const start = css.indexOf('@media (min-width: 1025px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed session desktop tier');
+  };
+
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  it('reserves more than the assistant button covers of the last cell', () => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+    const fabWidth = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    // `body .comp-shell .comp-fab` outranks the component's own `right`, so it
+    // is the inset that paints over the canvas at desktop.
+    const fabRight = px(
+      surface.match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    const gutter = px(
+      desktopTier().match(/\.sv-grid \{\s*padding-right: (\d+)px/) ?? null,
+      'the session grid gutter',
+    );
+    // Measured at 1025 with no gutter: the last badge's right edge is 973px,
+    // 52px in from the window edge. The canvas pad, the view pad, the wrap's
+    // 1px border and 10px pad and the badge's own 4px offset make that number;
+    // none of them live in the session sheet, so it is a measured input.
+    const badgeEdge = 52;
+    const daylight = 8;
+
+    const needed = fabWidth + fabRight - badgeEdge + daylight;
+    // A parse miss would produce a nonsense floor; 26px is the real one.
+    expect(needed).toBeGreaterThan(0);
+    expect(gutter).toBeGreaterThanOrEqual(needed);
+  });
+
+  it('keeps the badge inside the cell, so the gutter is the gap', () => {
+    // The badge is pinned 4px inside the cell's right edge; a larger offset
+    // would eat the daylight the gutter buys.
+    expect(session()).toMatch(/\.sv-cell-quant \{[^}]*?right: 4px/);
+  });
+
+  it('applies the reserve only from the desktop tier', () => {
+    // Below 1025 the cells are narrow and the button is not over the grid, so a
+    // 30px reserve would only squeeze the clip cells.
+    const css = session();
+    const base = css.slice(0, css.indexOf('@media (min-width: 1025px)'));
+    expect(base).not.toMatch(/\.sv-grid \{[^}]*padding-right/);
+  });
+});
+
+/**
+ * The floating assistant button sits 60px inside the workspace's right edge
+ * (56px wide, 14px from the window, and the canvas ends 10px in). Two small
+ * desktop controls ended under it: the chord editor's Clear button (right edge
+ * 35px in) and deck B's TAP TEMPO key (40px in). Each view now reserves the
+ * difference from 933px up, because the button shows from 933 and the
+ * controls slide under it when the view scrolls. The reserve leaves 8px of
+ * daylight. The floor is derived from the button's own size, so a wider button
+ * or a smaller reserve fails.
+ */
+describe('Studio small controls clear the assistant button', () => {
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  /** Button width plus its inset from the window edge, in px. */
+  const fabFootprint = (): number => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+    const width = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    const right = px(
+      surface.match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    return width + right;
+  };
+
+  // The canvas ends 10px from the window edge at desktop, so the button's left
+  // edge is `footprint - 10` inside the workspace (measured at 1025, 1366, 1440
+  // and 1512). A control also needs 8px of daylight past that edge.
+  const CANVAS_INSET = 10;
+  const DAYLIGHT = 8;
+  const needed = (naturalEdge: number): number =>
+    fabFootprint() - CANVAS_INSET + DAYLIGHT - naturalEdge;
+
+  it('gives the chord editor Clear button room at desktop', () => {
+    const ts = readFileSync(
+      join(ROOT, 'src/app/studio/chord-editor/chord-editor.component.ts'),
+      'utf8',
+    );
+    const at = ts.lastIndexOf('@media (min-width: 933px) {');
+    expect(at).toBeGreaterThan(-1);
+    const reserve = px(
+      ts
+        .slice(at, at + 300)
+        .match(/\.ce-label-row \{\s*padding-right: (\d+)px/) ?? null,
+      'the chord editor reserve',
+    );
+    // Measured: Clear's right edge is 35px in from the canvas edge (the view
+    // pad, the section pad and the card border).
+    expect(reserve).toBeGreaterThanOrEqual(needed(35));
+    // The reserve must sit on the row that holds Clear, not on a control that
+    // never reaches the corner.
+    expect(ts).toMatch(
+      /<div class="ce-label-row">[\s\S]{0,500}?\(click\)="clearAll\(\)"/,
+    );
+  });
+
+  it('gives the DJ tap tempo key room at desktop', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/dj-deck/dj-deck.component.css'),
+      'utf8',
+    );
+    const at = css.lastIndexOf('@media (min-width: 933px) {');
+    expect(at).toBeGreaterThan(-1);
+    const reserve = px(
+      css
+        .slice(at, at + 300)
+        .match(/\.dj-booth \.deck-metrics \{\s*margin-right: (\d+)px/) ?? null,
+      'the DJ reserve',
+    );
+    // Measured: the metric plate's right edge is 40px in from the canvas edge
+    // (the booth pad, the console pad and the plate border).
+    expect(reserve).toBeGreaterThanOrEqual(needed(40));
+    // TAP TEMPO must live in the plate that carries the reserve.
+    const html = readFileSync(
+      join(ROOT, 'src/app/studio/dj-deck/dj-deck.component.html'),
+      'utf8',
+    );
+    expect(html).toMatch(
+      /<div class="deck-metrics">[\s\S]{0,600}?tapBpm\('A'\)/,
+    );
+  });
+});
+
+/**
+ * The assistant chip shows from 933px, but the views only carry their own side
+ * reserves from 1025px. At 933–1024 the chip therefore sat on the last small
+ * control of any row that scrolled sideways: the session Q badge, the channel
+ * rack's Next bar, the sound browser's row buttons and the drum machine's step
+ * cells among them. The canvas now reserves the chip's footprint for the whole
+ * band, so the ceiling and floor both matter: start too late and the band is
+ * bare, stop too late and the desktop views pay the reserve twice.
+ */
+describe('Studio canvas reserves the assistant button from 933 to 1024', () => {
+  const surface = (): string =>
+    readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+
+  const px = (match: RegExpMatchArray | null, where: string): number => {
+    if (!match) throw new Error(`no px value for ${where}`);
+    return Number(match[1]);
+  };
+
+  /** The body of the 933–1024 canvas tier. */
+  const band = (): string => {
+    const css = surface();
+    const start = css.indexOf('@media (min-width: 933px) and (max-width: 1024px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(start, i + 1);
+      }
+    }
+    throw new Error('unclosed canvas band tier');
+  };
+
+  it('reserves the chip footprint plus daylight inside the canvas', () => {
+    const studio = readFileSync(
+      join(ROOT, 'src/app/studio/studio.component.css'),
+      'utf8',
+    );
+    const width = px(
+      studio.match(/\.comp-fab \{[^}]*?width: (\d+)px/) ?? null,
+      'the assistant button width',
+    );
+    const right = px(
+      surface().match(
+        /body \.comp-shell \.comp-fab \{[^}]*?right: max\((\d+)px/,
+      ) ?? null,
+      'the assistant button inset',
+    );
+    const reserve = px(
+      band().match(
+        /\.studio-primary-canvas \{\s*padding-right: (\d+)px/,
+      ) ?? null,
+      'the canvas reserve',
+    );
+
+    // The canvas ends 10px from the window edge, so the chip reaches
+    // `width + right - 10` into it; a control needs 8px of daylight past that.
+    const needed = width + right - 10 + 8;
+    expect(needed).toBeGreaterThan(0);
+    expect(reserve).toBeGreaterThanOrEqual(needed);
+  });
+
+  it('covers the band the chip shows in and stops where the views take over', () => {
+    // The chip is hidden at 932 and below, and every view's own reserve starts
+    // at 1025, so 933–1024 is the only gap this rule may fill.
+    const css = surface();
+    expect(css).toMatch(
+      /@media \(min-width: 933px\) and \(max-width: 1024px\) \{\s*body \.comp-shell \.studio-primary-canvas \{\s*padding-right: \d+px;/,
+    );
+    expect(css).not.toMatch(
+      /@media \(min-width: 933px\) and \(max-width: 1025px\)/,
+    );
+  });
+
+  it('leaves the phone and desktop tiers without the side reserve', () => {
+    const css = surface();
+    // The phone tier's canvas rule only reserves height.
+    const phone = css.match(
+      /@media \(max-width: 932px\), \(pointer: coarse\) \{\s*body \.comp-shell \.studio-primary-canvas \{[^}]*\}/,
+    );
+    expect(phone).not.toBeNull();
+    expect(phone?.[0]).not.toContain('padding-right');
+    // A second canvas rule outside the band would reserve space where the
+    // views already do it.
+    const canvasRules = css.match(
+      /\.studio-primary-canvas \{[^}]*\}/g,
+    ) ?? [];
+    const withSideReserve = canvasRules.filter((rule) =>
+      rule.includes('padding-right'),
+    );
+    expect(withSideReserve).toHaveLength(1);
+  });
+});
+
+describe('Studio transport strip width', () => {
+  const tier = (): string => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.css'),
+      'utf8',
+    );
+    const start = css.indexOf('@media (min-width: 1025px) and (max-width: 1439px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed tier');
+  };
+
+  it('keeps the strip content inside its 1366 box', () => {
+    const block = tier();
+
+    // At 1366 the strip box is 727px and the full row needs 754px. Two rules
+    // buy the slack: the Controls chip drops its word, and the shell keeps 4px
+    // of side padding. Remove either and the last chip clips again.
+    expect(block).toMatch(
+      /\.ctb-secondary-trigger > span:not\(\.material-symbols-outlined\) \{\s*display: none;/,
+    );
+    expect(block).toMatch(/\.ctb-shell \{\s*padding-inline: 4px;/);
+  });
+
+  it('gives the Controls word back at 1440', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/transport-bar/transport-bar.component.css'),
+      'utf8',
+    );
+    // The tier stops at 1439, so 1440 is outside it and keeps the word.
+    expect(css).toContain(
+      '@media (min-width: 1025px) and (max-width: 1439px)',
+    );
+    expect(css).not.toMatch(
+      /@media \(min-width: 1025px\) and \(max-width: 1440px\)/,
+    );
+  });
+});
+
+describe('Beginner wizard footer reach', () => {
+  const desktop = (): string => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const start = css.indexOf('@media (min-width: 1025px)');
+    expect(start).toBeGreaterThan(-1);
+    const open = css.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') {
+        depth -= 1;
+        if (depth === 0) return css.slice(open, i + 1);
+      }
+    }
+    throw new Error('unclosed wizard desktop tier');
+  };
+
+  /**
+   * The wizard panel is 449px tall at 1366x768 and 586px at 1280x900, while the
+   * six steps need 1083px. In flow the footer sat 500px below the fold, so the
+   * pro-mode and start-over buttons were unreachable without a long scroll.
+   * Pinned at the bottom they stay in reach; the rail is pinned at the top so a
+   * pinned footer can never paint over the six words.
+   */
+  it('pins the escape buttons to the panel bottom', () => {
+    expect(desktop()).toMatch(
+      /\.wizard-footer \{\s*position: sticky;\s*bottom: 0;/,
+    );
+  });
+
+  it('parks the step rail at the top of the panel', () => {
+    expect(desktop()).toMatch(/\.wizard-path \{\s*position: sticky;\s*top: 0;/);
+  });
+
+  it('keeps end clearance so the last card clears the pinned footer', () => {
+    // The reserve is written in two sheets, but it is not a number to copy by
+    // hand: it has to stay equal to the pinned bar's height. The bar is the
+    // desktop footer's own padding (top and bottom) around the button it wraps,
+    // plus its top rule. Change any of those and this sum changes.
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const surface = readFileSync(join(ROOT, 'src/studio-pro-surface.css'), 'utf8');
+    const block = desktop();
+
+    const firstPx = (m: RegExpMatchArray | null): number => {
+      if (!m) throw new Error('no px value where the guard expects one');
+      return Number(m[1]);
+    };
+    /** The first `<prop>: <n>px` inside the first `selector { ... }`. */
+    const px = (sheet: string, selector: string, prop: string): number => {
+      const at = sheet.indexOf(`${selector} {`);
+      expect(at).toBeGreaterThan(-1);
+      const rule = sheet.slice(at, sheet.indexOf('}', at));
+      return firstPx(
+        rule.match(new RegExp(`${prop}: (\\d+)px`)) as RegExpMatchArray | null,
+      );
+    };
+
+    const padTop = px(block, '.wizard-footer', 'padding');
+    const padBottom = firstPx(
+      block.match(
+        /\.wizard-footer \{[\s\S]*?padding: \d+px \d+px calc\((\d+)px \+ env/,
+      ) as RegExpMatchArray | null,
+    );
+    const button = px(css, '.wizard-footer-btn', 'min-height');
+    const rule = px(css, '.wizard-footer', 'border-top');
+    const bar = padTop + padBottom + button + rule;
+    // A parse miss would sum to nonsense; 44px is the floor for a real bar.
+    expect(bar).toBeGreaterThan(44);
+
+    // The component sheet says it, and the global rule that outranks it says it
+    // too, or the reserve never paints.
+    const componentReserve = firstPx(
+      block.match(/\.wizard-cards \{[\s\S]*?padding-bottom: (\d+)px;/) as
+        | RegExpMatchArray
+        | null,
+    );
+    const globalReserve = firstPx(
+      surface.match(
+        /body \.comp-shell \.wizard-cards \{\s*padding-bottom: (\d+)px;/,
+      ) as RegExpMatchArray | null,
+    );
+
+    expect(componentReserve).toBe(bar);
+    expect(globalReserve).toBe(bar);
+  });
+
+  it('paints an opaque footer band', () => {
+    // A see-through band let the travelling rail ghost through it, so the six
+    // words read as faded text above the buttons.
+    const block = desktop();
+    const footer = block.slice(block.lastIndexOf('.wizard-footer {'));
+    expect(footer).toMatch(/background: var\(--ivory-deep/);
+    expect(footer).not.toMatch(/background:[^;]*color-mix/);
+  });
+
+  it('keeps the rail under the footer so it never covers a button', () => {
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-path \{[\s\S]*?z-index: 4;/);
+    expect(css).toMatch(/\.wizard-footer \{[\s\S]*?z-index: 5;/);
+  });
+
+  it('uses one one-row masthead on desktop', () => {
+    // A stacked masthead filled 304px of a 489-644px panel, leaving the step
+    // card 25-38px above the pinned bar. One row is about 44px.
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-hero \{\s*flex-direction: row;/);
+    expect(block).toMatch(/\.wizard-hero-sub \{\s*display: none;/);
+    expect(block).toMatch(/\.wizard-hero-icon \{\s*width: 40px;\s*height: 40px;/);
+  });
+
+  it('spends little room above the card in the 440px panel', () => {
+    // At 1025x768 the studio chrome leaves the wizard 440px, 49px less than at
+    // 1153. At full spacing the card started 118px above the pinned bar, so its
+    // icon and tag line showed and the step title sat under the bar. Each band
+    // above the card gives a few pixels back.
+    const block = desktop();
+    expect(block).toMatch(/\.wizard-shell \{[\s\S]*?padding: 12px 16px/);
+    expect(block).toMatch(/\.wizard-starters \{[\s\S]*?gap: 6px;/);
+    expect(block).toMatch(/\.wizard-starter \{[\s\S]*?padding: 7px 10px;/);
+    expect(block).toMatch(/\.wizard-path \{[\s\S]*?padding: 6px 16px;/);
+    expect(block).toMatch(/\.wizard-cards \{[\s\S]*?margin-top: 10px;/);
+    expect(block).toMatch(/\.wizard-card \{[\s\S]*?padding-top: 10px;/);
+  });
+
+  it('keeps the step title above the bar when the stage ticker shows', () => {
+    // The 20px stage ticker appears above the workspace whenever the window is
+    // taller than 880px, so a resize can show it while the panel is still short:
+    // the wizard measured at 1025x768 with the ticker on got 420px, and the step
+    // title ended 10px under the pinned bar. The bar is 65px now instead of 77px
+    // and the card's first row is 78px instead of 94px, so the title clears.
+    const block = desktop();
+    expect(block).toMatch(
+      /\.wizard-footer \{[\s\S]*?padding: 8px 16px calc\(8px \+ env\(safe-area-inset-bottom, 0px\)\);/,
+    );
+    expect(block).toMatch(/\.wizard-card \{[\s\S]*?gap: 10px;/);
+    expect(block).toMatch(
+      /\.wizard-card-subtitle \{\s*margin-bottom: 4px;/,
+    );
+  });
+
+  it('has no height-based masthead tiers left', () => {
+    // The masthead cannot key off the window height: the studio chrome leaves a
+    // different panel at each width, so the same height is short on one width
+    // and roomy on another. One row works at every height.
+    const css = readFileSync(
+      join(ROOT, 'src/app/studio/beginner-wizard/beginner-wizard.component.css'),
+      'utf8',
+    );
+    expect(css).not.toMatch(/@media \(min-width: 1025px\) and \(max-height/);
   });
 });

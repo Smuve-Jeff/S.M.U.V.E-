@@ -566,6 +566,16 @@
     font-size: 8px;
     line-height: 1;
   }
+
+  /* The track mute was 26px square: the smallest control on the grid, and the
+     44px floor above only raised its height. The element selector beats the
+     32px landscape rule that comes later, so it keeps one size for a thumb. */
+  button.sv-track-mute {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -598,6 +608,19 @@
     min-height: 32px;
     padding: 0 8px;
     z-index: 3;
+  }
+}
+
+/* The floating assistant button is fixed to the bottom-right of the studio: 56px
+   wide and 14px from the window edge, so its left edge is 70px in. With no
+   gutter the last badge's right edge is 52px in, so the button covers the last
+   18px of the cell. At 1025x768 the bottom scene row's launch-quantization badge
+   (right: 4px of a cell that ends at the canvas edge) fell under it, and its
+   centre click went to the assistant instead of the badge. A 30px gutter keeps
+   every badge left of the button at 1025 and at 1366. */
+@media (min-width: 1025px) {
+  .sv-grid {
+    padding-right: 30px;
   }
 }
 
@@ -668,5 +691,15 @@
     min-height: 0;
     overflow: auto;
     padding: 4px;
+  }
+}
+
+/* The touch-sized mute takes 18px more of the 104px phone track cell, which
+   left the name at about 24px. The cell keeps its 128px desktop width on a
+   touch phone: the grid wrapper scrolls sideways, so nothing is clipped. */
+@media (pointer: coarse) and (max-width: 720px) {
+  .sv-track-cell {
+    flex: 0 0 128px;
+    min-width: 128px;
   }
 }

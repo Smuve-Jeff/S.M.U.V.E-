@@ -7,7 +7,13 @@ import {
 } from "./character-library.service";
 import { DEFAULT_AVATAR_DESIGN } from "./avatar-design";
 import { AvatarDesignService } from "./avatar-design.service";
+import {
+  STAGE_INTERPOLATION_SECONDS,
+  defaultStagePose,
+} from "./stage-motion";
 import { StageRoomService } from "./stage-room.service";
+import { StageVoiceService } from "./stage-voice.service";
+import { StageSessionRecorderService } from "./stage-session-recorder.service";
 import { VisualStageComponent } from "./visual-stage.component";
 
 describe("VisualStageComponent", () => {
@@ -45,11 +51,60 @@ describe("VisualStageComponent", () => {
     broadcast: signal(null),
     join: jest.fn(),
     leave: jest.fn(),
+    setLocalPose: jest.fn(),
     toggleHosting: jest.fn(),
     setNowPlayingTitle: jest.fn(),
     sendChat: jest.fn(),
     setMood: jest.fn(),
     shareGesture: jest.fn(),
+    role: signal("performer"),
+    audience: signal(false),
+    roomState: signal(null),
+    locked: signal(false),
+    isHost: signal(false),
+    muted: signal(false),
+    rooms: signal([]),
+    recentRooms: signal([]),
+    stats: signal({ rttMs: null, received: 0, applied: 0, dropped: 0 }),
+    beat: signal({ bpm: 120, phase: 0, synced: false }),
+    announcement: signal({ text: "", at: 0 }),
+    reconnecting: signal(false),
+    inviteLink: signal(""),
+    visibleMessages: signal([]),
+    isBlocked: jest.fn(() => false),
+    resumeLastRoom: jest.fn(() => false),
+    refreshRooms: jest.fn(),
+    setAudience: jest.fn(),
+    setLocked: jest.fn(),
+    setMuted: jest.fn(),
+    removeArtist: jest.fn(),
+    copyInviteLink: jest.fn().mockResolvedValue(false),
+    beatPosition: jest.fn(() => 0),
+  };
+  const voice = {
+    enabled: signal(false),
+    busy: signal(false),
+    peers: signal(0),
+    muted: signal(false),
+    error: signal(""),
+    enable: jest.fn().mockResolvedValue(undefined),
+    disable: jest.fn(),
+    toggleMute: jest.fn(),
+  };
+  const recorder = {
+    recording: signal(false),
+    replayRunning: signal(false),
+    frameCount: signal(0),
+    hasRecording: signal(false),
+    replayMessage: signal(""),
+    replayMessages: signal([]),
+    start: jest.fn(),
+    stop: jest.fn(),
+    exportRecording: jest.fn(),
+    beginReplay: jest.fn(),
+    endReplay: jest.fn(),
+    replayNow: jest.fn(() => 0),
+    poseAt: jest.fn(() => null),
   };
 
   beforeEach(async () => {
@@ -75,6 +130,8 @@ describe("VisualStageComponent", () => {
         },
         { provide: AvatarDesignService, useValue: avatarDesign },
         { provide: StageRoomService, useValue: room },
+        { provide: StageVoiceService, useValue: voice },
+        { provide: StageSessionRecorderService, useValue: recorder },
       ],
     }).compileComponents();
 
@@ -108,6 +165,73 @@ describe("VisualStageComponent", () => {
     component.triggerMove("spin");
     expect(component.lastGesture()).toBe("spin");
     expect(component.gestureLabel()).toBe("Spinning");
+  });
+
+  it("resizes the drawing buffer when the canvas box changes", () => {
+    const stage = component as unknown as {
+      surfaceRef: { nativeElement: HTMLCanvasElement };
+      renderer: { setSize: jest.Mock };
+      camera: { aspect: number; updateProjectionMatrix: jest.Mock };
+      refitStageToViewport: jest.Mock;
+      lastCanvasWidth: number;
+      lastCanvasHeight: number;
+      ensureCanvasSize: () => void;
+    };
+    const canvas = stage.surfaceRef.nativeElement;
+    stage.renderer = {
+      setSize: jest.fn(),
+      dispose: jest.fn(),
+      forceContextLoss: jest.fn(),
+    };
+    stage.camera = { aspect: 1, updateProjectionMatrix: jest.fn() };
+    stage.refitStageToViewport = jest.fn();
+    stage.lastCanvasWidth = 0;
+    stage.lastCanvasHeight = 0;
+
+    Object.defineProperty(canvas, "clientWidth", {
+      configurable: true,
+      value: 300,
+    });
+    Object.defineProperty(canvas, "clientHeight", {
+      configurable: true,
+      value: 150,
+    });
+    stage.ensureCanvasSize();
+    expect(stage.renderer.setSize).toHaveBeenCalledWith(300, 150, false);
+
+    // A phone rotation or a dialog resize must update the buffer, not leave
+    // the 300×150 default that renders a black stage.
+    Object.defineProperty(canvas, "clientWidth", {
+      configurable: true,
+      value: 1440,
+    });
+    Object.defineProperty(canvas, "clientHeight", {
+      configurable: true,
+      value: 900,
+    });
+    stage.ensureCanvasSize();
+    expect(stage.renderer.setSize).toHaveBeenLastCalledWith(1440, 900, false);
+  });
+
+  it("remembers the stage look settings for the next visit", () => {
+    localStorage.removeItem("smuve.stage.view");
+    const particles = component.particlesOn();
+    const orbit = component.autoOrbit();
+    component.cycleMood();
+    component.cyclePalette();
+    component.toggleParticles();
+    component.toggleAutoOrbit();
+    TestBed.tick();
+
+    const saved = JSON.parse(
+      localStorage.getItem("smuve.stage.view") ?? "{}",
+    );
+    expect(saved).toEqual({
+      mood: component.mood(),
+      palette: component.palette(),
+      autoOrbit: !orbit,
+      particles: !particles,
+    });
   });
 
   it("rejects non-GLB files with guidance before loading", async () => {
@@ -237,6 +361,121 @@ describe("VisualStageComponent", () => {
     expect(component.formatSize(512)).toBe("1 KB");
     expect(component.formatSize(2048)).toBe("2 KB");
     expect(component.formatSize(3 * 1024 * 1024)).toBe("3.0 MB");
+  });
+
+  it("parks the auto-orbit while the artist walks so holding W cannot curve", () => {
+    // The walk direction is camera-relative, so an orbit that keeps turning
+    // while a direction is held bends the path into an arc. This pins the
+    // rule that walking owns the camera: the orbit resumes on release.
+    const stage = component as unknown as {
+      camera: { position: { set: jest.Mock }; lookAt: jest.Mock };
+      orbit: { azimuth: number };
+      smoothOrbit: { azimuth: number };
+      reducedMotion: boolean;
+      autoOrbit: { set: (value: boolean) => void };
+      localPose: { heading: number; speed: number };
+      updateLocalMovement: (delta: number) => void;
+      updateOrbit: (delta: number) => void;
+    };
+    stage.camera = { position: { set: jest.fn() }, lookAt: jest.fn() };
+    stage.reducedMotion = false;
+    stage.autoOrbit.set(true);
+    stage.orbit.azimuth = 0.4;
+    stage.smoothOrbit.azimuth = 0.4;
+    room.joined.set(true);
+
+    // Idle: auto-orbit turns the camera.
+    for (let frame = 0; frame < 30; frame += 1) stage.updateOrbit(1 / 60);
+    expect(stage.orbit.azimuth).toBeGreaterThan(0.4);
+
+    component.onKeydown({
+      key: "w",
+      preventDefault: () => undefined,
+    } as unknown as KeyboardEvent);
+    const parkedAzimuth = stage.orbit.azimuth;
+    const headings: number[] = [];
+    for (let frame = 0; frame < 60; frame += 1) {
+      stage.updateLocalMovement(1 / 60);
+      stage.updateOrbit(1 / 60);
+      headings.push(stage.localPose.heading);
+    }
+
+    expect(stage.localPose.speed).toBeGreaterThan(0);
+    // The orbit itself never turns while a direction is held.
+    expect(stage.orbit.azimuth).toBe(parkedAzimuth);
+    // The camera settles in a few frames, then the bearing holds. Without the
+    // pause the orbit turns 0.13 rad/s, which would blow far past this bound.
+    expect(Math.abs(headings[59] - headings[20])).toBeLessThan(0.002);
+    expect(Math.abs(headings[59] - headings[0])).toBeLessThan(0.02);
+
+    // Releasing the key hands the camera back to the orbit.
+    component.onKeyup({ key: "w" } as KeyboardEvent);
+    stage.updateLocalMovement(1 / 60);
+    stage.updateOrbit(1 / 60);
+    expect(stage.orbit.azimuth).toBeGreaterThan(parkedAzimuth);
+  });
+
+  it("places a restored peer on its saved pose instead of easing off the ring", () => {
+    const stage = component as unknown as {
+      elapsed: number;
+      three: object;
+      scene: { add: jest.Mock; remove: jest.Mock };
+      createRemotePerformer: (artist: unknown, three: unknown) => unknown;
+      applyRemoteDesign: jest.Mock;
+      updateRemoteLabel: jest.Mock;
+      syncRemotePerformers: (artists: unknown[]) => void;
+    };
+    const ring = defaultStagePose("peer-9");
+    const performer = {
+      userId: "peer-9",
+      group: { traverse: jest.fn() },
+      pose: { ...ring },
+      poseFrom: { ...ring },
+      poseTo: { ...ring },
+      poseStart: 0,
+      poseSeq: 0,
+      hasRemotePose: false,
+      gesture: "idle",
+      gestureSeq: 0,
+      gestureStart: 0,
+    };
+    const saved = { x: -1.35, z: 0.62, heading: 2.1, speed: 0, seq: 12 };
+    const artist = (pose: typeof saved) => ({
+      userId: "peer-9",
+      artistName: "PEER 9",
+      design: DEFAULT_AVATAR_DESIGN,
+      gesture: "idle",
+      gestureSeq: 0,
+      mood: "groove",
+      hosting: false,
+      lastSeen: Date.now(),
+      pose,
+    });
+
+    stage.elapsed = 6;
+    stage.three = {};
+    stage.scene = { add: jest.fn(), remove: jest.fn() };
+    stage.createRemotePerformer = jest.fn(() => performer);
+    stage.applyRemoteDesign = jest.fn();
+    stage.updateRemoteLabel = jest.fn();
+
+    stage.syncRemotePerformers([artist(saved)]);
+
+    // The restored pose is already the target and the ease clock starts
+    // finished, so the next frame draws the peer exactly where it stood.
+    expect(performer.poseFrom).toEqual(saved);
+    expect(performer.poseTo).toEqual(saved);
+    expect(stage.elapsed - performer.poseStart).toBeCloseTo(
+      STAGE_INTERPOLATION_SECONDS,
+    );
+    expect(performer.poseSeq).toBe(12);
+    expect(performer.hasRemotePose).toBe(true);
+
+    // Once the peer is placed, later packets still ease so movement is smooth.
+    stage.syncRemotePerformers([artist({ ...saved, x: -1, seq: 13 })]);
+    expect(performer.poseStart).toBe(6);
+    expect(performer.poseTo.x).toBe(-1);
+    expect(performer.poseSeq).toBe(13);
   });
 
   it("emits dismiss only in the dismissible full-screen presentation", () => {

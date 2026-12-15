@@ -1286,6 +1286,43 @@ describe("PianoRollComponent", () => {
     expect((component as any).draggingNotes).toBeNull();
   });
 
+  it("treats an unmoved touch on a resize edge as a tap on the note", () => {
+    mockMusicManager.tracks.update((t) => [
+      {
+        ...t[0],
+        notes: [
+          { id: "edge-note", midi: 60, step: 4, length: 4, velocity: 0.8 },
+        ],
+      },
+    ]);
+    component.setEditMode("select");
+    component.setSnap("1/16");
+    component.selectedNoteIds.set(new Set(["edge-note"]));
+    const container = document.createElement("div");
+    container.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 400, height: 400, bottom: 400, right: 400, x: 0, y: 0 }) as DOMRect;
+    Object.defineProperty(container, "scrollLeft", { value: 0, writable: true });
+    Object.defineProperty(container, "scrollTop", { value: 0, writable: true });
+    (component as any).scrollContainer = { nativeElement: container };
+
+    const rowFor60 = (96 - 1 - (60 - 24)) * component.rowHeight();
+    const edgeX = 4 * component.cellWidth() + 4 * component.cellWidth() - 6;
+    component.onGridTouchStart({
+      touches: [{ clientX: edgeX, clientY: rowFor60 + 4 }],
+    } as any);
+    expect((component as any).resizingNote).not.toBeNull();
+
+    // Release without moving: the tap path must run, not an empty return.
+    component.onGridTouchEnd({
+      changedTouches: [{ clientX: edgeX, clientY: rowFor60 + 4 }],
+      touches: [],
+    } as any);
+
+    expect((component as any).resizingNote).toBeNull();
+    expect((component as any).drawFromTouch).toBe(true);
+    expect(mockMusicManager.tracks()[0].notes).toHaveLength(1);
+  });
+
   it("does not create a stray note after a pinch released one finger at a time", () => {
     mockMusicManager.tracks.update((t) => [{ ...t[0], notes: [] }]);
     component.setEditMode("draw");

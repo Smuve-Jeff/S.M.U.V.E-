@@ -424,22 +424,6 @@ h1 {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 
-/* Dark mode: moody manuscript paper. */
-:host-context(.dark-mode) .score-staff-card {
-  background: rgba(13, 18, 26, 0.92);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 10px 26px rgba(0, 0, 0, 0.4);
-}
-:host-context(.dark-mode) .score-toolbar {
-  background: rgba(13, 18, 26, 0.9);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-:host-context(.dark-mode) .score-stat {
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
 /* ============================================================
    COMPONENT CONTRACT — Score View
    The notation rail owns horizontal overflow while the surrounding
@@ -1227,4 +1211,21 @@ h1 {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .score-staff-card {
+  background: rgba(13, 18, 26, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 10px 26px rgba(0, 0, 0, 0.4);
+}
+:host-context(.dark-mode) .score-toolbar {
+  background: rgba(13, 18, 26, 0.9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .score-stat {
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }

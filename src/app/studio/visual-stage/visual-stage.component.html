@@ -18,14 +18,37 @@
     class="stage-canvas"
     tabindex="0"
     role="application"
-    aria-label="Interactive 3D performance stage. Drag to orbit, scroll to zoom, and press Space to trigger a move."
+    aria-label="Interactive 3D performance stage. Drag to orbit, press WASD to walk in a live room, and press Space to trigger a move."
     (pointerdown)="onPointerDown($event)"
     (pointermove)="onPointerMove($event)"
     (pointerup)="onPointerUp($event)"
     (pointercancel)="onPointerCancel($event)"
     (wheel)="onWheel($event)"
     (keydown)="onKeydown($event)"
+    (keyup)="onKeyup($event)"
+    (blur)="onStageBlur()"
   ></canvas>
+
+  @if (room.joined()) {
+    <div
+      class="stage-stick"
+      role="group"
+      aria-label="Move your artist around the stage"
+      (pointerdown)="onStickDown($event)"
+      (pointermove)="onStickMove($event)"
+      (pointerup)="onStickUp($event)"
+      (pointercancel)="onStickUp($event)"
+    >
+      <span class="stage-stick-base" aria-hidden="true"></span>
+      <span
+        class="stage-stick-knob"
+        aria-hidden="true"
+        [style.transform]="
+          'translate(' + stickKnob().x + 'px, ' + stickKnob().y + 'px)'
+        "
+      ></span>
+    </div>
+  }
 
   <div class="stage-vignette" aria-hidden="true"></div>
   <div class="stage-scanlines" aria-hidden="true"></div>
@@ -452,23 +475,152 @@
             (keydown.enter)="joinRoom(roomCode.value)"
           />
         </label>
-        <button
-          type="button"
-          class="stage-panel-button is-primary"
-          (click)="joinRoom(roomCode.value)"
-        >
-          JOIN LIVE ROOM
-        </button>
+        <div class="stage-room-join-row">
+          <button
+            type="button"
+            class="stage-panel-button is-primary"
+            (click)="joinRoom(roomCode.value)"
+          >
+            JOIN LIVE ROOM
+          </button>
+          <button
+            type="button"
+            class="stage-panel-button"
+            (click)="joinRoomAsAudience(roomCode.value)"
+          >
+            WATCH ONLY
+          </button>
+        </div>
         @if (room.status()) {
-          <p class="stage-panel-status">{{ room.status() }}</p>
+          <p class="stage-panel-status" role="status">{{ room.status() }}</p>
         }
+
+        @if (room.recentRooms().length > 0) {
+          <div class="stage-room-recent">
+            <span class="stage-room-chat-label">RECENT ROOMS</span>
+            <div class="stage-room-chips">
+              @for (recent of room.recentRooms(); track recent) {
+                <button
+                  type="button"
+                  class="stage-room-chip"
+                  (click)="joinRoom(recent)"
+                >
+                  {{ recent | uppercase }}
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        <div class="stage-room-browse">
+          <div class="stage-room-browse-head">
+            <span class="stage-room-chat-label">OPEN ROOMS</span>
+            <button
+              type="button"
+              class="stage-room-refresh"
+              (click)="refreshRooms()"
+              aria-label="Refresh open rooms"
+            >
+              REFRESH
+            </button>
+          </div>
+          <ul class="stage-room-list" aria-label="Open live rooms">
+            @for (open of room.rooms(); track open.roomId) {
+              <li class="stage-room-list-row">
+                <span class="stage-room-list-copy">
+                  <strong>{{ open.roomId | uppercase }}</strong>
+                  <em>
+                    {{ open.artists }} ON STAGE
+                    @if (open.audience > 0) {
+                      · {{ open.audience }} WATCHING
+                    }
+                    @if (open.locked) {
+                      · LOCKED
+                    }
+                  </em>
+                </span>
+                <button
+                  type="button"
+                  class="stage-room-chip"
+                  [disabled]="open.locked"
+                  (click)="joinRoom(open.roomId)"
+                >
+                  {{ open.locked ? "LOCKED" : "JOIN" }}
+                </button>
+              </li>
+            } @empty {
+              <li class="stage-room-empty">No open rooms right now.</li>
+            }
+          </ul>
+        </div>
       } @else {
         <div class="stage-room-status">
           <span class="stage-room-dot" aria-hidden="true"></span>
-          ROOM {{ room.roomId() | uppercase }} · {{ room.peerCount() }} ARTIST{{
-            room.peerCount() === 1 ? "" : "S"
-          }}
+          <span class="stage-room-status-copy"
+            >ROOM {{ room.roomId() | uppercase }} · {{ room.peerCount() }} ARTIST{{
+              room.peerCount() === 1 ? "" : "S"
+            }}</span
+          >
+          @if (room.audience()) {
+            <span class="stage-room-badge">WATCHING</span>
+          }
+          @if (room.isHost()) {
+            <span class="stage-room-badge">HOST</span>
+          }
         </div>
+
+        @if (room.reconnecting()) {
+          <p class="stage-panel-status is-warning" role="status">
+            CONNECTION LOST — RECONNECTING…
+          </p>
+        }
+
+        <div class="stage-room-tools">
+          <span class="stage-room-metric"
+            >PING {{ room.stats().rttMs ?? "—" }} ms</span
+          >
+          <span class="stage-room-metric"
+            >LOSS {{ room.stats().dropped }} / {{ room.stats().received }}</span
+          >
+          @if (room.beat().synced) {
+            <span class="stage-room-metric">SYNC {{ room.beat().bpm }} BPM</span>
+          }
+        </div>
+
+        <div class="stage-room-invite">
+          <span class="stage-room-chat-label">INVITE ARTISTS</span>
+          <button
+            type="button"
+            class="stage-panel-button"
+            (click)="copyInvite()"
+            [title]="room.inviteLink()"
+          >
+            COPY INVITE LINK
+          </button>
+          <span class="stage-room-code">?room={{ room.roomId() }}</span>
+        </div>
+
+        <button
+          type="button"
+          class="stage-panel-button"
+          (click)="toggleAudience()"
+        >
+          {{ room.audience() ? "JOIN THE FLOOR" : "WATCH ONLY" }}
+        </button>
+
+        @if (room.isHost()) {
+          <div class="stage-room-host">
+            <span class="stage-room-chat-label">HOST CONTROLS</span>
+            <button
+              type="button"
+              class="stage-panel-button"
+              [class.is-primary]="room.locked()"
+              (click)="setRoomLocked(!room.locked())"
+            >
+              {{ room.locked() ? "UNLOCK ROOM" : "LOCK ROOM" }}
+            </button>
+          </div>
+        }
 
         <div class="stage-room-share">
           <button
@@ -518,6 +670,35 @@
               @if (artist.hosting) {
                 <span class="stage-room-badge">HOST</span>
               }
+              @if (room.roomState()?.muted?.includes(artist.userId)) {
+                <span class="stage-room-badge">MUTED</span>
+              }
+              @if (room.isHost()) {
+                <span class="stage-room-host-actions">
+                  <button
+                    type="button"
+                    class="stage-room-icon"
+                    [attr.aria-label]="
+                      (room.roomState()?.muted?.includes(artist.userId)
+                        ? 'Unmute '
+                        : 'Mute ') + artist.artistName
+                    "
+                    (click)="toggleArtistMuted(artist.userId, room.roomState()?.muted?.includes(artist.userId) ?? false)"
+                  >
+                    <span class="material-symbols-outlined" aria-hidden="true">
+                      {{ room.roomState()?.muted?.includes(artist.userId) ? "volume_off" : "volume_up" }}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="stage-room-icon is-danger"
+                    [attr.aria-label]="'Remove ' + artist.artistName + ' from the room'"
+                    (click)="removeArtist(artist.userId)"
+                  >
+                    <span class="material-symbols-outlined" aria-hidden="true">person_remove</span>
+                  </button>
+                </span>
+              }
             </li>
           } @empty {
             <li class="stage-room-empty">
@@ -530,7 +711,7 @@
           <span class="stage-room-chat-label">ROOM CHAT</span>
           <div class="stage-room-log">
             @for (
-              message of roomMessages();
+              message of room.visibleMessages();
               track message.timestamp + message.fromUserId
             ) {
               <p class="stage-room-message">
@@ -547,11 +728,14 @@
               type="text"
               maxlength="280"
               placeholder="Message the room"
+              [disabled]="room.muted()"
+              [placeholder]="room.muted() ? 'Muted by the host' : 'Message the room'"
               (keydown.enter)="sendRoomChat(chatInput.value); chatInput.value = ''"
             />
             <button
               type="button"
               class="stage-room-send"
+              [disabled]="room.muted()"
               (click)="sendRoomChat(chatInput.value); chatInput.value = ''"
               aria-label="Send message"
             >
@@ -560,6 +744,74 @@
               >
             </button>
           </div>
+        </div>
+
+        <div class="stage-room-audio">
+          <span class="stage-room-chat-label">ROOM AUDIO</span>
+          <button
+            type="button"
+            class="stage-panel-button"
+            [class.is-primary]="voice.enabled()"
+            [disabled]="voice.busy()"
+            (click)="toggleVoice()"
+            [attr.aria-pressed]="voice.enabled()"
+          >
+            {{ voice.busy() ? "OPENING MIC…" : voice.enabled() ? "MIC ON · " + voice.peers() + " PEERS" : "TALK IN THIS ROOM" }}
+          </button>
+          @if (voice.enabled()) {
+            <button type="button" class="stage-room-chip" (click)="voice.toggleMute()">
+              {{ voice.muted() ? "UNMUTE ME" : "MUTE ME" }}
+            </button>
+          }
+          @if (voice.error()) {
+            <p class="stage-panel-status" role="status">{{ voice.error() }}</p>
+          }
+        </div>
+
+        <div class="stage-room-audio">
+          <span class="stage-room-chat-label">SESSION TAPE</span>
+          <div class="stage-room-join-row">
+            <button
+              type="button"
+              class="stage-panel-button"
+              [class.is-primary]="recorder.recording()"
+              (click)="toggleRecording()"
+            >
+              {{ recorder.recording() ? "STOP RECORDING" : "RECORD ROOM" }}
+            </button>
+            <button
+              type="button"
+              class="stage-panel-button"
+              [disabled]="!recorder.hasRecording()"
+              (click)="exportRecording()"
+            >
+              EXPORT
+            </button>
+            <button
+              type="button"
+              class="stage-panel-button"
+              [class.is-primary]="recorder.replayRunning()"
+              [disabled]="!recorder.hasRecording()"
+              (click)="toggleReplay()"
+            >
+              {{ recorder.replayRunning() ? "STOP REPLAY" : "REPLAY" }}
+            </button>
+          </div>
+          @if (recorder.replayMessage()) {
+            <p class="stage-panel-status" role="status">
+              {{ recorder.replayMessage() }}
+            </p>
+          }
+          @if (recorder.replayRunning()) {
+            <div class="stage-room-log is-replay">
+              @for (line of recorder.replayMessages(); track line.timestamp + line.fromUserId) {
+                <p class="stage-room-message">
+                  <strong>{{ line.fromUserName || "ARTIST" }}</strong>
+                  <span>{{ line.message }}</span>
+                </p>
+              }
+            </div>
+          }
         </div>
 
         <button
@@ -603,6 +855,10 @@
   </div>
 
   <p class="stage-hint">
+    @if (room.joined()) {
+      <span class="stage-hint-key">WASD / STICK</span> move
+      <span class="stage-hint-sep" aria-hidden="true">·</span>
+    }
     <span class="stage-hint-key">DRAG</span> orbit
     <span class="stage-hint-sep" aria-hidden="true">·</span>
     <span class="stage-hint-key">SCROLL / PINCH</span> zoom
@@ -610,6 +866,10 @@
     <span class="stage-hint-key">TAP</span> the performer
     <span class="stage-hint-sep" aria-hidden="true">·</span>
     <span class="stage-hint-key">DROP</span> a GLB
+  </p>
+
+  <p class="stage-sr-only" aria-live="polite">
+    {{ room.announcement().text }}
   </p>
 
   <span

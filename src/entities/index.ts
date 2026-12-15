@@ -20,6 +20,7 @@ export * from "./LiveStreamDestination";
 export * from "./LiveStreamViewerJoin";
 export * from "./UserBlock";
 export * from "./RoomMessage";
+export * from "./StageRoomSetting";
 export * from "./StreamingAccount";
 export * from "./StreamingDestination";
 export * from "./BroadcastSession";

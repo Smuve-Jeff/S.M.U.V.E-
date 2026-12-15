@@ -935,24 +935,6 @@
   transition: border-color 0.16s ease, box-shadow 0.2s ease;
 }
 
-/* Dark theme: moody shelf, legible cards. */
-:host-context(.dark-mode) .sb-card {
-  background:
-    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.05), transparent 40%),
-    #0a0f22;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-:host-context(.dark-mode) .sb-card:hover,
-:host-context(.dark-mode) .sb-card:focus-visible {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.04),
-    0 8px 20px rgba(0, 0, 0, 0.4),
-    0 0 16px rgba(14, 124, 123, 0.18);
-}
-:host-context(.dark-mode) .sb-pack-chip {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .sb-card,
   .sb-cat,
@@ -1841,4 +1823,38 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
   .sb-card .sb-card-similar {
     flex: 0 0 auto;
   }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .sb-card {
+  background:
+    radial-gradient(circle at 22% 18%, rgba(255, 255, 255, 0.05), transparent 40%),
+    #0a0f22;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .sb-card:hover,
+:host-context(.dark-mode) .sb-card:focus-visible {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 8px 20px rgba(0, 0, 0, 0.4),
+    0 0 16px rgba(14, 124, 123, 0.18);
+}
+:host-context(.dark-mode) .sb-pack-chip {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+:host-context(.dark-mode) .sb-phone-filters {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #7dd3cf;
+}
+:host-context(.dark-mode) .sb-phone-filters.active {
+  border-color: rgba(43, 160, 156, 0.7);
+  background: rgba(43, 160, 156, 0.24);
+  color: #a7f3e8;
+}
+:host-context(.dark-mode) .sb-card-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  color: #7dd3cf;
 }

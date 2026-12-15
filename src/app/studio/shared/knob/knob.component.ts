@@ -28,6 +28,7 @@ import { HapticService } from "../../../services/haptic.service";
       [attr.aria-valuemax]="max"
       [attr.aria-valuenow]="value"
       [attr.aria-valuetext]="displayValue()"
+      aria-description="Drag sideways to turn"
       [class.fine-mode]="isFineMode()"
       [class.at-limit]="isAtLimit()"
       (pointerdown)="startDrag($event)"
@@ -58,6 +59,7 @@ import { HapticService } from "../../../services/haptic.service";
         </svg>
       </div>
       <div class="knob-value" *ngIf="showValue">{{ displayValue() }}</div>
+      <div class="knob-hint" aria-hidden="true">&#8596;</div>
     </div>
   `,
   styles: [
@@ -71,7 +73,7 @@ import { HapticService } from "../../../services/haptic.service";
         align-items: center;
         gap: 6px;
         user-select: none;
-        touch-action: none;
+        touch-action: pan-y;
         position: relative;
       }
       .knob-outer {
@@ -151,6 +153,18 @@ import { HapticService } from "../../../services/haptic.service";
         text-transform: uppercase;
         letter-spacing: 0.15em;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+      }
+      /* A finger turns this knob sideways; a swipe up or down scrolls. */
+      .knob-hint {
+        display: none;
+        font-size: 9px;
+        line-height: 1;
+        color: #8b8ba7;
+      }
+      @media (pointer: coarse), (max-width: 1024px) {
+        .knob-hint {
+          display: block;
+        }
       }
       .knob-value {
         font-family: var(--font-mono, "Geist Mono", monospace);
@@ -251,7 +265,15 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
   });
 
   private isDragging = false;
+  /**
+   * A finger turns this knob sideways; a swipe up or down belongs to the page
+   * (the wrapper keeps `touch-action: pan-y`). A mouse keeps the vertical drag.
+   */
+  private sideways = false;
+  /** Set once a finger is clearly travelling sideways, not scrolling. */
+  private axisLocked = false;
   private startY = 0;
+  private startX = 0;
   private startValue = 0;
   private lastDetentHit = -1;
   private prevValue = 0;
@@ -298,6 +320,12 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
     return (event as MouseEvent).clientY;
   }
 
+  private clientXOf(event: MouseEvent | TouchEvent | PointerEvent): number {
+    const touches = (event as TouchEvent)?.touches;
+    if (touches && touches.length > 0) return touches[0].clientX;
+    return (event as MouseEvent).clientX;
+  }
+
   /** True when the gesture has more than one contact point. */
   private isMultiTouch(event: MouseEvent | TouchEvent | PointerEvent): boolean {
     const touches = (event as TouchEvent)?.touches;
@@ -317,6 +345,7 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
       // single tap incremented tapCount twice and the double-tap reset fired
       // on one tap.
       this.lastPointerStartAt = Date.now();
+      this.sideways = event.pointerType === "touch";
       this.capturedPointerId = event.pointerId;
       // Capture keeps the gesture alive when the finger leaves the 64px knob,
       // so a drag no longer stalls on a phone. Best-effort: not every target
@@ -332,14 +361,22 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
       // The pointerdown that produced this synthetic mouse/touch event was
       // already handled — do not treat it as a second tap.
       return;
+    } else {
+      // Legacy touch events carry no pointer type; a finger still drags sideways.
+      this.sideways = !this.isPointerEvent(event);
     }
 
+    this.beginDrag(event);
+  }
+
+  private beginDrag(event: MouseEvent | TouchEvent | PointerEvent) {
     this.isDragging = true;
-    const pointY = this.clientYOf(event);
-    this.startY = pointY;
+    this.axisLocked = false;
+    this.startY = this.clientYOf(event);
+    this.startX = this.clientXOf(event);
     this.startValue = this.value;
     this.prevValue = this.value;
-    this.lastDragY = pointY;
+    this.lastDragY = this.sideways ? this.startX : this.startY;
     this.lastDragTime = Date.now();
     this.dragVelocity = 0;
 
@@ -372,7 +409,23 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
     if (this.isPointerEvent(event) && this.capturedPointerId !== null && event.pointerId !== this.capturedPointerId) return;
 
     const currentY = this.clientYOf(event);
-    const deltaY = this.startY - currentY;
+    const currentX = this.clientXOf(event);
+    if (this.sideways && !this.axisLocked) {
+      const dx = this.startX - currentX;
+      const dy = this.startY - currentY;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+      if (Math.abs(dy) >= Math.abs(dx)) {
+        // The finger is scrolling the page. It must not turn the knob.
+        this.isDragging = false;
+        this.sideways = false;
+        return;
+      }
+      this.axisLocked = true;
+    }
+    const deltaY = this.sideways
+      ? this.startX - currentX
+      : this.startY - currentY;
+    const current = this.sideways ? currentX : currentY;
     const range = this.max - this.min;
     const isMobile = typeof window !== "undefined" && window.innerWidth <= 1024;
 
@@ -381,13 +434,16 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
       this.isFineMode() ||
       (event as MouseEvent).shiftKey === true ||
       this.isMultiTouch(event);
-    const sensitivity = isFine ? (isMobile ? 1200 : 800) : isMobile ? 300 : 180;
+    // A sideways finger has less travel to spend than a vertical mouse drag, so
+    // the knob turns sooner: a 100px swipe covers half the range.
+    const coarse = this.sideways ? 200 : isMobile ? 300 : 180;
+    const sensitivity = isFine ? (isMobile ? 1200 : 800) : coarse;
 
     // Track drag velocity for velocity-sensitive throw
     const now = Date.now();
     const dt = Math.max(1, now - this.lastDragTime);
-    this.dragVelocity = Math.abs(currentY - this.lastDragY) / dt;
-    this.lastDragY = currentY;
+    this.dragVelocity = Math.abs(current - this.lastDragY) / dt;
+    this.lastDragY = current;
     this.lastDragTime = now;
 
     let newValue = this.startValue + (deltaY / sensitivity) * range;
@@ -442,6 +498,7 @@ export class KnobComponent implements OnInit, OnChanges, OnDestroy {
     this.isFineMode.set(false);
     this.isAtLimit.set(false);
     this.capturedPointerId = null;
+    this.sideways = false;
   }
 
   /**

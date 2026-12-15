@@ -721,6 +721,55 @@
   line-height: 1;
 }
 
+/* Touch movement stick, shown only where a keyboard is unlikely. */
+.stage-stick {
+  position: absolute;
+  z-index: 5;
+  left: 16px;
+  bottom: 104px;
+  display: none;
+  width: 92px;
+  height: 92px;
+  border: 1px solid rgba(101, 244, 255, 0.28);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(14, 124, 123, 0.18),
+    rgba(5, 14, 22, 0.56)
+  );
+  box-shadow: inset 0 0 24px rgba(101, 244, 255, 0.08);
+  touch-action: none;
+  user-select: none;
+  backdrop-filter: blur(10px);
+}
+
+.stage-stick-base {
+  position: absolute;
+  inset: 22px;
+  border: 1px dashed rgba(159, 252, 255, 0.18);
+  border-radius: 50%;
+}
+
+.stage-stick-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  border: 1px solid rgba(101, 244, 255, 0.55);
+  border-radius: 50%;
+  background: rgba(43, 160, 156, 0.32);
+  box-shadow: 0 0 16px rgba(101, 244, 255, 0.28);
+  pointer-events: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .stage-stick {
+    display: block;
+  }
+}
+
 .stage-hint {
   position: absolute;
   z-index: 4;
@@ -879,6 +928,14 @@
 
   .stage-control-key {
     display: none;
+  }
+
+  .stage-stick {
+    display: block;
+    left: 10px;
+    bottom: 92px;
+    width: 82px;
+    height: 82px;
   }
 
   .stage-moves {
@@ -1384,5 +1441,333 @@
     right: 108px;
     width: min(220px, calc(100% - 122px));
     max-height: calc(100% - 136px);
+  }
+}
+
+/* ── Room tools: invite, metrics, host actions, tape, voice ── */
+.stage-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.stage-room-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: rgba(216, 255, 255, 0.62);
+}
+
+.stage-room-metric {
+  padding: 4px 8px;
+  border: 1px solid rgba(101, 244, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(4, 12, 20, 0.55);
+}
+
+.stage-room-invite {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.stage-room-invite input {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.stage-room-join-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stage-room-join-row .stage-panel-button {
+  flex: 1 1 120px;
+}
+
+.stage-room-host,
+.stage-room-audio,
+.stage-room-browse,
+.stage-room-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stage-room-browse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stage-room-refresh {
+  border: 0;
+  background: none;
+  color: #65f4ff;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.stage-room-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 148px;
+  overflow-y: auto;
+}
+
+.stage-room-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(101, 244, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(4, 12, 20, 0.45);
+}
+
+.stage-room-list-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stage-room-list-copy strong {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: #e6ffff;
+}
+
+.stage-room-list-copy em {
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: rgba(216, 255, 255, 0.55);
+}
+
+.stage-room-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stage-room-chip {
+  border: 1px solid rgba(101, 244, 255, 0.32);
+  border-radius: 999px;
+  background: rgba(101, 244, 255, 0.08);
+  color: #cfffff;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+.stage-room-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stage-room-host-actions {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.stage-room-icon {
+  border: 0;
+  background: none;
+  color: rgba(216, 255, 255, 0.72);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.stage-room-icon:hover,
+.stage-room-icon:focus-visible {
+  color: #65f4ff;
+  background: rgba(101, 244, 255, 0.12);
+}
+
+.stage-room-icon.is-danger:hover,
+.stage-room-icon.is-danger:focus-visible {
+  color: #ff7a90;
+  background: rgba(255, 122, 144, 0.12);
+}
+
+.stage-room-icon .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.stage-room-log.is-replay {
+  max-height: 96px;
+  opacity: 0.85;
+}
+
+.stage-panel-status.is-warning {
+  color: #ffcf6b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-scanlines,
+  .stage-vignette {
+    animation: none;
+  }
+}
+
+/* The invite link is one long string: give it the full panel width and put
+   the copy action under it, so neither is squeezed into a 100 px column. */
+.stage-room-invite {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.stage-room-invite input {
+  width: 100%;
+  min-height: 26px;
+}
+
+.stage-room-invite .stage-room-chip {
+  align-self: flex-start;
+}
+
+/* Tape controls: record on its own row, export and replay share the next. */
+.stage-room-audio .stage-room-join-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.stage-room-audio .stage-room-join-row .stage-panel-button:first-child {
+  grid-column: 1 / -1;
+}
+
+/* Host action icons and the panel close are tap targets on a phone. */
+.stage-room-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  min-height: 30px;
+}
+
+.stage-panel-close {
+  min-width: 28px;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin: -6px -4px -6px 0;
+}
+
+.stage-room-chip {
+  min-height: 28px;
+}
+
+@media (max-width: 720px) {
+  .stage-room-chip {
+    min-height: 30px;
+  }
+}
+
+/* Status and metrics must wrap cleanly inside a 200 px phone panel. */
+.stage-room-status {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  max-width: 100%;
+}
+
+.stage-room-code {
+  color: rgba(216, 255, 255, 0.5);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .stage-room-tools {
+    gap: 4px;
+    font-size: 9px;
+  }
+
+  .stage-room-metric {
+    padding: 2px 6px;
+  }
+
+  .stage-room-artist-copy strong {
+    max-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* Status: keep the room copy on one line and let the badges sit beside it. */
+.stage-room-status {
+  flex-wrap: nowrap;
+}
+
+.stage-room-status-copy {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .stage-room-status-copy {
+    font-size: 7px;
+    letter-spacing: 0.06em;
+  }
+
+  /* Room rows get the full panel width; the join chip sits under the text. */
+  .stage-room-list-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .stage-room-list-row .stage-room-chip {
+    align-self: flex-start;
+  }
+
+  /* One scroll container on a phone: the panel itself. */
+  .stage-room-list {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* A short panel must not squeeze the roster or the room list; they scroll
+   inside their own boxes instead of dropping the last row. */
+.stage-room-roster,
+.stage-room-list {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 720px) {
+  /* Three metric chips fit on one row at 220 px with the compact size. */
+  .stage-room-tools {
+    font-size: 8px;
+    gap: 3px;
+  }
+
+  .stage-room-metric {
+    padding: 2px 5px;
   }
 }

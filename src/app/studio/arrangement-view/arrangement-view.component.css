@@ -514,16 +514,6 @@
   color: var(--teal-500);
 }
 
-:host-context(.dark-mode) .arr-empty-cta {
-  background: var(--deep-bg, #0f172a);
-}
-:host-context(.dark-mode) .arr-empty-title {
-  color: var(--text-main, #f1f5f9);
-}
-:host-context(.dark-mode) .arr-empty-sub {
-  color: var(--text-dim, #94a3b8);
-}
-
 /* ── Grid viewport (WebGL canvas host) ──────────────────── */
 .grid-viewport {
   flex: 1 1 auto;
@@ -600,16 +590,6 @@
   white-space: nowrap;
 }
 
-:host-context(.dark-mode) .gl-fallback {
-  background: color-mix(in srgb, #0a0f16 98%, transparent);
-  color: #e6efeb;
-}
-
-:host-context(.dark-mode) .gl-fallback-hint {
-  color: #9fb2ab;
-  opacity: 1;
-}
-
 /* A phone can leave the timeline viewport only a few dozen pixels wide when
    the compact track headers are out. The lane-row alert then clipped its
    message and shrank both actions below a usable tap target, so the fatal
@@ -654,68 +634,6 @@
 }
 
 /* ── Removed DOM clip/playhead/ruler styles — rendered by WebGL ── */
-
-/* ── Dark mode overrides ──────────────────────────────────── */
-:host-context(.dark-mode) .grid-canvas {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-}
-:host-context(.dark-mode) .playlist-header {
-  background: linear-gradient(180deg, #0a0f22 0%, #000208 100%);
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .track-headers {
-  background: #0a0f22;
-  border-right-color: rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .track-header {
-  border-bottom-color: rgba(255, 255, 255, 0.04);
-}
-:host-context(.dark-mode) .track-header:hover {
-  background: var(--teal-50);
-}
-:host-context(.dark-mode) .track-header.selected {
-  background: var(--teal-100);
-  box-shadow: inset 3px 0 0 var(--teal-500);
-}
-:host-context(.dark-mode) .lane-row {
-  border-bottom-color: rgba(255, 255, 255, 0.04);
-}
-:host-context(.dark-mode) .lane-row:hover {
-  background: rgba(102, 240, 255, 0.06);
-}
-:host-context(.dark-mode) .clip-item {
-  background: rgba(102, 240, 255, 0.08);
-}
-:host-context(.dark-mode) .clip-header {
-  background: rgba(0, 0, 0, 0.4);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .take-clip {
-  background: rgba(102, 240, 255, 0.12);
-}
-:host-context(.dark-mode) .grid-viewport {
-  background: #000208;
-}
-:host-context(.dark-mode) .time-ruler {
-  background: #0a0f22;
-  border-bottom-color: rgba(255, 255, 255, 0.06);
-}
-:host-context(.dark-mode) .ruler-bar {
-  color: var(--teal-500);
-}
-:host-context(.dark-mode) .mini-btn {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .tab-btn {
-  background: #0a0f22;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .tool-btn {
-  color: var(--espresso-muted);
-}
 
 /* ── Sprint A4 — Song/Pattern mode pill ──────────────────── */
 .play-mode-pill {
@@ -934,21 +852,6 @@
   background:
     radial-gradient(100% 55% at 50% 0%, rgba(32, 215, 210, 0.04), transparent 60%),
     var(--ivory-bg, #f5efe0);
-}
-
-:host-context(.dark-mode) .grid-viewport {
-  background:
-    radial-gradient(100% 55% at 50% 0%, rgba(32, 215, 210, 0.05), transparent 60%),
-    #000208;
-}
-:host-context(.dark-mode) .playlist-container {
-  background:
-    radial-gradient(80% 45% at 85% 0%, rgba(32, 215, 210, 0.05), transparent 60%),
-    #0a0f22;
-}
-:host-context(.dark-mode) .tab-btn,
-:host-context(.dark-mode) .mini-btn {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 /* Deliberate desktop/mobile workspace layers. */
@@ -1376,36 +1279,6 @@
   box-shadow: 0 0 12px var(--teal-500);
 }
 
-:host-context(.dark-mode) .playlist-container {
-  background:
-    radial-gradient(ellipse at 12% 0%, rgba(32, 215, 210, 0.08), transparent 40%),
-    linear-gradient(180deg, #10151c 0%, #0b0e13 100%);
-}
-:host-context(.dark-mode) .playlist-header,
-:host-context(.dark-mode) .arrangement-overview {
-  background: linear-gradient(180deg, #171d26, #11161e);
-  border-color: rgba(255, 255, 255, 0.09);
-}
-:host-context(.dark-mode) .playlist-content,
-:host-context(.dark-mode) .grid-viewport {
-  background-color: #11161e;
-}
-:host-context(.dark-mode) .grid-viewport {
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, transparent calc(25% - 1px), rgba(32, 215, 210, 0.1) 25%, transparent calc(25% + 1px));
-}
-:host-context(.dark-mode) .track-headers,
-:host-context(.dark-mode) .track-header {
-  background-color: #151b24;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-:host-context(.dark-mode) .arr-empty-cta {
-  background: linear-gradient(145deg, #171d26, #11161e);
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
 @media (max-width: 768px) {
   .playlist-header {
     max-height: min(178px, 34dvh);
@@ -1428,10 +1301,7 @@
     background: rgba(255, 253, 246, 0.96);
     border-top-color: rgba(61, 53, 42, 0.14);
   }
-  :host-context(.dark-mode) .arrangement-mobile-actions {
-    background: rgba(17, 22, 30, 0.97);
-    border-top-color: rgba(255, 255, 255, 0.1);
-  }
+  
 }
 
 @media (max-width: 932px) and (orientation: landscape) {
@@ -1440,7 +1310,6 @@
   .arrangement-overview { padding-block: 3px 5px; }
   .arrangement-overview-track { height: 12px; }
 }
-
 
 @media (prefers-reduced-motion: reduce) {
   .mini-btn,
@@ -1580,49 +1449,6 @@
 .arrangement-mobile-action:focus-visible {
   outline: 3px solid #137b73;
   outline-offset: 2px;
-}
-
-:host-context(.dark-mode) .playlist-container {
-  --arr-ink: #e4ece8;
-  --arr-muted: #9baaa4;
-  --arr-line: rgba(221, 237, 229, 0.12);
-  background: #10161b;
-  color: var(--arr-ink);
-}
-
-:host-context(.dark-mode) .playlist-header,
-:host-context(.dark-mode) .arrangement-mode-status {
-  background: linear-gradient(180deg, #1a2329, #141b20);
-  border-color: var(--arr-line);
-}
-
-:host-context(.dark-mode) .track-headers {
-  background: #141b20;
-  border-color: var(--arr-line);
-}
-
-:host-context(.dark-mode) .track-header {
-  background: #182127;
-  border-color: rgba(221, 237, 229, 0.09);
-}
-
-:host-context(.dark-mode) .track-name,
-:host-context(.dark-mode) .arrangement-mode-status strong {
-  color: #e4ece8;
-}
-
-:host-context(.dark-mode) .grid-viewport {
-  background-color: #10171c;
-  background-image:
-    linear-gradient(rgba(221, 237, 229, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(221, 237, 229, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, transparent calc(25% - 1px), rgba(32, 215, 210, 0.12) 25%, transparent calc(25% + 1px));
-}
-
-:host-context(.dark-mode) .arrangement-mobile-action {
-  background: #1a2329;
-  color: #e4ece8;
-  border-color: rgba(221, 237, 229, 0.14);
 }
 
 @media (max-width: 768px) {
@@ -2823,5 +2649,381 @@
   .arrangement-overview-track {
     height: 32px;
     min-height: 32px;
+  }
+}
+
+/* Theme overrides, kept last on purpose: a rule with the same weight as
+   the base rule only wins by coming later in the sheet. */
+:host-context(.dark-mode) .arr-empty-cta {
+  background: var(--deep-bg, #0f172a);
+}
+:host-context(.dark-mode) .arr-empty-title {
+  color: var(--text-main, #f1f5f9);
+}
+:host-context(.dark-mode) .arr-empty-sub {
+  color: var(--text-dim, #94a3b8);
+}
+:host-context(.dark-mode) .gl-fallback {
+  background: color-mix(in srgb, #0a0f16 98%, transparent);
+  color: #e6efeb;
+}
+:host-context(.dark-mode) .gl-fallback-hint {
+  color: #9fb2ab;
+  opacity: 1;
+}
+:host-context(.dark-mode) .grid-canvas {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+}
+:host-context(.dark-mode) .playlist-header {
+  background: linear-gradient(180deg, #0a0f22 0%, #000208 100%);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .track-headers {
+  background: #0a0f22;
+  border-right-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .track-header {
+  border-bottom-color: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .track-header:hover {
+  background: var(--teal-50);
+}
+:host-context(.dark-mode) .track-header.selected {
+  background: var(--teal-100);
+  box-shadow: inset 3px 0 0 var(--teal-500);
+}
+:host-context(.dark-mode) .lane-row {
+  border-bottom-color: rgba(255, 255, 255, 0.04);
+}
+:host-context(.dark-mode) .lane-row:hover {
+  background: rgba(102, 240, 255, 0.06);
+}
+:host-context(.dark-mode) .clip-item {
+  background: rgba(102, 240, 255, 0.08);
+}
+:host-context(.dark-mode) .clip-header {
+  background: rgba(0, 0, 0, 0.4);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .take-clip {
+  background: rgba(102, 240, 255, 0.12);
+}
+:host-context(.dark-mode) .grid-viewport {
+  background: #000208;
+}
+:host-context(.dark-mode) .time-ruler {
+  background: #0a0f22;
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+:host-context(.dark-mode) .ruler-bar {
+  color: var(--teal-500);
+}
+:host-context(.dark-mode) .mini-btn {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .tab-btn {
+  background: #0a0f22;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .tool-btn {
+  color: var(--espresso-muted);
+}
+:host-context(.dark-mode) .grid-viewport {
+  background:
+    radial-gradient(100% 55% at 50% 0%, rgba(32, 215, 210, 0.05), transparent 60%),
+    #000208;
+}
+:host-context(.dark-mode) .playlist-container {
+  background:
+    radial-gradient(80% 45% at 85% 0%, rgba(32, 215, 210, 0.05), transparent 60%),
+    #0a0f22;
+}
+:host-context(.dark-mode) .tab-btn,
+:host-context(.dark-mode) .mini-btn {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+:host-context(.dark-mode) .playlist-container {
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(32, 215, 210, 0.08), transparent 40%),
+    linear-gradient(180deg, #10151c 0%, #0b0e13 100%);
+}
+:host-context(.dark-mode) .playlist-header,
+:host-context(.dark-mode) .arrangement-overview {
+  background: linear-gradient(180deg, #171d26, #11161e);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+:host-context(.dark-mode) .playlist-content,
+:host-context(.dark-mode) .grid-viewport {
+  background-color: #11161e;
+}
+:host-context(.dark-mode) .grid-viewport {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, transparent calc(25% - 1px), rgba(32, 215, 210, 0.1) 25%, transparent calc(25% + 1px));
+}
+:host-context(.dark-mode) .track-headers,
+:host-context(.dark-mode) .track-header {
+  background-color: #151b24;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+:host-context(.dark-mode) .arr-empty-cta {
+  background: linear-gradient(145deg, #171d26, #11161e);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+@media (max-width: 768px) {
+:host-context(.dark-mode) .arrangement-mobile-actions {
+    background: rgba(17, 22, 30, 0.97);
+    border-top-color: rgba(255, 255, 255, 0.1);
+  }
+}
+:host-context(.dark-mode) .playlist-container {
+  --arr-ink: #e4ece8;
+  --arr-muted: #9baaa4;
+  --arr-line: rgba(221, 237, 229, 0.12);
+  background: #10161b;
+  color: var(--arr-ink);
+}
+:host-context(.dark-mode) .playlist-header,
+:host-context(.dark-mode) .arrangement-mode-status {
+  background: linear-gradient(180deg, #1a2329, #141b20);
+  border-color: var(--arr-line);
+}
+:host-context(.dark-mode) .track-headers {
+  background: #141b20;
+  border-color: var(--arr-line);
+}
+:host-context(.dark-mode) .track-header {
+  background: #182127;
+  border-color: rgba(221, 237, 229, 0.09);
+}
+:host-context(.dark-mode) .track-name,
+:host-context(.dark-mode) .arrangement-mode-status strong {
+  color: #e4ece8;
+}
+:host-context(.dark-mode) .grid-viewport {
+  background-color: #10171c;
+  background-image:
+    linear-gradient(rgba(221, 237, 229, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(221, 237, 229, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, transparent calc(25% - 1px), rgba(32, 215, 210, 0.12) 25%, transparent calc(25% + 1px));
+}
+:host-context(.dark-mode) .arrangement-mobile-action {
+  background: #1a2329;
+  color: #e4ece8;
+  border-color: rgba(221, 237, 229, 0.14);
+}
+
+/* ============================================================
+   PHONE TAP SEPARATION — same contract as the Piano Roll header
+   On a touch screen neighbouring controls keep a real gap so one thumb
+   cannot cover two, a pressed control reads as pressed without hover, and a
+   press on a button never selects the track name as text. The track-header
+   column is width-bound (150px for four controls), so only the rails that
+   scroll sideways get a wider gap; the header's own gaps stay as they are.
+   ============================================================ */
+@media (pointer: coarse) {
+  .playlist-header,
+  .track-headers,
+  .track-header,
+  .arrangement-mobile-actions {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .playlist-header button,
+  .track-header button,
+  .grid-viewport button,
+  .arrangement-mobile-actions button {
+    touch-action: manipulation;
+  }
+
+  /* These rows scroll horizontally, so a wider gap costs no control. */
+  .header-actions,
+  .edit-tools,
+  .tool-selector,
+  .arrangement-mobile-actions {
+    column-gap: 8px;
+  }
+
+  /* The takes toggle lived at 8px type with a thin target beside the name. */
+  .takes-toggle {
+    min-height: 44px;
+    padding-inline: 8px;
+  }
+
+  .mini-btn:active,
+  .tool-btn:active,
+  .arrangement-mobile-action:active {
+    transform: translateY(1px);
+  }
+
+  /* Mute, solo and the armed tool must read as on from arm's length. */
+  .mini-btn.active-mute,
+  .mini-btn.active-solo,
+  .mini-btn.active-snap,
+  .tool-btn.active {
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 255, 255, 0.5),
+      0 0 12px rgba(32, 215, 210, 0.4);
+  }
+
+  /* Undo and redo are icon-only, so the 44px floor only raised their height:
+     the box stayed 28px wide and a thumb landed on the edge of one button or
+     on its neighbour. The header is a sideways rail at phone width, so the
+     extra width costs no control. */
+  .playlist-header .history-controls .mini-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  /* The pair sat 4px apart (Tailwind gap-1) on the same scrolling rail. */
+  .playlist-header .history-controls {
+    column-gap: 8px;
+  }
+
+  /* AUTO and AI VAR keep their Tailwind padding, which left them 25px tall
+     next to 44px neighbours: the two shortest targets in the mode group. */
+  .playlist-header .arrangement-header-modes {
+    column-gap: 8px;
+  }
+
+  .playlist-header .arrangement-header-modes > button {
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+    padding-inline: 10px;
+    font-size: 10px;
+  }
+
+  /* The tempo and meter "pin at playhead" chips were 32px tall. They sit in a
+     flex head row with free space, so the 44px floor costs no control. */
+  .arrangement-tempo-add {
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+}
+
+/* PORTRAIT PHONE TRACK HEADERS — M, S, duplicate and delete
+   Four 44px boxes in one row need 176px plus gaps and padding, which pushed
+   the column to 210px and left only 167px of timeline on a 390px phone. The
+   same four boxes stack as a 2 x 2 grid instead: 2 * 44 + 4 gap + 12 padding
+   = 104px of column, so the column stays at its phone width of 150px and the
+   timeline keeps 240px. The grid costs height — 32px name row + 2 * 44 + 4
+   gap = 124px — and fitPhoneTimeline gives a coarse portrait phone a 126px
+   lane for it. Nothing is clipped: the buttons sit inside the column and the
+   header inside its lane. */
+@media (pointer: coarse) and (orientation: portrait) {
+  /* `:is(.fitted-lanes, .compact-lanes)` also out-specifies the compact-lanes
+     284px column and the phone 150px rule they replace. */
+  .playlist-container:is(.fitted-lanes, .compact-lanes) .track-headers {
+    width: 150px;
+  }
+
+  /* The 932px rule pads this row 2px top and bottom, which made the name row
+     36px and the header 127px inside a 126px lane. The lane is exact. */
+  .playlist-container .track-header .track-top {
+    min-height: 0;
+    padding-block: 0;
+  }
+
+  /* These rules cannot key on `fitted-lanes`: that class follows rows under
+     80px, and this lane is 126px, so the grid would never apply. They name the
+     container and the header instead, and sit after the fitted rules that
+     would otherwise win at equal specificity. */
+  .playlist-container .track-header .track-controls {
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
+    column-gap: 4px;
+    row-gap: 4px;
+    justify-content: start;
+    height: auto;
+    min-height: 0;
+    /* 4px of side padding keeps the solo button clear of the take chip that
+       now sits beside the grid: the grid ends at 97px, the chip starts at
+       100px. */
+    padding: 0 4px;
+  }
+
+  .playlist-container .track-header .track-controls .mini-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  /* The take chip stays in the 32px name row only if it is 32px tall, which is
+     under the 44px tap floor. It moves out of the row instead: it takes the
+     empty slot to the right of the 2 x 2 grid (the grid ends at 98px, the chip
+     starts at 100px) as a full 44 x 44 target. The header stays 124px and the
+     name gets the whole row. The short TAKES / HIDE label still fits. */
+  .playlist-container .track-header .track-top .takes-toggle {
+    position: absolute;
+    top: 32px;
+    right: 6px;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .takes-toggle-full {
+    display: none;
+  }
+
+  .takes-toggle-compact {
+    display: inline;
+    font-size: 8px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+  }
+}
+
+/* LANDSCAPE PHONE TRACK HEADERS — the same four buttons
+   Landscape rows are only 36px and the header is one side-on row (name left,
+   controls right), so the 2 x 2 grid would not fit and 32px buttons stayed
+   under the 44px floor. The row goes to 48px (fitPhoneTimeline) and the four
+   buttons take 44x44 side by side: 4 * 44 + 3 * 3 gap + 3 padding = 188px of
+   controls, and the 340px column that also leaves room for the take chip and
+   an 8-character name still keeps about 420px of timeline on an 844px screen. */
+@media (pointer: coarse) and (orientation: landscape) {
+  .playlist-container:is(.fitted-lanes, .compact-lanes) .track-headers {
+    width: 340px;
+  }
+
+  .playlist-container .track-header .track-controls {
+    gap: 3px;
+    padding: 0 3px 0 0;
+  }
+
+  /* 44px tall from the coarse rule, but the chip was 42.9px wide. Make it a
+     full 44 x 44 target; the name loses 1px and the buttons do not move. */
+  .playlist-container .track-header .track-top .takes-toggle {
+    width: 44px;
+    min-width: 44px;
+  }
+
+  .playlist-container .track-header .track-controls .mini-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    justify-content: center;
+    padding: 0;
   }
 }

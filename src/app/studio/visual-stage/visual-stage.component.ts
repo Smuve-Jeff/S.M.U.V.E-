@@ -31,7 +31,25 @@ import {
 } from "./avatar-design";
 import { AvatarDesignService } from "./avatar-design.service";
 import { StageRoomService } from "./stage-room.service";
-import type { StageMood, StageMove, StageRemoteArtist } from "./stage-room.types";
+import type {
+  StageMood,
+  StageMove,
+  StagePose,
+  StageRemoteArtist,
+} from "./stage-room.types";
+import {
+  STAGE_INTERPOLATION_SECONDS,
+  STAGE_RUN_SPEED,
+  STAGE_WALK_SPEED,
+  clampStagePosition,
+  defaultStagePose,
+  interpolateStagePose,
+  STAGE_EXTRAPOLATION_SECONDS,
+  extrapolateStagePose,
+  isStagePoseMoving,
+} from "./stage-motion";
+import { StageVoiceService } from "./stage-voice.service";
+import { StageSessionRecorderService } from "./stage-session-recorder.service";
 import {
   BAR_RING_RADIUS,
   BASE_FLOOR_RADIUS,
@@ -149,6 +167,49 @@ const GESTURE_LABELS: Record<StageMove, string> = {
   jump: "Jumping",
 };
 
+/** Where this device remembers the stage look between visits. */
+const STAGE_VIEW_KEY = "smuve.stage.view";
+
+interface StoredStageView {
+  mood?: StageMood;
+  palette?: StagePalette;
+  autoOrbit?: boolean;
+  particles?: boolean;
+}
+
+const readStageView = (): StoredStageView => {
+  try {
+    const raw =
+      typeof localStorage === "undefined"
+        ? ""
+        : localStorage.getItem(STAGE_VIEW_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const view: StoredStageView = {};
+    if (MOODS.includes(parsed.mood as StageMood)) {
+      view.mood = parsed.mood as StageMood;
+    }
+    if (["teal", "violet", "ember"].includes(String(parsed.palette))) {
+      view.palette = parsed.palette as StagePalette;
+    }
+    if (typeof parsed.autoOrbit === "boolean") view.autoOrbit = parsed.autoOrbit;
+    if (typeof parsed.particles === "boolean") view.particles = parsed.particles;
+    return view;
+  } catch {
+    return {};
+  }
+};
+
+const saveStageView = (view: StoredStageView): void => {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STAGE_VIEW_KEY, JSON.stringify(view));
+    }
+  } catch {
+    /* Blocked storage must not stop the stage. */
+  }
+};
+
 const MAX_CHARACTER_BYTES = 30 * 1024 * 1024;
 const CHARACTER_HEIGHT = 2.65;
 /** Square side of the portrait rendered for each saved performer. */
@@ -187,9 +248,20 @@ interface RemotePerformer {
   labelTexture: CanvasTexture | null;
   labelText: string;
   designHeight: number;
+  leftLeg: Group;
+  rightLeg: Group;
   gesture: StageMove;
   gestureStart: number;
+  gestureSeq: number;
   phase: number;
+  pose: StagePose;
+  poseFrom: StagePose;
+  poseTo: StagePose;
+  poseStart: number;
+  poseSeq: number;
+  /** Whether the pose came from the room, not from the fallback ring. */
+  hasRemotePose: boolean;
+  walkPhase: number;
 }
 
 interface AvatarJoints {
@@ -233,8 +305,14 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   private readonly avatars = inject(AvatarDesignService);
   /** Live-room layer: join other artists' stages and perform together. */
   readonly room = inject(StageRoomService);
+  /** Opt-in microphone mesh for the room. */
+  readonly voice = inject(StageVoiceService);
+  /** Records the room and replays the movement on this stage. */
+  readonly recorder = inject(StageSessionRecorderService);
 
   /** The saved performer look, edited live by the designer panel. */
+  /** Look settings this device kept from the previous visit. */
+  private readonly storedView = readStageView();
   readonly design = this.avatars.design;
   readonly presets = AVATAR_PRESETS;
   readonly accessories = AVATAR_ACCESSORIES;
@@ -252,10 +330,10 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   readonly playing = this.music.engine.isPlaying;
   readonly bpm = computed(() => Math.round(this.music.engine.tempo()));
-  readonly mood = signal<StageMood>("groove");
-  readonly palette = signal<StagePalette>("teal");
+  readonly mood = signal<StageMood>(this.storedView.mood ?? "groove");
+  readonly palette = signal<StagePalette>(this.storedView.palette ?? "teal");
   readonly autoOrbit = signal(true);
-  readonly particlesOn = signal(true);
+  readonly particlesOn = signal(this.storedView.particles ?? true);
   readonly ready = signal(false);
   readonly fallbackReason = signal("");
   readonly energyPct = signal(0);
@@ -342,6 +420,21 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   private nameColor = "";
   private appliedDesign: AvatarDesign = DEFAULT_AVATAR_DESIGN;
   private readonly remotePerformers = new Map<string, RemotePerformer>();
+  /** Locally predicted floor position; the room service publishes it. */
+  private readonly localPose: StagePose = {
+    x: 0,
+    z: 0,
+    heading: 0,
+    speed: 0,
+    seq: 0,
+  };
+  private readonly pressedKeys = new Set<string>();
+  private readonly joystick = { x: 0, y: 0 };
+  private joystickPointer: number | null = null;
+  readonly stickKnob = signal({ x: 0, y: 0 });
+  private walkPhase = 0;
+  /** Whether the artist is holding a direction, which parks the auto-orbit. */
+  private walking = false;
 
   private readonly ringMeshes: Mesh[] = [];
   private readonly ringMaterials: BasicMaterial[] = [];
@@ -353,6 +446,9 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   private resizeObserver: ResizeObserver | null = null;
   private intersectionObserver: IntersectionObserver | null = null;
+  /** Drawing-buffer size from the last resize, for drift detection. */
+  private lastCanvasWidth = 0;
+  private lastCanvasHeight = 0;
   private frameId = 0;
   private destroyed = false;
   private inView = true;
@@ -408,7 +504,17 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   private pinchDistance = 0;
 
   constructor() {
-    this.autoOrbit.set(!this.reducedMotion);
+    this.autoOrbit.set(this.storedView.autoOrbit ?? !this.reducedMotion);
+    // Remember the look and the motion toggles, so reopening the stage on this
+    // device keeps the artist's chosen mood, colour, orbit and particles.
+    effect(() => {
+      saveStageView({
+        mood: this.mood(),
+        palette: this.palette(),
+        autoOrbit: this.autoOrbit(),
+        particles: this.particlesOn(),
+      });
+    });
     this.pageVisible =
       typeof document === "undefined" || document.visibilityState !== "hidden";
     // The designer edits the saved look; the stage repaints as the artist
@@ -422,17 +528,45 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       const artists = this.room.artists();
       if (this.ready()) this.syncRemotePerformers(artists);
     });
+    // Movement only belongs to a room: leaving puts the artist back at centre.
+    effect(() => {
+      if (!this.room.joined()) this.resetLocalMovement();
+    });
   }
 
   ngAfterViewInit(): void {
     this.observeLayout();
     void this.library.refresh();
     void this.initialize3d();
+    this.joinFromLinkOrResume();
+  }
+
+  /**
+   * A shared invite link carries `?room=code`. Open it, or resume the room
+   * this device was in before the page reloaded, so nobody has to retype a
+   * code or lose a session to a refresh.
+   */
+  private joinFromLinkOrResume(): void {
+    if (this.room.joined()) return;
+    let code = "";
+    try {
+      code = new URLSearchParams(window.location.search).get("room") ?? "";
+    } catch {
+      code = "";
+    }
+    if (code) {
+      this.joinRoom(code);
+      return;
+    }
+    this.room.resumeLastRoom();
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
     this.importToken += 1;
+    this.voice.disable();
+    this.recorder.stop();
+    this.recorder.endReplay();
     if (this.characterStatusTimer) clearTimeout(this.characterStatusTimer);
     this.removeImportedModel();
     for (const performer of this.remotePerformers.values()) {
@@ -450,6 +584,10 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.intersectionObserver?.disconnect();
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this.onWindowResize);
+      window.removeEventListener("orientationchange", this.onWindowResize);
     }
     this.renderer?.dispose();
     this.renderer?.forceContextLoss();
@@ -791,6 +929,16 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
   }
 
   onKeydown(event: KeyboardEvent): void {
+    const key = event.key.toLowerCase();
+    if (this.room.joined() && ["w", "a", "s", "d"].includes(key)) {
+      event.preventDefault();
+      this.pressedKeys.add(key);
+      return;
+    }
+    if (event.key === "Shift") {
+      this.pressedKeys.add("shift");
+      return;
+    }
     switch (event.key) {
       case "ArrowLeft":
         event.preventDefault();
@@ -843,6 +991,66 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     }
   }
 
+  onKeyup(event: KeyboardEvent): void {
+    this.pressedKeys.delete(event.key.toLowerCase());
+    if (event.key === "Shift") this.pressedKeys.delete("shift");
+  }
+
+  /** A canvas that loses focus must not keep walking in the background. */
+  onStageBlur(): void {
+    this.pressedKeys.clear();
+  }
+
+  onStickDown(event: PointerEvent): void {
+    if (!this.room.joined()) return;
+    event.preventDefault();
+    this.joystickPointer = event.pointerId;
+    const surface = event.currentTarget as HTMLElement;
+    try {
+      surface.setPointerCapture(event.pointerId);
+    } catch {
+      /* Pointer capture is unavailable in some webviews. */
+    }
+    this.updateJoystick(event);
+  }
+
+  onStickMove(event: PointerEvent): void {
+    if (this.joystickPointer !== event.pointerId) return;
+    event.preventDefault();
+    this.updateJoystick(event);
+  }
+
+  onStickUp(event: PointerEvent): void {
+    if (this.joystickPointer !== event.pointerId) return;
+    this.joystickPointer = null;
+    this.joystick.x = 0;
+    this.joystick.y = 0;
+    this.stickKnob.set({ x: 0, y: 0 });
+  }
+
+  private updateJoystick(event: PointerEvent): void {
+    const surface = event.currentTarget as HTMLElement;
+    const rect = surface.getBoundingClientRect();
+    const max = Math.max(1, rect.width / 2 - 10);
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const length = Math.hypot(dx, dy);
+    const scale = length > max ? max / length : 1;
+    const knobX = dx * scale;
+    const knobY = dy * scale;
+    this.stickKnob.set({ x: knobX, y: knobY });
+    const nx = knobX / max;
+    const ny = knobY / max;
+    // A small dead zone stops a resting thumb from drifting.
+    if (Math.hypot(nx, ny) < 0.18) {
+      this.joystick.x = 0;
+      this.joystick.y = 0;
+      return;
+    }
+    this.joystick.x = nx;
+    this.joystick.y = ny;
+  }
+
   // ── Avatar designer ─────────────────────────────────────
 
   toggleDesigner(): void {
@@ -852,7 +1060,11 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   toggleRoom(): void {
     this.roomOpen.update((open) => !open);
-    if (this.roomOpen()) this.designerOpen.set(false);
+    if (this.roomOpen()) {
+      this.designerOpen.set(false);
+      // Open the room panel with a current directory, not the last list.
+      this.room.refreshRooms();
+    }
   }
 
   setDesignName(value: string): void {
@@ -884,12 +1096,23 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   // ── Live rooms ──────────────────────────────────────────
 
-  joinRoom(code: string): void {
-    this.room.join(code);
+  joinRoom(code: string, audience = false): void {
+    if (!this.room.join(code, { audience })) return;
+    this.resetLocalMovement();
+    this.room.setLocalPose(this.localPose, true);
+    // Hand the keyboard back to the stage so WASD walks without a second click.
+    this.surfaceRef?.nativeElement.focus({ preventScroll: true });
+  }
+
+  joinRoomAsAudience(code: string): void {
+    this.joinRoom(code, true);
   }
 
   leaveRoom(): void {
+    this.voice.disable();
+    this.recorder.stop();
     this.room.leave();
+    this.resetLocalMovement();
   }
 
   toggleHosting(): void {
@@ -902,6 +1125,61 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
 
   sendRoomChat(value: string): void {
     this.room.sendChat(value);
+  }
+
+  /** Switch between performing on the floor and watching from the edge. */
+  toggleAudience(): void {
+    this.room.setAudience(!this.room.audience());
+    this.resetLocalMovement();
+  }
+
+  toggleVoice(): void {
+    if (this.voice.enabled() || this.voice.busy()) {
+      this.voice.disable();
+      return;
+    }
+    void this.voice.enable();
+  }
+
+  toggleRecording(): void {
+    if (this.recorder.recording()) {
+      this.recorder.stop();
+      return;
+    }
+    this.recorder.start();
+  }
+
+  exportRecording(): void {
+    this.recorder.exportRecording();
+  }
+
+  toggleReplay(): void {
+    if (this.recorder.replayRunning()) this.recorder.endReplay();
+    else this.recorder.beginReplay();
+  }
+
+  copyInvite(): void {
+    void this.room.copyInviteLink();
+  }
+
+  refreshRooms(): void {
+    this.room.refreshRooms();
+  }
+
+  setRoomLocked(locked: boolean): void {
+    this.room.setLocked(locked);
+  }
+
+  toggleArtistMuted(userId: string, muted: boolean): void {
+    this.room.setMuted(userId, !muted);
+  }
+
+  removeArtist(userId: string): void {
+    this.room.removeArtist(userId);
+  }
+
+  isBlockedArtist(userId: string): boolean {
+    return this.room.isBlocked(userId);
   }
 
   /** Paint the saved design onto the built-in performer. */
@@ -1012,8 +1290,29 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
         this.remotePerformers.set(artist.userId, performer);
       }
       this.applyRemoteDesign(performer, artist);
-      if (performer.gesture !== artist.gesture) {
+      if (
+        artist.pose &&
+        (!performer.hasRemotePose || artist.pose.seq !== performer.poseSeq)
+      ) {
+        // A peer's first real pose is where they already are (a replay after a
+        // stray leave must not look like walking back in from the ring); after
+        // that, ease from what is on screen so delayed packets stay smooth.
+        const snap = !performer.hasRemotePose;
+        performer.poseFrom = snap ? artist.pose : { ...performer.pose };
+        performer.poseTo = artist.pose;
+        performer.poseStart = snap
+          ? this.elapsed - STAGE_INTERPOLATION_SECONDS
+          : this.elapsed;
+        performer.poseSeq = artist.pose.seq;
+        performer.hasRemotePose = true;
+      }
+      const gestureSeq = artist.gestureSeq ?? 0;
+      if (
+        gestureSeq !== performer.gestureSeq ||
+        artist.gesture !== performer.gesture
+      ) {
         performer.gesture = artist.gesture;
+        performer.gestureSeq = gestureSeq;
         performer.gestureStart = this.elapsed;
       }
       this.updateRemoteLabel(performer, artist.artistName, artist.design.glowColor);
@@ -1026,7 +1325,6 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       this.remotePerformers.delete(id);
     }
 
-    this.layoutRemotePerformers();
   }
 
   private createRemotePerformer(
@@ -1105,13 +1403,19 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       arms.push(arm);
     }
 
+    const legs: Group[] = [];
     for (const side of [-1, 1] as const) {
-      const leg = new three.Mesh(
+      // Pivot at the hip so a walk cycle swings from the right place.
+      const leg = new three.Group();
+      leg.position.set(side * 0.11, 0.72, 0);
+      const shin = new three.Mesh(
         new three.CapsuleGeometry(0.075, 0.4, 5, 10),
         panel,
       );
-      leg.position.set(side * 0.11, 0.42, 0);
+      shin.position.y = -0.3;
+      leg.add(shin);
       body.add(leg);
+      legs.push(leg);
     }
 
     const ring = new three.Mesh(
@@ -1128,6 +1432,9 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       group.add(label.sprite);
     }
 
+    const pose = artist.pose ?? defaultStagePose(artist.userId);
+    group.position.set(pose.x, 0, pose.z);
+    group.rotation.y = pose.heading;
     this.scene?.add(group);
     return {
       userId: artist.userId,
@@ -1136,6 +1443,8 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       head,
       leftArm: arms[0],
       rightArm: arms[1],
+      leftLeg: legs[0],
+      rightLeg: legs[1],
       suit,
       panel,
       glow,
@@ -1147,7 +1456,15 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
       designHeight: design.height,
       gesture: artist.gesture,
       gestureStart: this.elapsed,
+      gestureSeq: artist.gestureSeq ?? 0,
       phase: Math.random() * Math.PI * 2,
+      pose,
+      poseFrom: pose,
+      poseTo: pose,
+      poseStart: this.elapsed,
+      poseSeq: pose.seq,
+      hasRemotePose: Boolean(artist.pose),
+      walkPhase: Math.random() * Math.PI * 2,
     };
   }
 
@@ -1176,47 +1493,90 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     color: string,
   ): void {
     if (!performer.labelCanvas || !performer.labelTexture) return;
+    if (
+      performer.labelText === name &&
+      performer.labelCanvas.dataset.color === color
+    ) {
+      return;
+    }
     performer.labelCanvas.dataset.color = color;
     this.drawLabel(performer.labelCanvas, name, color);
     performer.labelTexture.needsUpdate = true;
     performer.labelText = name;
   }
 
-  /** Spread peers evenly around the artist so every avatar is visible. */
-  private layoutRemotePerformers(): void {
-    const performers = [...this.remotePerformers.values()];
-    const total = performers.length;
-    if (total === 0) return;
-    const radius = 2.05;
-    performers.forEach((performer, index) => {
-      const angle = (index / total) * Math.PI * 2 - Math.PI / 2;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      performer.group.position.set(x, 0, z);
-      // Face the centre of the stage.
-      performer.group.rotation.y = Math.atan2(-x, -z);
-    });
-  }
-
-  private animateRemotePerformers(): void {
+  private animateRemotePerformers(delta: number): void {
     for (const performer of this.remotePerformers.values()) {
+      const progress = Math.max(
+        0,
+        Math.min(
+          1,
+          (this.elapsed - performer.poseStart) / STAGE_INTERPOLATION_SECONDS,
+        ),
+      );
+      let pose: StagePose;
+      const replayed = this.recorder.replayRunning()
+        ? this.recorder.poseAt(performer.userId, this.recorder.replayNow())
+        : null;
+      if (replayed) {
+        // Replay replaces the live packet with the recorded sample, so the
+        // same stage shows the session again without a second room.
+        pose = { ...performer.poseTo, ...replayed };
+      } else if (progress >= 1) {
+        // Late relay: keep the walk moving for a short, decaying moment
+        // instead of freezing and then jumping to the next packet.
+        const age =
+          (Date.now() - (performer.poseTo.ts ?? Date.now())) / 1000 -
+          STAGE_INTERPOLATION_SECONDS;
+        pose = extrapolateStagePose(
+          performer.poseTo,
+          Math.min(STAGE_EXTRAPOLATION_SECONDS, Math.max(0, age)),
+        );
+      } else {
+        pose = interpolateStagePose(
+          performer.poseFrom,
+          performer.poseTo,
+          progress,
+        );
+      }
+      performer.pose = pose;
+      performer.group.position.set(pose.x, 0, pose.z);
+      performer.group.rotation.y = pose.heading;
+
       const beat = this.beatClock + performer.phase;
       const swing = Math.sin(beat * Math.PI);
-      performer.body.position.y =
-        Math.abs(swing) * (0.012 + this.visualEnergy * 0.03);
-      performer.body.rotation.y = Math.sin(beat * Math.PI * 0.5) * 0.12;
       performer.head.rotation.y =
         Math.sin(beat * Math.PI * 0.5 + 0.4) * 0.18;
-      performer.leftArm.rotation.set(swing * 0.32, 0, 0);
-      performer.rightArm.rotation.set(-swing * 0.32, 0, 0);
+
+      if (isStagePoseMoving(pose)) {
+        performer.walkPhase += delta * pose.speed * 5;
+        const walk = Math.sin(performer.walkPhase);
+        const stride = Math.min(1, pose.speed / STAGE_WALK_SPEED);
+        performer.leftLeg.rotation.x = walk * 0.55 * stride;
+        performer.rightLeg.rotation.x = -walk * 0.55 * stride;
+        performer.leftArm.rotation.set(-walk * 0.48 * stride, 0, 0);
+        performer.rightArm.rotation.set(walk * 0.48 * stride, 0, 0);
+        performer.body.position.y = Math.abs(walk) * 0.035 * stride;
+        performer.body.rotation.y = 0;
+        performer.body.rotation.z = walk * 0.025 * stride;
+      } else {
+        performer.leftLeg.rotation.x = 0;
+        performer.rightLeg.rotation.x = 0;
+        performer.body.position.y =
+          Math.abs(swing) * (0.012 + this.visualEnergy * 0.03);
+        performer.body.rotation.y = Math.sin(beat * Math.PI * 0.5) * 0.12;
+        performer.body.rotation.z = 0;
+        performer.leftArm.rotation.set(swing * 0.32, 0, 0);
+        performer.rightArm.rotation.set(-swing * 0.32, 0, 0);
+      }
 
       if (!performer.gesture) continue;
-      const progress = (this.elapsed - performer.gestureStart) / 1.5;
-      if (progress >= 1) {
+      const gestureProgress = (this.elapsed - performer.gestureStart) / 1.5;
+      if (gestureProgress >= 1) {
         performer.gesture = null;
         continue;
       }
-      const envelope = Math.sin(progress * Math.PI);
+      const envelope = Math.sin(gestureProgress * Math.PI);
       switch (performer.gesture) {
         case "wave":
           performer.rightArm.rotation.z = 2.1 * envelope;
@@ -1226,7 +1586,7 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
           performer.rightArm.rotation.x = -1.4 * envelope;
           break;
         case "spin":
-          performer.body.rotation.y += progress * Math.PI * 2;
+          performer.body.rotation.y += gestureProgress * Math.PI * 2;
           break;
         case "jump":
           performer.body.position.y += envelope * 0.32;
@@ -2368,18 +2728,28 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     ) {
       return;
     }
+    // A dialog resize, a phone rotation or a late CSS change can move the
+    // canvas without the observer firing. A stale 300×150 drawing buffer
+    // renders a black stage, so check the real size every frame.
+    this.ensureCanvasSize();
 
     const delta = Math.min(Math.max((now - this.lastFrame) / 1000, 0), 0.05);
     this.lastFrame = now;
     if (!this.inView || !this.pageVisible) return;
 
     this.elapsed += delta;
-    this.beatClock += delta * (this.music.engine.tempo() / 60);
+    // A synced room owns the beat, so every tab dances on the same count.
+    if (this.room.joined() && this.room.beat().synced) {
+      this.beatClock = this.room.beatPosition();
+    } else {
+      this.beatClock += delta * (this.music.engine.tempo() / 60);
+    }
     this.readAudio(delta);
+    this.updateLocalMovement(delta);
     this.updateOrbit(delta);
     this.animateAvatar(delta);
     this.animateImported(delta);
-    this.animateRemotePerformers();
+    this.animateRemotePerformers(delta);
     this.updateSpectrum();
     this.updateWaveforms();
     this.updateParticles(delta);
@@ -2458,8 +2828,77 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.pulse = beat * (0.35 + this.visualEnergy * 0.85);
   }
 
+  /** Camera-relative movement from WASD, the touch stick, or both. */
+  private updateLocalMovement(delta: number): void {
+    if (!this.room.joined()) return;
+
+    let forward = 0;
+    let strafe = 0;
+    if (this.pressedKeys.has("w")) forward += 1;
+    if (this.pressedKeys.has("s")) forward -= 1;
+    if (this.pressedKeys.has("d")) strafe += 1;
+    if (this.pressedKeys.has("a")) strafe -= 1;
+    forward -= this.joystick.y;
+    strafe += this.joystick.x;
+
+    const length = Math.hypot(forward, strafe);
+    if (length < 0.01) {
+      this.walking = false;
+      if (this.localPose.speed !== 0) {
+        this.localPose.speed = 0;
+        this.room.setLocalPose(this.localPose);
+      }
+      return;
+    }
+
+    const scale = length > 1 ? 1 / length : 1;
+    const f = forward * scale;
+    const s = strafe * scale;
+    // Movement is camera-relative, so it reads the live camera azimuth. Auto
+    // orbit advances that azimuth every frame, which bent a held W into an
+    // arc; updateOrbit parks the orbit while the artist is walking instead.
+    this.walking = true;
+    const azimuth = this.smoothOrbit.azimuth;
+    // Forward points away from the camera; right is the camera's right vector.
+    const vx = -Math.sin(azimuth) * f + Math.cos(azimuth) * s;
+    const vz = -Math.cos(azimuth) * f - Math.sin(azimuth) * s;
+    const topSpeed = this.pressedKeys.has("shift")
+      ? STAGE_RUN_SPEED
+      : STAGE_WALK_SPEED;
+    const speed = topSpeed * Math.min(1, length);
+    const next = clampStagePosition(
+      this.localPose.x + vx * speed * delta,
+      this.localPose.z + vz * speed * delta,
+    );
+    this.localPose.x = next.x;
+    this.localPose.z = next.z;
+    this.localPose.speed = speed;
+    this.localPose.heading = Math.atan2(vx, vz);
+    this.walkPhase += delta * speed * 5;
+    this.room.setLocalPose(this.localPose);
+  }
+
+  private resetLocalMovement(): void {
+    this.localPose.x = 0;
+    this.localPose.z = 0;
+    this.localPose.heading = 0;
+    this.localPose.speed = 0;
+    this.walkPhase = 0;
+    this.walking = false;
+    this.pressedKeys.clear();
+    this.joystick.x = 0;
+    this.joystick.y = 0;
+    this.joystickPointer = null;
+    this.stickKnob.set({ x: 0, y: 0 });
+  }
+
   private updateOrbit(delta: number): void {
-    if (this.autoOrbit() && !this.reducedMotion && this.pointers.size === 0) {
+    if (
+      this.autoOrbit() &&
+      !this.reducedMotion &&
+      this.pointers.size === 0 &&
+      !this.walking
+    ) {
       this.orbit.azimuth += delta * 0.13;
     }
 
@@ -2474,12 +2913,14 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     const camera = this.camera!;
     const { azimuth, polar, radius } = this.smoothOrbit;
     const targetY = 1.24;
+    const targetX = this.localPose.x;
+    const targetZ = this.localPose.z;
     camera.position.set(
-      Math.sin(azimuth) * Math.sin(polar) * radius,
+      targetX + Math.sin(azimuth) * Math.sin(polar) * radius,
       targetY + Math.cos(polar) * radius,
-      Math.cos(azimuth) * Math.sin(polar) * radius,
+      targetZ + Math.cos(azimuth) * Math.sin(polar) * radius,
     );
-    camera.lookAt(0, targetY + 0.04, 0);
+    camera.lookAt(targetX, targetY + 0.04, targetZ);
   }
 
   private animateAvatar(delta: number): void {
@@ -2487,7 +2928,11 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     const avatar = this.avatar;
     if (!joints || !avatar) return;
 
-    this.nameSprite?.position.set(0, 2.95 * this.appliedDesign.height, 0);
+    this.nameSprite?.position.set(
+      this.localPose.x,
+      2.95 * this.appliedDesign.height,
+      this.localPose.z,
+    );
 
     const mood = this.mood();
     const energy = this.visualEnergy;
@@ -2512,9 +2957,13 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
           ? 0.55
           : 0.9;
 
-    avatar.position.y = bounce + (mood === "hype" ? pulse * 0.015 : 0);
-    avatar.position.x = halfSwing * 0.08 * amplitude;
-    avatar.rotation.y = halfSwing * 0.16 * amplitude;
+    avatar.position.set(
+      this.localPose.x + halfSwing * 0.08 * amplitude,
+      bounce + (mood === "hype" ? pulse * 0.015 : 0),
+      this.localPose.z,
+    );
+    avatar.rotation.y =
+      this.localPose.heading + halfSwing * 0.16 * amplitude;
 
     joints.hips.rotation.z = swing * 0.07 * amplitude;
     joints.hips.rotation.y = halfSwing * 0.1 * amplitude;
@@ -2545,6 +2994,25 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     joints.rightHip.rotation.z = 0.02;
     joints.leftKnee.rotation.x = Math.max(0, -step) * 1.7 + 0.04;
     joints.rightKnee.rotation.x = Math.max(0, step) * 1.7 + 0.04;
+
+    // A walking artist overrides the idle groove with a proper stride; the
+    // emote layer below still plays over the top of it.
+    if (this.localPose.speed > 0.05) {
+      const stride = Math.min(1, this.localPose.speed / STAGE_WALK_SPEED);
+      const walk = Math.sin(this.walkPhase);
+      const counter = -walk;
+      joints.leftHip.rotation.x = walk * 0.55 * stride;
+      joints.rightHip.rotation.x = counter * 0.55 * stride;
+      joints.leftKnee.rotation.x = Math.max(0, -walk) * 1.05 * stride + 0.04;
+      joints.rightKnee.rotation.x =
+        Math.max(0, -counter) * 1.05 * stride + 0.04;
+      joints.leftShoulder.rotation.x = counter * 0.48 * stride;
+      joints.rightShoulder.rotation.x = walk * 0.48 * stride;
+      joints.leftShoulder.rotation.z = -0.12;
+      joints.rightShoulder.rotation.z = 0.12;
+      joints.torso.rotation.x = -0.07 * stride;
+      avatar.position.y += Math.abs(walk) * 0.035 * stride;
+    }
 
     if (this.gesture) {
       const progress =
@@ -2791,11 +3259,30 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this.onVisibilityChange);
     }
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", this.onWindowResize);
+      window.addEventListener("orientationchange", this.onWindowResize);
+    }
   }
 
   private readonly onVisibilityChange = (): void => {
     this.pageVisible = document.visibilityState !== "hidden";
   };
+
+  private readonly onWindowResize = (): void => this.ensureCanvasSize();
+
+  /** Resize only when the canvas box no longer matches the drawing buffer. */
+  private ensureCanvasSize(): void {
+    if (!this.renderer) return;
+    const canvas = this.surfaceRef.nativeElement;
+    const width = Math.max(1, Math.floor(canvas.clientWidth || 0));
+    const height = Math.max(1, Math.floor(canvas.clientHeight || 0));
+    if (!canvas.clientWidth || !canvas.clientHeight) return;
+    if (width === this.lastCanvasWidth && height === this.lastCanvasHeight) {
+      return;
+    }
+    this.resize();
+  }
 
   private resize(): void {
     if (!this.renderer || !this.camera) return;
@@ -2805,6 +3292,8 @@ export class VisualStageComponent implements AfterViewInit, OnDestroy {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.lastCanvasWidth = width;
+    this.lastCanvasHeight = height;
     this.refitStageToViewport();
   }
 

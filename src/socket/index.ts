@@ -22,6 +22,11 @@ import {
 } from "@/services";
 import { getStudioMember } from "@/services/studio-collab.service";
 import {
+  loadStageRoomSettings,
+  saveStageRoomSettings,
+  type PersistedStageRoomSettings,
+} from "@/services/stage-room-settings.service";
+import {
   issueInvite as issueInviteRecord,
   consumeInvite as consumeInviteRecord,
   resolveInvite as resolveInviteRecord,
@@ -378,6 +383,10 @@ const RATE_LIMITS: Record<string, { windowMs: number; max: number }> = {
   send_message: { windowMs: 5_000, max: 8 },
   send_room_message: { windowMs: 5_000, max: 10 },
   stage_room_presence: { windowMs: 10_000, max: 40 },
+  stage_room_pose: { windowMs: 10_000, max: 120 },
+  stage_room_info: { windowMs: 10_000, max: 10 },
+  stage_room_clock: { windowMs: 10_000, max: 20 },
+  stage_voice_signal: { windowMs: 10_000, max: 200 },
   send_party_message: { windowMs: 5_000, max: 10 },
   typing: { windowMs: 1_000, max: 3 },
   voice_signal: { windowMs: 1_000, max: 15 },
@@ -730,12 +739,29 @@ interface StageRoomPresencePayload {
     accessory: string;
   };
   gesture: string;
+  gestureSeq?: number;
   mood: string;
   hosting: boolean;
   nowPlaying?: string;
   bpm?: number;
   ts: number;
 }
+
+/** A bounded position packet relayed between artists in a stage room. */
+interface StageRoomPosePayload {
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  seq: number;
+  gesture?: string;
+  gestureSeq?: number;
+  ts: number;
+}
+
+/** Keep every artist on the visible stage floor, with a little edge clearance. */
+const STAGE_PLAY_RADIUS = 4.4;
+const STAGE_MAX_SPEED = 4.5;
 
 const STAGE_HEX = /^#[0-9a-f]{6}$/i;
 const STAGE_MOVES = new Set(["wave", "point", "spin", "jump"]);
@@ -767,6 +793,52 @@ const stageNumber = (
   return Math.max(minimum, Math.min(maximum, numeric));
 };
 
+const normalizeStagePose = (data: unknown): StageRoomPosePayload | null => {
+  if (!data || typeof data !== "object") return null;
+  const raw = data as Record<string, unknown>;
+  const x = raw.x;
+  const z = raw.z;
+  const heading = raw.heading;
+  const speed = raw.speed;
+  const seq = raw.seq;
+  if (
+    typeof x !== "number" ||
+    typeof z !== "number" ||
+    typeof heading !== "number" ||
+    typeof speed !== "number" ||
+    typeof seq !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(z) ||
+    !Number.isFinite(heading) ||
+    !Number.isFinite(speed) ||
+    !Number.isFinite(seq) ||
+    seq <= 0
+  ) {
+    return null;
+  }
+  // Clamp to the playable disc rather than trusting a reported position.
+  const distance = Math.hypot(x, z);
+  const scale =
+    distance > STAGE_PLAY_RADIUS && distance > 0
+      ? STAGE_PLAY_RADIUS / distance
+      : 1;
+  const gesture = stageText(raw.gesture, 12);
+  return {
+    x: x * scale,
+    z: z * scale,
+    heading: Math.atan2(Math.sin(heading), Math.cos(heading)),
+    speed: stageNumber(speed, 0, STAGE_MAX_SPEED, 0),
+    seq: Math.floor(seq),
+    gesture: STAGE_MOVES.has(gesture) ? gesture : undefined,
+    gestureSeq:
+      typeof raw.gestureSeq === "number" &&
+      Number.isFinite(raw.gestureSeq)
+        ? Math.max(0, Math.trunc(raw.gestureSeq))
+        : undefined,
+    ts: Date.now(),
+  };
+};
+
 const normalizeStagePresence = (
   data: unknown,
 ): StageRoomPresencePayload | null => {
@@ -794,6 +866,9 @@ const normalizeStagePresence = (
       accessory: STAGE_ACCESSORIES.has(accessory) ? accessory : "antenna",
     },
     gesture: STAGE_MOVES.has(gesture) ? gesture : "wave",
+    gestureSeq: Number.isFinite(Number(raw.gestureSeq))
+      ? Math.max(0, Math.trunc(Number(raw.gestureSeq)))
+      : undefined,
     mood: STAGE_MOODS.has(mood) ? mood : "groove",
     hosting: raw.hosting === true,
     nowPlaying: stageText(raw.nowPlaying, 60) || undefined,
@@ -830,7 +905,13 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
   // Every live socket per user. A user may hold multiple sockets (social +
   // matchmaking), so presence must survive the loss of any ONE of them.
   const socketIdsByUser = new Map<string, Set<string>>();
-  const rooms = new Map<string, Set<string>>();
+  // Seats are per socket: one user may hold several live sockets (social +
+  // matchmaking, or two tabs). Each room maps a userId to the set of that
+  // user's sockets sitting in it, so one tab leaving cannot evict another.
+  const roomSeats = new Map<string, Map<string, Set<string>>>();
+  // The one room each live socket sits in. Relays read this, not the user
+  // row, so each tab publishes only into its own room.
+  const socketRooms = new Map<string, string>();
   // Which chat room each online user is currently in, so clients can render
   // room-scoped presence counts. Kept OUT of presence metadata because the
   // social and matchmaking clients both write metadata for the same userId
@@ -844,6 +925,80 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
     string,
     Map<string, StageRoomPresencePayload>
   >();
+  // Latest position per artist, kept beside the identity roster so a late
+  // joiner sees where everyone is actually standing, not a default ring.
+  const stagePoses = new Map<string, Map<string, StageRoomPosePayload>>();
+  // Newest sequence per SOCKET, not per user: two tabs of one artist run
+  // independent counters, so ordering one tab's packets against the other's
+  // silently dropped every move from the tab with the lower count.
+  const stagePoseSeqs = new Map<string, Map<string, number>>();
+  // Server-owned room settings. The first artist in a room hosts it; the host
+  // can lock the door, mute chat and remove artists. Audience sockets watch
+  // without taking a spot on the floor.
+  interface StageRoomSettings {
+    hostId: string;
+    locked: boolean;
+    muted: Set<string>;
+    audience: Set<string>;
+  }
+  const stageRoomSettings = new Map<string, StageRoomSettings>();
+  /** In-flight database reads, so two joiners trigger only one restore. */
+  const stageSettingsLoads = new Map<
+    string,
+    Promise<PersistedStageRoomSettings | null>
+  >();
+  const loadRoomSettingsOnce = (
+    roomId: string,
+  ): Promise<PersistedStageRoomSettings | null> => {
+    const pending = stageSettingsLoads.get(roomId);
+    if (pending) return pending;
+    const load = loadStageRoomSettings(roomId)
+      .catch((err) => {
+        console.error("Stage room settings load error:", err);
+        return null;
+      })
+      .finally(() => stageSettingsLoads.delete(roomId));
+    stageSettingsLoads.set(roomId, load);
+    return load;
+  };
+  /** Best-effort write-behind: a slow database must not stall a room. */
+  const persistStageRoomSettings = (roomId: string): void => {
+    const settings = stageRoomSettings.get(roomId);
+    if (!settings) return;
+    void saveStageRoomSettings({
+      roomId,
+      hostId: settings.hostId,
+      locked: settings.locked,
+      muted: [...settings.muted],
+    }).catch((err) =>
+      console.error("Stage room settings save error:", err),
+    );
+  };
+  /**
+   * Bring a room's rules back after a restart. The first entry since boot
+   * reads the durable row; every later entry finds the in-memory copy.
+   */
+  const restoreStageRoomSettings = async (
+    roomId: string,
+  ): Promise<StageRoomSettings | undefined> => {
+    const current = stageRoomSettings.get(roomId);
+    if (current) return current;
+    const restored = await loadRoomSettingsOnce(roomId);
+    const raced = stageRoomSettings.get(roomId);
+    if (raced) return raced;
+    if (!restored) return undefined;
+    const settings: StageRoomSettings = {
+      hostId: restored.hostId,
+      locked: restored.locked,
+      muted: new Set(restored.muted),
+      audience: new Set(),
+    };
+    stageRoomSettings.set(roomId, settings);
+    return settings;
+  };
+  /** Sockets currently in each room's opt-in voice mesh. */
+  const stageVoice = new Map<string, Set<string>>();
+  const STAGE_ROOM_MAX_PERFORMERS = 24;
   const matchmakingQueues = new Map<string, QueueEntry[]>();
   // Split-screen peer registry lives at SERVER scope — a per-connection map
   // (the old bug) meant host and guest each saw their own private registry
@@ -1592,28 +1747,194 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
     });
 
     // ── Rooms ──
+    /** The public state of one room, or null when the room has no seats. */
+    const stageRoomStateFor = (roomId: string) => {
+      const settings = stageRoomSettings.get(roomId);
+      const seats = roomSeats.get(roomId);
+      if (!settings || !seats) return null;
+      let audience = 0;
+      for (const socketId of settings.audience) {
+        if (socketRooms.get(socketId) === roomId) audience += 1;
+      }
+      return {
+        roomId,
+        hostId: settings.hostId,
+        locked: settings.locked,
+        muted: [...settings.muted],
+        audience,
+      };
+    };
+
+    const broadcastStageRoomState = (roomId: string): void => {
+      const state = stageRoomStateFor(roomId);
+      if (state) io.to(roomId).emit("stage_room_state", state);
+    };
+
+    /** Voice sockets still seated in this room. */
+    const stageVoiceSocketsIn = (roomId: string): string[] => {
+      const set = stageVoice.get(roomId);
+      if (!set) return [];
+      return [...set].filter((id) => socketRooms.get(id) === roomId);
+    };
+
+    /** Drop one socket from the voice mesh and tell its peers. */
+    const leaveStageVoice = (socketId: string): void => {
+      for (const [roomId, set] of stageVoice) {
+        if (!set.delete(socketId)) continue;
+        if (set.size === 0) stageVoice.delete(roomId);
+        for (const peerId of set) {
+          io.to(peerId).emit("stage_voice_peer_left", { socketId });
+        }
+      }
+    };
+
+    /** Drop an audience mark left by a socket that is no longer in the room. */
+    const pruneStageAudience = (socketId: string): void => {
+      for (const [roomId, settings] of stageRoomSettings) {
+        if (settings.audience.delete(socketId)) {
+          broadcastStageRoomState(roomId);
+        }
+      }
+    };
+
+    /**
+     * Keep room settings honest after seats change: forget audience sockets
+     * that left, hand the host role on when the host left, and delete the
+     * room's settings once nobody is seated.
+     */
+    const pruneStageRoomSettings = (roomId: string): void => {
+      const settings = stageRoomSettings.get(roomId);
+      if (!settings) return;
+      const seats = roomSeats.get(roomId);
+      if (!seats || seats.size === 0) {
+        stageRoomSettings.delete(roomId);
+        stageVoice.delete(roomId);
+        return;
+      }
+      for (const id of [...settings.audience]) {
+        if (socketRooms.get(id) !== roomId) settings.audience.delete(id);
+      }
+      if (!seats.has(settings.hostId)) {
+        const nextHost = seats.keys().next().value;
+        if (nextHost) {
+          settings.hostId = String(nextHost);
+          persistStageRoomSettings(roomId);
+        }
+      }
+    };
+
+    /**
+     * Give up one socket's seat. The roster row, stored pose and "left" cue
+     * go only when this user's last socket leaves that room, so a second tab
+     * of the same artist stays on stage.
+     *
+     * `ownerId` defaults to this socket's user; the host-remove path passes the
+     * removed artist's id so the acting host's roster is not touched.
+     */
+    const leaveRoomSeat = (
+      seat: { id: string; leave: (roomId: string) => void },
+      roomId: string,
+      ownerId: string = userId,
+    ) => {
+      stageRoomSettings.get(roomId)?.audience.delete(seat.id);
+      leaveStageVoice(seat.id);
+      if (socketRooms.get(seat.id) === roomId) socketRooms.delete(seat.id);
+      seat.leave(roomId);
+      const seqs = stagePoseSeqs.get(roomId);
+      if (seqs?.delete(seat.id) && seqs.size === 0) stagePoseSeqs.delete(roomId);
+      const seats = roomSeats.get(roomId);
+      const userSeats = seats?.get(ownerId);
+      if (!userSeats?.has(seat.id)) return; // This socket held no seat here.
+      userSeats.delete(seat.id);
+      if (userSeats.size > 0) {
+        // Another tab of this artist still holds a seat in the room.
+        pruneStageRoomSettings(roomId);
+        broadcastStageRoomState(roomId);
+        return;
+      }
+      seats!.delete(ownerId);
+      if (seats!.size === 0) roomSeats.delete(roomId);
+      const roster = stageRooms.get(roomId);
+      if (roster?.delete(ownerId) && roster.size === 0) {
+        stageRooms.delete(roomId);
+      }
+      const poses = stagePoses.get(roomId);
+      if (poses?.delete(ownerId) && poses.size === 0) {
+        stagePoses.delete(roomId);
+      }
+      // The room row and pose are gone, so tell peers even when this artist
+      // never published an identity (a mover-only client still leaves a gap).
+      io.to(roomId).emit("stage_room_presence", { userId: ownerId, left: true });
+      pruneStageRoomSettings(roomId);
+      broadcastStageRoomState(roomId);
+      // Point the online row at whatever room this user still sits in.
+      let remainingRoom: string | undefined;
+      for (const [otherRoomId, otherSeats] of roomSeats) {
+        if (otherSeats.has(ownerId)) {
+          remainingRoom = otherRoomId;
+          break;
+        }
+      }
+      if (remainingRoom) userRooms.set(ownerId, remainingRoom);
+      else userRooms.delete(ownerId);
+    };
+
     socket.on("join_room", async (roomId: string) => {
       if (!validSocketId(roomId)) return;
-      for (const [joinedRoomId, members] of rooms) {
-        if (members.delete(userId)) {
-          socket.leave(joinedRoomId);
-          const roster = stageRooms.get(joinedRoomId);
-          if (roster?.delete(userId)) {
-            io.to(joinedRoomId).emit("stage_room_presence", {
-              userId,
-              left: true,
-            });
-            if (roster.size === 0) stageRooms.delete(joinedRoomId);
-          }
-        }
-        if (members.size === 0) rooms.delete(joinedRoomId);
+      // A socket holds one seat at a time. Leave only the seat THIS socket
+      // holds — another tab of the same artist keeps its own room and row.
+      const currentRoom = socketRooms.get(socket.id);
+      if (currentRoom && currentRoom !== roomId) {
+        leaveRoomSeat(socket, currentRoom);
       }
-      if (!rooms.has(roomId)) rooms.set(roomId, new Set());
-      rooms.get(roomId)!.add(userId);
+      const existingSeats = roomSeats.get(roomId);
+      const userHasSeat = Boolean(existingSeats?.get(userId)?.size);
+      let settings = stageRoomSettings.get(roomId);
+      if (!settings) {
+        // First entry since boot: restore the saved host, lock and mutes
+        // before the door check, so a restart does not reopen a locked room.
+        settings = await restoreStageRoomSettings(roomId);
+      }
+      if (!userHasSeat && settings) {
+        // A locked room is closed to everyone except its host. A re-join by
+        // an artist already seated (second tab, reconnect) always passes.
+        if (settings.locked && settings.hostId !== userId) {
+          socket.emit("stage_room_denied", { roomId, reason: "locked" });
+          return;
+        }
+        const performers =
+          stageRooms.get(roomId)?.size ?? existingSeats?.size ?? 0;
+        if (performers >= STAGE_ROOM_MAX_PERFORMERS) {
+          socket.emit("stage_room_denied", { roomId, reason: "full" });
+          return;
+        }
+      }
+      let seats = roomSeats.get(roomId);
+      if (!seats) {
+        seats = new Map();
+        roomSeats.set(roomId, seats);
+      }
+      let userSeats = seats.get(userId);
+      if (!userSeats) {
+        userSeats = new Set();
+        seats.set(userId, userSeats);
+      }
+      userSeats.add(socket.id);
+      socketRooms.set(socket.id, roomId);
       socket.join(roomId);
+      // The first artist in a room hosts it. Settings outlive any one tab and
+      // survive a restart through the database.
+      if (!stageRoomSettings.has(roomId)) {
+        stageRoomSettings.set(roomId, {
+          hostId: userId,
+          locked: false,
+          muted: new Set(),
+          audience: new Set(),
+        });
+        persistStageRoomSettings(roomId);
+      }
       // Publish room-scoped presence so other clients can count rivals in
-      // this room (join_room leaves all other rooms first, so each online
-      // user belongs to exactly one room at a time).
+      // this room.
       userRooms.set(userId, roomId);
       // Replay the stage roster to the joiner so peers already performing
       // appear immediately instead of waiting for their next heartbeat.
@@ -1624,6 +1945,16 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
           socket.emit("stage_room_presence", { ...payload, userId: peerId });
         }
       }
+      const stagePositions = stagePoses.get(roomId);
+      if (stagePositions) {
+        for (const [peerId, pose] of stagePositions) {
+          if (peerId === userId) continue;
+          socket.emit("stage_room_pose", { ...pose, userId: peerId });
+        }
+      }
+      const roomState = stageRoomStateFor(roomId);
+      if (roomState) socket.emit("stage_room_state", roomState);
+      broadcastStageRoomState(roomId);
       void broadcastOnlineUsers();
       // Deliver persisted history to the joining client only.
       try {
@@ -1657,8 +1988,11 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
         const message = normalizeChatMessage(data.message);
         if (!validSocketId(roomId) || !message) return;
         if (isRateLimited(userId, "send_room_message")) return;
-        const members = rooms.get(roomId);
-        if (!members?.has(userId)) return;
+        const members = roomSeats.get(roomId);
+        if (!members?.get(userId)?.has(socket.id)) return;
+        // A host-muted artist is silent in this room, with no echo to confirm
+        // the drop (the same rule the blocklist follows).
+        if (stageRoomSettings.get(roomId)?.muted.has(userId)) return;
         try {
           const saved = await persistRoomMessage({
             roomId,
@@ -1686,33 +2020,346 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
     // ── Live performance stage presence ──
     // Relayed to the rest of the room only. The server owns room membership,
     // so a client cannot publish into a room it has not joined.
-    socket.on("stage_room_presence", (data: unknown = {}) => {
-      const roomId = userRooms.get(userId);
+    socket.on(
+      "stage_room_presence",
+      (
+        data: unknown = {},
+        ack?: (result: { deliverable: boolean; reason?: string }) => void,
+      ) => {
+        const roomId = socketRooms.get(socket.id);
+        if (!roomId) {
+          // A stray leave clears membership while the client still believes it
+          // is in the room. Answer, so the client can re-join instead of
+          // heartbeating into a void and being erased from every peer roster.
+          ack?.({ deliverable: false, reason: "not-in-room" });
+          return;
+        }
+        if (stageRoomSettings.get(roomId)?.audience.has(socket.id)) {
+          // An audience tab still receives the room, but never publishes a
+          // performer identity into it.
+          ack?.({ deliverable: false, reason: "audience" });
+          return;
+        }
+        // Budget per socket, not per user: two tabs of one artist must not
+        // spend one shared allowance.
+        if (isRateLimited(`${userId}:${socket.id}`, "stage_room_presence")) {
+          ack?.({ deliverable: false, reason: "rate-limited" });
+          return;
+        }
+        const payload = normalizeStagePresence(data);
+        if (!payload) {
+          ack?.({ deliverable: false, reason: "invalid" });
+          return;
+        }
+        const roster = stageRooms.get(roomId) ?? new Map();
+        stageRooms.set(roomId, roster);
+        roster.set(userId, payload);
+        socket.to(roomId).emit("stage_room_presence", { ...payload, userId });
+        ack?.({ deliverable: true });
+      },
+    );
+
+    // Positions are a separate, faster relay so identity heartbeats stay cheap.
+    // Reordered or replayed packets are dropped against this socket's own
+    // sequence. The stored pose stays per artist (the newest arrival), so a
+    // late joiner still sees one position per performer, never two.
+    socket.on("stage_room_pose", (data: unknown = {}) => {
+      const roomId = socketRooms.get(socket.id);
       if (!roomId) return;
-      if (isRateLimited(userId, "stage_room_presence")) return;
-      const payload = normalizeStagePresence(data);
+      if (stageRoomSettings.get(roomId)?.audience.has(socket.id)) return;
+      // Per socket: tab A and tab B of one artist each keep their own budget.
+      if (isRateLimited(`${userId}:${socket.id}`, "stage_room_pose")) return;
+      const payload = normalizeStagePose(data);
       if (!payload) return;
-      const roster = stageRooms.get(roomId) ?? new Map();
-      stageRooms.set(roomId, roster);
-      roster.set(userId, payload);
-      socket.to(roomId).emit("stage_room_presence", { ...payload, userId });
+      let seqs = stagePoseSeqs.get(roomId);
+      if (!seqs) {
+        seqs = new Map();
+        stagePoseSeqs.set(roomId, seqs);
+      }
+      const previousSeq = seqs.get(socket.id);
+      if (previousSeq !== undefined && payload.seq <= previousSeq) return;
+      seqs.set(socket.id, payload.seq);
+      const poses = stagePoses.get(roomId) ?? new Map();
+      stagePoses.set(roomId, poses);
+      poses.set(userId, payload);
+      // The socket id travels with the pose so observers can order packets per
+      // sending socket. One artist can have two tabs open, each with its own
+      // sequence, and a lower number from the slower tab is still news.
+      socket.to(roomId).emit("stage_room_pose", {
+        ...payload,
+        userId,
+        socketId: socket.id,
+      });
     });
 
     socket.on("stage_room_leave", () => {
-      const roomId = userRooms.get(userId);
+      const roomId = socketRooms.get(socket.id);
       if (!roomId) return;
-      userRooms.delete(userId);
-      const members = rooms.get(roomId);
-      members?.delete(userId);
-      if (members && members.size === 0) rooms.delete(roomId);
-      socket.leave(roomId);
-      const roster = stageRooms.get(roomId);
-      if (roster?.delete(userId) && roster.size === 0) {
-        stageRooms.delete(roomId);
-      }
-      io.to(roomId).emit("stage_room_presence", { userId, left: true });
+      leaveRoomSeat(socket, roomId);
       void broadcastOnlineUsers();
     });
+
+    // ── Room directory, settings and clock ──
+    /** Public room list plus the sender's own room settings. */
+    socket.on(
+      "stage_room_info",
+      (
+        _data: unknown = {},
+        ack?: (result: { rooms?: unknown[]; room?: unknown }) => void,
+      ) => {
+        if (isRateLimited(userId, "stage_room_info")) {
+          ack?.({ rooms: [] });
+          return;
+        }
+        const rooms = [...roomSeats.entries()]
+          .map(([roomId, seats]) => {
+            const settings = stageRoomSettings.get(roomId);
+            return {
+              roomId,
+              artists: stageRooms.get(roomId)?.size ?? seats.size,
+              audience: settings?.audience.size ?? 0,
+              locked: settings?.locked === true,
+            };
+          })
+          .sort((a, b) => b.artists - a.artists)
+          .slice(0, 50);
+        const senderRoom = socketRooms.get(socket.id);
+        ack?.({
+          rooms,
+          room: senderRoom ? stageRoomStateFor(senderRoom) : null,
+        });
+      },
+    );
+
+    /** One round-trip clock sample; every tab uses it to share a beat. */
+    socket.on(
+      "stage_room_clock",
+      (
+        data: { t0?: unknown } = {},
+        ack?: (result: { t0: unknown; t1: number }) => void,
+      ) => {
+        const t1 = Date.now();
+        const t0 = typeof data?.t0 === "number" ? data.t0 : null;
+        // A limited sample still answers: the client needs the server clock
+        // more than it needs the packet to be accounted for.
+        if (!isRateLimited(`${userId}:${socket.id}`, "stage_room_clock")) {
+          ack?.({ t0, t1 });
+          return;
+        }
+        ack?.({ t0, t1 });
+      },
+    );
+
+    /** Lock the door (host only). Seated artists and the host still enter. */
+    socket.on(
+      "stage_room_lock",
+      (
+        data: { locked?: unknown } = {},
+        ack?: (result: { ok: boolean; reason?: string }) => void,
+      ) => {
+        const roomId = socketRooms.get(socket.id);
+        const settings = roomId ? stageRoomSettings.get(roomId) : undefined;
+        if (!roomId || !settings) {
+          ack?.({ ok: false, reason: "not-in-room" });
+          return;
+        }
+        if (settings.hostId !== userId) {
+          ack?.({ ok: false, reason: "not-host" });
+          return;
+        }
+        settings.locked = data?.locked === true;
+        persistStageRoomSettings(roomId);
+        broadcastStageRoomState(roomId);
+        ack?.({ ok: true });
+      },
+    );
+
+    /** Mute or unmute one artist's chat (host only). */
+    socket.on(
+      "stage_room_mute",
+      (
+        data: { userId?: unknown; muted?: unknown } = {},
+        ack?: (result: { ok: boolean; reason?: string }) => void,
+      ) => {
+        const roomId = socketRooms.get(socket.id);
+        const settings = roomId ? stageRoomSettings.get(roomId) : undefined;
+        const target = typeof data?.userId === "string" ? data.userId : "";
+        if (!roomId || !settings) {
+          ack?.({ ok: false, reason: "not-in-room" });
+          return;
+        }
+        if (settings.hostId !== userId) {
+          ack?.({ ok: false, reason: "not-host" });
+          return;
+        }
+        if (!target || target === userId || !roomSeats.get(roomId)?.has(target)) {
+          ack?.({ ok: false, reason: "invalid-target" });
+          return;
+        }
+        const muted = data?.muted === true;
+        if (muted) settings.muted.add(target);
+        else settings.muted.delete(target);
+        persistStageRoomSettings(roomId);
+        for (const targetSocketId of roomSeats.get(roomId)?.get(target) ?? []) {
+          io.to(targetSocketId).emit("stage_room_muted", {
+            roomId,
+            muted,
+          });
+        }
+        broadcastStageRoomState(roomId);
+        ack?.({ ok: true });
+      },
+    );
+
+    /** Remove one artist from the room (host only). */
+    socket.on(
+      "stage_room_remove",
+      (
+        data: { userId?: unknown } = {},
+        ack?: (result: { ok: boolean; reason?: string }) => void,
+      ) => {
+        const roomId = socketRooms.get(socket.id);
+        const settings = roomId ? stageRoomSettings.get(roomId) : undefined;
+        const target = typeof data?.userId === "string" ? data.userId : "";
+        if (!roomId || !settings) {
+          ack?.({ ok: false, reason: "not-in-room" });
+          return;
+        }
+        if (settings.hostId !== userId) {
+          ack?.({ ok: false, reason: "not-host" });
+          return;
+        }
+        if (!target || target === userId || !roomSeats.get(roomId)?.has(target)) {
+          ack?.({ ok: false, reason: "invalid-target" });
+          return;
+        }
+        const targetSeats = [...(roomSeats.get(roomId)?.get(target) ?? [])];
+        for (const targetSocketId of targetSeats) {
+          io.to(targetSocketId).emit("stage_room_removed", { roomId });
+          const targetSocket = io.sockets.sockets.get(targetSocketId);
+          if (targetSocket) leaveRoomSeat(targetSocket, roomId, target);
+        }
+        ack?.({ ok: true });
+      },
+    );
+
+    /** Watch without performing, or step back onto the floor. */
+    socket.on(
+      "stage_room_mode",
+      (
+        data: { audience?: unknown } = {},
+        ack?: (result: { ok: boolean; audience?: boolean }) => void,
+      ) => {
+        const roomId = socketRooms.get(socket.id);
+        const settings = roomId ? stageRoomSettings.get(roomId) : undefined;
+        if (!roomId || !settings) {
+          ack?.({ ok: false });
+          return;
+        }
+        const audience = data?.audience === true;
+        if (audience) {
+          settings.audience.add(socket.id);
+          // No other tab of this artist performs? Then the row leaves the
+          // floor, and peers are told exactly as they would be on a leave.
+          const stillPerforming = [
+            ...(roomSeats.get(roomId)?.get(userId) ?? []),
+          ].some((id) => !settings.audience.has(id));
+          if (!stillPerforming) {
+            stageRooms.get(roomId)?.delete(userId);
+            stagePoses.get(roomId)?.delete(userId);
+            stagePoseSeqs.get(roomId)?.delete(socket.id);
+            io.to(roomId).emit("stage_room_presence", {
+              userId,
+              left: true,
+            });
+          }
+        } else {
+          settings.audience.delete(socket.id);
+        }
+        broadcastStageRoomState(roomId);
+        ack?.({ ok: true, audience });
+      },
+    );
+
+    // ── Room voice (signaling only; media stays peer to peer) ──
+    socket.on(
+      "stage_voice_join",
+      (
+        _data: unknown = {},
+        ack?: (result: {
+          ok: boolean;
+          socketId?: string;
+          peers?: string[];
+          reason?: string;
+        }) => void,
+      ) => {
+        const roomId = socketRooms.get(socket.id);
+        if (!roomId) {
+          ack?.({ ok: false, reason: "not-in-room" });
+          return;
+        }
+        let voiceSet = stageVoice.get(roomId);
+        if (!voiceSet) {
+          voiceSet = new Set();
+          stageVoice.set(roomId, voiceSet);
+        }
+        const alreadyIn = voiceSet.has(socket.id);
+        const peers = stageVoiceSocketsIn(roomId).filter(
+          (id) => id !== socket.id,
+        );
+        voiceSet.add(socket.id);
+        if (!alreadyIn) {
+          for (const peerId of peers) {
+            io.to(peerId).emit("stage_voice_peer_joined", {
+              socketId: socket.id,
+              userId,
+            });
+          }
+        }
+        ack?.({ ok: true, socketId: socket.id, peers });
+      },
+    );
+
+    socket.on("stage_voice_leave", () => {
+      const roomId = socketRooms.get(socket.id);
+      if (!roomId) return;
+      const voiceSet = stageVoice.get(roomId);
+      if (!voiceSet?.delete(socket.id)) return;
+      if (voiceSet.size === 0) stageVoice.delete(roomId);
+      for (const peerId of voiceSet) {
+        io.to(peerId).emit("stage_voice_peer_left", { socketId: socket.id });
+      }
+    });
+
+    socket.on(
+      "stage_voice_signal",
+      (data: { toSocketId?: unknown; signal?: unknown } = {}) => {
+        const roomId = socketRooms.get(socket.id);
+        if (!roomId) return;
+        const target =
+          typeof data?.toSocketId === "string" ? data.toSocketId : "";
+        const voiceSet = stageVoice.get(roomId);
+        if (!voiceSet?.has(socket.id)) return;
+        if (!target || target === socket.id || !voiceSet.has(target)) return;
+        if (socketRooms.get(target) !== roomId) return;
+        if (isRateLimited(`${userId}:${socket.id}`, "stage_voice_signal")) {
+          return;
+        }
+        // A signaling payload is an SDP or an ICE candidate; anything larger
+        // is not a real one and must not be relayed.
+        let size = 0;
+        try {
+          size = JSON.stringify(data.signal ?? null)?.length ?? 0;
+        } catch {
+          return;
+        }
+        if (size > 64_000) return;
+        io.to(target).emit("stage_voice_signal", {
+          fromSocketId: socket.id,
+          signal: data.signal,
+        });
+      },
+    );
 
     // ── Private messages ──
     socket.on(
@@ -3195,24 +3842,18 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
         }
         scheduleHostDropGrace(hostRelay.streamId, hostRelay.hostId);
       }
+      // This socket's seat goes with it. The room row is kept while another
+      // socket of the same user still sits there (a second tab stays on stage).
+      const departedRoom = socketRooms.get(socket.id);
+      if (departedRoom) leaveRoomSeat(socket, departedRoom);
+      // Stage state is keyed per socket, so these entries must go with it.
+      rateBuckets.delete(`${userId}:${socket.id}`);
+      leaveStageVoice(socket.id);
+      pruneStageAudience(socket.id);
       const userSockets = socketIdsByUser.get(userId);
       userSockets?.delete(socket.id);
       const isLastSocket = !userSockets || userSockets.size === 0;
       if (isLastSocket) {
-        const departedRoom = userRooms.get(userId);
-        if (departedRoom) {
-          const roster = stageRooms.get(departedRoom);
-          if (roster?.delete(userId)) {
-            io.to(departedRoom).emit("stage_room_presence", {
-              userId,
-              left: true,
-            });
-            if (roster.size === 0) stageRooms.delete(departedRoom);
-          }
-          const members = rooms.get(departedRoom);
-          members?.delete(userId);
-          if (members && members.size === 0) rooms.delete(departedRoom);
-        }
         socketIdsByUser.delete(userId);
         presence.delete(userId);
         userRooms.delete(userId);

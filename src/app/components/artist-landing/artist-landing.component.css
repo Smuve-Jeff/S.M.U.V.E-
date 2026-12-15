@@ -877,7 +877,7 @@
   animation: al-film-grain 8s steps(8) infinite;
   will-change: transform;
 }
-.perf-mode-active .artist-landing::after {
+:host-context(.perf-mode-active) .artist-landing::after {
   display: none;
 }
 
