@@ -29,6 +29,17 @@
         }}
       </span>
 
+      <span
+        *ngIf="externalClockLocked()"
+        class="sv-clock-status"
+        role="status"
+        aria-live="polite"
+        title="Launches follow the external MIDI clock bar boundary"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">linked_services</span>
+        EXT CLOCK
+      </span>
+
       <button type="button" class="sv-btn" (click)="openLaunchSettings()">
         <span class="material-symbols-outlined" aria-hidden="true">timer</span>
         {{ launchQuantize() === "none" ? "LAUNCH" : launchQuantize() }}

@@ -82,6 +82,23 @@
   background: rgba(220, 38, 38, 0.14);
 }
 
+.sv-clock-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(14, 124, 123, 0.12);
+  color: var(--teal-700, #0b6463);
+  font: 800 9.5px/1 var(--font-mono, monospace);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.sv-clock-status .material-symbols-outlined {
+  font-size: 14px;
+}
+
 .sv-btn {
   display: inline-flex;
   align-items: center;

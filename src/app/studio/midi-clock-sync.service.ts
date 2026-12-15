@@ -110,6 +110,19 @@ export class MidiClockSyncService {
     return Math.floor((this.pulseCount() % pulsesPerBar) / MIDI_CLOCK_PPQN) + 1;
   });
 
+  /** MIDI clock pulses in one bar, following the engine's current meter. */
+  readonly pulsesPerBar = computed(() => {
+    const engine = this.engine as {
+      visualStep?: () => number;
+      stepsPerBarAt?: (step: number) => number;
+    };
+    const step = engine.visualStep?.() ?? 0;
+    const steps = Number(engine.stepsPerBarAt?.(step) ?? 16);
+    const safeSteps = Number.isFinite(steps) && steps > 0 ? Math.round(steps) : 16;
+    // 24 pulses per quarter note, four 16th-note steps per quarter.
+    return safeSteps * 6;
+  });
+
   readonly statusLabel = computed(() => {
     switch (this.status()) {
       case "off":
@@ -126,6 +139,12 @@ export class MidiClockSyncService {
   });
 
   private tracker = new MidiClockTracker();
+  private barWaiters = new Set<{
+    pulse: number;
+    bars: number;
+    run: () => void;
+    cancel: () => void;
+  }>();
   private access: any = null;
   private inputs: any[] = [];
   /** True when clock pulses come from the native MIDI bus, not Web MIDI. */
@@ -185,8 +204,57 @@ export class MidiClockSyncService {
     return true;
   }
 
+  /** Pulse count of the next `bars`-bar boundary in the external clock grid. */
+  nextBarPulse(bars: number): number {
+    const quantum = Math.max(1, Math.round(bars));
+    const pulse = Math.max(0, this.pulseCount());
+    return (Math.floor(pulse / this.pulsesPerBar()) + quantum) * this.pulsesPerBar();
+  }
+
+  /**
+   * Run a launch when the external clock reaches the next whole-bar boundary.
+   * The returned function detaches the waiter without calling `cancel`.
+   */
+  waitForBar(bars: number, run: () => void, cancel: () => void): () => void {
+    const quantum = Math.max(1, Math.round(bars));
+    const waiter = {
+      pulse: this.nextBarPulse(quantum),
+      bars: quantum,
+      run,
+      cancel,
+    };
+    this.barWaiters.add(waiter);
+    return () => {
+      this.barWaiters.delete(waiter);
+    };
+  }
+
+  private resolveBarWaiters(): void {
+    if (this.barWaiters.size === 0) return;
+    const pulse = this.pulseCount();
+    for (const waiter of Array.from(this.barWaiters)) {
+      if (pulse < waiter.pulse) continue;
+      this.barWaiters.delete(waiter);
+      waiter.run();
+    }
+  }
+
+  private cancelBarWaiters(): void {
+    if (this.barWaiters.size === 0) return;
+    const waiters = Array.from(this.barWaiters);
+    this.barWaiters.clear();
+    for (const waiter of waiters) waiter.cancel();
+  }
+
+  private rebaseBarWaiters(): void {
+    for (const waiter of this.barWaiters) {
+      waiter.pulse = this.nextBarPulse(waiter.bars);
+    }
+  }
+
   disable(): void {
     if (!this.enabled() && this.status() === "off") return;
+    this.cancelBarWaiters();
     this.detachInputs();
     this.usingBus = false;
     this.tracker.reset();
@@ -230,6 +298,7 @@ export class MidiClockSyncService {
    * own tempo back; a returning clock re-locks from fresh pulses.
    */
   private handleSourceLost(): void {
+    this.cancelBarWaiters();
     this.tracker.reset();
     this.pulseCount.set(0);
     this.bpm.set(null);
@@ -255,6 +324,7 @@ export class MidiClockSyncService {
 
     if (status === 0xf8) {
       this.pulseCount.update((count) => count + 1);
+      this.resolveBarWaiters();
       const estimate = this.tracker.pulse(this.now());
       if (estimate === null) {
         if (this.status() !== "waiting") this.status.set("waiting");
@@ -274,6 +344,7 @@ export class MidiClockSyncService {
     if (status === 0xfa) {
       // START begins at the top, so the phase meter resets to beat 1.
       this.pulseCount.set(0);
+      this.rebaseBarWaiters();
       this.engine.start();
       return;
     }
@@ -285,6 +356,7 @@ export class MidiClockSyncService {
     }
 
     if (status === 0xfc) {
+      this.cancelBarWaiters();
       this.engine.stop();
     }
   }

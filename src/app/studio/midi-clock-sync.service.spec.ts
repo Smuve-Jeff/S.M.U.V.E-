@@ -182,6 +182,38 @@ describe("MidiClockSyncService", () => {
     expect(engine.stop).toHaveBeenCalled();
   });
 
+  it("runs a queued launch on the next external clock bar and cancels on stop", async () => {
+    await service.enable();
+    const interval = INTERVAL_FOR(120);
+    let now = 0;
+    jest.spyOn(performance, "now").mockImplementation(() => now);
+    for (let i = 0; i < 20; i++) {
+      now = i * interval;
+      send(0xf8);
+    }
+    expect(service.status()).toBe("locked");
+    expect(service.pulsesPerBar()).toBe(96);
+
+    const run = jest.fn();
+    const cancel = jest.fn();
+    const detach = service.waitForBar(1, run, cancel);
+    expect(run).not.toHaveBeenCalled();
+    for (let i = 20; i < 96; i++) {
+      now = i * interval;
+      send(0xf8);
+    }
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+    detach();
+
+    const secondRun = jest.fn();
+    const secondCancel = jest.fn();
+    service.waitForBar(1, secondRun, secondCancel);
+    send(0xfc);
+    expect(secondCancel).toHaveBeenCalledTimes(1);
+    expect(secondRun).not.toHaveBeenCalled();
+  });
+
   it("tracks beat phase and resets it on clock START", async () => {
     await service.enable();
     const interval = INTERVAL_FOR(120);

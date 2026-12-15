@@ -209,15 +209,23 @@ L > 1 week of focused work).
 - FL Mobile: performance mode with clip triggering.
 
 **Gaps**
-- No external sync: launching with a hardware sequencer or another app is impossible
-  (see §19).
-- Scenes cannot be exported as a performance arrangement ("capture as arrangement").
+- ~~No external sync: launching with a hardware sequencer or another app is impossible
+  (see §19).~~ **Closed 2026-12-15** — scene and clip launches now wait for the
+  next 1/2/4-bar boundary of a locked external MIDI clock through
+  `MidiClockSyncService.waitForBar`; the header shows EXT CLOCK while locked,
+  hardware START resets the bar phase, and clock stop or source loss cancels a
+  queued launch with a message. Ableton Link remains open (§19).
+- ~~Scenes cannot be exported as a performance arrangement ("capture as
+  arrangement").~~ **Closed (verified 2026-12-15)** — the scene actions sheet
+  includes Capture to Song, which appends the scene's channels to the arrangement
+  at the song end with its follow length.
 
 **Improvements**
 - **S** — Per-clip launch mode (trigger/toggle/repeat); per-clip quantize and loop
   length ship on the pattern slot.
-- **S** — "Capture to arrangement": replay the launch history into clips on the
-  timeline, which turns a jam into an editable song.
+- ~~**S** — "Capture to arrangement": replay the launch history into clips on the
+  timeline, which turns a jam into an editable song.~~ **Shipped** — the scene
+  actions sheet has Capture to Song.
 - **S** — Per-scene tempo override for transitions.
 
 ## 5. Piano roll

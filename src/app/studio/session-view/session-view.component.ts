@@ -17,6 +17,7 @@ import {
 import { HapticService } from "../../services/haptic.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { StudioBottomSheetComponent } from "../shared/studio-bottom-sheet/studio-bottom-sheet.component";
+import { MidiClockSyncService } from "../midi-clock-sync.service";
 
 /** A scene column, projected from the pattern slots every channel owns. */
 export interface SessionSceneView {
@@ -88,6 +89,7 @@ export class SessionViewComponent implements OnDestroy {
   private readonly musicManager = inject(MusicManagerService);
   private readonly haptic = inject(HapticService);
   private readonly snackbar = inject(SnackbarService);
+  private readonly midiClock = inject(MidiClockSyncService, { optional: true });
 
   readonly transportPlaying = this.audioSession.isPlaying;
   readonly isRecording = this.audioSession.isRecording;
@@ -122,11 +124,21 @@ export class SessionViewComponent implements OnDestroy {
 
   private quantizeTimer: ReturnType<typeof setTimeout> | null = null;
   private cellQuantizeTimer: ReturnType<typeof setTimeout> | null = null;
+  private clockWaitOff: (() => void) | null = null;
+
+  /** True while launches should wait for incoming MIDI clock pulses. */
+  readonly externalClockLocked = computed(() => {
+    const clock = this.midiClock;
+    return !!clock && clock.enabled() && clock.status() === "locked";
+  });
 
   nextLaunchBoundaryLabel = computed(() => {
     const bars = this.barsForQuantize(this.launchQuantize());
     if (!this.audioSession.isPlaying() || bars === 0) {
       return "Immediate launch";
+    }
+    if (this.externalClockLocked()) {
+      return `Next ${bars === 1 ? "bar" : `${bars} bars`} · external clock`;
     }
     const seconds = this.nextBarDelay(bars);
     return `Next ${bars === 1 ? "bar" : `${bars} bars`} · ${seconds.toFixed(1)}s`;
@@ -359,10 +371,25 @@ export class SessionViewComponent implements OnDestroy {
       return;
     }
     this.clearCellQuantizeTimer();
+    this.clearClockWait();
     this.queuedCellKey.set(null);
-    const delay = this.nextBarDelay(
-      this.barsForQuantize(this.launchQuantize()),
-    );
+    const bars = this.barsForQuantize(this.launchQuantize());
+    if (this.waitForExternalClock(bars, () =>
+      this.commitSceneLaunch(scene),
+      () => {
+        this.clockWaitOff = null;
+        this.queuedSceneIndex.set(null);
+        this.snackbar.info(`External clock stopped — scene “${scene.name}” queue cancelled`);
+      },
+    )) {
+      this.clearQuantizeTimer();
+      this.queuedSceneIndex.set(scene.index);
+      this.snackbar.info(
+        `Scene “${scene.name}” queued — waits for ${bars === 1 ? "next bar" : `next ${bars} bars`} of external clock`,
+      );
+      return;
+    }
+    const delay = this.nextBarDelay(bars);
     if (delay > 0) {
       this.queuedSceneIndex.set(scene.index);
       this.clearQuantizeTimer();
@@ -411,7 +438,26 @@ export class SessionViewComponent implements OnDestroy {
     }
     const setting = this.cellQuantizeSetting(clip);
     const effective = setting === "global" ? this.launchQuantize() : setting;
-    const delay = this.nextBarDelay(this.barsForQuantize(effective));
+    const bars = this.barsForQuantize(effective);
+    this.clearCellQuantizeTimer();
+    this.clearClockWait();
+    if (this.waitForExternalClock(bars, () =>
+      this.commitClipLaunch(clip),
+      () => {
+        this.clockWaitOff = null;
+        this.queuedCellKey.set(null);
+        this.snackbar.info(`External clock stopped — ${clip.name} queue cancelled`);
+      },
+    )) {
+      this.clearQuantizeTimer();
+      this.queuedSceneIndex.set(null);
+      this.queuedCellKey.set(this.cellQuantKey(clip));
+      this.snackbar.info(
+        `${clip.name} queued — waits for ${bars === 1 ? "next bar" : `next ${bars} bars`} of external clock`,
+      );
+      return;
+    }
+    const delay = this.nextBarDelay(bars);
     if (delay > 0) {
       this.clearCellQuantizeTimer();
       this.clearQuantizeTimer();
@@ -539,6 +585,7 @@ export class SessionViewComponent implements OnDestroy {
     this.haptic.medium();
     this.clearQuantizeTimer();
     this.clearCellQuantizeTimer();
+    this.clearClockWait();
     this.queuedSceneIndex.set(null);
     this.queuedCellKey.set(null);
     this.musicManager.stopScenePlayback();
@@ -752,9 +799,42 @@ export class SessionViewComponent implements OnDestroy {
     this.cellQuantizeTimer = null;
   }
 
+  private clearClockWait(): void {
+    this.clockWaitOff?.();
+    this.clockWaitOff = null;
+  }
+
+  /** Register a clock-phase waiter when external sync drives this launch. */
+  private waitForExternalClock(
+    bars: number,
+    run: () => void,
+    cancel: () => void,
+  ): boolean {
+    const clock = this.midiClock;
+    if (
+      bars <= 0 ||
+      !this.audioSession.isPlaying() ||
+      !clock ||
+      !this.externalClockLocked()
+    ) {
+      return false;
+    }
+    this.clearClockWait();
+    this.clockWaitOff = clock.waitForBar(
+      bars,
+      () => {
+        this.clockWaitOff = null;
+        run();
+      },
+      cancel,
+    );
+    return true;
+  }
+
   ngOnDestroy(): void {
     this.clearQuantizeTimer();
     this.clearCellQuantizeTimer();
+    this.clearClockWait();
   }
 
   trackByScene = (_index: number, scene: SessionSceneView) => scene.id;

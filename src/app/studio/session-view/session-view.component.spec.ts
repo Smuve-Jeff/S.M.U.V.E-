@@ -6,6 +6,7 @@ import { AudioSessionService } from "../audio-session.service";
 import { MusicManagerService } from "../../services/music-manager.service";
 import { HapticService } from "../../services/haptic.service";
 import { SnackbarService } from "../../services/snackbar.service";
+import { MidiClockSyncService } from "../midi-clock-sync.service";
 
 /**
  * Session View is a projection now: every scene and clip in the grid has to
@@ -245,6 +246,26 @@ describe("SessionViewComponent", () => {
 
   const launchQuantize = signal<"none" | "1bar" | "2bar" | "4bar">("none");
 
+  const clockWaiters: Array<{
+    bars: number;
+    run: () => void;
+    cancel: () => void;
+    off: jest.Mock;
+  }> = [];
+  const mockMidiClock = {
+    enabled: signal(false),
+    status: signal<"off" | "waiting" | "locked" | "unsupported">("off"),
+    pulseCount: signal(0),
+    waitForBar: jest.fn((bars: number, run: () => void, cancel: () => void) => {
+      const waiter = { bars, run, cancel, off: jest.fn() };
+      clockWaiters.push(waiter);
+      return () => {
+        const index = clockWaiters.indexOf(waiter);
+        if (index >= 0) clockWaiters.splice(index, 1);
+      };
+    }),
+  };
+
   const mockMusicManager = {
     tracks,
     launchQuantize,
@@ -404,6 +425,7 @@ describe("SessionViewComponent", () => {
           },
         },
         { provide: MusicManagerService, useValue: mockMusicManager },
+        { provide: MidiClockSyncService, useValue: mockMidiClock },
         { provide: HapticService, useValue: { light: jest.fn(), medium: jest.fn() } },
         {
           provide: SnackbarService,
@@ -416,6 +438,11 @@ describe("SessionViewComponent", () => {
         },
       ],
     }).compileComponents();
+
+    clockWaiters.length = 0;
+    mockMidiClock.enabled.set(false);
+    mockMidiClock.status.set("off");
+    mockMidiClock.waitForBar.mockClear();
 
     fixture = TestBed.createComponent(SessionViewComponent);
     component = fixture.componentInstance;
@@ -546,6 +573,58 @@ describe("SessionViewComponent", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("queues scene and clip launches on the external MIDI clock bar", () => {
+    isPlaying.set(true);
+    mockMidiClock.enabled.set(true);
+    mockMidiClock.status.set("locked");
+    component.setLaunchQuantize("1bar");
+    const scene = component.scenes()[1];
+
+    component.launchScene(scene);
+    expect(launchSceneColumn).not.toHaveBeenCalled();
+    expect(component.isSceneQueued(scene)).toBe(true);
+    expect(mockMidiClock.waitForBar).toHaveBeenCalledWith(
+      1,
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(component.nextLaunchBoundaryLabel()).toContain("external clock");
+    expect(component.externalClockLocked()).toBe(true);
+
+    clockWaiters.shift()!.run();
+    expect(launchSceneColumn).toHaveBeenCalledWith(1);
+    expect(component.isSceneQueued(scene)).toBe(false);
+
+    const clip = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+    component.triggerClip(clip);
+    expect(launchClipPattern).not.toHaveBeenCalled();
+    expect(component.isCellQueued(clip)).toBe(true);
+    clockWaiters.shift()!.run();
+    expect(launchClipPattern).toHaveBeenCalledWith("t1", "slot-b");
+  });
+
+  it("clears a queued launch when the external clock stops", () => {
+    isPlaying.set(true);
+    mockMidiClock.enabled.set(true);
+    mockMidiClock.status.set("locked");
+    component.setLaunchQuantize("2bar");
+    const scene = component.scenes()[1];
+
+    component.launchScene(scene);
+    expect(mockMidiClock.waitForBar).toHaveBeenCalledWith(
+      2,
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(component.isSceneQueued(scene)).toBe(true);
+
+    clockWaiters.shift()!.cancel();
+    expect(component.isSceneQueued(scene)).toBe(false);
+    expect(launchSceneColumn).not.toHaveBeenCalled();
   });
 
   it("lets a cell override the grid with immediate launch", () => {
