@@ -282,10 +282,9 @@ export interface TrackModel extends StudioTrack {
 const clampPan = (value: number): number => Math.max(-1, Math.min(1, value));
 
 /**
- * Old projects could save `stereoWidth` and `pan` with different values. Live
- * playback uses one pan position, so align both fields when a project loads.
- * A non-zero width is the explicit width choice; a zero width leaves a real
- * pan intact, and absent fields stay absent for minimal legacy records.
+ * Clamp `pan` and `stereoWidth` independently. They are separate controls:
+ * pan places the channel, width changes the mid/side stereo image. Absent
+ * fields stay absent for minimal legacy records.
  */
 export function normalizeTrackPanWidth<
   T extends { pan?: number; stereoWidth?: number },
@@ -294,10 +293,10 @@ export function normalizeTrackPanWidth<
   const hasWidth =
     typeof track.stereoWidth === 'number' && Number.isFinite(track.stereoWidth);
   if (!hasPan && !hasWidth) return track;
-  const pan = hasPan ? clampPan(track.pan as number) : undefined;
-  const width = hasWidth ? clampPan(track.stereoWidth as number) : undefined;
-  const value = width !== undefined && width !== 0 ? width : pan ?? width ?? 0;
-  return { ...track, pan: value, stereoWidth: value };
+  const next: any = { ...track };
+  if (hasPan) next.pan = clampPan(track.pan as number);
+  if (hasWidth) next.stereoWidth = clampPan(track.stereoWidth as number);
+  return next as T;
 }
 
 @Injectable({
@@ -2446,28 +2445,19 @@ export class MusicManagerService {
     const t = this.tracks().find((x) => x.id === id);
     if (!t) return;
     const oldPan = t.pan;
-    const oldWidth = t.stereoWidth;
     const newPan = Math.max(-1, Math.min(1, val / 100));
     this.runMerge(
       'pan:' + id,
       'Set Pan · ' + t.name,
       () => {
         this.tracks.update((ts) =>
-          ts.map((x) =>
-            x.id === id ? { ...x, pan: newPan, stereoWidth: newPan } : x,
-          )
+          ts.map((x) => (x.id === id ? { ...x, pan: newPan } : x))
         );
         this.engine.updateTrack(id, { pan: newPan });
       },
       () => {
         this.tracks.update((ts) =>
-          ts.map((x) => {
-            if (x.id !== id) return x;
-            const restored: TrackModel = { ...x, pan: oldPan };
-            if (oldWidth === undefined) delete restored.stereoWidth;
-            else restored.stereoWidth = oldWidth;
-            return restored;
-          })
+          ts.map((x) => (x.id === id ? { ...x, pan: oldPan } : x))
         );
         this.engine.updateTrack(id, { pan: oldPan });
       }
@@ -2488,37 +2478,32 @@ export class MusicManagerService {
   updateStereoWidth(id: string, val: number) {
     const t = this.tracks().find((x) => x.id === id);
     if (!t) return;
-    const oldPan = t.pan;
     const oldWidth = t.stereoWidth;
     const width = Math.max(-1, Math.min(1, val / 100));
-    if (t.pan === width && t.stereoWidth === width) return;
-    // Live playback uses the pan node for width. Mirror it into `pan` so
-    // saved tracks and offline export use the same position.
+    if (t.stereoWidth === width) return;
     this.runMerge(
       'stereoWidth:' + id,
       'Set Stereo Width · ' + t.name,
       () => {
         this.tracks.update((ts) =>
-          ts.map((x) =>
-            x.id === id ? { ...x, pan: width, stereoWidth: width } : x,
-          )
+          ts.map((x) => (x.id === id ? { ...x, stereoWidth: width } : x))
         );
-        this.engine.updateTrack(id, { pan: width });
+        this.engine.updateTrack(id, { stereoWidth: width });
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((x) => {
             if (x.id !== id) return x;
-            const restored: TrackModel = { ...x, pan: oldPan };
+            const restored: TrackModel = { ...x };
             if (oldWidth === undefined) delete restored.stereoWidth;
             else restored.stereoWidth = oldWidth;
             return restored;
           })
         );
-        this.engine.updateTrack(id, { pan: oldPan });
+        this.engine.updateTrack(id, { stereoWidth: oldWidth ?? 0 });
       }
     );
-    this.automation.captureWrite(id, 'pan', width);
+    this.automation.captureWrite(id, 'stereoWidth', width);
   }
 
   updateSend(id: string, send: 'A' | 'B', value: number) {
@@ -5166,7 +5151,12 @@ export class MusicManagerService {
       // while the bounce stayed at gain. Prime the fader (base × VCA) here and
       // let voice peaks carry only velocity / clip gain.
       this.engine.setBaseFaderGain(t.id, t.gain);
-      const trackPan = normalizeTrackPanWidth(t).pan ?? 0;
+      const normalizedTrack = normalizeTrackPanWidth(t);
+      const trackPan = normalizedTrack.pan ?? 0;
+      // Keep the live channel's M/S width stage in sync with the saved track.
+      this.engine.updateTrack?.(t.id, {
+        stereoWidth: normalizedTrack.stereoWidth ?? 0,
+      });
 
       // Sprint A3 Phase 4/5 — comp playback: a section-assigned take wins for
       // this step (sectional comp), else the active take snapshot, else the

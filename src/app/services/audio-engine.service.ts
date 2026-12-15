@@ -52,6 +52,101 @@ export function panLawGain(pan: number, law: PanLawDb): number {
   return Math.pow(10, (centreDb * (1 - position)) / 20);
 }
 
+/** Clamp a stored stereo width to its -1..1 range. */
+export function clampStereoWidth(width: number): number {
+  return Math.max(-1, Math.min(1, Number.isFinite(width) ? width : 0));
+}
+
+/**
+ * Map the -1..1 width control to the mid/side side gain.
+ * 0 is neutral (gain 1), -1 collapses to mono (gain 0), +1 doubles the side.
+ */
+export function stereoWidthSideGain(width: number | undefined): number {
+  if (typeof width !== 'number' || !Number.isFinite(width)) return 1;
+  return 1 + clampStereoWidth(width);
+}
+
+/** A per-channel mid/side stereo width stage (input → matrix → output). */
+export interface StereoWidthStage {
+  input: AudioNode;
+  output: AudioNode;
+  sideL: GainNode;
+  sideR: GainNode;
+}
+
+/**
+ * Build an M/S width matrix: mid = (L+R)/2, side = (L−R)/2, then
+ * L' = mid + side·gain and R' = mid − side·gain. Returns null when the host
+ * context lacks channel splitter/merger support.
+ */
+export function createStereoWidthStage(
+  ctx: BaseAudioContext,
+  width: number | undefined = 0
+): StereoWidthStage | null {
+  const source = ctx as unknown as {
+    createChannelSplitter?: (channels: number) => ChannelSplitterNode;
+    createChannelMerger?: (channels: number) => ChannelMergerNode;
+  };
+  if (
+    typeof source.createChannelSplitter !== 'function' ||
+    typeof source.createChannelMerger !== 'function'
+  ) {
+    return null;
+  }
+  try {
+    const splitter = ctx.createChannelSplitter(2);
+    const merger = ctx.createChannelMerger(2);
+    const mid = ctx.createGain();
+    const sidePos = ctx.createGain();
+    const sideNeg = ctx.createGain();
+    const side = ctx.createGain();
+    const sideL = ctx.createGain();
+    const sideR = ctx.createGain();
+    mid.gain.value = 0.5;
+    sidePos.gain.value = 0.5;
+    sideNeg.gain.value = -0.5;
+    side.gain.value = 1;
+    const sideGain = stereoWidthSideGain(width);
+    sideL.gain.value = sideGain;
+    sideR.gain.value = -sideGain;
+    splitter.connect(mid, 0);
+    splitter.connect(mid, 1);
+    splitter.connect(sidePos, 0);
+    splitter.connect(sideNeg, 1);
+    sidePos.connect(side);
+    sideNeg.connect(side);
+    side.connect(sideL);
+    side.connect(sideR);
+    mid.connect(merger, 0, 0);
+    sideL.connect(merger, 0, 0);
+    mid.connect(merger, 0, 1);
+    sideR.connect(merger, 0, 1);
+    return { input: splitter, output: merger, sideL, sideR };
+  } catch {
+    return null;
+  }
+}
+
+/** Apply a stored width to an existing mid/side stage. */
+export function setStereoWidthStageWidth(
+  stage: StereoWidthStage,
+  width: number | undefined,
+  when?: number,
+  timeConstant = 0.05
+): void {
+  const gain = stereoWidthSideGain(width);
+  const apply = (node: GainNode, value: number) => {
+    const param = node.gain;
+    if (when === undefined || typeof param.setTargetAtTime !== 'function') {
+      param.value = value;
+      return;
+    }
+    param.setTargetAtTime(value, when, timeConstant);
+  };
+  apply(stage.sideL, gain);
+  apply(stage.sideR, -gain);
+}
+
 /**
  * Correlation for a stereo pair, with the edge cases a mono-compatibility
  * meter needs: silence has no verdict, and a one-sided source is already mono
@@ -766,6 +861,7 @@ export class AudioEngineService {
 
   private trackPhaseNodes = new Map<string, GainNode>();
   private trackWidthNodes = new Map<string, StereoPannerNode>();
+  private trackStereoWidthStages = new Map<string, StereoWidthStage>();
   /** Pan-law compensation, after the panner and before the VCA-driven fader. */
   private trackPanLawGains = new Map<string, GainNode>();
   /** Per-channel lowpass, open by default; the `cutoff` automation target. */
@@ -4993,7 +5089,11 @@ export class AudioEngineService {
     if (!this.trackPhaseNodes.has(id)) {
       // Complete Pro Signal Chain
       const phase = this.ctx.createGain(); // Phase Inversion Node
-      const width = this.ctx.createStereoPanner(); // Stereo Width / Pan
+      const width = this.ctx.createStereoPanner(); // Track pan
+      const stereoWidthStage = createStereoWidthStage(
+        this.ctx,
+        this.tracksMap.get(id)?.stereoWidth,
+      );
       const panComp = this.ctx.createGain(); // Pan-law centre compensation
       const fader = this.ctx.createGain(); // Post-fader Gain
       const output = this.ctx.createGain(); // Final Track Out
@@ -5024,7 +5124,13 @@ export class AudioEngineService {
       phase.connect(rack.input);
       rack.output.connect(channelFilter);
       channelFilter.connect(width);
-      width.connect(panComp);
+      if (stereoWidthStage) {
+        width.connect(stereoWidthStage.input);
+        stereoWidthStage.output.connect(panComp);
+        this.trackStereoWidthStages.set(id, stereoWidthStage);
+      } else {
+        width.connect(panComp);
+      }
       panComp.connect(fader);
       const abTrim = this.ctx.createGain();
       fader.connect(abTrim);
@@ -5557,6 +5663,17 @@ export class AudioEngineService {
       if (panComp)
         panComp.gain.setTargetAtTime(
           panLawGain(patch.pan, this.panLaw()),
+          this.ctx.currentTime,
+          0.05
+        );
+    }
+
+    if (patch.stereoWidth !== undefined) {
+      const stage = this.trackStereoWidthStages.get(idStr);
+      if (stage)
+        setStereoWidthStageWidth(
+          stage,
+          patch.stereoWidth,
           this.ctx.currentTime,
           0.05
         );

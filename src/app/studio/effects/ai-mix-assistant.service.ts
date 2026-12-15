@@ -1538,12 +1538,12 @@ export class AiMixAssistantService {
     track: TrackModel,
     instType: string,
   ): TrackAnalysis["stereoWidth"] {
-    const stored = normalizeTrackPanWidth(track).pan;
+    const stored = normalizeTrackPanWidth(track).stereoWidth;
     if (typeof stored === "number" && Number.isFinite(stored)) {
-      const width = Math.abs(stored);
-      if (width <= 0.05) return "mono";
-      if (width < 0.35) return "narrow";
-      if (width < 0.65) return "balanced";
+      // 0 is neutral; negative narrows toward mono, positive widens.
+      if (stored <= -0.8) return "mono";
+      if (stored < -0.1) return "narrow";
+      if (stored < 0.35) return "balanced";
       return "wide";
     }
     return this.inferStereoWidth(instType);

@@ -104,20 +104,28 @@ describe('AiMixAssistantService.analyzeTrack', () => {
     expect(quiet).toBeCloseTo(-18, 1);
   });
 
-  it('reads the stored stereo width instead of guessing from the instrument', () => {
-    expect(service.analyzeTrack({ ...trackAt(1), pan: 0, stereoWidth: 0 }, 0, 1).stereoWidth).toBe("mono");
-    expect(service.analyzeTrack({ ...trackAt(1), pan: 0.8, stereoWidth: 0.8 }, 0, 1).stereoWidth).toBe("wide");
+  it('reads the stored stereo width instead of the pan or instrument guess', () => {
+    expect(service.analyzeTrack({ ...trackAt(1), pan: 0, stereoWidth: -1 }, 0, 1).stereoWidth).toBe("mono");
+    expect(service.analyzeTrack({ ...trackAt(1), pan: 0, stereoWidth: 0.8 }, 0, 1).stereoWidth).toBe("wide");
+    // A hard pan is not stereo width; the instrument guess still applies.
     expect(service.analyzeTrack({ ...trackAt(1), pan: 0.8 }, 0, 1).stereoWidth).toBe("wide");
+    expect(
+      service.analyzeTrack(
+        { ...trackAt(1), name: "Bass", instrumentId: "bass", pan: 0.8 },
+        0,
+        1,
+      ).stereoWidth,
+    ).toBe("narrow");
   });
 
   it('suggests widening only a track whose stored width is mono', () => {
     const manager = TestBed.inject(MusicManagerService) as any;
-    const pad = { ...trackAt(1), pan: 0, stereoWidth: 0 };
+    const pad = { ...trackAt(1), pan: 0, stereoWidth: -1 };
     manager.tracks.set([pad]);
     service.analyzeAll();
     expect(service.suggestions().some((s) => s.parameter === "stereoWidth")).toBe(true);
 
-    manager.tracks.set([{ ...pad, pan: 0.8, stereoWidth: 0.8 }]);
+    manager.tracks.set([{ ...pad, stereoWidth: 0.8 }]);
     service.analyzeAll();
     expect(service.suggestions().some((s) => s.parameter === "stereoWidth")).toBe(false);
   });

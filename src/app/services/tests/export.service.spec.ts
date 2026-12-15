@@ -1234,6 +1234,8 @@ describe("ExportService", () => {
           panners.push(node);
           return node;
         }),
+        createChannelSplitter: jest.fn(() => ({ connect: jest.fn() })),
+        createChannelMerger: jest.fn(() => ({ connect: jest.fn() })),
         createBiquadFilter: jest.fn(() => {
           const node = {
             type: "lowpass",
@@ -1910,30 +1912,44 @@ describe("ExportService", () => {
       ).toBeCloseTo(1, 5);
     });
 
-    it("uses live stereo width as the channel pan position in the bounce", async () => {
+    it("applies stereo width with a mid/side stage without moving the channel pan", async () => {
       const recording = recordingContext();
       audioEngineMock.panLaw = jest.fn(() => -4.5);
       audioEngineMock.scheduleOfflineNote.mockClear();
       try {
         await render(recording, [
           track({
-            pan: 0,
-            stereoWidth: 0.6,
+            pan: -0.4,
+            stereoWidth: 0.5,
             notes: [{ id: "n", step: 0, midi: 60, length: 1, velocity: 0.8 }],
           }),
         ]);
       } finally {
         delete audioEngineMock.panLaw;
       }
+      // The note keeps its stored pan; width does not turn into pan.
       expect(audioEngineMock.scheduleOfflineNote.mock.calls[0][7]).toBeCloseTo(
-        0.6,
+        -0.4,
         5,
       );
       const panComp = recording.gains.find(
         (node) =>
-          Math.abs(node.gain.value - panLawGain(0.6, -4.5)) < 1e-6,
+          Math.abs(node.gain.value - panLawGain(-0.4, -4.5)) < 1e-6,
       );
       expect(panComp).toBeTruthy();
+      // Width +0.5 widens the side gain to 1.5 and passes it to both sides.
+      expect(
+        recording.gains.some(
+          (node) => Math.abs(node.gain.value - 1.5) < 1e-6,
+        ),
+      ).toBe(true);
+      expect(
+        recording.gains.some(
+          (node) => Math.abs(node.gain.value + 1.5) < 1e-6,
+        ),
+      ).toBe(true);
+      expect(recording.offline.createChannelSplitter).toHaveBeenCalled();
+      expect(recording.offline.createChannelMerger).toHaveBeenCalled();
     });
 
     it("keeps a real pan when legacy stereo width is zero", async () => {

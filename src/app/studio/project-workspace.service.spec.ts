@@ -2501,7 +2501,7 @@ describe("ProjectWorkspaceService", () => {
     expect(loaded?.metadata.timeSignature).toEqual([7, 8]);
   });
 
-  it("normalizes legacy pan and stereo width when an old project opens", async () => {
+  it("keeps legacy pan and stereo width independent when an old project opens", async () => {
     const legacy = {
       id: "project_proj_width",
       ...makeBundle(),
@@ -2518,8 +2518,8 @@ describe("ProjectWorkspaceService", () => {
     const loaded = await service.loadProject("proj_width");
 
     expect(tracks()).toEqual([
-      expect.objectContaining({ id: "track-width", pan: 0.6, stereoWidth: 0.6 }),
-      expect.objectContaining({ id: "track-pan", pan: -0.4, stereoWidth: -0.4 }),
+      expect.objectContaining({ id: "track-width", pan: 0, stereoWidth: 0.6 }),
+      expect.objectContaining({ id: "track-pan", pan: -0.4, stereoWidth: 0 }),
     ]);
     expect(loaded?.tracks).toEqual(tracks());
   });

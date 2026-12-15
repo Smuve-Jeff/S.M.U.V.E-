@@ -386,6 +386,7 @@ export class AutomationCurveEditorComponent implements OnDestroy {
   readonly parameters = [
     'volume',
     'pan',
+    'stereoWidth',
     'sendA',
     'sendB',
     'cutoff',

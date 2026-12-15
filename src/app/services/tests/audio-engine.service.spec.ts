@@ -730,6 +730,45 @@ describe('AudioEngineService', () => {
     );
   });
 
+  it('applies stereo width with a mid/side stage and keeps pan independent', () => {
+    service.updateTrack('104', { pan: -0.25, stereoWidth: 0.5, gain: 0.8 });
+    const stage = (service as any).trackStereoWidthStages.get('104');
+    const panner = (service as any).trackWidthNodes.get('104');
+
+    expect(stage).toBeTruthy();
+    // Width +0.5 widens the side gain to 1.5 on both sides.
+    expect(stage.sideL.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      1.5,
+      0,
+      0.05,
+    );
+    expect(stage.sideR.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      -1.5,
+      0,
+      0.05,
+    );
+    expect(panner.pan.setTargetAtTime).toHaveBeenLastCalledWith(-0.25, 0, 0.05);
+
+    // A pan move reaches only the panner, not the width stage.
+    stage.sideL.gain.setTargetAtTime.mockClear();
+    stage.sideR.gain.setTargetAtTime.mockClear();
+    service.updateTrack('104', { pan: 0.4 });
+    expect(stage.sideL.gain.setTargetAtTime).not.toHaveBeenCalled();
+    expect(stage.sideR.gain.setTargetAtTime).not.toHaveBeenCalled();
+    expect(panner.pan.setTargetAtTime).toHaveBeenLastCalledWith(0.4, 0, 0.05);
+
+    // Width -1 collapses the side bus to mono.
+    service.updateTrack('104', { stereoWidth: -1 });
+    expect(stage.sideL.gain.setTargetAtTime).toHaveBeenLastCalledWith(
+      0,
+      0,
+      0.05,
+    );
+    expect(
+      stage.sideR.gain.setTargetAtTime.mock.calls.at(-1)![0],
+    ).toBeCloseTo(0, 6);
+  });
+
   it('keeps the VCA multiplier when the channel fader or mute changes', () => {
     service.ensureTrack({ id: 103, gain: 0.8, pan: 0 });
     const fader = (service as any).trackFaderGains.get('103');

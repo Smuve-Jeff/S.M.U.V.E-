@@ -29,7 +29,7 @@ export function laneRange(
       max: typeof max === 'number' ? max : 127,
     };
   }
-  if (parameter === 'pan') return { min: -1, max: 1 };
+  if (parameter === 'pan' || parameter === 'stereoWidth') return { min: -1, max: 1 };
   if (parameter === 'vca') return { min: 0, max: 1.5 };
   if (parameter === 'makeup') return { min: -12, max: 12 };
   if (parameter === 'compressorThreshold') return { min: -60, max: 0 };
@@ -92,6 +92,7 @@ export function laneParameterLabel(parameter: string): string {
   if (parameter === 'sendA') return 'SEND A';
   if (parameter === 'sendB') return 'SEND B';
   if (parameter === 'cutoff') return 'CHANNEL CUTOFF';
+  if (parameter === 'stereoWidth') return 'STEREO WIDTH';
   if (parameter === 'vca') return 'VCA LEVEL';
   if (parameter === 'filterHz') return 'MASTER FILTER';
   const bandMatch = /^band([1-5])(Threshold|Ratio|Attack|Release|Knee)$/.exec(parameter);

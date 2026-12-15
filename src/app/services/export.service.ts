@@ -1,9 +1,12 @@
 import { Injectable, inject, signal } from '@angular/core';
 import {
   AudioEngineService,
+  createStereoWidthStage,
   panLawGain,
+  stereoWidthSideGain,
   tempoRampSeconds,
   type PanLawDb,
+  type StereoWidthStage,
   type VoiceControlPoint,
 } from './audio-engine.service';
 import { InstrumentsService, scheduleOfflinePresetSample } from './instruments.service';
@@ -770,6 +773,8 @@ export class ExportService {
       );
     const panForTrack = (track: TrackModel): number =>
       normalizeTrackPanWidth(track).pan ?? 0;
+    const widthForTrack = (track: TrackModel): number | undefined =>
+      normalizeTrackPanWidth(track).stereoWidth;
     const pluginAutomation: Array<{
       plugin: { setParam(id: string, value: number): void };
       lane: AutomationLane;
@@ -974,8 +979,10 @@ export class ExportService {
       let input: AudioNode = channel;
       let panner: StereoPannerNode | null = null;
       let panComp: GainNode | null = null;
+      let widthStage: StereoWidthStage | null = null;
       let channelFilter: BiquadFilterNode | null = null;
       const panLane = laneFor(track.id, 'pan');
+      const widthLane = laneFor(track.id, 'stereoWidth');
       const cutoffLane = laneFor(track.id, 'cutoff');
       const panLaw: PanLawDb =
         typeof (this.engine as Partial<AudioEngineService>).panLaw === 'function'
@@ -983,21 +990,35 @@ export class ExportService {
           : -3;
       const staticPan = panForTrack(track);
       if (!preChannel) {
-        // Live topology: panner → pan-law compensation → fader. The law
-        // attenuates the centre so a StereoPanner's equal-power +3 dB centre
-        // matches the 0 / -3 / -4.5 dB choice on the live mixer.
+        // Live topology: panner → M/S width matrix → pan-law compensation
+        // → fader. The law attenuates the centre so a StereoPanner's
+        // equal-power +3 dB centre matches the live pan law.
         panComp = offline.createGain();
         panComp.gain.value = panLawGain(
           panLane ? 0 : staticPan,
           panLaw,
         );
         panComp.connect(input);
+        let panTarget: AudioNode = panComp;
+        const staticWidth = widthForTrack(track);
+        if (
+          widthLane ||
+          (typeof staticWidth === 'number' && staticWidth !== 0)
+        ) {
+          widthStage = createStereoWidthStage(offline, staticWidth ?? 0);
+          if (widthStage) {
+            widthStage.output.connect(panComp);
+            panTarget = widthStage.input;
+          }
+        }
         input = panComp;
         if (panLane || track.type === 'bus') {
           panner = offline.createStereoPanner();
           panner.pan.value = panLane ? 0 : staticPan;
-          panner.connect(input);
+          panner.connect(panTarget);
           input = panner;
+        } else if (widthStage) {
+          input = widthStage.input;
         }
       }
       const sidechainTrigger = sidechainTargets.get(track.id);
@@ -1108,6 +1129,14 @@ export class ExportService {
         this.scheduleLaneCurve(panComp.gain, panLane, totalSeconds,
           timing.minStepSeconds,
           (value) => panLawGain(Math.max(-1, Math.min(1, value)), panLaw));
+      }
+      if (!preChannel && audible && widthLane && widthStage) {
+        this.scheduleLaneCurve(widthStage.sideL.gain, widthLane, totalSeconds,
+          timing.minStepSeconds,
+          (value) => stereoWidthSideGain(value));
+        this.scheduleLaneCurve(widthStage.sideR.gain, widthLane, totalSeconds,
+          timing.minStepSeconds,
+          (value) => -stereoWidthSideGain(value));
       }
       if (!preChannel && audible && cutoffLane && channelFilter) {
         this.scheduleLaneCurve(channelFilter.frequency, cutoffLane,
