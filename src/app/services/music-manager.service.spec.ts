@@ -1449,6 +1449,31 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     });
   });
 
+  it('keeps the static pan slider from bumping an active pan lane', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([makeTrack({ pan: 0 })]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const lane = automation.addLane('track-1', 'pan', {
+      min: -1,
+      max: 1,
+    });
+    automation.addPoint(lane.id, 0, -1);
+
+    service.updateTrackPan('track-1', 100);
+
+    expect(service.tracks()[0].pan).toBe(1);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      pan: 1,
+    });
+
+    history.undo();
+    expect(service.tracks()[0].pan).toBe(0);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      pan: 0,
+    });
+  });
+
   it('coalesces repeated stereo width changes into one undo entry', () => {
     service.tracks.set([makeTrack({ pan: -0.3, stereoWidth: 0.1 })]);
     const engine = (service as any).engine;

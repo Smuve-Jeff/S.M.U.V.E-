@@ -2446,6 +2446,14 @@ export class MusicManagerService {
     if (!t) return;
     const oldPan = t.pan;
     const newPan = Math.max(-1, Math.min(1, val / 100));
+    const syncEngine = (value: number) => {
+      // With an active lane the stored value is only a fallback for when the
+      // lane is cleared or disabled; pushing it live would bump the pan until
+      // the next automation step restores the curve.
+      if (!this.hasActivePanLane(id)) {
+        this.engine.updateTrack(id, { pan: value });
+      }
+    };
     this.runMerge(
       'pan:' + id,
       'Set Pan · ' + t.name,
@@ -2453,13 +2461,13 @@ export class MusicManagerService {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === id ? { ...x, pan: newPan } : x))
         );
-        this.engine.updateTrack(id, { pan: newPan });
+        syncEngine(newPan);
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === id ? { ...x, pan: oldPan } : x))
         );
-        this.engine.updateTrack(id, { pan: oldPan });
+        syncEngine(oldPan);
       }
     );
     this.automation.captureWrite(id, "pan", newPan);
