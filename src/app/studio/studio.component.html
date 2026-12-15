@@ -1242,13 +1242,11 @@
 
     <!-- Active view canvas.
          data-view-dir drives the direction-aware view transition (see the
-         § VIEW TRANSITION block in stage-2.0-atmosphere.css); the touch
-         handlers add horizontal swipe navigation on phones only. -->
+         § VIEW TRANSITION block in stage-2.0-atmosphere.css). Views change
+         only from the visible navigation controls, never a sideways scroll. -->
     <section
       class="comp-canvas studio-primary-canvas"
       [attr.data-view-dir]="viewDirection()"
-      (touchstart)="onCanvasTouchStart($event)"
-      (touchend)="onCanvasTouchEnd($event)"
       [ngSwitch]="activeView()"
     >
       <!-- Beginner Mode follows the artist into every tool: the current step

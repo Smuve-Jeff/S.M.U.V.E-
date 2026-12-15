@@ -671,54 +671,110 @@ describe('Studio chrome tap targets', () => {
         .split(';')
         .map((decl) => decl.split(':')[0]?.trim())
         .filter((name): name is string => !!name && !name.startsWith('--'));
+    const importantProps = (body: string) =>
+      props(
+        body
+          .split(';')
+          .filter((decl) => decl.includes('!important'))
+          .join(';'),
+      );
+    /** A dark part and a base part that address the same element. */
+    const sameTarget = (a: string, b: string) => lastPart(a) === lastPart(b);
+    /** `:is()` and friends hold selector lists, so their last part is unclear. */
+    const simple = (selector: string) =>
+      !/:(is|where|not|has|host)\(/.test(selector);
     const offenders: string[] = [];
 
-    for (const file of readdirSync(join(ROOT, 'src/app'), {
-      recursive: true,
-    }) as string[]) {
-      if (!file.endsWith('.css')) continue;
-      const css = readFileSync(join(ROOT, 'src/app', file), 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, '');
-      const rules: { selector: string; body: string; dark: boolean }[] = [];
-      for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        const selector = match[1].replace(/^\s+|\s+$/g, '');
+    // Global sheets count as well: studio-fl-mobile.css restated the drum pad
+    // shadow with !important and silenced the dark rule from the component.
+    const all: {
+      file: string;
+      selector: string;
+      body: string;
+      index: number;
+      dark: boolean;
+      media: string;
+    }[] = [];
+
+    for (const { file, css: raw } of sheets()) {
+      const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const rule of rules(css)) {
+        const selector = rule.selector;
         if (!selector || selector.startsWith('@')) continue;
-        rules.push({
+        all.push({
+          file,
           selector,
-          body: match[2],
+          body: rule.body,
+          index: rule.index,
           dark: selector.includes(':host-context('),
+          // A forced rule inside a query, such as the contrast mode sheet, only
+          // claims the property while that query matches.
+          media: enclosingAtRules(css, rule.index).join(' and '),
         });
       }
-      for (let i = 0; i < rules.length; i++) {
-        const rule = rules[i];
-        if (!rule.dark) continue;
-        const parts = rule.selector
-          .split(',')
-          .map((part) => part.trim())
-          .filter(Boolean);
-        const darkProps = props(rule.body);
-        for (let j = i + 1; j < rules.length; j++) {
-          const later = rules[j];
-          if (later.dark) continue;
-          const shared = props(later.body).filter((name) =>
-            darkProps.includes(name),
+    }
+
+    for (const rule of all) {
+      if (!rule.dark || !simple(rule.selector)) continue;
+      const parts = rule.selector
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      const darkProps = props(rule.body);
+
+      for (const other of all) {
+        if (other === rule || other.dark) continue;
+        if (!simple(other.selector)) continue;
+        const otherParts = other.selector.split(',').map((part) => part.trim());
+        const matched = parts.some((part) =>
+          otherParts.some((candidate) => sameTarget(candidate, part)),
+        );
+        if (!matched) continue;
+
+        const shared = props(other.body).filter((name) =>
+          darkProps.includes(name),
+        );
+        if (!shared.length) continue;
+
+        // `!important` outranks any normal rule. When both sides are forced,
+        // the heavier selector still wins, so only a forced base rule that
+        // outranks the dark one is fatal.
+        const forced = importantProps(other.body).filter((name) =>
+          shared.includes(name),
+        );
+        const darkForced = importantProps(rule.body);
+        const outranked = forced.some((name) => {
+          if (!darkForced.includes(name)) return true;
+          return parts.some((part) =>
+            otherParts.some(
+              (candidate) =>
+                sameTarget(candidate, part) && weight(candidate) > weight(part),
+            ),
           );
-          if (!shared.length) continue;
-          const beaten = parts.some((part) =>
-            later.selector
-              .split(',')
-              .map((other) => other.trim())
-              .some(
-                (other) =>
-                  lastPart(other) === lastPart(part) && weight(other) >= weight(part),
-              ),
+        });
+        if (outranked && !other.media) {
+          offenders.push(
+            `${rule.file}: ${rule.selector} -> ${other.file}: ${other.selector} (!important ${forced.join(',')})`,
           );
-          if (beaten) {
-            offenders.push(
-              `${file}: ${rule.selector} -> ${later.selector} (${shared.join(',')})`,
-            );
-            break;
-          }
+          break;
+        }
+
+        const later =
+          other.file === rule.file &&
+          other.media === rule.media &&
+          other.index > rule.index &&
+          parts.some((part) =>
+            otherParts.some(
+              (candidate) =>
+                sameTarget(candidate, part) &&
+                weight(candidate) >= weight(part),
+            ),
+          );
+        if (later) {
+          offenders.push(
+            `${rule.file}: ${rule.selector} -> ${other.selector} (${shared.join(',')})`,
+          );
+          break;
         }
       }
     }
@@ -790,9 +846,12 @@ describe('Studio chrome tap targets', () => {
     );
 
     // The 34px strip rule reached into the popover and shrank punch/count-in.
+    // The list may grow (click chips, export actions), so match the first and
+    // last selector of the popover rule rather than a fixed pair.
     expect(mobile).toMatch(
-      /\.ctb-secondary-panel \.ctb-punch,[\s\S]{0,120}?\.ctb-secondary-panel \.ctb-countin-chip \{[^}]*min-height: 44px !important/,
+      /\.ctb-secondary-panel \.ctb-punch,[\s\S]{0,600}?min-height: 44px !important/,
     );
+    expect(mobile).toMatch(/\.ctb-secondary-panel \.ctb-countin-chip,/);
     expect(mobile).toMatch(
       /body \.comp-shell \.bezier-preset-btn \{\s*min-height: 44px/,
     );

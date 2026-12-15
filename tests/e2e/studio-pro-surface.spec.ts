@@ -5,7 +5,7 @@ import { mockAppApi, seedAuthenticatedSession } from "./helpers";
  * Coverage for the "professional studio" pass:
  *   · pro-surface-system.css — depth scale + Glassmorphism 2.0 on the shell
  *   · the contextual Inspector in the Arrangement view (desktop only)
- *   · swipe navigation + direction-aware view transitions (phones)
+ *   · explicit view navigation + direction-aware view transitions (phones)
  *   · the reactive aurora layer being inert while the transport is stopped
  *
  * Everything is driven through the real UI: clicks, range inputs, and synthetic
@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   await mockAppApi(page);
 });
 
-/** Dispatch a synthetic one-finger horizontal swipe on the view canvas. */
+/** Dispatch a synthetic one-finger horizontal scroll on the view canvas. */
 async function swipe(page: Page, dx: number) {
   await page.evaluate((delta) => {
     const canvas = document.querySelector(".comp-canvas") as HTMLElement;
@@ -192,9 +192,7 @@ test("the inspector is not forced onto a phone-width canvas", async ({
   await expect(page.locator("app-inspector")).toHaveCount(0);
 });
 
-test("horizontal swipe walks the primary views and states its direction", async ({
-  page,
-}) => {
+test("horizontal scroll never changes the view", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/studio-classic?view=arrangement");
   const workspace = page.locator("[data-studio-workspace]");
@@ -207,7 +205,7 @@ test("horizontal swipe walks the primary views and states its direction", async 
   await swipe(page, -140);
   await expect(workspace).toHaveAttribute(
     "data-studio-workspace",
-    "drum-machine",
+    "arrangement",
   );
   await expect(canvas).toHaveAttribute("data-view-dir", "forward");
 
@@ -216,14 +214,7 @@ test("horizontal swipe walks the primary views and states its direction", async 
     "data-studio-workspace",
     "arrangement",
   );
-  await expect(canvas).toHaveAttribute("data-view-dir", "backward");
-
-  // The rail is clamped: a long swipe past the first entry must not wrap.
-  await swipe(page, 200);
-  await expect(workspace).toHaveAttribute(
-    "data-studio-workspace",
-    "arrangement",
-  );
+  await expect(canvas).toHaveAttribute("data-view-dir", "forward");
 });
 
 test("a vertical flick is a scroll, never a view change", async ({ page }) => {
