@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { PluginStoreService } from './plugin-store.service';
+import { AutomationLaneGuardService } from './automation-lane-guard.service';
 import { WasmLoaderService } from '../studio/wasm/wasm-loader.service';
 import { LoggingService } from './logging.service';
 
@@ -118,6 +119,37 @@ describe('PluginStoreService (Sprint B1)', () => {
 
     const again = TestBed.inject(PluginStoreService);
     expect(again.isEnabled('smuve.saturation.v2')).toBe(true);
+  });
+
+  it('keeps static edits from bumping an active plugin lane', () => {
+    const guard = TestBed.inject(AutomationLaneGuardService);
+    const before = svc.valuesFor('smuve.saturation.v2')['mix'];
+    guard.registerSource(() => [
+      {
+        id: 'lane-plugin',
+        target: {
+          trackId: 'track-1',
+          parameter: 'plugin:smuve.saturation.v2:mix',
+        },
+        points: [{ time: 0, value: 0.5 }],
+        enabled: true,
+        interpolation: 'linear',
+        modulationDepth: 0,
+      },
+    ]);
+
+    svc.setParam('smuve.saturation.v2', 'mix', 0.9);
+    expect(svc.valuesFor('smuve.saturation.v2')['mix']).toBe(before);
+
+    guard.withoutGuard(() =>
+      svc.setParam('smuve.saturation.v2', 'mix', 0.9),
+    );
+    expect(svc.valuesFor('smuve.saturation.v2')['mix']).toBe(0.9);
+
+    // A different parameter on the same plugin is not owned.
+    svc.setParam('smuve.saturation.v2', 'amount', 0.4);
+    expect(svc.valuesFor('smuve.saturation.v2')['amount']).toBe(0.4);
+    guard.registerSource(() => []);
   });
 
   it('clamps param overrides to the manifest range', () => {

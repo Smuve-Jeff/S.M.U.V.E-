@@ -203,6 +203,11 @@ class MockOfflineAudioContext {
     connect: jest.fn().mockReturnThis(),
     disconnect: jest.fn(),
   }));
+  createStereoPanner = jest.fn().mockImplementation(() => ({
+    pan: { value: 0, setValueAtTime: jest.fn(), setTargetAtTime: jest.fn(), linearRampToValueAtTime: jest.fn() },
+    connect: jest.fn().mockReturnThis(),
+    disconnect: jest.fn(),
+  }));
   createBufferSource = jest.fn().mockImplementation(() => ({
     buffer: null,
     playbackRate: { value: 1 },

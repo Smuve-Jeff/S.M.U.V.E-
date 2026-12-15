@@ -21,6 +21,7 @@ describe("MixerComponent", () => {
   const mockAutomation = {
     captureWrite: jest.fn(),
     writeSmoothing: jest.fn(() => 0.35),
+    lanes: signal<any[]>([]),
   };
 
   const mockPanLaw = signal<0 | -3 | -4.5>(-3);
@@ -158,6 +159,7 @@ describe("MixerComponent", () => {
     mockPanLaw.set(-3);
     globalInsertsBypassed.set(false);
     momentaryGlobalInsertsBypassed.set(false);
+    mockAutomation.lanes.set([]);
     abLevelMatchEnabled.set(false);
     abLevelMatchGainDb.set(0);
     abLevelMatchBusy.set(false);
@@ -198,6 +200,45 @@ describe("MixerComponent", () => {
       "vca",
       0.75,
       { interpolation: "linear", min: 0, max: 1.5, smoothing: 0.35 },
+    );
+  });
+
+  it("keeps static VCA moves from bumping an active VCA lane", () => {
+    component.vcaBuses.createBus("Drums");
+    const busId =
+      component.vcaBuses.buses()[component.vcaBuses.buses().length - 1].id;
+    component.vcaBuses.assignTrack("1", busId);
+    mockAutomation.lanes.set([
+      {
+        id: "lane-vca",
+        target: { trackId: `vca:${busId}`, parameter: "vca" },
+        points: [{ time: 0, value: 0.5 }],
+        enabled: true,
+        interpolation: "linear",
+        modulationDepth: 0,
+      },
+    ]);
+    mockMusicManager.engine.setVcaMultiplier.mockClear();
+
+    component.onVcaFaderInput(busId, {
+      target: { value: "0.75" },
+    } as unknown as Event);
+
+    expect(mockMusicManager.engine.setVcaMultiplier).not.toHaveBeenCalledWith(
+      "1",
+      0.75,
+    );
+    expect(
+      component.vcaBuses.buses().find((bus) => bus.id === busId)?.faderValue,
+    ).toBe(0.75);
+
+    mockAutomation.lanes.set([]);
+    component.onVcaFaderInput(busId, {
+      target: { value: "0.5" },
+    } as unknown as Event);
+    expect(mockMusicManager.engine.setVcaMultiplier).toHaveBeenCalledWith(
+      "1",
+      0.5,
     );
   });
 

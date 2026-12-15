@@ -1,6 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AudioEngineService } from '../audio-engine.service';
+import { AutomationLaneGuardService } from '../automation-lane-guard.service';
+import type { AutomationLane } from '../../studio/automation.service';
 import { StemSeparationService } from '../stem-separation.service';
 import { StudioRecordingEngineService } from '../../studio/studio-recording-engine.service';
 
@@ -161,6 +163,85 @@ describe('AudioEngineService', () => {
     const deckB = service.getDeck('B');
     expect(deckA.filter.frequency.value).toBe(20000);
     expect(deckB.filter.frequency.value).toBe(20000);
+  });
+
+  function activeLane(targetId: string, parameter: string): AutomationLane {
+    return {
+      id: `${targetId}:${parameter}`,
+      target: { trackId: targetId, parameter },
+      points: [{ time: 0, value: 0.5 }],
+      enabled: true,
+      interpolation: 'linear',
+      modulationDepth: 0,
+    };
+  }
+
+  it('blocks static master writes while a master lane owns the parameter', () => {
+    const guard = TestBed.inject(AutomationLaneGuardService);
+    guard.registerSource(() => [
+      activeLane('master', 'volume'),
+      activeLane('master', 'makeup'),
+      activeLane('master', 'limiterThreshold'),
+      activeLane('master', 'compressorRatio'),
+      activeLane('master', 'lowShelf'),
+      activeLane('master', 'filterHz'),
+    ]);
+
+    const volumeBefore = service.masterGainValue();
+    service.setMasterOutputLevel(0.25);
+    expect(service.masterGainValue()).toBe(volumeBefore);
+
+    service.setMasterMakeupDb(3);
+    expect(service.getMasterMakeupDb()).toBe(0);
+
+    const limiterBefore = service.getMasteringTargets().truePeak;
+    service.setMasterLimiterThreshold(-3);
+    expect(service.getMasteringTargets().truePeak).toBe(limiterBefore);
+
+    const ratioBefore = service.getCompressorSettings().ratio;
+    service.setMasterCompressorRatio(8);
+    expect(service.getCompressorSettings().ratio).toBe(ratioBefore);
+
+    service.setMasterToneEq({ lowShelfDb: 6 });
+    expect(service.getMasterToneEq().lowShelfDb).toBe(0);
+
+    const filter = (service as any).masterEQ.frequency.setTargetAtTime as jest.Mock;
+    filter.mockClear();
+    service.setMasterFilterHz(500);
+    expect(filter).not.toHaveBeenCalled();
+
+    guard.withoutGuard(() => {
+      service.setMasterOutputLevel(0.25);
+      service.setMasterToneEq({ lowShelfDb: 6 });
+      service.setMasterFilterHz(500);
+    });
+    expect(service.masterGainValue()).toBe(0.25);
+    expect(service.getMasterToneEq().lowShelfDb).toBe(6);
+    expect(filter).toHaveBeenCalledWith(500, mockAudioContext.currentTime, 0.05);
+  });
+
+  it('blocks static aux return writes while an aux lane owns it', () => {
+    const guard = TestBed.inject(AutomationLaneGuardService);
+    guard.registerSource(() => [
+      activeLane('aux:reverb', 'volume'),
+      activeLane('aux:echo', 'volume'),
+    ]);
+    const reverb = (service as any).reverbWet.gain.setTargetAtTime as jest.Mock;
+    const echo = (service as any).echoWet.gain.setTargetAtTime as jest.Mock;
+    reverb.mockClear();
+    echo.mockClear();
+
+    service.setMasterReverbWet(0.4);
+    service.setMasterEchoWet(0.6);
+    expect(reverb).not.toHaveBeenCalled();
+    expect(echo).not.toHaveBeenCalled();
+
+    guard.withoutGuard(() => {
+      service.setMasterReverbWet(0.4);
+      service.setMasterEchoWet(0.6);
+    });
+    expect(reverb).toHaveBeenCalledWith(0.4, mockAudioContext.currentTime, 0.05);
+    expect(echo).toHaveBeenCalledWith(0.6, mockAudioContext.currentTime, 0.05);
   });
 
   it('should bypass saturation when amount is zero', () => {

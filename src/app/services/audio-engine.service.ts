@@ -30,6 +30,7 @@ import {
   type StepTiming,
 } from '../studio/timing/ppq';
 import { saveString, deleteSaved } from './guarded-storage';
+import { AutomationLaneGuardService } from './automation-lane-guard.service';
 
 export type DeckId = 'A' | 'B';
 
@@ -660,6 +661,15 @@ export class AudioEngineService {
   public logger = inject(LoggingService);
   private injector = inject(Injector);
   private stemSeparationService = inject(StemSeparationService);
+  private laneGuard = inject(AutomationLaneGuardService, { optional: true });
+
+  private ownsMasterLane(...parameters: string[]): boolean {
+    return this.laneGuard?.hasActiveMasterLane(...parameters) ?? false;
+  }
+
+  private ownsAuxLane(aux: 'reverb' | 'echo'): boolean {
+    return this.laneGuard?.hasActiveAuxLane(aux) ?? false;
+  }
 
   public get recorder(): StudioRecordingEngineService {
     return this.injector.get(StudioRecordingEngineService);
@@ -1331,7 +1341,32 @@ export class AudioEngineService {
       knee?: number;
     }>,
   ): void {
-    const normalized = bands
+    // Active band lanes own their field; keep the current value for those
+    // fields while still applying any unowned static edit.
+    const currentBands = this.masteringBandsState ?? [];
+    const defaults = this.getCompressorSettings();
+    const guarded = bands.map((band) => {
+      const id = Math.round(band.id);
+      const existing = currentBands.find((candidate) => candidate.id === id);
+      const merged = { ...band };
+      if (this.ownsMasterLane(`band${id}Threshold`)) {
+        merged.threshold = existing?.threshold ?? defaults.threshold;
+      }
+      if (this.ownsMasterLane(`band${id}Ratio`)) {
+        merged.ratio = existing?.ratio ?? defaults.ratio;
+      }
+      if (this.ownsMasterLane(`band${id}Attack`)) {
+        merged.attack = existing?.attack ?? 0.01;
+      }
+      if (this.ownsMasterLane(`band${id}Release`)) {
+        merged.release = existing?.release ?? 0.1;
+      }
+      if (this.ownsMasterLane(`band${id}Knee`)) {
+        merged.knee = existing?.knee ?? 6;
+      }
+      return merged;
+    });
+    const normalized = guarded
       .filter(
         (b) =>
           Number.isFinite(b.id) &&
@@ -1539,36 +1574,58 @@ export class AudioEngineService {
       typeof value === 'number' && Number.isFinite(value)
         ? Math.max(-18, Math.min(18, value))
         : fallback;
-    const lowShelfDb = clamp(tone.lowShelfDb, this.masterToneEqState.lowShelfDb);
-    const lowMidDb = clamp(tone.lowMidDb, this.masterToneEqState.lowMidDb);
-    const highShelfDb = clamp(
-      tone.highShelfDb,
-      this.masterToneEqState.highShelfDb,
-    );
+    const wantsLowShelf =
+      tone.lowShelfDb !== undefined && !this.ownsMasterLane('lowShelf');
+    const wantsLowMid =
+      tone.lowMidDb !== undefined && !this.ownsMasterLane('lowMid');
+    const wantsHighShelf =
+      tone.highShelfDb !== undefined && !this.ownsMasterLane('highShelf');
+    if (!wantsLowShelf && !wantsLowMid && !wantsHighShelf) return;
+    const lowShelfDb = wantsLowShelf
+      ? clamp(tone.lowShelfDb, this.masterToneEqState.lowShelfDb)
+      : this.masterToneEqState.lowShelfDb;
+    const lowMidDb = wantsLowMid
+      ? clamp(tone.lowMidDb, this.masterToneEqState.lowMidDb)
+      : this.masterToneEqState.lowMidDb;
+    const highShelfDb = wantsHighShelf
+      ? clamp(tone.highShelfDb, this.masterToneEqState.highShelfDb)
+      : this.masterToneEqState.highShelfDb;
     const now = this.ctx.currentTime;
 
     if (this.masterWorkletActive()) {
       // Worklet bands: 0 sub(40) · 1 low(120) · 2 mid(800) · 3 high(4000) · 4 air(12000)
-      this.configureMasterWorklet('eq', 'configure', {
-        band: 0,
-        gain: lowShelfDb,
-      });
-      this.configureMasterWorklet('eq', 'configure', {
-        band: 2,
-        gain: lowMidDb,
-      });
-      this.configureMasterWorklet('eq', 'configure', {
-        band: 3,
-        gain: highShelfDb,
-      });
+      if (wantsLowShelf) {
+        this.configureMasterWorklet('eq', 'configure', {
+          band: 0,
+          gain: lowShelfDb,
+        });
+      }
+      if (wantsLowMid) {
+        this.configureMasterWorklet('eq', 'configure', {
+          band: 2,
+          gain: lowMidDb,
+        });
+      }
+      if (wantsHighShelf) {
+        this.configureMasterWorklet('eq', 'configure', {
+          band: 3,
+          gain: highShelfDb,
+        });
+      }
     } else {
-      this.masterToneLowShelf.gain.setTargetAtTime(lowShelfDb, now, 0.05);
-      this.masterToneLowMid.gain.setTargetAtTime(lowMidDb, now, 0.05);
+      if (wantsLowShelf) {
+        this.masterToneLowShelf.gain.setTargetAtTime(lowShelfDb, now, 0.05);
+      }
+      if (wantsLowMid) {
+        this.masterToneLowMid.gain.setTargetAtTime(lowMidDb, now, 0.05);
+      }
     }
     // The shared high-shelf node lives on the fallback path only; updating it
     // while the worklet owns the output is harmless and keeps the two paths in
     // agreement for the moment the worklet is torn down.
-    this.masterShelf.gain.setTargetAtTime(highShelfDb, now, 0.05);
+    if (wantsHighShelf) {
+      this.masterShelf.gain.setTargetAtTime(highShelfDb, now, 0.05);
+    }
     this.masterToneEqState = { lowShelfDb, lowMidDb, highShelfDb };
   }
 
@@ -5842,6 +5899,7 @@ export class AudioEngineService {
   }
 
   setMasterOutputLevel(val: number) {
+    if (this.ownsMasterLane('volume', 'gain')) return;
     const safe = Number.isFinite(val) ? Math.max(0, Math.min(1, val)) : 0.8;
     this.masterGainValue.set(safe);
     this.masterGain.gain.setTargetAtTime(safe, this.ctx.currentTime, 0.05);
@@ -6343,6 +6401,7 @@ export class AudioEngineService {
 
   /** Pro: Auto-optimize limiter based on live LUFS */
   autoOptimizeLimiter(targetLufs: number) {
+    if (this.ownsMasterLane('limiterThreshold')) return;
     const current = this.outputLufs();
     if (current < -60) return; // No audio
 
@@ -6382,12 +6441,14 @@ export class AudioEngineService {
 
   configureCompressor(p: any) {
     if (!this.compressor) return;
-    const threshold = p?.threshold === undefined
+    let threshold = p?.threshold === undefined
       ? undefined
       : clampFinite(p.threshold, -60, 0, -18);
-    const ratio = p?.ratio === undefined
+    let ratio = p?.ratio === undefined
       ? undefined
       : clampFinite(p.ratio, 1, 20, 4);
+    if (this.ownsMasterLane('compressorThreshold')) threshold = undefined;
+    if (this.ownsMasterLane('compressorRatio')) ratio = undefined;
     const attack = p?.attack === undefined
       ? undefined
       : clampFinite(p.attack, 0.001, 1, 0.01);
@@ -6405,8 +6466,14 @@ export class AudioEngineService {
       if (this.masteringBandsState) {
         this.masteringBandsState = this.masteringBandsState.map((band) => ({
           ...band,
-          threshold: threshold ?? band.threshold,
-          ratio: ratio ?? band.ratio,
+          ...(threshold !== undefined &&
+          !this.ownsMasterLane(`band${band.id}Threshold`)
+            ? { threshold }
+            : {}),
+          ...(ratio !== undefined &&
+          !this.ownsMasterLane(`band${band.id}Ratio`)
+            ? { ratio }
+            : {}),
         }));
         if (this.masterWorkletActive()) {
           this.pushMasteringBandsToWorklet();
@@ -6433,9 +6500,10 @@ export class AudioEngineService {
 
   configureLimiter(p: any) {
     if (!this.limiter) return;
-    const threshold = p?.threshold === undefined
+    let threshold = p?.threshold === undefined
       ? undefined
       : clampFinite(p.threshold, -6, -0.01, -0.5);
+    if (this.ownsMasterLane('limiterThreshold')) threshold = undefined;
     if (this.masterWorkletActive()) {
       if (threshold !== undefined) {
         this.masteringTargets = { ...this.masteringTargets, truePeak: threshold };
@@ -6473,6 +6541,7 @@ export class AudioEngineService {
    * master worklet is active, otherwise the fallback chain masterEQ node.
    */
   setMasterFilterHz(hz: number): void {
+    if (this.ownsMasterLane('filterHz')) return;
     const clamped = Math.max(20, Math.min(20000, hz));
     if (this.masterWorkletActive()) {
       this.configureMasterWorklet('filter', 'configure', { frequency: clamped });
@@ -6497,6 +6566,7 @@ export class AudioEngineService {
   private masterMakeupDb = 0;
 
   setMasterMakeupDb(db: number): void {
+    if (this.ownsMasterLane('makeup')) return;
     const clamped = Number.isFinite(db) ? Math.max(-12, Math.min(12, db)) : 0;
     this.masterMakeupDb = clamped;
     this._preMasterGain.gain.setTargetAtTime(
@@ -6516,6 +6586,7 @@ export class AudioEngineService {
    * active, otherwise the fallback chain limiter node.
    */
   setMasterLimiterThreshold(db: number): void {
+    if (this.ownsMasterLane('limiterThreshold')) return;
     const clamped = Number.isFinite(db)
       ? Math.max(-6, Math.min(-0.01, db))
       : this.masteringTargets.truePeak;
@@ -6532,6 +6603,7 @@ export class AudioEngineService {
    * active, otherwise the fallback chain compressor node.
    */
   setMasterCompressorRatio(ratio: number): void {
+    if (this.ownsMasterLane('compressorRatio')) return;
     if (this.masteringBandsState) {
       this.configureCompressor({ ratio });
       return;
@@ -6552,12 +6624,14 @@ export class AudioEngineService {
    * main thread in both paths, so both paths share this setter.
    */
   setMasterReverbWet(wet: number): void {
+    if (this.ownsAuxLane('reverb')) return;
     const clamped = Math.max(0, Math.min(1, wet));
     this.reverbWet.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.05);
   }
 
   /** Set the master echo (Send B) return level (0..1). */
   setMasterEchoWet(wet: number): void {
+    if (this.ownsAuxLane('echo')) return;
     const clamped = Math.max(0, Math.min(1, wet));
     this.echoWet.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.05);
   }

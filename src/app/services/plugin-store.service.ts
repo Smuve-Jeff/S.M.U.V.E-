@@ -11,6 +11,7 @@ import {
 } from '../studio/wasm/wasm-dsp-kernels';
 import { createAlgorithmicReverb } from '../studio/wasm/algorithmic-reverb';
 import { LoggingService } from './logging.service';
+import { AutomationLaneGuardService } from './automation-lane-guard.service';
 import { saveJson } from './guarded-storage';
 
 /**
@@ -176,6 +177,7 @@ function deinterleaveStereo(
 export class PluginStoreService {
   private loader = inject(WasmLoaderService);
   private logger = inject(LoggingService);
+  private laneGuard = inject(AutomationLaneGuardService);
 
   /** The plugin store catalog — built-in, sandboxed DSP modules. */
   readonly catalog: DspPluginManifest[] = [
@@ -601,6 +603,9 @@ export class PluginStoreService {
   }
 
   setParam(pluginId: string, paramId: string, value: number): void {
+    // An active plugin lane owns this value; static knobs and presets must
+    // not bump the live insert while automation is driving it.
+    if (this.laneGuard.hasActivePluginLane(pluginId, paramId)) return;
     const manifest = this.manifestFor(pluginId);
     const param = manifest?.params.find((p) => p.id === paramId);
     const clamped = param ? clamp(value, param.min, param.max) : value;

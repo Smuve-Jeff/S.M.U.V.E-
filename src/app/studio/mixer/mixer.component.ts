@@ -911,6 +911,16 @@ export class MixerComponent implements OnInit, OnDestroy {
     return this.musicManager.engine;
   }
 
+  /** True when an enabled VCA lane with keyframes owns this bus. */
+  private isVcaLaneActive(busId: string): boolean {
+    return (this.automation?.lanes?.() ?? []).some(
+      (lane) =>
+        lane.enabled &&
+        lane.points.length > 0 &&
+        lane.target.trackId === `vca:${busId}`,
+    );
+  }
+
   /** Reapply every VCA bus's multiplier onto its assigned tracks. Idempotent. */
   private refreshAllVcas(): void {
     if (!this.vcaBuses) return;
@@ -918,6 +928,9 @@ export class MixerComponent implements OnInit, OnDestroy {
     const fn = this.engineApi?.setVcaMultiplier;
     if (typeof fn !== "function") return;
     for (const bus of buses) {
+      // An active VCA lane owns the live multiplier; the saved fader value
+      // stays as the fallback for when the lane is disabled or cleared.
+      if (this.isVcaLaneActive(bus.id)) continue;
       const value = bus.muted ? 0 : bus.faderValue;
       const trackIds = this.vcaBuses.trackIdsForBus(bus.id);
       for (const tid of trackIds) fn.call(this.engineApi, tid, value);
@@ -968,6 +981,7 @@ export class MixerComponent implements OnInit, OnDestroy {
       if (typeof fn === "function") fn.call(this.engineApi, trackId, 1);
     } else {
       this.vcaBuses.assignTrack(trackId, busId);
+      if (this.isVcaLaneActive(busId)) return;
       const bus = this.vcaBuses.buses().find((b) => b.id === busId);
       const value = bus ? (bus.muted ? 0 : bus.faderValue) : 1;
       if (typeof fn === "function") fn.call(this.engineApi, trackId, value);

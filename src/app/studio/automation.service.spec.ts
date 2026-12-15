@@ -3,6 +3,7 @@ import { TestBed } from "@angular/core/testing";
 import { AutomationService } from "./automation.service";
 import { AudioEngineService } from "../services/audio-engine.service";
 import { PluginStoreService } from "../services/plugin-store.service";
+import { AutomationLaneGuardService } from "../services/automation-lane-guard.service";
 import { VcaBusService } from "./vca-bus.service";
 
 describe("AutomationService", () => {
@@ -371,6 +372,28 @@ describe("AutomationService", () => {
     );
     // Aux lanes are a return-trim bridge, not a no-op track parameter.
     expect(engineMock.applyProductionParameter).not.toHaveBeenCalled();
+  });
+
+  it("bypasses the live guard while applying its own lanes", () => {
+    const guard = TestBed.inject(AutomationLaneGuardService);
+    const lane = service.addLane("master", "volume", { min: 0, max: 1 });
+    service.addPoint(lane.id, 0, 0.5);
+    expect(guard.hasActiveMasterLane("volume")).toBe(true);
+    let guardSeenInside = true;
+    engineMock.applyProductionParameter.mockImplementationOnce(() => {
+      guardSeenInside = guard.hasActiveMasterLane("volume");
+    });
+
+    service.applyAutomation(0, 0.05);
+
+    expect(engineMock.applyProductionParameter).toHaveBeenCalledWith(
+      "master",
+      "volume",
+      0.5,
+      0.05,
+    );
+    expect(guardSeenInside).toBe(false);
+    expect(guard.hasActiveMasterLane("volume")).toBe(true);
   });
 
   it("supports snapshot hydration", () => {

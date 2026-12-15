@@ -4,6 +4,7 @@ import {
   type VoiceControlPoint,
 } from "../services/audio-engine.service";
 import { PluginStoreService } from "../services/plugin-store.service";
+import { AutomationLaneGuardService } from "../services/automation-lane-guard.service";
 import { VcaBusService } from "./vca-bus.service";
 import { bezierInterpolate, BezierPresets } from "./automation/bezier-utils";
 import { saveJson } from '../services/guarded-storage';
@@ -70,6 +71,7 @@ export class AutomationService {
   private readonly engine = inject(AudioEngineService);
   private readonly pluginStore = inject(PluginStoreService, { optional: true });
   private readonly vcaBuses = inject(VcaBusService, { optional: true });
+  private readonly laneGuard = inject(AutomationLaneGuardService);
   private idCounter = 0;
 
   private nextId(prefix: string): string {
@@ -101,6 +103,7 @@ export class AutomationService {
   >();
 
   constructor() {
+    this.laneGuard.registerSource(() => this.lanes());
     this.restoreWritePreferences();
     effect(() => {
       const mode = this.writeMode();
@@ -718,39 +721,43 @@ export class AutomationService {
 
   applyAutomation(time: number, duration: number, immediate = false) {
     const lanes = this.lanes();
-    lanes.forEach((lane) => {
-      if (!lane.enabled) return;
-      const value = this.getValueAtTime(
-        lane.id,
-        time,
-        this.getMacroBiasForLane(lane),
-      );
-      if (value !== null) {
-        // CC lanes are consumed by the voice builder from `sampleCcCurve`;
-        // sending `cc_pan` to the mixer bridge would be a no-op field update.
-        if (lane.target.parameter.startsWith("cc_")) return;
-        if (this.applyPluginParameter(lane.target.parameter, value)) return;
-        if (this.applyVcaParameter(lane.target.trackId, value)) return;
-        if (lane.target.trackId.startsWith("aux:")) {
-          if (lane.target.trackId === "aux:reverb") {
-            this.engine.setMasterReverbWet(Math.max(0, Math.min(1, value)));
-          } else if (lane.target.trackId === "aux:echo") {
-            this.engine.setMasterEchoWet(Math.max(0, Math.min(1, value)));
-          }
-          return;
-        }
-        if (lane.target.trackId === "master") {
-          this.engine.applyProductionParameter("master", lane.target.parameter, value, duration);
-          return;
-        }
-        this.engine.applyProductionParameter(
-          lane.target.trackId,
-          lane.target.parameter,
-          value,
-          duration,
-          immediate,
+    // The lanes own these live values; playback must pass through the same
+    // engine/store guards that block static controls.
+    this.laneGuard.withoutGuard(() => {
+      lanes.forEach((lane) => {
+        if (!lane.enabled) return;
+        const value = this.getValueAtTime(
+          lane.id,
+          time,
+          this.getMacroBiasForLane(lane),
         );
-      }
+        if (value !== null) {
+          // CC lanes are consumed by the voice builder from `sampleCcCurve`;
+          // sending `cc_pan` to the mixer bridge would be a no-op field update.
+          if (lane.target.parameter.startsWith("cc_")) return;
+          if (this.applyPluginParameter(lane.target.parameter, value)) return;
+          if (this.applyVcaParameter(lane.target.trackId, value)) return;
+          if (lane.target.trackId.startsWith("aux:")) {
+            if (lane.target.trackId === "aux:reverb") {
+              this.engine.setMasterReverbWet(Math.max(0, Math.min(1, value)));
+            } else if (lane.target.trackId === "aux:echo") {
+              this.engine.setMasterEchoWet(Math.max(0, Math.min(1, value)));
+            }
+            return;
+          }
+          if (lane.target.trackId === "master") {
+            this.engine.applyProductionParameter("master", lane.target.parameter, value, duration);
+            return;
+          }
+          this.engine.applyProductionParameter(
+            lane.target.trackId,
+            lane.target.parameter,
+            value,
+            duration,
+            immediate,
+          );
+        }
+      });
     });
   }
 
