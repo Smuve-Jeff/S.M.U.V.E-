@@ -44,7 +44,7 @@ us, or stop Play review from shipping us).
 | 12 | Comping (take lane / vocal comp) | **Ahead** | Not discoverable outside the vocal flow | S |
 | 13 | DJ deck | **Ahead** | No record-a-set export; no external MIDI-clock *input* | S |
 | 14 | Mastering suite | Ahead | Reference A/B with loudness matching and one-tap delivery-target conform; no preset idempotence, no spectral delta, no FLAC | M |
-| 15 | Performance mode / pads / performer | At parity | Pad MIDI learn is per-screen; no MIDI-map import/export | S |
+| 15 | Performance mode / pads / performer | At parity | Pad MIDI map persists and imports/exports JSON; no note-repeat, scale lock, or chord latch | S |
 | 16 | Automation | At parity | Aux returns, master volume and selected compressor/limiter/filter/tone parameters are lane targets; per-band threshold, ratio, attack, release and knee lanes are exposed and editable on each Mastering Suite band card | S |
 | 17 | Export / bounce / share | Behind | Stems, 24-bit, 48 kHz, FLAC and selectable lossy bitrates (MP3/AAC/Opus) now ship; no project interchange, no export job | **L** |
 | 18 | Project workspace / cloud | **Blocking** | Cloud sync is `MockCloudServer` in the shipping build | **L** |
@@ -546,15 +546,15 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 
 **Ships** (`performance-mode/`, `performer/`, `sound-pad/`, `sound-pad-grid/`)
 - 4×4/8×8 pad grids with velocity from touch position, long-press reassign,
-  MIDI learn per pad, keyboard view with pitch bend/mod wheel/velocity,
-  smart chords, scene launch, arpeggiator toggle, live engine routing, visualiser.
+  MIDI learn per pad, persistent pad MIDI map with JSON import/export/reset,
+  keyboard view with pitch bend/mod wheel/velocity, smart chords, scene launch,
+  arpeggiator toggle, live engine routing, visualiser.
 
 **Baseline**
 - Cubasis: on-screen keyboard, chord and drum pads, note repeat.
 - FL Mobile: performance mode with pads and clip triggering.
 
 **Gaps**
-- MIDI mappings are per-screen and not persisted as a shareable map.
 - No note-repeat on pads (Cubasis has it; Koala relies on retrigger).
 - No scale-locked keyboard mode on the performer (piano roll has scale knowledge).
 - No "hold/latch" chord mode with sustain handling.

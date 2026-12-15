@@ -215,6 +215,27 @@
         <span class="perf-midi-title">MIDI NOTE MAP</span>
         <span class="perf-midi-help">Assign MIDI note numbers (0–127) to pads</span>
       </div>
+      <div class="perf-midi-map-actions" role="group" aria-label="Pad MIDI map file">
+        <button type="button" class="perf-midi-map-action" (click)="exportPerformanceMidiMap()">
+          Export map
+        </button>
+        <button type="button" class="perf-midi-map-action" (click)="midiMapFile.click()">
+          Import map
+        </button>
+        <button type="button" class="perf-midi-map-action" (click)="resetMidiMap()">
+          Reset
+        </button>
+        <input
+          #midiMapFile
+          type="file"
+          accept="application/json,.json"
+          class="perf-midi-file"
+          (change)="onMidiMapFileSelected($event)"
+        />
+      </div>
+      @if (midiMapMessage()) {
+        <p class="perf-midi-map-status" role="status">{{ midiMapMessage() }}</p>
+      }
       <div class="perf-midi-grid">
         @for (pad of pads; track pad.id) {
           <div class="perf-midi-row" [class.learning]="isPadLearning(pad.id)">

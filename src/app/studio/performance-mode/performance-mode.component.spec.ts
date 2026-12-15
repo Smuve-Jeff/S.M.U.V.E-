@@ -25,6 +25,7 @@ describe("PerformanceModeComponent", () => {
   ];
 
   beforeEach(async () => {
+    localStorage.clear();
     haptic = {
       light: jest.fn(),
       medium: jest.fn(),
@@ -119,6 +120,106 @@ describe("PerformanceModeComponent", () => {
 
     component.setMidiNoteForPad(1, -10);
     expect(component.midiNoteMap()[1]).toBe(0);
+  });
+
+  it("persists pad MIDI mappings and reloads them", () => {
+    component.setMidiNoteForPad(1, 60);
+
+    const stored = JSON.parse(
+      localStorage.getItem("smuve_performance_pad_midi_map_v1")!,
+    );
+    expect(stored.version).toBe(1);
+    expect(stored.pads["1"]).toBe(60);
+
+    const secondFixture = TestBed.createComponent(PerformanceModeComponent);
+    secondFixture.componentInstance.pads = mockPads;
+    secondFixture.detectChanges();
+    expect(secondFixture.componentInstance.midiNoteMap()[1]).toBe(60);
+    expect(secondFixture.componentInstance.midiNoteMap()[2]).toBe(37);
+  });
+
+  it("builds a portable MIDI map export payload", () => {
+    component.setMidiNoteForPad(1, 60);
+    const payload = component.midiMapExportPayload();
+    expect(payload.version).toBe(1);
+    expect(payload.pads["1"]).toBe(60);
+    expect(payload.pads["8"]).toBe(43);
+  });
+
+  it("imports pad MIDI map JSON and rejects invalid files", () => {
+    const ok = component.importMidiMapJson(
+      JSON.stringify({ version: 1, pads: { "1": 60, "2": 62 } }),
+    );
+    expect(ok).toBe(true);
+    expect(component.midiNoteMap()[1]).toBe(60);
+    expect(component.midiNoteMap()[2]).toBe(62);
+    expect(component.midiNoteMap()[3]).toBe(38);
+    expect(component.midiMapMessage()).toContain("Loaded 2");
+    expect(localStorage.getItem("smuve_performance_pad_midi_map_v1")).toContain(
+      '"1":60',
+    );
+
+    expect(component.importMidiMapJson("not json")).toBe(false);
+    expect(component.midiNoteMap()[1]).toBe(60);
+    expect(component.midiMapMessage()).toContain("not valid JSON");
+
+    expect(
+      component.importMidiMapJson(JSON.stringify({ pads: { "1": "nope" } })),
+    ).toBe(false);
+    expect(component.midiNoteMap()[1]).toBe(60);
+
+    expect(component.importMidiMapJson(JSON.stringify({ "1": 72 }))).toBe(true);
+    expect(component.midiNoteMap()[1]).toBe(72);
+  });
+
+  it("reads an imported map file and clears the file input", async () => {
+    const file = {
+      text: jest
+        .fn()
+        .mockResolvedValue(JSON.stringify({ version: 1, pads: { "2": 50 } })),
+    };
+    const input = { files: [file], value: "C:\\fakepath\\map.json" };
+    component.onMidiMapFileSelected({ target: input } as any);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(input.value).toBe("");
+    expect(component.midiNoteMap()[2]).toBe(50);
+    expect(component.midiMapMessage()).toContain("Loaded 1");
+  });
+
+  it("resets the pad MIDI map to defaults and persists it", () => {
+    component.setMidiNoteForPad(1, 60);
+    component.resetMidiMap();
+    expect(component.midiNoteMap()[1]).toBe(36);
+    expect(component.midiMapMessage()).toContain("Reset");
+    const stored = JSON.parse(
+      localStorage.getItem("smuve_performance_pad_midi_map_v1")!,
+    );
+    expect(stored.pads["1"]).toBe(36);
+  });
+
+  it("exports the pad MIDI map as a JSON download", () => {
+    const createObjectURL = jest.fn(() => "blob:map");
+    const revokeObjectURL = jest.fn();
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    (URL as any).createObjectURL = createObjectURL;
+    (URL as any).revokeObjectURL = revokeObjectURL;
+    const click = jest
+      .spyOn(HTMLElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    component.setMidiNoteForPad(1, 60);
+    component.exportPerformanceMidiMap();
+
+    expect(createObjectURL).toHaveBeenCalled();
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    expect(blob.type).toBe("application/json");
+    expect(click).toHaveBeenCalled();
+
+    click.mockRestore();
+    (URL as any).createObjectURL = originalCreate;
+    (URL as any).revokeObjectURL = originalRevoke;
   });
 
   it("should convert MIDI note to readable name", () => {

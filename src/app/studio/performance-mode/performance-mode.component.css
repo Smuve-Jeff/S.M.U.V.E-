@@ -1315,6 +1315,50 @@
   color: var(--perf-ink);
 }
 
+.perf-midi-map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--perf-line);
+}
+
+.perf-midi-map-action {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--perf-line);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--perf-panel) 90%, transparent);
+  color: var(--perf-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.perf-midi-map-action:hover,
+.perf-midi-map-action:focus-visible {
+  border-color: var(--perf-teal);
+  background: color-mix(in srgb, var(--perf-teal) 14%, var(--perf-panel));
+  color: var(--perf-ink);
+}
+
+.perf-midi-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.perf-midi-map-status {
+  margin: 0;
+  padding: 0 0 8px;
+  color: var(--perf-muted);
+  font-size: 11px;
+}
+
 .perf-learn-status {
   min-height: 44px;
   padding: 8px 10px;

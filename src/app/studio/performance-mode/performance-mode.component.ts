@@ -28,6 +28,9 @@ export interface PerformancePad {
 
 export type VelocityZone = "soft" | "medium" | "hard";
 
+const MIDI_MAP_STORAGE_KEY = "smuve_performance_pad_midi_map_v1";
+const MIDI_MAP_FILE_VERSION = 1;
+
 const VELOCITY_ZONES: {
   zone: VelocityZone;
   range: [number, number];
@@ -133,19 +136,133 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
 
   // ── MIDI Note Mapping ─────────────────────────────────────
   showMidiMapping = signal(false);
+  /** Status line for map import/export/reset. */
+  midiMapMessage = signal<string | null>(null);
   /** Map each pad id to a MIDI note number (36=C2 baseline). */
   midiNoteMap = signal<Record<number, number>>({});
 
   midiNoteMapForPad = (padId: number) =>
     computed(() => this.midiNoteMap()[padId] ?? 36);
 
-  /** Initialize default MIDI mapping (keys C2–G2 for 8 pads). */
-  private initDefaultMidiMap(): void {
+  /** Default mapping (keys C2–G2 for 8 pads). */
+  private defaultMidiMap(): Record<number, number> {
     const map: Record<number, number> = {};
     this.pads.forEach((pad, i) => {
       map[pad.id] = 36 + i; // C2, C#2, D2, D#2, E2, F2, F#2, G2
     });
-    this.midiNoteMap.set(map);
+    return map;
+  }
+
+  private parseMidiMap(value: unknown): Record<number, number> | null {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const source = (value as { pads?: unknown }).pads ?? value;
+    if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+    const record = source as Record<string | number, unknown>;
+    const map: Record<number, number> = {};
+    for (const pad of this.pads) {
+      const raw = record[pad.id] ?? record[String(pad.id)];
+      if (typeof raw === "number" && Number.isFinite(raw)) {
+        map[pad.id] = Math.max(0, Math.min(127, Math.round(raw)));
+      }
+    }
+    return Object.keys(map).length > 0 ? map : null;
+  }
+
+  private loadStoredMidiMap(): Record<number, number> | null {
+    if (typeof localStorage === "undefined") return null;
+    try {
+      const raw = localStorage.getItem(MIDI_MAP_STORAGE_KEY);
+      if (!raw) return null;
+      return this.parseMidiMap(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  private persistMidiMap(map = this.midiNoteMap()): void {
+    if (typeof localStorage === "undefined") return;
+    try {
+      localStorage.setItem(
+        MIDI_MAP_STORAGE_KEY,
+        JSON.stringify({ version: MIDI_MAP_FILE_VERSION, pads: map }),
+      );
+    } catch {
+      /* Storage can be full or disabled; the live map still works. */
+    }
+  }
+
+  /** Initialize the pad map from storage, falling back to C2–G2. */
+  private initDefaultMidiMap(): void {
+    const defaults = this.defaultMidiMap();
+    const stored = this.loadStoredMidiMap();
+    this.midiNoteMap.set({ ...defaults, ...(stored ?? {}) });
+  }
+
+  midiMapExportPayload(): { version: number; pads: Record<string, number> } {
+    const pads: Record<string, number> = {};
+    for (const [padId, note] of Object.entries(this.midiNoteMap())) {
+      pads[padId] = note;
+    }
+    return { version: MIDI_MAP_FILE_VERSION, pads };
+  }
+
+  exportPerformanceMidiMap(): void {
+    if (typeof document === "undefined" || typeof URL === "undefined") return;
+    const blob = new Blob([JSON.stringify(this.midiMapExportPayload(), null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "smuve-performance-pad-midi-map.json";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    this.haptic.light();
+  }
+
+  importMidiMapJson(text: string): boolean {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      this.midiMapMessage.set("That file is not valid JSON.");
+      return false;
+    }
+    const map = this.parseMidiMap(parsed);
+    if (!map) {
+      this.midiMapMessage.set("That file has no pad note numbers.");
+      return false;
+    }
+    const next = { ...this.defaultMidiMap(), ...map };
+    this.midiNoteMap.set(next);
+    this.persistMidiMap(next);
+    const count = Object.keys(map).length;
+    this.midiMapMessage.set(`Loaded ${count} pad note${count === 1 ? "" : "s"}.`);
+    this.haptic.light();
+    return true;
+  }
+
+  onMidiMapFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (typeof file.text !== "function") {
+      this.midiMapMessage.set("Could not read that file.");
+      return;
+    }
+    file
+      .text()
+      .then((text) => this.importMidiMapJson(text))
+      .catch(() => this.midiMapMessage.set("Could not read that file."));
+  }
+
+  resetMidiMap(): void {
+    const next = this.defaultMidiMap();
+    this.midiNoteMap.set(next);
+    this.persistMidiMap(next);
+    this.midiMapMessage.set("Reset to the default C2–G2 map.");
+    this.haptic.light();
   }
 
   /** Find the pad whose MIDI note matches the incoming note-on. */
@@ -158,6 +275,7 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
           ...m,
           [learnPadId]: Math.max(0, Math.min(127, Math.round(note))),
         }));
+        this.persistMidiMap();
         this.haptic.heavy();
         this.cancelLearnMode();
         return;
@@ -178,11 +296,13 @@ export class PerformanceModeComponent implements OnInit, OnDestroy {
       ...m,
       [padId]: Math.max(0, Math.min(127, Math.round(note))),
     }));
+    this.persistMidiMap();
     this.haptic.light();
   }
 
   toggleMidiMapping(): void {
     this.showMidiMapping.update((v) => !v);
+    if (this.showMidiMapping()) this.midiMapMessage.set(null);
     this.haptic.light();
   }
 
