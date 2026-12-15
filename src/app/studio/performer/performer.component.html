@@ -562,6 +562,16 @@
       <button
         type="button"
         class="rack-toggle studio-secondary-button performer-rack-toggle"
+        [class.is-active]="liveEngine.chordLatch()"
+        [attr.aria-pressed]="liveEngine.chordLatch()"
+        (click)="liveEngine.setChordLatch(!liveEngine.chordLatch())"
+        title="Hold the last smart chord after the key lifts"
+      >
+        Chord <span>Latch</span>
+      </button>
+      <button
+        type="button"
+        class="rack-toggle studio-secondary-button performer-rack-toggle"
         [class.is-active]="liveEngine.arpeggiatorEnabled()"
         [attr.aria-pressed]="liveEngine.arpeggiatorEnabled()"
         (click)="liveEngine.setArpeggiatorEnabled(!liveEngine.arpeggiatorEnabled())"

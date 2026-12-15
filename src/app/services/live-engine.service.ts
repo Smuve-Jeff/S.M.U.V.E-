@@ -47,6 +47,7 @@ export type LiveArpPattern = 'up' | 'down' | 'upDown' | 'random';
  */
 export interface LivePerformanceState {
   smartChords: boolean;
+  chordLatch?: boolean;
   scaleLock: boolean;
   scaleMode: LiveScaleMode;
   scaleRoot: number;
@@ -203,6 +204,8 @@ export class LiveEngineService {
   /** Root pitch class the scale is built on (0 = C). */
   scaleRoot = signal(0);
   smartChords = signal(false);
+  /** Hold the last Smart Chord after the key lifts until the next chord or off. */
+  chordLatch = signal(false);
   /** Last channel/polyphonic pressure, normalized 0..1. */
   aftertouch = signal(0);
 
@@ -226,6 +229,10 @@ export class LiveEngineService {
   private heldVelocity = 0.8;
   /** Chord tones triggered for a held key, so its release ends every voice. */
   private chordNotes = new Map<number, string[]>();
+  /** Chord kept sounding by Chord Latch after its key lifts. */
+  private latchedChord: { rootMidi: number; notes: string[] } | null = null;
+  /** A latched chord handed to the sustain pedal while the latch is off. */
+  private pedalLatchedChord: { rootMidi: number; notes: string[] } | null = null;
 
   /**
    * Every note this engine sounds, including Smart Chord tones and each Note
@@ -384,6 +391,11 @@ export class LiveEngineService {
 
   private handleSustainPedal(down: boolean) {
     this.sustainActive = down;
+    if (!down && this.pedalLatchedChord) {
+      const latched = this.pedalLatchedChord;
+      this.pedalLatchedChord = null;
+      this.releaseNote(latched.rootMidi, 0);
+    }
     if (!down && this.sustainedNotes.size > 0) {
       // Pedal-up releases the exact channel+note pairs that were deferred.
       this.sustainedNotes.forEach(({ midi, channel }) =>
@@ -627,6 +639,8 @@ export class LiveEngineService {
     this.disposeMpeVoices();
     this.stopArpeggiator();
     this.chordNotes.clear();
+    this.latchedChord = null;
+    this.pedalLatchedChord = null;
     this.sampleMap = null;
 
     if (this.currentInstrumentNode) this.currentInstrumentNode.dispose();
@@ -888,9 +902,26 @@ export class LiveEngineService {
     }
 
     if (!this.currentInstrumentNode) return;
+    const chordMode = this.smartChords();
+    const latchChord =
+      chordMode && this.chordLatch() && !this.arpeggiatorEnabled();
+    if (latchChord) {
+      // A new chord replaces the latched one. With the pedal down, let the
+      // old root ring until the pedal lifts instead of cutting it.
+      if (this.latchedChord?.rootMidi === midi) this.releaseLatchedChord(false);
+      else this.releaseLatchedChord(true);
+    } else if (this.latchedChord) {
+      this.releaseLatchedChord(true);
+    }
+    // A new chord on the same root also replaces a pedal-held latch.
+    if (this.pedalLatchedChord?.rootMidi === midi) {
+      const old = this.pedalLatchedChord;
+      this.pedalLatchedChord = null;
+      this.releaseNote(old.rootMidi, 0);
+    }
     const noteMidi = this.scaleLock() ? this.snapToScale(midi) : midi;
     const root = this.midiToNote(noteMidi);
-    const notes = this.smartChords() ? this.generateSmartChord(root) : [root];
+    const notes = chordMode ? this.generateSmartChord(root) : [root];
     this.chordNotes.set(midi, notes);
     this.heldVelocity = velocity;
 
@@ -903,6 +934,8 @@ export class LiveEngineService {
       this.startArpeggiator();
       return;
     }
+
+    if (latchChord) this.latchedChord = { rootMidi: midi, notes };
 
     const time = Tone.now();
     notes.forEach((note, index) => {
@@ -934,6 +967,10 @@ export class LiveEngineService {
       this.chordNotes.delete(midi);
       this.heldNotes = this.heldNotes.filter((note) => !notes.includes(note));
       if (this.heldNotes.length === 0) this.stopArpeggiator();
+      return;
+    }
+    if (channel === 0 && this.chordLatch() && this.latchedChord?.rootMidi === midi) {
+      // Chord Latch owns the release; the key-up leaves the chord sounding.
       return;
     }
     if (this.sustainActive) {
@@ -1381,7 +1418,10 @@ export class LiveEngineService {
   ): void {
     if (!state) return;
     if (typeof state.smartChords === 'boolean') {
-      this.smartChords.set(state.smartChords);
+      this.setSmartChords(state.smartChords);
+    }
+    if (typeof state.chordLatch === 'boolean') {
+      this.setChordLatch(state.chordLatch);
     }
     if (state.scaleMode) this.setScale(state.scaleMode);
     if (typeof state.scaleRoot === 'number') {
@@ -1413,6 +1453,33 @@ export class LiveEngineService {
     this.scaleLock.set(!!enabled);
   }
 
+  /** Enable/disable Smart Chords and release any latched chord when off. */
+  setSmartChords(enabled: boolean): void {
+    this.smartChords.set(!!enabled);
+    if (!enabled) this.releaseLatchedChord(true);
+  }
+
+  /** Keep the last Smart Chord sounding after the key lifts. */
+  setChordLatch(enabled: boolean): void {
+    this.chordLatch.set(!!enabled);
+    if (!enabled) this.releaseLatchedChord(true);
+  }
+
+  /**
+   * Release the chord held by Chord Latch. If the sustain pedal is down, hand
+   * the chord to the pedal so it ends when the pedal lifts.
+   */
+  private releaseLatchedChord(deferForSustain = false): void {
+    const latched = this.latchedChord;
+    if (!latched) return;
+    this.latchedChord = null;
+    if (deferForSustain && this.sustainActive) {
+      this.pedalLatchedChord = latched;
+      return;
+    }
+    this.releaseNote(latched.rootMidi, 0);
+  }
+
   /**
    * Note repeat / arpeggiator. While on, a held key retriggers at the chosen
    * rate and the pattern walks the held chord tones; turning it off releases
@@ -1420,6 +1487,7 @@ export class LiveEngineService {
    */
   setArpeggiatorEnabled(enabled: boolean): void {
     this.arpeggiatorEnabled.set(!!enabled);
+    if (enabled) this.releaseLatchedChord(true);
     if (!enabled) this.stopArpeggiator();
   }
 

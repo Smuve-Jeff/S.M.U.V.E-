@@ -2636,6 +2636,7 @@ export class ProjectWorkspaceService {
     const stored = this.musicManager.livePerformance();
     return {
       smartChords: this.liveEngine.smartChords(),
+      chordLatch: this.liveEngine.chordLatch(),
       scaleLock: this.liveEngine.scaleLock(),
       scaleMode: this.liveEngine.scaleMode(),
       scaleRoot: this.liveEngine.scaleRoot(),

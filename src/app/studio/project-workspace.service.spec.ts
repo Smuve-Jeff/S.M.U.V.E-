@@ -227,6 +227,7 @@ describe("ProjectWorkspaceService", () => {
           provide: LiveEngineService,
           useValue: {
             smartChords: signal(false),
+            chordLatch: signal(false),
             scaleLock: signal(false),
             scaleMode: signal("major"),
             scaleRoot: signal(0),
@@ -1997,6 +1998,7 @@ describe("ProjectWorkspaceService", () => {
           provide: LiveEngineService,
           useValue: {
             smartChords: signal(false),
+            chordLatch: signal(false),
             scaleLock: signal(false),
             scaleMode: signal("major"),
             scaleRoot: signal(0),

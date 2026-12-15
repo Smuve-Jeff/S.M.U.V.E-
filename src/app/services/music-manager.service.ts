@@ -570,6 +570,7 @@ export class MusicManagerService {
    */
   livePerformance = signal<LivePerformanceState>({
     smartChords: false,
+    chordLatch: false,
     scaleLock: false,
     scaleMode: 'major',
     scaleRoot: 0,

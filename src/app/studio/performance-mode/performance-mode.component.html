@@ -3,7 +3,10 @@
   MPC-style pad grid with haptic feedback, long-press context, velocity zones,
   MIDI Learn Mode, and pressure-sensitive pads
 -->
-<div class="performance-shell studio-workspace-surface performance-mode-surface">
+<div
+  class="performance-shell studio-workspace-surface performance-mode-surface"
+  [class.perf-midi-open]="showMidiMapping() && !stageOpen()"
+>
   <!-- VELOCITY STRIP -->
   <div
     class="perf-velocity-strip studio-context-toolbar performance-velocity-toolbar"

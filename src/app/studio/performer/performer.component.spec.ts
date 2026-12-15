@@ -36,6 +36,13 @@ describe("PerformerComponent", () => {
       sampleLoadFailed: signal(false),
       retrySampleLoad: jest.fn().mockResolvedValue(undefined),
       smartChords: signal(false),
+      chordLatch: signal(false),
+      setSmartChords: jest.fn((enabled: boolean) =>
+        mockLiveEngine.smartChords.set(enabled),
+      ),
+      setChordLatch: jest.fn((enabled: boolean) =>
+        mockLiveEngine.chordLatch.set(enabled),
+      ),
       arpeggiatorEnabled: signal(false),
       arpeggiatorRate: signal('8n'),
       arpeggiatorPattern: signal('up'),
@@ -387,6 +394,7 @@ describe("PerformerComponent", () => {
     component.toggleSmartChords();
     expect(component.smartChords()).toBe(true);
     expect(mockLiveEngine.smartChords()).toBe(true);
+    expect(mockLiveEngine.setSmartChords).toHaveBeenCalledWith(true);
   });
 
   it("XY pad lifecycle engages on down and releases (reset) on up", () => {

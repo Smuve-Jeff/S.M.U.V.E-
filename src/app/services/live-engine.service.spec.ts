@@ -786,6 +786,46 @@ describe('LiveEngineService live performance controls', () => {
     ).toEqual(['C4', 'E4', 'G4']);
   });
 
+  it('holds the smart chord after key-up while Chord Latch is on', async () => {
+    await service.setInstrument('analog-warmth');
+    const node = (service as any).currentInstrumentNode;
+    service.smartChords.set(true);
+    service.setChordLatch(true);
+
+    service.triggerNoteStart(60, 0.8);
+    service.triggerNoteEnd(60);
+    expect(node.triggerRelease).not.toHaveBeenCalled();
+
+    // A new key releases the old chord and latches its own chord.
+    service.triggerNoteStart(62, 0.8);
+    expect(
+      node.triggerRelease.mock.calls.map((call: any[]) => call[0]),
+    ).toEqual(['C4', 'E4', 'G4']);
+
+    service.setChordLatch(false);
+    expect(
+      node.triggerRelease.mock.calls.map((call: any[]) => call[0]),
+    ).toEqual(['C4', 'E4', 'G4', 'C4', 'E4', 'G4']);
+  });
+
+  it('hands a latched chord to the sustain pedal when the latch turns off', async () => {
+    await service.setInstrument('analog-warmth');
+    const node = (service as any).currentInstrumentNode;
+    service.smartChords.set(true);
+    service.setChordLatch(true);
+    service.triggerNoteStart(60, 0.8);
+    service.triggerNoteEnd(60);
+
+    (service as any).handleMidiCC(64, 127); // sustain pedal down
+    service.setChordLatch(false);
+    expect(node.triggerRelease).not.toHaveBeenCalled();
+
+    (service as any).handleMidiCC(64, 0); // sustain pedal up
+    expect(
+      node.triggerRelease.mock.calls.map((call: any[]) => call[0]),
+    ).toEqual(['C4', 'E4', 'G4']);
+  });
+
   it('derives chord quality and the snap grid from the selected scale', async () => {
     await service.setInstrument('analog-warmth');
 
@@ -843,6 +883,7 @@ describe('LiveEngineService live performance controls', () => {
   it('restores a saved live rig in one step', () => {
     service.restorePerformanceState({
       smartChords: true,
+      chordLatch: true,
       scaleLock: true,
       scaleMode: 'dorian',
       scaleRoot: 5,
@@ -852,6 +893,7 @@ describe('LiveEngineService live performance controls', () => {
     });
 
     expect(service.smartChords()).toBe(true);
+    expect(service.chordLatch()).toBe(true);
     expect(service.scaleLock()).toBe(true);
     expect(service.scaleMode()).toBe('dorian');
     expect(service.scaleRoot()).toBe(5);

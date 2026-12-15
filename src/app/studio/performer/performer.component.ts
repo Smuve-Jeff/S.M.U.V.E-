@@ -381,7 +381,7 @@ export class PerformerComponent implements OnDestroy, OnInit {
     this.fxMacros.setXY(x, y);
   }
   toggleSmartChords() {
-    this.liveEngine.smartChords.set(!this.liveEngine.smartChords());
+    this.liveEngine.setSmartChords(!this.liveEngine.smartChords());
   }
   nudgeOctave(delta: number) {
     const next = Math.min(2, Math.max(-2, this.octave() + delta));
