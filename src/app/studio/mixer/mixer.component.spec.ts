@@ -49,6 +49,7 @@ describe("MixerComponent", () => {
       /** Real L/R correlation from the engine's stereo metering tap. */
       outputCorrelation: signal(0),
       getTrackOutput: () => ({ connect: () => {} }),
+      getTrackMomentaryLevelDb: jest.fn(() => -6),
       getTrackCorrelation: jest.fn(() => 0.64),
       panLaw: mockPanLaw,
       setPanLaw: jest.fn((law: 0 | -3 | -4.5) => mockPanLaw.set(law)),
@@ -616,6 +617,55 @@ describe("MixerComponent", () => {
     expect(component.sendDb(0.5)).toBe("−6.0 dB");
     expect(component.sendDb(0)).toBe("−∞ dB");
     expect(component.sendDb(1.5)).toBe("+3.5 dB");
+  });
+
+  it('cycles each strip meter through Peak, RMS and LUFS', () => {
+    component.trackLevels.set({ '1': 0.25 });
+    component.trackRmsLevels.set({ '1': 0.5 });
+    component.trackLufsLevels.set({ '1': 0.75 });
+
+    expect(component.meterMode('1')).toBe('peak');
+    expect(component.meterModeLabel('1')).toBe('PEAK');
+    expect(component.getTrackLevel('1')).toBe(0.25);
+
+    component.cycleMeterMode('1');
+    expect(component.meterMode('1')).toBe('rms');
+    expect(component.meterModeLabel('1')).toBe('RMS');
+    expect(component.getTrackLevel('1')).toBe(0.5);
+
+    component.cycleMeterMode('1');
+    expect(component.meterMode('1')).toBe('lufs');
+    expect(component.meterModeLabel('1')).toBe('LUFS');
+    expect(component.getTrackLevel('1')).toBe(0.75);
+
+    component.cycleMeterMode('1');
+    expect(component.meterMode('1')).toBe('peak');
+  });
+
+  it('measures per-strip RMS from the engine momentary level', () => {
+    mockAudioSession.engine.getTrackMomentaryLevelDb.mockReturnValue(-6);
+    (component as any).updateMeters();
+
+    expect(mockAudioSession.engine.getTrackMomentaryLevelDb).toHaveBeenCalledWith(
+      '1',
+    );
+    expect(component.trackRmsLevels()['1']).toBeCloseTo(0.501, 2);
+    expect(component.trackRmsLevels()['2']).toBeCloseTo(0.501, 2);
+  });
+
+  it('renders a per-strip meter mode button and updates its label', () => {
+    fixture.detectChanges();
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll('.mix-meter-mode'),
+    ) as HTMLButtonElement[];
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].textContent).toContain('PEAK');
+
+    buttons[0].click();
+    fixture.detectChanges();
+    expect(buttons[0].textContent).toContain('RMS');
+    expect(buttons[0].getAttribute('data-mode')).toBe('rms');
+    expect(buttons[0].getAttribute('aria-label')).toContain('Tap to switch to LUFS');
   });
 
   it('reuses per-track meter buffers across visual updates', () => {

@@ -37,7 +37,7 @@ us, or stop Play review from shipping us).
 | 5 | Piano roll | At parity | No arpeggiator/note-repeat generator, no strum/randomise, no MIDI-file drop | M |
 | 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI; pattern transforms ship in the pattern menu | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
-| 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; no peak/RMS/LUFS meter scaling per strip | M |
+| 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting, no per-slot preset browser, no metering per insert | M |
 | 10 | Instruments (synth/sampler/browser) | At parity | No patch search across instruments; no multi-timbral instrument instance | S |
 | 11 | Audio recording + vocal suite | **Ahead** | No latency-calibration wizard surface; monitoring is device-dependent | S |
@@ -326,8 +326,12 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 5. ~~**No numeric fader entry beyond the drag readout.**~~ **Closed 2026-12-15** —
    tap a track or master readout to type an exact percent; Enter applies, Escape
    cancels, and values clamp to the fader range.
-6. **No meter scaling options** (peak/RMS/LUFS per strip); strips show peak meters
-   only.
+6. ~~**No meter scaling options** (peak/RMS/LUFS per strip); strips show peak meters
+   only.~~ **Closed 2026-12-15.** Every strip has a meter-mode button that cycles
+   Peak → RMS → LUFS. Peak reads the post-fader analyser, RMS uses the engine's
+   per-strip momentary level (including sends), and LUFS uses a per-strip
+   BS.1770 K-weighted momentary meter on a dead-end track tap. The mobile
+   inspector label shows the selected scale.
 
 **Improvements**
 - ~~**M** — Finish bus channels end to end: assign tracks from the strip (`setTrackBus`),
@@ -336,7 +340,8 @@ is more than FL Mobile's step editor). The gap is content, not engine.
   **Shipped** — the Mixer routes tracks to group buses and the engine/export sum
   them.
 - **M** — Expand sends to N aux buses with a send matrix.
-- **M** — Meter scaling selector (peak/RMS/LUFS) per strip.
+- ~~**M** — Meter scaling selector (peak/RMS/LUFS) per strip.~~ **Shipped
+  2026-12-15** with a per-strip mode button and shared BS.1770 loudness math.
 - ~~**S** — Insert slots on the strip that open `EffectsRackUiComponent` in a sheet.~~
   **Shipped 3 Nov 2026** as a per-strip count, slot list and direct rack jump.
 - ~~**S** — Pan law selector (0 / −3 / −4.5 dB) applied in the track panner.~~

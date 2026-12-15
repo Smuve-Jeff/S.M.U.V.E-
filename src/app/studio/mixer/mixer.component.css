@@ -506,6 +506,37 @@
   opacity: 1;
 }
 
+/* Per-strip meter scaling selector: Peak → RMS → LUFS. */
+.mix-meter-mode {
+  align-self: stretch;
+  margin: 4px 6px 0;
+  min-height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--espresso-line);
+  border-radius: 5px;
+  background: var(--ivory-panel);
+  color: var(--espresso-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.mix-meter-mode[data-mode="rms"],
+.mix-meter-mode[data-mode="lufs"] {
+  border-color: var(--teal-500);
+  color: var(--teal-500);
+  background: rgba(14, 124, 123, 0.1);
+}
+.mix-meter-mode:hover,
+.mix-meter-mode:focus-visible {
+  border-color: var(--teal-500);
+  color: var(--teal-500);
+}
+
 /* ---------- MAIN BODY (Fader + buttons) ---------- */
 .mix-strip-body {
   flex: 1 1 auto;
@@ -3358,6 +3389,19 @@ the workspace. */
 
   .mix-meter {
     height: 4px;
+  }
+
+  /* Higher specificity than the shared strip touch floor (44px) so the
+     compact landscape strip still fits its fader and MSR row. */
+  .mix-shell .mix-strip .mix-meter-mode {
+    margin: 1px 5px 0;
+    min-width: 0;
+    min-height: 0;
+    height: 24px;
+    padding: 0 2px;
+    font-size: 9px;
+    line-height: 22px;
+    order: 2;
   }
 
   .mix-strip-body {

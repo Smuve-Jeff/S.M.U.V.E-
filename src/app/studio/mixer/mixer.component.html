@@ -558,6 +558,16 @@
             [class.show]="getTrackPeakHold(track.id) > 0.01"
           ></div>
         </div>
+        <button
+          type="button"
+          class="mix-meter-mode"
+          [attr.data-mode]="meterMode(track.id)"
+          [attr.aria-label]="meterModeTitle(track)"
+          [attr.title]="meterModeTitle(track)"
+          (click)="cycleMeterMode(track.id, $event)"
+        >
+          {{ meterModeLabel(track.id) }}
+        </button>
 
         <div
           class="mix-mono"
@@ -950,7 +960,7 @@
     </header>
     <div *ngIf="mobileInspectorOpen() && selectedTrackForMobile() as selected" class="mix-mobile-controls">
       <app-studio-meter
-        label="Level"
+        [label]="'Level · ' + meterModeLabel(selected.id)"
         [level]="getTrackLevel(selected.id)"
         [peak]="getTrackPeakHold(selected.id)"
         [vertical]="false"

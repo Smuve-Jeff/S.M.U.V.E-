@@ -29,10 +29,13 @@ import { InteractionDialogService } from "../../services/interaction-dialog.serv
 import { RecordingStatusService } from "../recording-status.service";
 import { StudioVisualSchedulerService } from "../shared/studio-visual-scheduler.service";
 import { StudioMeterComponent } from "../shared/studio-meter/studio-meter.component";
+import { LoudnessMeter } from "../../services/loudness-meter";
 
 interface MeterReadings {
   [trackId: string]: number;
 }
+
+type MeterMode = "peak" | "rms" | "lufs";
 
 export interface MixerInsertEntry {
   key: string;
@@ -379,9 +382,17 @@ export class MixerComponent implements OnInit, OnDestroy {
   private analyserMap = new Map<string, AnalyserNode>();
   private analyserBuffers = new Map<string, Float32Array<ArrayBuffer>>();
   private analyserSources = new Map<string, AudioNode>();
+  private lufsAnalysers = new Map<string, AnalyserNode>();
+  private lufsBuffers = new Map<string, Float32Array<ArrayBuffer>>();
+  private lufsSources = new Map<string, AudioNode>();
+  private lufsMeters = new Map<string, LoudnessMeter>();
+  private lastMeterTime = 0;
   private masterBuffer: Float32Array<ArrayBuffer> | null = null;
   private dragCleanup: (() => void) | null = null;
   trackLevels = signal<MeterReadings>({});
+  trackRmsLevels = signal<MeterReadings>({});
+  trackLufsLevels = signal<MeterReadings>({});
+  meterModes = signal<Record<string, MeterMode>>({});
   trackCorrelations = signal<MeterReadings>({});
   trackPeakHolds = signal<MeterReadings>({});
   masterPeakHold = signal(0);
@@ -428,6 +439,19 @@ export class MixerComponent implements OnInit, OnDestroy {
     this.analyserMap.clear();
     this.analyserSources.clear();
     this.analyserBuffers.clear();
+    for (const [id, analyser] of this.lufsAnalysers) {
+      try {
+        this.lufsSources.get(id)?.disconnect(analyser);
+        analyser.disconnect();
+      } catch {
+        // AnalyserNode may already be disconnected by the audio graph owner.
+      }
+    }
+    this.lufsAnalysers.clear();
+    this.lufsSources.clear();
+    this.lufsBuffers.clear();
+    this.lufsMeters.clear();
+    this.lastMeterTime = 0;
     // The master analyser belongs to AudioEngineService, not this view.
     this.masterAnalyser = undefined;
     this.masterBuffer = null;
@@ -446,6 +470,8 @@ export class MixerComponent implements OnInit, OnDestroy {
 
   private updateMeters(): void {
     const levels: MeterReadings = {};
+    const rmsLevels: MeterReadings = {};
+    const lufsLevels: MeterReadings = {};
     const tracks = this.tracks();
     const activeIds = new Set(tracks.map((track) => track.id));
     for (const [id, analyser] of this.analyserMap) {
@@ -456,6 +482,26 @@ export class MixerComponent implements OnInit, OnDestroy {
       this.analyserSources.delete(id);
       this.analyserBuffers.delete(id);
     }
+    for (const [id, analyser] of this.lufsAnalysers) {
+      if (activeIds.has(id)) continue;
+      try {
+        this.lufsSources.get(id)?.disconnect(analyser);
+        analyser.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+      this.lufsAnalysers.delete(id);
+      this.lufsSources.delete(id);
+      this.lufsBuffers.delete(id);
+      this.lufsMeters.delete(id);
+    }
+    const sampleRate = Number(this.audioSession.engine.ctx.sampleRate) || 48000;
+    const now = typeof performance !== "undefined" && performance.now
+      ? performance.now()
+      : Date.now();
+    const elapsedMs =
+      this.lastMeterTime > 0 ? Math.max(1, now - this.lastMeterTime) : 50;
+    this.lastMeterTime = now;
     tracks.forEach((track) => {
       let analyser = this.analyserMap.get(track.id);
       if (!analyser) {
@@ -478,8 +524,26 @@ export class MixerComponent implements OnInit, OnDestroy {
         this.analyserBuffers.set(track.id, data);
       }
       levels[track.id] = this.measurePeak(analyser, data);
+
+      const engineDb = (
+        this.audioSession.engine as {
+          getTrackMomentaryLevelDb?: (id: string) => number;
+        }
+      ).getTrackMomentaryLevelDb?.(track.id);
+      rmsLevels[track.id] =
+        typeof engineDb === "number" && Number.isFinite(engineDb)
+          ? Math.min(1, Math.pow(10, engineDb / 20))
+          : this.measureRms(analyser, data);
+
+      lufsLevels[track.id] = this.measureLufs(
+        track.id,
+        sampleRate,
+        elapsedMs,
+      );
     });
     this.trackLevels.set(levels);
+    this.trackRmsLevels.set(rmsLevels);
+    this.trackLufsLevels.set(lufsLevels);
 
     const correlations: MeterReadings = {};
     for (const track of tracks) {
@@ -491,8 +555,9 @@ export class MixerComponent implements OnInit, OnDestroy {
     const DECAY = 0.015;
     this.trackPeakHolds.update((holds) => {
       const next: MeterReadings = {};
-      for (const [id, lvl] of Object.entries(levels)) {
-        next[id] = Math.max(lvl, (holds[id] ?? 0) - DECAY);
+      for (const track of tracks) {
+        const lvl = this.getTrackLevel(track.id);
+        next[track.id] = Math.max(lvl, (holds[track.id] ?? 0) - DECAY);
       }
       return next;
     });
@@ -516,8 +581,48 @@ export class MixerComponent implements OnInit, OnDestroy {
   }
 
   // ---- Meter helpers ----
+  meterMode(id: string): MeterMode {
+    return this.meterModes()[id] ?? "peak";
+  }
+
+  meterModeLabel(id: string): string {
+    switch (this.meterMode(id)) {
+      case "rms":
+        return "RMS";
+      case "lufs":
+        return "LUFS";
+      default:
+        return "PEAK";
+    }
+  }
+
+  meterModeTitle(track: TrackModel): string {
+    const order: MeterMode[] = ["peak", "rms", "lufs"];
+    const current = this.meterMode(track.id);
+    const next = order[(order.indexOf(current) + 1) % order.length];
+    const label = (mode: MeterMode) =>
+      mode === "rms" ? "RMS" : mode === "lufs" ? "LUFS" : "Peak";
+    return `Meter for ${track.name}: ${label(current)}. Tap to switch to ${label(next)}.`;
+  }
+
+  cycleMeterMode(id: string, event?: Event): void {
+    event?.stopPropagation();
+    const order: MeterMode[] = ["peak", "rms", "lufs"];
+    const next = order[(order.indexOf(this.meterMode(id)) + 1) % order.length];
+    this.meterModes.update((modes) => ({ ...modes, [id]: next }));
+    this.trackPeakHolds.update((holds) => ({ ...holds, [id]: 0 }));
+    this.haptic.light();
+  }
+
   getTrackLevel(id: string): number {
-    return Math.min(1, this.trackLevels()[id] || 0);
+    const mode = this.meterMode(id);
+    const reading =
+      mode === "rms"
+        ? this.trackRmsLevels()[id]
+        : mode === "lufs"
+          ? this.trackLufsLevels()[id]
+          : this.trackLevels()[id];
+    return Math.min(1, reading || 0);
   }
   getTrackPeakHold(id: string): number {
     return Math.min(1, this.trackPeakHolds()[id] || 0);
@@ -583,6 +688,67 @@ export class MixerComponent implements OnInit, OnDestroy {
       if (amplitude > peak) peak = amplitude;
     }
     return Math.min(1, peak);
+  }
+
+  private measureRms(
+    analyser: AnalyserNode,
+    buffer: Float32Array<ArrayBuffer>,
+  ): number {
+    analyser.getFloatTimeDomainData(buffer);
+    let sum = 0;
+    for (let i = 0; i < buffer.length; i++) sum += buffer[i] * buffer[i];
+    return Math.min(1, Math.sqrt(sum / Math.max(1, buffer.length)));
+  }
+
+  /**
+   * Per-strip momentary loudness (BS.1770, 400 ms window) from a dead-end
+   * analyser tap. The shared LoudnessMeter applies K-weighting and gating, so
+   * the strip reading uses the same math as the master and export meters.
+   */
+  private measureLufs(
+    trackId: string,
+    sampleRate: number,
+    elapsedMs: number,
+  ): number {
+    let analyser = this.lufsAnalysers.get(trackId);
+    if (!analyser) {
+      analyser = this.audioSession.engine.ctx.createAnalyser();
+      analyser.fftSize = 4096;
+      analyser.smoothingTimeConstant = 0;
+      const out = this.audioSession.engine.getTrackOutput(trackId);
+      if (out) {
+        try {
+          out.connect(analyser);
+          this.lufsSources.set(trackId, out);
+        } catch {
+          /* already connected */
+        }
+      }
+      this.lufsAnalysers.set(trackId, analyser);
+    }
+    let meter = this.lufsMeters.get(trackId);
+    if (!meter) {
+      meter = new LoudnessMeter(sampleRate, 1);
+      this.lufsMeters.set(trackId, meter);
+    }
+    let buffer = this.lufsBuffers.get(trackId);
+    if (!buffer || buffer.length !== analyser.fftSize) {
+      buffer = new Float32Array(analyser.fftSize);
+      this.lufsBuffers.set(trackId, buffer);
+    }
+    analyser.getFloatTimeDomainData(buffer);
+    const span = Math.max(
+      1,
+      Math.min(
+        buffer.length,
+        Math.round(sampleRate * (Math.min(elapsedMs, 1000) / 1000)),
+      ),
+    );
+    const from = buffer.length - span;
+    meter.push([buffer.subarray(from)], span);
+    const momentary = meter.momentaryLufs();
+    const lufs = Number.isFinite(momentary) ? Math.max(-70, momentary) : -70;
+    return Math.min(1, Math.max(0, (lufs + 60) / 60));
   }
 
   // ---- Display helpers ----
