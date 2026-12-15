@@ -3190,13 +3190,28 @@ export class MusicManagerService {
         } else if (end > at) {
           const left = at - start;
           const right = end - at;
-          nextClips.push({ ...clip, length: left });
-          nextClips.push({
+          const split: StudioClip = {
             ...clip,
             id: `${clip.id}_ins`,
             start: at + gap,
             length: right,
-          });
+          };
+          if (clip.type === "audio") {
+            const advance = this.audioSourceAdvance(clip, start, at);
+            if ((clip as any).clipStreamer) {
+              split.clipOriginSeconds = Math.max(
+                0,
+                Number((clip as any).clipOriginSeconds ?? 0) + advance,
+              );
+            } else {
+              split.offset = Math.max(0, Number(clip.offset ?? 0) + advance);
+            }
+            if (typeof clip.clipLengthSeconds === "number" && Number.isFinite(clip.clipLengthSeconds)) {
+              split.clipLengthSeconds = Math.max(0, clip.clipLengthSeconds - advance);
+            }
+          }
+          nextClips.push({ ...clip, length: left });
+          nextClips.push(split);
           changed++;
           trackChanged = true;
         } else {
@@ -3319,6 +3334,51 @@ export class MusicManagerService {
 
   private clipEnd(clip: Pick<StudioClip, 'start' | 'length'>): number {
     return (clip.start || 0) + (clip.length || 0);
+  }
+
+  /**
+   * Source seconds to advance an audio clip split at `toBar`, following the
+   * tempo map and the clip's own original BPM (the same rate playback uses).
+   */
+  private audioSourceAdvance(
+    clip: StudioClip,
+    fromBar: number,
+    toBar: number,
+  ): number {
+    if (!(toBar > fromBar)) return 0;
+    const engine = this.engine as Partial<AudioEngineService>;
+    const fromStep =
+      typeof engine.stepAtBar === "function"
+        ? engine.stepAtBar(fromBar)
+        : fromBar * 16;
+    const toStep =
+      typeof engine.stepAtBar === "function"
+        ? engine.stepAtBar(toBar)
+        : toBar * 16;
+    let seconds = 0;
+    if (typeof engine.secondsBetweenSteps === "function") {
+      const span = engine.secondsBetweenSteps(fromStep, toStep);
+      if (Number.isFinite(span) && span > 0) seconds = span;
+    }
+    if (seconds <= 0) {
+      const tempo = Math.max(
+        1,
+        typeof engine.tempo === "function" ? engine.tempo() : 120,
+      );
+      seconds = ((toBar - fromBar) * 4 * 60) / tempo;
+    }
+    const rateFn = engine.calculatePlaybackRate;
+    if (typeof rateFn === "function") {
+      const originalBpm = Number((clip as any).originalBpm);
+      const rate = rateFn.call(
+        this.engine,
+        Number.isFinite(originalBpm) && originalBpm > 0
+          ? originalBpm
+          : engine.tempo(),
+      );
+      if (Number.isFinite(rate) && rate > 0) seconds *= rate;
+    }
+    return seconds;
   }
 
   private sortClipsByStart(clips: StudioClip[]): StudioClip[] {

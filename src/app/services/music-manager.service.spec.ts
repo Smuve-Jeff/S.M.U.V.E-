@@ -122,6 +122,78 @@ describe('MusicManagerService clip glue workflows', () => {
       expect(service.tracks()[0].clips[1].start).toBe(8);
     });
 
+    it('continues a split audio clip from its source position instead of repeating it', () => {
+      const base = service.tracks()[0];
+      service.tracks.set([
+        {
+          ...base,
+          type: 'audio',
+          clips: [
+            {
+              id: 'audio-1',
+              name: 'Vocal',
+              start: 0,
+              length: 8,
+              type: 'audio',
+              offset: 1.5,
+            },
+          ],
+        },
+      ] as any);
+
+      const changed = service.insertTimeRange(4, 4);
+
+      expect(changed).toBe(1);
+      const [left, right] = service.tracks()[0].clips as any[];
+      expect(left).toMatchObject({
+        id: 'audio-1',
+        start: 0,
+        length: 4,
+        offset: 1.5,
+      });
+      // 4 bars at 120 BPM = 8 s, so the right half resumes 8 s into the source.
+      expect(right).toMatchObject({ id: 'audio-1_ins', start: 8, length: 4 });
+      expect(right.offset).toBeCloseTo(9.5, 6);
+      expect(right.type).toBe('audio');
+    });
+
+    it('advances the source origin on a split streamed audio clip', () => {
+      const base = service.tracks()[0];
+      service.tracks.set([
+        {
+          ...base,
+          type: 'audio',
+          clips: [
+            {
+              id: 'stream-1',
+              name: 'Long Vocal',
+              start: 2,
+              length: 6,
+              type: 'audio',
+              clipStreamer: {},
+              clipOriginSeconds: 2,
+              clipLengthSeconds: 20,
+            },
+          ],
+        },
+      ] as any);
+
+      service.insertTimeRange(5, 3);
+
+      const [left, right] = service.tracks()[0].clips as any[];
+      expect(left).toMatchObject({
+        id: 'stream-1',
+        start: 2,
+        length: 3,
+        clipOriginSeconds: 2,
+        clipLengthSeconds: 20,
+      });
+      // 3 bars at 120 BPM = 6 s into the streamed source.
+      expect(right).toMatchObject({ id: 'stream-1_ins', start: 8, length: 3 });
+      expect(right.clipOriginSeconds).toBeCloseTo(8, 6);
+      expect(right.clipLengthSeconds).toBeCloseTo(14, 6);
+    });
+
     it('ignores an empty or negative insert width', () => {
       const base = service.tracks()[0];
       service.tracks.set([
