@@ -79,6 +79,75 @@ describe('MusicManagerService clip glue workflows', () => {
     ]);
   });
 
+  describe('split clip continuity', () => {
+    it('advances the right audio half on a normal split', () => {
+      const base = service.tracks()[0];
+      service.tracks.set([
+        {
+          ...base,
+          type: 'audio',
+          clips: [
+            {
+              id: 'audio-split',
+              name: 'Guitar',
+              start: 0,
+              length: 8,
+              type: 'audio',
+              offset: 1.5,
+            },
+          ],
+        },
+      ] as any);
+
+      service.splitClip('track-1', 'audio-split', 4);
+
+      const [left, right] = service.tracks()[0].clips as any[];
+      expect(left).toMatchObject({
+        id: 'audio-split',
+        start: 0,
+        length: 4,
+        offset: 1.5,
+      });
+      expect(right).toMatchObject({ start: 4, length: 4 });
+      expect(right.id).toMatch(/_b$/);
+      // 4 bars at 120 BPM = 8 s into the source.
+      expect(right.offset).toBeCloseTo(9.5, 6);
+
+      history.undo();
+      expect(service.tracks()[0].clips).toHaveLength(1);
+      expect(service.tracks()[0].clips[0].offset).toBe(1.5);
+    });
+
+    it('advances a streamed clip origin on a normal split', () => {
+      const base = service.tracks()[0];
+      service.tracks.set([
+        {
+          ...base,
+          type: 'audio',
+          clips: [
+            {
+              id: 'stream-split',
+              name: 'Long Guitar',
+              start: 2,
+              length: 6,
+              type: 'audio',
+              clipStreamer: {},
+              clipOriginSeconds: 2,
+              clipLengthSeconds: 20,
+            },
+          ],
+        },
+      ] as any);
+
+      service.splitClip('track-1', 'stream-split', 5);
+
+      const [, right] = service.tracks()[0].clips as any[];
+      expect(right).toMatchObject({ start: 5, length: 3 });
+      expect(right.clipOriginSeconds).toBeCloseTo(8, 6);
+      expect(right.clipLengthSeconds).toBeCloseTo(14, 6);
+    });
+  });
+
   describe('insert time range editing', () => {
     it('shifts later clips across tracks, splits a crossing clip and undoes in one step', () => {
       const base = service.tracks()[0];

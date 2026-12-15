@@ -988,19 +988,81 @@
 }
 
 .er-add-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 30;
+  position: fixed;
+  z-index: 1000;
   display: grid;
   grid-template-columns: repeat(2, minmax(96px, 1fr));
   gap: 4px;
   padding: 6px;
   min-width: 208px;
-  background: var(--ivory-panel, #fff);
-  border: 1px solid var(--espresso-line, rgba(0, 0, 0, 0.12));
+  width: 252px;
+  max-width: calc(100vw - 24px);
+  max-height: min(72vh, 430px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--fx-panel, var(--ivory-panel, #fff));
+  border: 1px solid var(--fx-line, var(--espresso-line, rgba(0, 0, 0, 0.12)));
+  color: var(--fx-ink, var(--espresso-ink, #1c1917));
   border-radius: 10px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+
+@media (max-height: 480px) {
+  .er-add-menu {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 300px;
+  }
+}
+
+.er-add-factory {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid var(--fx-line, var(--espresso-line, rgba(0, 0, 0, 0.12)));
+}
+
+.er-add-factory-label {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fx-muted, var(--espresso-muted, #78716c));
+}
+
+.er-add-factory-select {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--fx-line, var(--espresso-line, rgba(0, 0, 0, 0.12)));
+  border-radius: 8px;
+  background: var(--fx-surface, var(--ivory-panel, #fff));
+  color: var(--fx-ink, var(--espresso-ink, #1c1917));
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.er-add-factory-add {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--fx-teal, var(--teal-500, #0e7c7b));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fx-teal, var(--teal-500, #0e7c7b)) 12%, transparent);
+  color: var(--fx-teal, var(--teal-500, #0e7c7b));
+  font: inherit;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.er-add-factory-add:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .er-add-menu-item {
@@ -1009,7 +1071,7 @@
   border: none;
   border-radius: 7px;
   background: transparent;
-  color: var(--espresso-ink, #1c1917);
+  color: var(--fx-ink, var(--espresso-ink, #1c1917));
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -1070,6 +1132,10 @@
     height: 34px; min-height: 40px;
   }
   .er-add-menu-item {
+    min-height: 44px;
+  }
+  .er-add-factory-select,
+  .er-add-factory-add {
     min-height: 44px;
   }
   .er-params-btn {

@@ -38,7 +38,7 @@ us, or stop Play review from shipping us).
 | 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length, pattern transforms and long-press step velocity ship | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
 | 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
-| 9 | Effects + plugin store | Behind | No third-party plugin hosting, no per-slot preset browser, no metering per insert | M |
+| 9 | Effects + plugin store | Behind | No third-party plugin hosting; factory and user insert presets, per-slot preset browser, live meters and gain-reduction readouts ship | M |
 | 10 | Instruments (synth/sampler/browser) | At parity | No patch search across instruments; no multi-timbral instrument instance | S |
 | 11 | Audio recording + vocal suite | **Ahead** | No latency-calibration wizard surface; monitoring is device-dependent | S |
 | 12 | Comping (take lane / vocal comp) | **Ahead** | Not discoverable outside the vocal flow | S |
@@ -401,14 +401,16 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 
 **Gaps**
 - No third-party plugin format (none of the Android DAWs have one either — parity).
-- No insert preset browser ("Vocal air", "808 glue") — FL and Cubasis both ship
-  effect presets; we ship parameter specs only.
+- ~~No insert preset browser ("Vocal air", "808 glue") — FL and Cubasis both ship
+  effect presets; we ship parameter specs only.~~ **Closed 2026-12-15** — the rack
+  offers factory sounds for every macro effect type plus saved user presets, and
+  the Add Effect menu can add a slot with a factory sound selected.
 - ~~No per-insert gain-reduction/reduction meter in the rack UI.~~ **Shipped 2026-12-15** — compressor and mastering-chain inserts show a live GR meter and dB readout.
 - Master worklet has no true-peak oversampling readout, so the limiter ceiling is
   a target, not a measured guarantee (see §14).
 
 **Improvements**
-- **S** — Factory insert presets per effect type, exposed in the rack's add menu.
+- ~~**S** — Factory insert presets per effect type, exposed in the rack's add menu.~~ **Shipped 2026-12-15** — factory banks for Reverb, Delay, Compressor, EQ, Saturation, Chorus, Filter and Limiter; readable from the preset browser and Add Effect menu.
 - ~~**S** — GR meter on compressor/limiter slots (the analyser tap already exists).~~ **Shipped 2026-12-15** for compressor and mastering-chain inserts.
 - **M** — Optional 4× oversampled true-peak detector in the master worklet, surfaced
   as "TP" in the mastering suite.
@@ -843,7 +845,7 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 16. DAWproject export (§19).
 17. Ableton Link / clock in (§19).
 18. Genre sound packs (§10).
-19. ~~Insert presets + GR meters (§9).~~ **Shipped 2026-12-15** — per-insert presets and live compressor/mastering-chain GR meters.
+19. ~~Insert presets + GR meters (§9).~~ **Shipped 2026-12-15** — factory and user per-insert presets, Add Effect factory sounds and live compressor/mastering-chain GR meters.
 20. ~~Capture-to-arrangement from session view (§4).~~ **Shipped 2026-11-03** — the scene action appends its pattern clips to the song end as one undoable edit.
 
 ### P3 — polish

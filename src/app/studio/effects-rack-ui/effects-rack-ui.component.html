@@ -327,7 +327,15 @@
           >
           Add Effect
         </button>
-        <div class="er-add-menu" *ngIf="addMenuOpen()" role="menu">
+        <div
+          class="er-add-menu"
+          *ngIf="addMenuOpen()"
+          role="menu"
+          [style.left.px]="addMenuAnchor()?.left"
+          [style.top.px]="addMenuAnchor()?.top"
+          [style.bottom.px]="addMenuAnchor()?.bottom"
+          [style.max-height.px]="addMenuAnchor()?.maxHeight"
+        >
           <button
             *ngFor="let type of fxTypes"
             type="button"
@@ -337,6 +345,39 @@
           >
             {{ type }}
           </button>
+          <div class="er-add-factory">
+            <label class="er-add-factory-label" for="fx-add-factory">
+              Factory sound
+            </label>
+            <select
+              id="fx-add-factory"
+              class="er-add-factory-select"
+              aria-label="Choose a factory insert sound"
+              [ngModel]="addFactoryPresetId()"
+              (ngModelChange)="addFactoryPresetId.set($event)"
+            >
+              <option value="">Default settings</option>
+              <optgroup
+                *ngFor="let type of fxTypes"
+                [label]="type"
+              >
+                <option
+                  *ngFor="let preset of factoryPresetsFor(type)"
+                  [value]="preset.id"
+                >
+                  {{ preset.name }}
+                </option>
+              </optgroup>
+            </select>
+            <button
+              type="button"
+              class="er-add-factory-add"
+              [disabled]="!addFactoryPresetId()"
+              (click)="addFxSlotFromFactoryPreset($event)"
+            >
+              Add sound
+            </button>
+          </div>
         </div>
       </div>
     </nav>
@@ -392,7 +433,7 @@
           <div class="er-preset-head">
             <span class="material-symbols-outlined">bookmarks</span>
             <b>{{ slot.type }} Presets</b>
-            <small>{{ presetsForSlot(slot.type).length }} saved</small>
+            <small>{{ presetsForSlot(slot.type).length }} available</small>
           </div>
           <div class="er-preset-load">
             <select
@@ -406,7 +447,7 @@
                 *ngFor="let preset of presetsForSlot(slot.type)"
                 [value]="preset.id"
               >
-                {{ preset.name }}
+                {{ preset.name }}{{ preset.factory ? ' · factory' : '' }}
               </option>
             </select>
             <button
@@ -420,9 +461,9 @@
             <button
               type="button"
               class="er-params-btn er-preset-delete"
-              [disabled]="!selectedPresetId()"
+              [disabled]="!selectedPresetId() || isSelectedPresetFactory()"
               (click)="deleteSelectedPreset()"
-              title="Delete the selected preset"
+              title="Delete the selected user preset"
             >
               <span class="material-symbols-outlined">delete</span>
             </button>

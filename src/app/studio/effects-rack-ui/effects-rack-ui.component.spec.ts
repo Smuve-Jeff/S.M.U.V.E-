@@ -50,6 +50,7 @@ describe("EffectsRackUiComponent", () => {
       return "fx-new";
     }),
     removeFxSlot: jest.fn(),
+    applyFxSlotPreset: jest.fn(),
     setFxSlotParam: jest.fn(
       (_t: string, _s: string, param: string, value: number) => {
         track.fxSlots[0].params = {
@@ -255,6 +256,38 @@ describe("EffectsRackUiComponent", () => {
     expect(component.addMenuOpen()).toBe(false);
     // Selection follows the new slot instead of staying on the old one.
     expect(component.activeSlot()).toBe(2);
+  });
+
+  it("adds a factory preset slot from the Add Effect menu", () => {
+    const preset = component.factoryPresetsFor("Delay")[0];
+    component.addFactoryPresetId.set(preset.id);
+
+    component.addFxSlotFromFactoryPreset();
+
+    expect(musicManagerMock.addFxSlot).toHaveBeenCalledWith("track-1", "Delay");
+    expect(musicManagerMock.applyFxSlotPreset).toHaveBeenCalledWith(
+      "track-1",
+      "fx-new",
+      preset.params,
+    );
+    expect(component.activeSlot()).toBe(2);
+    expect(component.addFactoryPresetId()).toBe("");
+    expect(component.addMenuOpen()).toBe(false);
+  });
+
+  it("lists factory presets in the slot browser and protects them from delete", () => {
+    const slot = component.activeFxSlot()!;
+    const factory = component.factoryPresetsFor("Reverb")[0];
+
+    expect(component.presetsForSlot(slot.type)[0]).toEqual(factory);
+    component.selectedPresetId.set(factory.id);
+    expect(component.isSelectedPresetFactory()).toBe(true);
+    component.deleteSelectedPreset();
+    expect(notifyMock.show).not.toHaveBeenCalledWith(
+      expect.stringContaining("Deleted"),
+      "info",
+    );
+    expect(component.presetsForSlot(slot.type)[0]).toEqual(factory);
   });
 
   it("removes a slot and keeps the selection inside the shortened list", () => {

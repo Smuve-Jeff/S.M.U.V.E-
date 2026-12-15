@@ -1,4 +1,5 @@
 import { EffectPresetService } from "./effect-preset.service";
+import { FX_PARAM_SPECS } from "./fx-param-specs";
 
 const STORAGE_KEY = "smuve_fx_insert_presets_v1";
 
@@ -66,6 +67,51 @@ describe("EffectPresetService", () => {
       "Slapback",
     ]);
     expect(service.presetsFor(undefined)).toEqual([]);
+  });
+
+  it("offers factory presets per macro effect type with valid in-range params", () => {
+    const service = new EffectPresetService();
+
+    for (const type of Object.keys(FX_PARAM_SPECS)) {
+      const factory = service.factoryPresetsFor(type);
+      expect(factory.length).toBeGreaterThan(0);
+      for (const preset of factory) {
+        expect(preset.factory).toBe(true);
+        expect(preset.type).toBe(type);
+        for (const [paramId, value] of Object.entries(preset.params)) {
+          const spec = FX_PARAM_SPECS[type].find((item) => item.id === paramId);
+          expect(spec).toBeDefined();
+          expect(value).toBeGreaterThanOrEqual(spec!.min);
+          expect(value).toBeLessThanOrEqual(spec!.max);
+        }
+      }
+      // Factory sounds never appear as saved user presets.
+      expect(service.presetsFor(type)).toEqual([]);
+      expect(service.browsePresetsFor(type)).toEqual(factory);
+    }
+    expect(service.factoryPresetsFor("Mystery")).toEqual([]);
+    expect(service.factoryPresetsFor(undefined)).toEqual([]);
+  });
+
+  it("browses factory presets before saved user presets", () => {
+    const service = new EffectPresetService();
+    const saved = service.save("My Room", "Reverb", { wet: 50 })!;
+
+    const browsed = service.browsePresetsFor("Reverb");
+
+    expect(browsed[0].factory).toBe(true);
+    expect(browsed[browsed.length - 1]).toEqual(saved);
+  });
+
+  it("keeps factory presets out of storage and refuses to delete them", () => {
+    const service = new EffectPresetService();
+    const factory = service.factoryPresetsFor("Reverb")[0];
+
+    service.remove(factory.id);
+
+    expect(service.presets()).toEqual([]);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(service.factoryPresetsFor("Reverb")[0]).toEqual(factory);
   });
 
   it("deletes only the requested preset and persists the removal", () => {

@@ -23,7 +23,10 @@ import {
   DspPluginParam,
 } from "../../services/plugin-store.service";
 import { AutomationService } from "../automation.service";
-import { EffectPresetService } from "../effects/effect-preset.service";
+import {
+  EffectPreset,
+  EffectPresetService,
+} from "../effects/effect-preset.service";
 import {
   WasmInsertPreset,
   WasmInsertPresetService,
@@ -324,10 +327,58 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
 
   /** Add Effect fly-out state. */
   addMenuOpen = signal(false);
+  /** Viewport coordinates for the add menu so the scroll rail cannot clip it. */
+  addMenuAnchor = signal<{
+    left: number;
+    top: number | null;
+    bottom: number | null;
+    maxHeight: number;
+  } | null>(null);
+  /** Factory sound chosen in the Add Effect menu. */
+  addFactoryPresetId = signal("");
 
   toggleAddMenu(event?: Event): void {
     event?.stopPropagation();
-    this.addMenuOpen.update((v) => !v);
+    const next = !this.addMenuOpen();
+    if (next) {
+      this.positionAddMenu(event);
+    } else {
+      this.addMenuAnchor.set(null);
+    }
+    this.addMenuOpen.set(next);
+  }
+
+  private positionAddMenu(event?: Event): void {
+    const button = event?.currentTarget;
+    if (typeof window === "undefined" || !(button instanceof HTMLElement)) {
+      this.addMenuAnchor.set(null);
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const menuWidth = window.innerHeight <= 480 ? 300 : 252;
+    const width = Math.min(menuWidth, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
+    const roomAbove = Math.max(0, rect.top - 8);
+    const roomBelow = Math.max(0, window.innerHeight - rect.bottom - 8);
+    const openAbove =
+      window.innerWidth <= 768 ||
+      window.innerHeight <= 480 ||
+      (roomBelow < 340 && roomAbove > roomBelow);
+    if (openAbove) {
+      this.addMenuAnchor.set({
+        left,
+        top: null,
+        bottom: Math.max(0, window.innerHeight - rect.top + 4),
+        maxHeight: Math.min(430, Math.max(140, roomAbove)),
+      });
+    } else {
+      this.addMenuAnchor.set({
+        left,
+        top: rect.bottom + 4,
+        bottom: null,
+        maxHeight: Math.min(430, Math.max(140, roomBelow)),
+      });
+    }
   }
 
   /**
@@ -336,6 +387,27 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
    * gain a second effect.
    */
   addFxSlot(type: string): void {
+    this.addFxSlotWithPreset(type, null);
+  }
+
+  /** Add a slot and recall its factory sound in one tap from the add menu. */
+  addFxSlotFromFactoryPreset(event?: Event): void {
+    event?.stopPropagation();
+    const presetId = this.addFactoryPresetId();
+    this.addMenuAnchor.set(null);
+    if (!presetId) return;
+    for (const type of this.fxTypes) {
+      const preset = this.effectPresets
+        .factoryPresetsFor(type)
+        .find((candidate) => candidate.id === presetId);
+      if (preset) {
+        this.addFxSlotWithPreset(type, preset);
+        return;
+      }
+    }
+  }
+
+  private addFxSlotWithPreset(type: string, preset: EffectPreset | null): void {
     const track = this.selectedTrack();
     if (!track) return;
     if (!this.canAddEffect(track.id)) {
@@ -345,10 +417,16 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
     }
     const id = this.musicManager.addFxSlot(track.id, type);
     this.addMenuOpen.set(false);
+    this.addMenuAnchor.set(null);
     if (!id) return;
+    if (preset) {
+      this.musicManager.applyFxSlotPreset(track.id, id, preset.params);
+      this.notify.show(`Added ${type} · “${preset.name}”.`, "success");
+    }
     const slots = this.fxSlots();
     const index = slots.findIndex((s) => s.id === id);
     this.activeSlot.set(index >= 0 ? index + 1 : slots.length + 1);
+    this.addFactoryPresetId.set("");
   }
 
   /** Remove the slot at the given 1-based position. */
@@ -379,7 +457,19 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
   selectedPresetId = signal("");
 
   presetsForSlot(type: string | undefined) {
-    return this.effectPresets.presetsFor(type);
+    return this.effectPresets.browsePresetsFor(type);
+  }
+
+  factoryPresetsFor(type: string | undefined) {
+    return this.effectPresets.factoryPresetsFor(type);
+  }
+
+  isSelectedPresetFactory(): boolean {
+    return (
+      this.presetsForSlot(this.activeFxSlot()?.type).find(
+        (candidate) => candidate.id === this.selectedPresetId(),
+      )?.factory === true
+    );
   }
 
   selectSlot(index: number): void {
@@ -413,7 +503,7 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
     const preset = this.presetsForSlot(this.activeFxSlot()?.type).find(
       (candidate) => candidate.id === this.selectedPresetId(),
     );
-    if (!preset) return;
+    if (!preset || preset.factory) return;
     this.effectPresets.remove(preset.id);
     this.selectedPresetId.set("");
     this.notify.show(`Deleted preset “${preset.name}”.`, "info");

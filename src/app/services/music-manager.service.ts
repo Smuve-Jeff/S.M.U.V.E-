@@ -3245,6 +3245,27 @@ export class MusicManagerService {
       start: bar,
       length: clip.length - (bar - clip.start),
     });
+    if (clip.type === "audio") {
+      const advance = this.audioSourceAdvance(
+        clip,
+        Number(clip.start ?? 0),
+        bar,
+      );
+      if ((clip as any).clipStreamer) {
+        second.clipOriginSeconds = Math.max(
+          0,
+          Number((clip as any).clipOriginSeconds ?? 0) + advance,
+        );
+      } else {
+        second.offset = Math.max(0, Number(clip.offset ?? 0) + advance);
+      }
+      if (
+        typeof clip.clipLengthSeconds === "number" &&
+        Number.isFinite(clip.clipLengthSeconds)
+      ) {
+        second.clipLengthSeconds = Math.max(0, clip.clipLengthSeconds - advance);
+      }
+    }
     this.runCommand(
       'Split Clip · ' + clip.name,
       () => {
@@ -3265,7 +3286,9 @@ export class MusicManagerService {
               ? {
                   ...x,
                   clips: [
-                    ...x.clips.filter((c) => c.id !== secondId),
+                    ...x.clips.filter(
+                      (c) => c.id !== clipId && c.id !== secondId,
+                    ),
                     original,
                   ],
                 }
