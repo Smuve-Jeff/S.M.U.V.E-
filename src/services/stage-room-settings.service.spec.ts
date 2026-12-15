@@ -9,7 +9,7 @@ jest.mock("@/database/data-source", () => ({
   AppDataSource: { getRepository: jest.fn() },
 }));
 
-const repo = { findOne: jest.fn(), upsert: jest.fn() };
+const repo = { findOne: jest.fn(), upsert: jest.fn(), delete: jest.fn() };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -63,6 +63,36 @@ describe("stage room settings store", () => {
     });
 
     await expect(loadStageRoomSettings("stage-a")).resolves.toBeNull();
+    expect(repo.delete).toHaveBeenCalledWith({ roomId: "stage-a" });
+  });
+
+  it("still returns null when deleting the expired row fails", async () => {
+    repo.findOne.mockResolvedValue({
+      roomId: "stage-a",
+      hostId: "1",
+      locked: true,
+      mutedJson: "[]",
+      updatedAt: new Date(Date.now() - STAGE_ROOM_SETTINGS_MAX_AGE_MS - 1_000),
+    });
+    repo.delete.mockRejectedValueOnce(new Error("database unavailable"));
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(loadStageRoomSettings("stage-a")).resolves.toBeNull();
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("does not delete a fresh row", async () => {
+    repo.findOne.mockResolvedValue({
+      roomId: "stage-a",
+      hostId: "1",
+      locked: false,
+      mutedJson: "[]",
+      updatedAt: new Date(),
+    });
+
+    await loadStageRoomSettings("stage-a");
+    expect(repo.delete).not.toHaveBeenCalled();
   });
 
   it("upserts a row with a deduplicated mute list", async () => {

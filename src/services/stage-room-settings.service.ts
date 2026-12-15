@@ -42,6 +42,14 @@ export async function loadStageRoomSettings(
   if (!row || !row.hostId) return null;
   const updatedAt = row.updatedAt ? new Date(row.updatedAt).getTime() : 0;
   if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > STAGE_ROOM_SETTINGS_MAX_AGE_MS) {
+    // Read-time cleanup: the caller is about to create fresh settings for this
+    // room, so the stale row can go now instead of living in the table forever.
+    try {
+      await repo.delete({ roomId });
+    } catch (err) {
+      // A failed cleanup must not block the join; the row is ignored anyway.
+      console.error("Stage room settings expiry cleanup error:", err);
+    }
     return null;
   }
   return {
