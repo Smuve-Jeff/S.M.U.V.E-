@@ -123,7 +123,6 @@ class MasteringEq {
     // different biquads made the cascade unstable after a few blocks.
     this.stateL = this.bands.map(() => BiquadDF2.freshState());
     this.stateR = this.bands.map(() => BiquadDF2.freshState());
-    this.alt = false;
   }
 
   configure(bandIndex, gainDb) {
@@ -133,16 +132,14 @@ class MasteringEq {
     b.filter.design(b.type, b.freq, 0.707, gainDb, this.sr);
   }
 
-  process(sample) {
-    // Alternate which channel's state updates first so neither side wins the
-    // sample-order race when a mono bus is upmixed to both inputs.
-    this.alt = !this.alt;
-    const l = this.alt
-      ? this.bands.reduce((v, b, i) => b.filter.process(v, this.stateL[i]), sample)
-      : this.bands.reduce((v, b, i) => b.filter.process(v, this.stateR[i]), sample);
-    const r = this.alt
-      ? this.bands.reduce((v, b, i) => b.filter.process(v, this.stateR[i]), sample)
-      : this.bands.reduce((v, b, i) => b.filter.process(v, this.stateL[i]), sample);
+  process(sampleL, sampleR) {
+    let l = sampleL;
+    let r = sampleR;
+    for (let i = 0; i < this.bands.length; i++) {
+      const filter = this.bands[i].filter;
+      l = filter.process(l, this.stateL[i]);
+      r = filter.process(r, this.stateR[i]);
+    }
     return [l, r];
   }
 

@@ -1501,6 +1501,52 @@ describe('AudioEngineService.setMasterToneEq (idempotent master tone stage)', ()
 });
 
 
+describe('master-processor worklet stereo path', () => {
+  function loadMasterProcessor() {
+    let Processor: any;
+    class BaseProcessor {
+      port = { onmessage: null as any, postMessage: jest.fn() };
+    }
+    const script = readFileSync(
+      'src/assets/worklets/master-processor.worklet.js',
+      'utf8',
+    );
+    runInNewContext(script, {
+      sampleRate: 48000,
+      AudioWorkletProcessor: BaseProcessor,
+      registerProcessor: (_name: string, cls: any) => {
+        Processor = cls;
+      },
+    });
+    return new Processor();
+  }
+
+  it('keeps left and right separate through the master EQ and output', () => {
+    const processor = loadMasterProcessor();
+    // Flat preset disables comp/limiter/saturation so only EQ/filter run.
+    processor.port.onmessage({
+      data: { slot: 'preset', payload: 'flat' },
+    });
+    const block = 128;
+    const inL = new Float32Array(block);
+    const inR = new Float32Array(block);
+    for (let i = 0; i < block; i++) {
+      inL[i] = 0.2 * Math.sin((2 * Math.PI * 440 * i) / 48000);
+      inR[i] = -inL[i];
+    }
+    const outL = new Float32Array(block);
+    const outR = new Float32Array(block);
+
+    processor.process([[inL, inR]], [[outL, outR]]);
+
+    expect(outL.some((value: number) => Math.abs(value) > 1e-6)).toBe(true);
+    expect(outR.some((value: number) => Math.abs(value) > 1e-6)).toBe(true);
+    for (let i = 0; i < block; i++) {
+      expect(outL[i]).toBeCloseTo(-outR[i], 5);
+    }
+  });
+});
+
 describe('AudioEngineService.setMasteringBands (five-band master compressor)', () => {
   const bands = [
     { id: 1, threshold: -12.4, ratio: 4.1 },

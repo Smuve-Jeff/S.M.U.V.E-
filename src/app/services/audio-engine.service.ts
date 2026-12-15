@@ -1455,6 +1455,7 @@ export class AudioEngineService {
         workletNode = new AudioWorkletNode(this.ctx, 'master-processor', {
           numberOfInputs: 1,
           numberOfOutputs: 1,
+          outputChannelCount: [2],
           channelCount: 2,
           channelCountMode: 'explicit',
           channelInterpretation: 'speakers',
