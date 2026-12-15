@@ -754,7 +754,7 @@
 }
 .dm-take-chip.dm-take-chip-active {
   background: linear-gradient(135deg, var(--neon-amber), #c2410c);
-  color: #fff;
+  color: var(--ivory-deep);
   border-color: var(--neon-amber);
   box-shadow: 0 0 10px rgba(255, 167, 38, 0.4);
 }

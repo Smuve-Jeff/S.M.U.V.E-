@@ -1892,6 +1892,17 @@ describe('Drum machine portrait phone fit', () => {
     }
     expect(missingBase).toEqual([]);
 
+    // The base active take chip paints dark ink over the amber gradient so the
+    // label stays readable in light mode; white text was unreadable on amber.
+    const baseTakeChip = all.find(
+      (r) =>
+        !r.selector.includes(':host-context(') &&
+        parts(r.selector).includes('.dm-take-chip.dm-take-chip-active') &&
+        /(?:^|;)\s*background:/.test(r.body),
+    );
+    expect(baseTakeChip).toBeTruthy();
+    expect(decl(baseTakeChip!.body, 'color')).toBe('var(--ivory-deep)');
+
     // The metronome's on state: tinted accent fill, accent border, bright ink.
     const met = all.find(
       (r) =>
