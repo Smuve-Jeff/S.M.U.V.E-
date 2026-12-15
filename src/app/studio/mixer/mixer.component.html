@@ -636,7 +636,38 @@
               [style.bottom.%]="faderBottomPct(track.id)"
             ></div>
           </div>
-          <div class="mix-fader-readout">{{ gainPercent(track.id) }}</div>
+          <input
+            *ngIf="editingFaderId() === track.id; else trackFaderReadout"
+            class="mix-fader-readout mix-fader-entry"
+            type="number"
+            min="0"
+            max="150"
+            step="1"
+            [value]="faderEntryDraft()"
+            (input)="faderEntryDraft.set($any($event.target).value)"
+            (keydown)="onFaderEntryKeydown($event, track.id)"
+            (blur)="commitFaderEntry(track.id)"
+            (click)="$event.stopPropagation()"
+            [attr.data-fader-entry]="track.id"
+            [attr.aria-label]="'Volume percent for ' + track.name"
+          />
+          <ng-template #trackFaderReadout>
+            <button
+              type="button"
+              class="mix-fader-readout mix-fader-readout-btn"
+              (click)="startFaderEntry(track.id, gainPercent(track.id), $event)"
+              [attr.aria-label]="
+                'Set exact volume for ' +
+                track.name +
+                ', current ' +
+                gainPercent(track.id) +
+                ' percent'
+              "
+              title="Tap to type an exact volume"
+            >
+              {{ gainPercent(track.id) }}
+            </button>
+          </ng-template>
         </div>
 
         <div class="mix-msr">
@@ -817,7 +848,32 @@
               [style.bottom.%]="masterFaderBottom()"
             ></div>
           </div>
-          <div class="mix-fader-readout">{{ masterVolume() }}</div>
+          <input
+            *ngIf="editingFaderId() === masterFaderEntryId; else masterFaderReadout"
+            class="mix-fader-readout mix-fader-entry"
+            type="number"
+            min="0"
+            max="100"
+            step="1"
+            [value]="faderEntryDraft()"
+            (input)="faderEntryDraft.set($any($event.target).value)"
+            (keydown)="onFaderEntryKeydown($event, masterFaderEntryId)"
+            (blur)="commitFaderEntry(masterFaderEntryId)"
+            (click)="$event.stopPropagation()"
+            [attr.data-fader-entry]="masterFaderEntryId"
+            aria-label="Master volume percent"
+          />
+          <ng-template #masterFaderReadout>
+            <button
+              type="button"
+              class="mix-fader-readout mix-fader-readout-btn"
+              (click)="startFaderEntry(masterFaderEntryId, masterVolume(), $event)"
+              aria-label="Set exact master volume"
+              title="Tap to type an exact master volume"
+            >
+              {{ masterVolume() }}
+            </button>
+          </ng-template>
         </div>
 
         <div class="mix-msr">

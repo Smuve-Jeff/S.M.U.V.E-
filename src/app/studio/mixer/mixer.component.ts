@@ -612,6 +612,12 @@ export class MixerComponent implements OnInit, OnDestroy {
   private faderFineMode = false;
   private faderPrevGain: Record<string, number> = {};
 
+  /** Key used when the master fader is the one being typed. */
+  readonly masterFaderEntryId = "__master_fader__";
+  /** Which fader readout is showing an inline number input. */
+  editingFaderId = signal<string | null>(null);
+  faderEntryDraft = signal("");
+
   onFaderPointerDown(ev: PointerEvent, trackId: string) {
     ev.stopPropagation();
     this.startFaderDrag(ev, trackId);
@@ -700,6 +706,62 @@ export class MixerComponent implements OnInit, OnDestroy {
     }
     event.preventDefault();
     this.updateTrackVolume(trackId, next);
+  }
+
+  /** Open the readout as an exact percentage input. */
+  startFaderEntry(id: string, current: number, event?: Event): void {
+    event?.stopPropagation();
+    this.editingFaderId.set(id);
+    this.faderEntryDraft.set(String(current));
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        const input = Array.from(
+          document.querySelectorAll<HTMLInputElement>("[data-fader-entry]"),
+        ).find((candidate) => candidate.dataset["faderEntry"] === id);
+        input?.focus();
+        input?.select();
+      }, 0);
+    }
+  }
+
+  cancelFaderEntry(): void {
+    this.editingFaderId.set(null);
+    this.faderEntryDraft.set("");
+  }
+
+  /** Apply the typed percentage, clamped to the fader's own range. */
+  commitFaderEntry(id: string): void {
+    if (this.editingFaderId() !== id) return;
+    const raw = this.faderEntryDraft().trim();
+    if (raw === "") {
+      this.cancelFaderEntry();
+      return;
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) {
+      this.cancelFaderEntry();
+      return;
+    }
+    if (id === this.masterFaderEntryId) {
+      this.audioSession.updateMasterVolume(
+        Math.max(0, Math.min(100, Math.round(parsed))),
+      );
+    } else {
+      this.updateTrackVolume(id, Math.max(0, Math.min(150, Math.round(parsed))));
+    }
+    this.cancelFaderEntry();
+  }
+
+  onFaderEntryKeydown(event: KeyboardEvent, id: string): void {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      this.commitFaderEntry(id);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelFaderEntry();
+    }
   }
 
   private installDrag(onMove: (event: PointerEvent) => void, onUp: () => void): void {

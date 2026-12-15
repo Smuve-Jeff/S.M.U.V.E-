@@ -37,7 +37,7 @@ us, or stop Play review from shipping us).
 | 5 | Piano roll | At parity | No arpeggiator/note-repeat generator, no strum/randomise, no MIDI-file drop | M |
 | 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI; pattern transforms ship in the pattern menu | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
-| 8 | Mixer | Behind | Bus routing exists as an API but has no UI or signal path; sends are fixed A/B | M |
+| 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; no peak/RMS/LUFS meter scaling per strip | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting, no per-slot preset browser, no metering per insert | M |
 | 10 | Instruments (synth/sampler/browser) | At parity | No patch search across instruments; no multi-timbral instrument instance | S |
 | 11 | Audio recording + vocal suite | **Ahead** | No latency-calibration wizard surface; monitoring is device-dependent | S |
@@ -297,7 +297,8 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 **Ships** (`mixer/`, `vca-bus.service.ts`, `mixer-strip.ts`)
 - Horizon-style strips: fader, pan, mute/solo, peak hold, master fader, AUX A/B
   send view with dB readouts, VCA bus rack (create/delete, assignments, multiplier),
-  mobile inspector, drag/keyboard fader input, haptics.
+  group bus routing and summing, mobile inspector, drag/keyboard/typed fader
+  input, haptics.
 - Per-strip mono-compatibility correlation from a post-fader L/R tap; silence is
   unavailable and one-sided mono sources read safe.
 
@@ -308,12 +309,10 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 - FL Mobile: mixer with per-track FX rack and sends.
 
 **Gaps**
-1. **Bus routing is an unfinished path, not a feature.** `TrackType` includes `'bus'`,
-   the arrangement can add a bus track (`createGroup` → `addTrack(..., 'bus')`), and
-   `MusicManagerService.setTrackBus`/`createBus` exist — but no surface calls
-   `setTrackBus`, `AudioEngineService.updateTrack` never reads `busId`, there is no bus
-   strip in the mixer, and `ExportService` skips bus tracks. So a "group" is currently
-   a coloured lane with no summing, no processing and no export.
+1. ~~**Bus routing is an unfinished path, not a feature.**~~ **Closed (verified
+   2026-12-15).** The Mixer has a Group Buses panel, track-to-bus routing and
+   bus strips; `AudioEngineService` sums members into the bus, and
+   `ExportService` handles `track.busId`.
 2. **Sends are fixed A/B.** Cubasis exposes eight global send buses with their own
    FX; we have two hard-wired destinations.
 3. ~~**No insert count per channel in the mixer UI.**~~ **Shipped 3 Nov 2026** —
@@ -324,14 +323,20 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 4. ~~**No pan law or mono-compatibility control.**~~ **Pan law shipped 3 Nov
    2026** with 0 / −3 / −4.5 dB options; per-track mono-compatibility metering
    now flags wide and out-of-phase channels, and global mono monitoring ships.
-5. **No meter scaling options** (peak/RMS/LUFS per strip) and no numeric fader entry
-   beyond the drag readout.
+5. ~~**No numeric fader entry beyond the drag readout.**~~ **Closed 2026-12-15** —
+   tap a track or master readout to type an exact percent; Enter applies, Escape
+   cancels, and values clamp to the fader range.
+6. **No meter scaling options** (peak/RMS/LUFS per strip); strips show peak meters
+   only.
 
 **Improvements**
-- **M** — Finish bus channels end to end: assign tracks from the strip (`setTrackBus`),
+- ~~**M** — Finish bus channels end to end: assign tracks from the strip (`setTrackBus`),
   sum them in `AudioEngineService.getTrackOutput`, show a bus strip with its own
-  inserts in the mixer, and mix buses in `ExportService.renderProjectOffline`.
+  inserts in the mixer, and mix buses in `ExportService.renderProjectOffline`.~~
+  **Shipped** — the Mixer routes tracks to group buses and the engine/export sum
+  them.
 - **M** — Expand sends to N aux buses with a send matrix.
+- **M** — Meter scaling selector (peak/RMS/LUFS) per strip.
 - ~~**S** — Insert slots on the strip that open `EffectsRackUiComponent` in a sheet.~~
   **Shipped 3 Nov 2026** as a per-strip count, slot list and direct rack jump.
 - ~~**S** — Pan law selector (0 / −3 / −4.5 dB) applied in the track panner.~~

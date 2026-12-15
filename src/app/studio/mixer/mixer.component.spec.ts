@@ -744,6 +744,51 @@ describe("MixerComponent", () => {
     expect(mockAudioSession.updateMasterVolume).toHaveBeenLastCalledWith(49);
   });
 
+  it("accepts a typed track volume and clamps it to the fader range", () => {
+    component.startFaderEntry("1", 100);
+    expect(component.editingFaderId()).toBe("1");
+    component.faderEntryDraft.set("125");
+    component.commitFaderEntry("1");
+    expect(mockMusicManager.updateVolume).toHaveBeenLastCalledWith("1", 1.25);
+    expect(component.editingFaderId()).toBeNull();
+
+    component.startFaderEntry("1", 100);
+    component.faderEntryDraft.set("999");
+    component.commitFaderEntry("1");
+    expect(mockMusicManager.updateVolume).toHaveBeenLastCalledWith("1", 1.5);
+
+    component.startFaderEntry("1", 100);
+    component.faderEntryDraft.set("-20");
+    component.commitFaderEntry("1");
+    expect(mockMusicManager.updateVolume).toHaveBeenLastCalledWith("1", 0);
+  });
+
+  it("accepts a typed master volume and cancels on Escape or empty input", () => {
+    component.startFaderEntry(component.masterFaderEntryId, 100);
+    component.faderEntryDraft.set("42");
+    component.commitFaderEntry(component.masterFaderEntryId);
+    expect(mockAudioSession.updateMasterVolume).toHaveBeenLastCalledWith(42);
+    expect(component.editingFaderId()).toBeNull();
+
+    component.startFaderEntry("1", 100);
+    component.faderEntryDraft.set("80");
+    component.onFaderEntryKeydown(
+      {
+        key: "Escape",
+        preventDefault: jest.fn(),
+        stopPropagation: jest.fn(),
+      } as any,
+      "1",
+    );
+    expect(component.editingFaderId()).toBeNull();
+    expect(mockMusicManager.updateVolume).not.toHaveBeenCalledWith("1", 0.8);
+
+    component.startFaderEntry("1", 100);
+    component.faderEntryDraft.set("   ");
+    component.commitFaderEntry("1");
+    expect(component.editingFaderId()).toBeNull();
+  });
+
   it('does not solo a strip when the touch turns into a bank scroll', () => {
     jest.useFakeTimers();
     try {

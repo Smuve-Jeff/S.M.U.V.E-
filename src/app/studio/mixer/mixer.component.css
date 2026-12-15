@@ -613,6 +613,52 @@
   color: var(--teal-300);
 }
 
+/* The readout is a button that turns into an exact percent input. */
+.mix-fader-readout-btn {
+  display: block;
+  width: 100%;
+  padding: 1px 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: text;
+}
+
+.mix-fader-readout-btn:hover,
+.mix-fader-readout-btn:focus-visible {
+  background: rgba(14, 124, 123, 0.1);
+  outline: none;
+}
+
+.mix-fader-entry {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  width: 100%;
+  min-width: 0;
+  padding: 1px 4px;
+  border: 1px solid var(--teal-500);
+  border-radius: 4px;
+  background: var(--ivory-panel);
+  color: var(--espresso-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.mix-fader-entry::-webkit-inner-spin-button,
+.mix-fader-entry::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.mix-fader-entry:focus {
+  outline: 2px solid color-mix(in srgb, var(--teal-500) 45%, transparent);
+  outline-offset: 1px;
+}
+
 /* ---------- MSR buttons ---------- */
 .mix-msr {
   display: grid;

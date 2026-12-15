@@ -28,6 +28,12 @@ spec or by the real service path, not merely that a control is rendered.
   channels keep their inserts, fader, pan, sends and bus routing. Solo-safe
   channels and members of a soloed group bus stay open. The toggle falls back to
   note-gated solo when off.
+- **Closed 2026-12-15:** tap a track or master fader readout to type an exact
+  percentage. Track values clamp to 0-150% and master to 0-100%; Enter applies
+  and Escape cancels.
+- **Verified:** group bus routing is complete in code: the Mixer has a Group
+  Buses panel, track-to-bus routing, bus summing in `AudioEngineService`, and
+  bus handling in `ExportService`.
 
 ## Transport
 
