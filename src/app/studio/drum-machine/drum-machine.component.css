@@ -693,7 +693,7 @@
   background: rgba(43, 160, 156, 0.08);
   transform: translateY(-1px);
 }
-.dm-kit-chip.active {
+.dm-kit-chip.dm-kit-chip-active {
   background: linear-gradient(135deg, var(--teal-500), var(--teal-700));
   color: #fff;
   border-color: var(--teal-500);
@@ -706,7 +706,7 @@
   background: currentColor;
   opacity: 0.6;
 }
-.dm-kit-chip.active .kit-dot {
+.dm-kit-chip.dm-kit-chip-active .kit-dot {
   background: var(--neon-gold);
   opacity: 1;
   box-shadow: 0 0 6px var(--neon-gold);
@@ -752,7 +752,7 @@
   background: rgba(255, 213, 79, 0.15);
   border-color: rgba(255, 213, 79, 0.5);
 }
-.dm-take-chip.active {
+.dm-take-chip.dm-take-chip-active {
   background: linear-gradient(135deg, var(--neon-amber), #c2410c);
   color: #fff;
   border-color: var(--neon-amber);
@@ -3316,9 +3316,9 @@ which parameter the step graph edits and needs a real thumb target. */
   color: #e6e6ee;
 }
 :host-context(.dark-mode) .dm-phone-tools.active {
-  border-color: rgba(14, 124, 123, 0.55);
-  background: rgba(14, 124, 123, 0.22);
-  color: #7dd3cf;
+  border-color: var(--teal-500);
+  background: var(--teal-100);
+  color: var(--teal-300);
 }
 :host-context(.dark-mode) .dm-header {
   background: linear-gradient(180deg, #14110b 0%, #0d0a06 100%);
@@ -3487,7 +3487,7 @@ which parameter the step graph edits and needs a real thumb target. */
   }
 }
 
-/* These two sit at the end on purpose: the phone block above restates
+/* These three sit at the end on purpose: the phone block above restates
    `box-shadow` on the same selectors, and a dark rule that comes first reads as
    dead even though its extra :host-context() settles the tie. */
 :host-context(.dark-mode) .dm-pad.selected {
@@ -3500,4 +3500,86 @@ which parameter the step graph edits and needs a real thumb target. */
 :host-context(.dark-mode) .dm-step.on {
   background: linear-gradient(180deg, var(--teal-500) 0%, var(--teal-700) 100%);
   box-shadow: 0 0 16px var(--teal-glow);
+}
+
+/* The generic dark tab rule repainted every bar tab #14110b after the light
+   active rule, which left the armed BAR with near-black ink on the same dark
+   tile that BAR 2-4 use. The active bar takes the accent fill, the dark ink
+   and a glow, so it reads as on from arm's length. */
+:host-context(.dark-mode) .dm-bar-tab.active {
+  background: var(--teal-500);
+  border-color: var(--teal-500);
+  color: var(--ivory-deep);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 12px var(--teal-glow);
+}
+
+/* The same generic dark block repainted the style, groove, kit, channel
+   length and take chips #1a202a with #d7dee8 ink, so their armed states read
+   like inactive neighbours; it also outranked the hover and pressed rules on
+   the context buttons. Each persistent "on" state gets the accent fill, the
+   accent border and the dark ink, and the pressed feedback gets a tinted fill
+   and bright ink. The style chip needs !important on the three properties the
+   global sheet forces on `.dm-style-chip-active`; the higher selector weight
+   here settles the tie in favour of the dark values. */
+:host-context(.dark-mode) .dm-style-chip.dm-style-chip-active {
+  background: linear-gradient(135deg, var(--teal-500), var(--teal-700)) !important;
+  border-color: var(--teal-500) !important;
+  color: var(--ivory-deep) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 12px var(--teal-glow);
+}
+
+:host-context(.dark-mode) .dm-groove-chip.dm-groove-chip-active {
+  background: linear-gradient(135deg, var(--teal-500), var(--teal-700));
+  border-color: var(--teal-500);
+  color: var(--ivory-deep);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 12px var(--teal-glow);
+}
+
+:host-context(.dark-mode) .dm-kit-chip.dm-kit-chip-active {
+  background: linear-gradient(135deg, var(--teal-500), var(--teal-700));
+  border-color: var(--teal-500);
+  color: var(--ivory-deep);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 12px var(--teal-glow);
+}
+
+:host-context(.dark-mode) .dm-polymeter-option.active {
+  background: var(--teal-500);
+  border-color: var(--teal-500);
+  color: var(--ivory-deep);
+  box-shadow: 0 0 12px var(--teal-glow);
+}
+
+:host-context(.dark-mode) .dm-take-chip.dm-take-chip-active {
+  background: var(--teal-500);
+  border-color: var(--teal-500);
+  color: var(--ivory-deep);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 0 10px var(--teal-glow);
+}
+
+:host-context(.dark-mode) .dm-metronome-toggle.is-on {
+  background: var(--teal-100);
+  border-color: var(--teal-500);
+  color: var(--teal-300);
+}
+
+:host-context(.dark-mode) .dm-context-btn:hover,
+:host-context(.dark-mode) .dm-polymeter-option:hover {
+  border-color: var(--teal-500);
+  color: var(--teal-300);
+}
+
+:host-context(.dark-mode) .dm-context-btn:active {
+  background: var(--teal-100);
+  border-color: var(--teal-500);
+  color: var(--teal-300);
 }

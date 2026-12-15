@@ -1766,4 +1766,170 @@ describe('Drum machine portrait phone fit', () => {
       css.match(/@media[^{]*max-height:\s*700px[^{]*\{/g)?.length,
     ).toBe(1);
   });
+
+  it('keeps the active bar tab readable in dark mode', () => {
+    // Comments sit in the prelude the rule parser reads, so strip them first.
+    const css = drumCss().replace(/\/\*[\s\S]*?\*\//g, '');
+    const all = rules(css);
+    const darkTab = all.find(
+      (r) => r.selector === ':host-context(.dark-mode) .dm-bar-tab',
+    );
+    const darkActive = all.find(
+      (r) =>
+        r.selector === ':host-context(.dark-mode) .dm-bar-tab.active',
+    );
+    expect(darkTab).toBeTruthy();
+    expect(darkActive).toBeTruthy();
+
+    const value = (body: string, prop: string): string => {
+      const decl = body
+        .split(';')
+        .map((text) => text.trim())
+        .find((text) => text.startsWith(`${prop}:`));
+      return decl ? decl.slice(prop.length + 1).trim() : '';
+    };
+
+    // The dark active rule must repaint fill and ink over the generic dark
+    // tab, or the armed BAR is dark text on the same dark tile as BAR 2-4.
+    const inactiveFill = value(darkTab!.body, 'background');
+    const activeFill = value(darkActive!.body, 'background');
+    expect(inactiveFill).toBeTruthy();
+    expect(activeFill).toMatch(/var\(--teal-500\)/);
+    expect(activeFill).not.toBe(inactiveFill);
+    expect(value(darkActive!.body, 'border-color')).toMatch(
+      /var\(--teal-500\)/,
+    );
+    expect(value(darkActive!.body, 'color')).toMatch(/var\(--ivory-deep\)/);
+    expect(value(darkActive!.body, 'box-shadow')).toContain(
+      'var(--teal-glow)',
+    );
+
+    // It has to land after the generic dark tab rule and after the phone
+    // block that restates the active tab shadow, or those win the cascade.
+    expect(darkActive!.index).toBeGreaterThan(darkTab!.index);
+    expect(darkActive!.index).toBeGreaterThan(
+      css.lastIndexOf('@media (pointer: coarse)'),
+    );
+  });
+
+  it('keeps every armed drum chip and the context buttons visible in dark mode', () => {
+    // The generic dark chip block paints style, groove, kit, channel-length
+    // and take chips #1a202a with #d7dee8 ink, the same tile as inactive
+    // chips, and outranks the hover/pressed rules on the context buttons.
+    // Each armed state needs its own dark rule after that block.
+    const css = drumCss().replace(/\/\*[\s\S]*?\*\//g, '');
+    const all = rules(css);
+    const parts = (selector: string): string[] =>
+      selector.split(',').map((part) => part.trim());
+    const generic = all.find(
+      (r) =>
+        parts(r.selector).includes(
+          ':host-context(.dark-mode) .dm-style-chip',
+        ) && /(?:^|;)\s*background:\s*#1a202a\b/.test(r.body),
+    );
+    expect(generic).toBeTruthy();
+
+    const decl = (body: string, prop: string): string => {
+      const text = body
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(`${prop}:`));
+      return text ? text.slice(prop.length + 1).trim() : '';
+    };
+
+    const armed = [
+      '.dm-style-chip.dm-style-chip-active',
+      '.dm-groove-chip.dm-groove-chip-active',
+      '.dm-kit-chip.dm-kit-chip-active',
+      '.dm-polymeter-option.active',
+      '.dm-take-chip.dm-take-chip-active',
+    ];
+    const gaps: string[] = [];
+    for (const selector of armed) {
+      const rule = all.find(
+        (r) => r.selector === `:host-context(.dark-mode) ${selector}`,
+      );
+      if (!rule) {
+        gaps.push(`${selector}: no dark rule`);
+        continue;
+      }
+      const fill = decl(rule.body, 'background');
+      if (!/var\(--teal-(?:500|700)\)/.test(fill)) {
+        gaps.push(`${selector}: dark fill ${fill || 'missing'}`);
+      }
+      if (!/var\(--teal-500\)/.test(decl(rule.body, 'border-color'))) {
+        gaps.push(`${selector}: dark border`);
+      }
+      if (!/var\(--ivory-deep\)/.test(decl(rule.body, 'color'))) {
+        gaps.push(`${selector}: dark ink`);
+      }
+      if (rule.index < generic!.index) {
+        gaps.push(`${selector}: dark rule before the generic chip block`);
+      }
+    }
+    expect(gaps).toEqual([]);
+
+    // The base sheet must paint the active class the template sets: the old
+    // `.dm-kit-chip.active` and `.dm-take-chip.active` selectors never matched
+    // the `dm-kit-chip-active` and `dm-take-chip-active` classes.
+    const baseFills: [string, RegExp][] = [
+      ['.dm-groove-chip.dm-groove-chip-active', /var\(--teal-500[,)]/],
+      ['.dm-kit-chip.dm-kit-chip-active', /linear-gradient\(/],
+      ['.dm-polymeter-option.active', /var\(--teal-500[,)]/],
+      ['.dm-take-chip.dm-take-chip-active', /var\(--neon-amber[,)]/],
+    ];
+    const missingBase: string[] = [];
+    for (const [selector, fill] of baseFills) {
+      const base = all.find(
+        (r) =>
+          !r.selector.includes(':host-context(') &&
+          parts(r.selector).includes(selector) &&
+          /(?:^|;)\s*background:/.test(r.body),
+      );
+      if (!base || !fill.test(decl(base.body, 'background'))) {
+        missingBase.push(selector);
+      }
+    }
+    expect(missingBase).toEqual([]);
+
+    // The metronome's on state: tinted accent fill, accent border, bright ink.
+    const met = all.find(
+      (r) =>
+        r.selector === ':host-context(.dark-mode) .dm-metronome-toggle.is-on',
+    );
+    expect(met).toBeTruthy();
+    expect(decl(met!.body, 'background')).toMatch(/var\(--teal-100\)/);
+    expect(decl(met!.body, 'border-color')).toMatch(/var\(--teal-500\)/);
+    expect(decl(met!.body, 'color')).toMatch(/var\(--teal-300\)/);
+    expect(met!.index).toBeGreaterThan(generic!.index);
+
+    // The header Style toggle follows the theme accent, not a hard-coded teal.
+    const tools = all.find(
+      (r) =>
+        r.selector === ':host-context(.dark-mode) .dm-phone-tools.active',
+    );
+    expect(tools).toBeTruthy();
+    expect(tools!.body).not.toMatch(/rgba\(14,\s*124,\s*123/);
+    expect(decl(tools!.body, 'background')).toMatch(/var\(--teal-100\)/);
+    expect(decl(tools!.body, 'color')).toMatch(/var\(--teal-300\)/);
+
+    // Pressed and hover feedback on the context buttons outranks the generic
+    // dark chip rule and uses the same tinted accent.
+    const pressed = all.find(
+      (r) =>
+        r.selector === ':host-context(.dark-mode) .dm-context-btn:active',
+    );
+    const hovered = all.find((r) =>
+      parts(r.selector).some((part) =>
+        part === ':host-context(.dark-mode) .dm-context-btn:hover',
+      ),
+    );
+    expect(pressed).toBeTruthy();
+    expect(hovered).toBeTruthy();
+    expect(decl(pressed!.body, 'background')).toMatch(/var\(--teal-100\)/);
+    expect(decl(pressed!.body, 'border-color')).toMatch(/var\(--teal-500\)/);
+    expect(decl(pressed!.body, 'color')).toMatch(/var\(--teal-300\)/);
+    expect(hovered!.index).toBeGreaterThan(generic!.index);
+    expect(pressed!.index).toBeGreaterThan(generic!.index);
+  });
 });
