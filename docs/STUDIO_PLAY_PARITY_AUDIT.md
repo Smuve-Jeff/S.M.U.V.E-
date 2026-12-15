@@ -32,7 +32,7 @@ us, or stop Play review from shipping us).
 |---|---|---|---|---|
 | 1 | Shell / navigation / onboarding | At parity | No first-run project template tour; help is a shortcuts sheet | S |
 | 2 | Transport bar | At parity | Tempo and meter maps ship in the transport with full edit panels; note-repeat also ships | S |
-| 3 | Arrangement view | Behind | Timeline follows the song; overlap crossfades are equal-power in live and bounce (3 Nov 2026); meter changes retime bar-based clips and export windows (3 Nov 2026); still no drawn overlap gesture, ripple editing or track freeze | M |
+| 3 | Arrangement view | Behind | Timeline follows the song; crossfades, ripple delete, track freeze and clip gain/reverse ship; still no insert-time range edit | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions exist; no per-clip loop length or launch sync to external clock | S |
 | 5 | Piano roll | At parity | No arpeggiator/note-repeat generator, no strum/randomise, no MIDI-file drop | M |
 | 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI; pattern transforms ship in the pattern menu | S |
@@ -153,15 +153,22 @@ L > 1 week of focused work).
    overlapping audio clips selected together now get a persisted `fadeCurve:
    "equalPower"` envelope across their shared overlap (`crossfadeSelected()`); live
    `triggerSampler`, export and offline bounce use the same 24-step equal-power
-   scheduler, removing the ~3 dB centre dip from the old linear pair. The overlap is
-   still created by moving a clip, not by a drawn crossfade gesture.
-3. **No range/ripple editing.** Trim affects one clip; moving a clip does not offer
-   ripple or "insert time".
-4. **No track freeze / bounce-in-place for MIDI.** `bounceSelected` exists on a
-   track's tool row but there is no frozen-state model, so heavy projects cannot
-   trade CPU for disk.
-5. **No clip gain envelope or reverse.** Reverse appears only in sampler/audio
-   tooling, not as a clip operation.
+   scheduler, removing the ~3 dB centre dip from the old linear pair. The X-Fade
+   tool draws a shorter equal-power crossfade inside the overlap.
+3. **No range insert-time editing.** Ripple delete closes the removed range and
+   pulls later clips left (`deleteSelectedRippled`), but moving a clip still does
+   not insert time across the rest of the arrangement.
+4. ~~**No track freeze / bounce-in-place for MIDI.**~~ **Closed 2026-12-15.**
+   `MusicManagerService.freezeTrack` renders a MIDI track through the bounce path
+   and swaps in a `frozenBackup` state; the Channel Rack freeze button thaws it
+   back. Live voices are bypassed because the frozen clip replaces the notes and
+   pattern, not the audio.
+5. ~~**No clip gain envelope or reverse.** Reverse appears only in sampler/audio
+   tooling, not as a clip operation.~~ **Closed 2026-12-15.** Selected audio clips
+   now have a clip-gain cycle (0, −3, −6, −12, +3, +6, +12 dB) and a reverse
+   toggle in the Arrangement toolbar and the phone Clip actions sheet. Both write
+   the existing `clipGain` / `reversed` clip fields that `triggerSampler` and
+   `ExportService` already apply; streamed clips stay forward with a hint.
 
 **Improvements**
 - **M** — Dynamic song length: drop the 64 constant, derive bars from
@@ -174,7 +181,8 @@ L > 1 week of focused work).
 - **S** — Range selection + ripple delete / insert-time on the selected range.
 - **M** — Track freeze: render a MIDI track through `OfflineBounceService`, store the
   buffer in `stemAudioCache`, mark the track `frozen`, and bypass live voices.
-- **S** — Clip reverse + clip gain (a `clipGain` field applied in `triggerSampler`).
+- ~~**S** — Clip reverse + clip gain (a `clipGain` field applied in `triggerSampler`).~~
+  **Shipped 2026-12-15** with toolbar and Clip actions sheet controls.
 
 ## 4. Session view (clip launcher)
 

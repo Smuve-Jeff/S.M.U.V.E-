@@ -271,6 +271,38 @@
           <span class="material-symbols-outlined text-[10px]">compare_arrows</span>
           XFD
         </button>
+        <!-- Clip-level gain and reverse (audio clips) -->
+        <button
+          (click)="cycleClipGain()"
+          class="mini-btn tactile-v42 executive-glass av-fade-btn"
+          [class.av-fade-active]="firstSelectedClipGainActive()"
+          [title]="
+            'Clip gain: ' +
+            firstSelectedClipGainLabel() +
+            ' (click to cycle)'
+          "
+          [attr.aria-label]="
+            'Cycle clip gain, now ' + firstSelectedClipGainLabel()
+          "
+        >
+          <span class="material-symbols-outlined text-[10px]">volume_up</span>
+          CG
+        </button>
+        <button
+          (click)="toggleClipReverse()"
+          class="mini-btn tactile-v42 executive-glass av-fade-btn"
+          [class.av-fade-active]="firstSelectedClipReversed()"
+          [attr.aria-pressed]="firstSelectedClipReversed()"
+          [title]="
+            'Reverse clip: ' +
+            (firstSelectedClipReversed() ? 'on' : 'off') +
+            ' (click to toggle)'
+          "
+          aria-label="Toggle reverse for selected audio clip"
+        >
+          <span class="material-symbols-outlined text-[10px]">swap_horiz</span>
+          REV
+        </button>
         <!-- Phase F2 — delete selected clips -->
         <button
           (click)="deleteSelected()"
@@ -883,6 +915,19 @@
       <button type="button" class="studio-secondary-button" (click)="cycleFade('out'); closeClipActions()">
         <span class="material-symbols-outlined" aria-hidden="true">trending_down</span>
         Fade out · {{ formatFade(firstSelectedFade('out')) }}
+      </button>
+      <button type="button" class="studio-secondary-button" (click)="cycleClipGain()">
+        <span class="material-symbols-outlined" aria-hidden="true">volume_up</span>
+        Clip gain · {{ firstSelectedClipGainLabel() }}
+      </button>
+      <button
+        type="button"
+        class="studio-secondary-button"
+        [attr.aria-pressed]="firstSelectedClipReversed()"
+        (click)="toggleClipReverse()"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">swap_horiz</span>
+        Reverse clip · {{ firstSelectedClipReversed() ? 'On' : 'Off' }}
       </button>
       <button type="button" class="studio-secondary-button" (click)="quantizeSelected(0.25); closeClipActions()">
         <span class="material-symbols-outlined" aria-hidden="true">grid_guides</span>

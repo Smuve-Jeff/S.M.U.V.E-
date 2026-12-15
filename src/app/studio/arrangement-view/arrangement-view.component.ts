@@ -1783,6 +1783,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   /** Fade presets offered by the cycle button (bars). 0 = no fade. */
   readonly FADE_PRESETS = [0, 0.5, 1, 2];
 
+  /** Clip-gain presets in dB, cycled by the toolbar and Clip actions sheet. */
+  readonly CLIP_GAIN_PRESETS_DB = [0, -3, -6, -12, 3, 6, 12];
+
   /**
    * Seconds in one bar at a bar position, following the meter map.
    *
@@ -2023,6 +2026,137 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   formatFade(bars: number): string {
     if (!bars || bars <= 0) return "none";
     return bars === 0.5 ? "½ bar" : `${bars} bar${bars === 1 ? "" : "s"}`;
+  }
+
+  /** Clip-level gain of a clip in dB (undefined defaults to unity). */
+  private clipGainDb(clip: StudioClip): number {
+    const gain = Number(clip.clipGain ?? 1);
+    if (!Number.isFinite(gain) || gain <= 0) return -120;
+    return Math.round(20 * Math.log10(gain) * 10) / 10;
+  }
+
+  /** Format a dB value with a typographic minus and explicit plus sign. */
+  formatClipGainDb(db: number): string {
+    if (!Number.isFinite(db) || db <= -120) return "−∞ dB";
+    if (Math.abs(db) < 0.05) return "0 dB";
+    const rounded = Math.round(db);
+    return `${rounded > 0 ? "+" : "−"}${Math.abs(rounded)} dB`;
+  }
+
+  /** Gain readout for the selected clip; non-audio clips say so. */
+  firstSelectedClipGainLabel(): string {
+    const clip = this.findFirstSelectedClip();
+    if (!clip || clip.type !== "audio") return "audio clips only";
+    return this.formatClipGainDb(this.clipGainDb(clip));
+  }
+
+  /** True when the selected clip has non-unity clip gain. */
+  firstSelectedClipGainActive(): boolean {
+    const clip = this.findFirstSelectedClip();
+    if (!clip || clip.type !== "audio") return false;
+    const gain = Number(clip.clipGain ?? 1);
+    return Number.isFinite(gain) && Math.abs(gain - 1) > 0.001;
+  }
+
+  /** True when the selected buffered audio clip is reversed. */
+  firstSelectedClipReversed(): boolean {
+    const clip = this.findFirstSelectedClip();
+    return !!clip && clip.type === "audio" && clip.reversed === true;
+  }
+
+  /**
+   * Cycle clip gain through the preset table on every selected audio clip.
+   * The preset is chosen from the first selected audio clip so a multi-clip
+   * selection stays in step. MIDI clips are skipped with a hint.
+   */
+  cycleClipGain(): void {
+    const ids = Array.from(this.selectedClipIds());
+    if (ids.length === 0) return;
+    const owners = ids
+      .map((id) => this.findClipOwner(id))
+      .filter(
+        (owner): owner is { track: TrackModel; clip: StudioClip } =>
+          owner !== null,
+      );
+    const firstAudio = owners.find((owner) => owner.clip.type === "audio");
+    if (!firstAudio) {
+      if (owners.length > 0) {
+        this.snackbar.info("Clip gain applies to audio clips only");
+      }
+      return;
+    }
+    const currentDb = this.clipGainDb(firstAudio.clip);
+    const index = this.CLIP_GAIN_PRESETS_DB.findIndex(
+      (db) => Math.abs(db - currentDb) < 0.5,
+    );
+    const nextDb =
+      index === -1
+        ? this.CLIP_GAIN_PRESETS_DB[0]
+        : this.CLIP_GAIN_PRESETS_DB[
+            (index + 1) % this.CLIP_GAIN_PRESETS_DB.length
+          ];
+    const gain = Math.round(Math.pow(10, nextDb / 20) * 1000) / 1000;
+    let changed = 0;
+    owners.forEach(({ track, clip }) => {
+      if (clip.type !== "audio") return;
+      this.musicManager.updateClip(track.id, clip.id, { clipGain: gain });
+      changed++;
+    });
+    if (changed > 0) {
+      this.haptic.medium();
+      this.markDirty();
+      this.snackbar.show(
+        `🎚 Clip gain → ${this.formatClipGainDb(nextDb)} on ${changed} clip${
+          changed === 1 ? "" : "s"
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Toggle clip reverse on every selected audio clip. Reversed clips play and
+   * export backwards through the existing `reversed` clip field. Streamed
+   * clips cannot be replayed backwards, so they are skipped with a hint.
+   */
+  toggleClipReverse(): void {
+    const ids = Array.from(this.selectedClipIds());
+    if (ids.length === 0) return;
+    const owners = ids
+      .map((id) => this.findClipOwner(id))
+      .filter(
+        (owner): owner is { track: TrackModel; clip: StudioClip } =>
+          owner !== null,
+      );
+    const firstAudio = owners.find((owner) => owner.clip.type === "audio");
+    if (!firstAudio) {
+      if (owners.length > 0) {
+        this.snackbar.info("Reverse applies to audio clips only");
+      }
+      return;
+    }
+    const target = !firstAudio.clip.reversed;
+    let changed = 0;
+    let skipped = 0;
+    owners.forEach(({ track, clip }) => {
+      if (clip.type !== "audio" || clip.clipStreamer) {
+        if (clip.clipStreamer) skipped++;
+        return;
+      }
+      if ((clip.reversed === true) === target) return;
+      this.musicManager.updateClip(track.id, clip.id, { reversed: target });
+      changed++;
+    });
+    if (changed > 0) {
+      this.haptic.medium();
+      this.markDirty();
+      this.snackbar.show(
+        `↩ Reverse ${target ? "on" : "off"} · ${changed} clip${
+          changed === 1 ? "" : "s"
+        }`,
+      );
+    } else if (skipped > 0) {
+      this.snackbar.info("Reverse applies to buffered audio clips only");
+    }
   }
 
   /** Pin the current tempo at the playhead's bar from the arrangement lane. */

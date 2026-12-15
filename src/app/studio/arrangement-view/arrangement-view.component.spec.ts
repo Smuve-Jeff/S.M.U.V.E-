@@ -1212,6 +1212,186 @@ describe("ArrangementViewComponent", () => {
     });
   });
 
+  it("cycles clip gain through dB presets on an audio clip", () => {
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Audio",
+        clips: [
+          {
+            id: "clip-1",
+            start: 0,
+            length: 4,
+            name: "Clip",
+            type: "audio",
+          },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1"]));
+
+    expect(component.firstSelectedClipGainLabel()).toBe("0 dB");
+    component.cycleClipGain();
+
+    expect(mockMusicManager.updateClip).toHaveBeenCalledWith("1", "clip-1", {
+      clipGain: 0.708,
+    });
+    expect(mockSnackbar.show).toHaveBeenCalledWith(
+      expect.stringContaining("−3 dB"),
+    );
+  });
+
+  it("keeps gain consistent across multiple selected audio clips", () => {
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Audio",
+        clips: [
+          {
+            id: "clip-1",
+            start: 0,
+            length: 4,
+            name: "Clip A",
+            type: "audio",
+            clipGain: 0.708,
+          },
+          {
+            id: "clip-2",
+            start: 4,
+            length: 4,
+            name: "Clip B",
+            type: "audio",
+            clipGain: 1,
+          },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1", "clip-2"]));
+
+    component.cycleClipGain();
+
+    expect(mockMusicManager.updateClip).toHaveBeenCalledWith("1", "clip-1", {
+      clipGain: 0.501,
+    });
+    expect(mockMusicManager.updateClip).toHaveBeenCalledWith("1", "clip-2", {
+      clipGain: 0.501,
+    });
+  });
+
+  it("hints that clip gain applies to audio clips only", () => {
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Lead",
+        clips: [
+          { id: "clip-1", start: 0, length: 4, name: "Clip", type: "midi" },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1"]));
+
+    component.cycleClipGain();
+
+    expect(mockMusicManager.updateClip).not.toHaveBeenCalled();
+    expect(mockSnackbar.info).toHaveBeenCalledWith(
+      "Clip gain applies to audio clips only",
+    );
+  });
+
+  it("toggles clip reverse on a buffered audio clip", () => {
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Audio",
+        clips: [
+          {
+            id: "clip-1",
+            start: 0,
+            length: 4,
+            name: "Clip",
+            type: "audio",
+          },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1"]));
+
+    expect(component.firstSelectedClipReversed()).toBe(false);
+    component.toggleClipReverse();
+
+    expect(mockMusicManager.updateClip).toHaveBeenCalledWith("1", "clip-1", {
+      reversed: true,
+    });
+    expect(mockSnackbar.show).toHaveBeenCalledWith(
+      expect.stringContaining("Reverse on"),
+    );
+  });
+
+  it("skips reverse on streamed audio clips with a hint", () => {
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Audio",
+        clips: [
+          {
+            id: "clip-1",
+            start: 0,
+            length: 4,
+            name: "Long import",
+            type: "audio",
+            clipStreamer: {},
+          },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1"]));
+
+    component.toggleClipReverse();
+
+    expect(mockMusicManager.updateClip).not.toHaveBeenCalled();
+    expect(mockSnackbar.info).toHaveBeenCalledWith(
+      "Reverse applies to buffered audio clips only",
+    );
+  });
+
+  it("turning reverse off clears the reversed flag", () => {
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Audio",
+        clips: [
+          {
+            id: "clip-1",
+            start: 0,
+            length: 4,
+            name: "Clip",
+            type: "audio",
+            reversed: true,
+          },
+        ],
+        mute: false,
+        solo: false,
+      },
+    ]);
+    component.selectedClipIds.set(new Set(["clip-1"]));
+
+    component.toggleClipReverse();
+
+    expect(mockMusicManager.updateClip).toHaveBeenCalledWith("1", "clip-1", {
+      reversed: false,
+    });
+  });
+
   it("hints that fades apply to audio clips only when a MIDI clip is selected", () => {
     mockMusicManager.tracks.set([
       {
