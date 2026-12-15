@@ -233,6 +233,21 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
   ];
 
 
+  /** Musical intervals for the Repeat selection processor, in 16th-note steps. */
+  readonly noteRepeatRates = [
+    { label: "1/4", steps: 4 },
+    { label: "1/8", steps: 2 },
+    { label: "1/8T", steps: 4 / 3 },
+    { label: "1/16", steps: 1 },
+  ] as const;
+  private noteRepeatRateIndex = signal(3);
+  readonly noteRepeatRate = computed(
+    () => this.noteRepeatRates[this.noteRepeatRateIndex()],
+  );
+  readonly noteRepeatRateLabel = computed(
+    () => this.noteRepeatRate().label,
+  );
+
   selectedNoteIds = signal<Set<string>>(new Set());
   focusedStep = signal(0);
   focusedMidi = signal(60);
@@ -2945,6 +2960,27 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     this.haptic.medium();
     this.musicManager.arpeggiateTrack(track.id, ids);
     this.markDirty();
+  }
+
+  /** Repeat the selected notes over their own span at the chosen rate. */
+  repeatNotes() {
+    const track = this.selectedTrack();
+    const ids = Array.from(this.selectedNoteIds());
+    if (!track || ids.length === 0) return;
+    this.haptic.medium();
+    this.musicManager.repeatTrack(
+      track.id,
+      ids,
+      this.noteRepeatRate().steps,
+    );
+    this.markDirty();
+  }
+
+  cycleNoteRepeatRate() {
+    this.noteRepeatRateIndex.update(
+      (index) => (index + 1) % this.noteRepeatRates.length,
+    );
+    this.haptic.light();
   }
 
   isBlackKey(midi: number): boolean {

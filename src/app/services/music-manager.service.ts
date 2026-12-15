@@ -3702,6 +3702,55 @@ export class MusicManagerService {
     );
   }
 
+  /**
+   * Repeat the selected notes across their own span at a fixed rate.
+   * Each repeat is a fresh note with the original pitch, velocity and
+   * per-note fields, gated at 90% of the interval so retriggers stay
+   * distinct. The whole edit is one undoable command.
+   */
+  repeatTrack(id: string, noteIds?: string[], rateSteps = 1) {
+    const t = this.tracks().find((x) => x.id === id);
+    if (!t) return;
+    const step = Math.min(4, Math.max(0.0625, Number(rateSteps) || 1));
+    const before = this.clone(t.notes);
+    const targetIds = new Set(noteIds ?? t.notes.map((n) => n.id));
+    const targets = t.notes.filter((n) => targetIds.has(n.id));
+    const others = t.notes.filter((n) => !targetIds.has(n.id));
+    if (targets.length === 0) return;
+    const stamp = Date.now();
+    const repeated: TrackNote[] = [];
+    targets.forEach((base) => {
+      const span = Math.max(0, base.length || 0);
+      const count = Math.max(1, Math.ceil((span - 1e-9) / step));
+      const gate = Math.min(
+        step * 0.9,
+        Math.max(0.0625, span || step * 0.9),
+      );
+      for (let i = 0; i < count; i++) {
+        repeated.push({
+          ...this.clone(base),
+          id: `rep_${base.id}_${i}_${stamp}`,
+          step: base.step + i * step,
+          length: gate,
+        });
+      }
+    });
+    const after = [...others, ...repeated];
+    this.runCommand(
+      'Note Repeat · ' + t.name,
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) => (x.id === id ? { ...x, notes: after } : x))
+        );
+      },
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) => (x.id === id ? { ...x, notes: before } : x))
+        );
+      }
+    );
+  }
+
   // ── Pattern slots / scenes / takes (kept lightweight) ─────────────
 
   toggleStep(id: string, stepIndex: number) {

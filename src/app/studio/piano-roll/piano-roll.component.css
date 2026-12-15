@@ -392,6 +392,14 @@
   font-weight: 800;
 }
 
+.pr-repeat-rate {
+  border: 1px solid var(--ivory-line);
+  background: var(--ivory-paper);
+  border-radius: 8px;
+  padding-inline: 10px;
+  color: var(--espresso-text);
+}
+
 .pr-ai-chip {
   display: inline-flex;
   align-items: center;

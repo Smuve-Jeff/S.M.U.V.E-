@@ -113,6 +113,7 @@ describe("PianoRollComponent", () => {
     ),
     humanizeTrack: jest.fn(),
     arpeggiateTrack: jest.fn(),
+    repeatTrack: jest.fn(),
     rampNoteVelocity: jest.fn(() => true),
     legatoNotes: jest.fn(() => true),
     clipNotesToScale: jest.fn(() => true),
@@ -809,7 +810,7 @@ describe("PianoRollComponent", () => {
     expect(component.gridSteps()).toBe(36);
   });
 
-  it("scopes Humanize, Strum and Arp to the selected notes", () => {
+  it("scopes Humanize, Strum, Arp and Repeat to the selected notes", () => {
     component.selectedNoteIds.set(new Set(["n1", "n2"]));
 
     component.humanizeNotes();
@@ -829,6 +830,25 @@ describe("PianoRollComponent", () => {
       "n1",
       "n2",
     ]);
+
+    component.repeatNotes();
+    expect(mockMusicManager.repeatTrack).toHaveBeenCalledWith(
+      "1",
+      ["n1", "n2"],
+      1,
+    );
+  });
+
+  it("cycles note repeat rates and passes the selected rate", () => {
+    mockMusicManager.repeatTrack.mockClear();
+    component.selectedNoteIds.set(new Set(["n1"]));
+
+    expect(component.noteRepeatRateLabel()).toBe("1/16");
+    component.cycleNoteRepeatRate();
+    expect(component.noteRepeatRateLabel()).toBe("1/4");
+
+    component.repeatNotes();
+    expect(mockMusicManager.repeatTrack).toHaveBeenCalledWith("1", ["n1"], 4);
   });
 
   it("passes the selected curve to the velocity ramp", () => {
@@ -983,19 +1003,22 @@ describe("PianoRollComponent", () => {
     expect(mockMusicManager.rampNoteVelocity).not.toHaveBeenCalled();
   });
 
-  it("falls back to the whole track for Humanize but requires a selection for Strum/Arp", () => {
+  it("falls back to the whole track for Humanize but requires a selection for Strum/Arp/Repeat", () => {
     mockMusicManager.humanizeTrack.mockClear();
     mockMusicManager.strumTrack.mockClear();
     mockMusicManager.arpeggiateTrack.mockClear();
+    mockMusicManager.repeatTrack.mockClear();
     component.selectedNoteIds.set(new Set());
 
     component.humanizeNotes();
     component.strumNotes();
     component.arpeggiateNotes();
+    component.repeatNotes();
 
     expect(mockMusicManager.humanizeTrack).toHaveBeenCalledWith("1", undefined);
     expect(mockMusicManager.strumTrack).not.toHaveBeenCalled();
     expect(mockMusicManager.arpeggiateTrack).not.toHaveBeenCalled();
+    expect(mockMusicManager.repeatTrack).not.toHaveBeenCalled();
   });
 
   it("should delete selected notes and clear selection", () => {

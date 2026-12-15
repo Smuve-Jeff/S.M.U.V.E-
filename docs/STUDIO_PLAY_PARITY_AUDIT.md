@@ -34,7 +34,7 @@ us, or stop Play review from shipping us).
 | 2 | Transport bar | At parity | Tempo and meter maps ship in the transport with full edit panels; note-repeat also ships | S |
 | 3 | Arrangement view | Behind | Timeline follows the song; crossfades, ripple delete, track freeze and clip gain/reverse ship; still no insert-time range edit | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions exist; no per-clip loop length or launch sync to external clock | S |
-| 5 | Piano roll | At parity | No arpeggiator/note-repeat generator, no strum/randomise, no MIDI-file drop | M |
+| 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, MIDI-file drop and scale lock ship; no randomise note generator | S |
 | 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI; pattern transforms ship in the pattern menu | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
 | 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
@@ -226,9 +226,13 @@ L > 1 week of focused work).
 - Koala Samurai: piano-roll editor for chopped samples.
 
 **Gaps**
-1. **Generative note tools are selection-scoped, not complete.** Humanize, Strum and Arpeggiate now run on the selected notes from the piano-roll toolbar; Humanize still falls back to the whole track when nothing is selected. Note-repeat remains absent from the editor.
-2. **No scale-lock on drawing.** Scale detection exists; drawing outside the scale
-   is still allowed with no visual constraint toggle.
+1. **Generative note tools are selection-scoped.** Humanize, Strum, Arpeggiate and
+   Note Repeat run on the selected notes from the piano-roll toolbar; Humanize
+   falls back to the whole track when nothing is selected. No randomise note
+   generator yet.
+2. ~~**No scale-lock on drawing.**~~ **Closed (verified 2026-12-15).**
+   `scaleLockEnabled` + `constrainMidiToScale` snap drawing and resizing to the
+   selected key and scale, and the key/scale bar ships a Lock toggle.
 3. ~~**No MIDI file drop into the roll.**~~ **Closed 3 Nov 2026.** Dropping a
    `.mid`/`.midi` file on the selected track's roll merges its notes at the
    playhead as one undoable edit, keeps existing notes, selects the import, and
@@ -243,6 +247,9 @@ L > 1 week of focused work).
 **Improvements**
 - **M** — Arpeggiator + note-repeat as *clip processors* (pattern → notes on commit),
   reusing `MusicManagerService.arpeggiateTrack` but scoped to a selection.
+  **Shipped 2026-12-15** — Arp, Strum and Humanize are selection-scoped, and
+  the Repeat processor repeats the selected notes across their own span as one
+  undoable command at 1/4, 1/8, 1/8T or 1/16, with a rate cycle beside the chip.
 - **S** — Scale lock toggle that snaps new/resized notes to the detected or chosen scale.
 - ~~**S** — Selection ops: legato, scale-clip, transpose, invert, mirror and
   duplicate-to-next-bar.~~ **Shipped 3 Nov 2026**, alongside the velocity ramp.
@@ -808,7 +815,7 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
     timeline makes long MIDI projects the next CPU cliff.
 
 ### P2 — depth and differentiation
-15. ~~Generator tools in the piano roll~~ **Humanize, Strum and Arp shipped 2026-11-03**; note-repeat remains (§5).
+15. ~~Generator tools in the piano roll~~ **Humanize, Strum, Arp (2026-11-03) and Note Repeat (2026-12-15) ship**; no randomise generator (§5).
 16. DAWproject export (§19).
 17. Ableton Link / clock in (§19).
 18. Genre sound packs (§10).

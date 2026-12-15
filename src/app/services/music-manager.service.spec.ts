@@ -3677,6 +3677,84 @@ describe('MusicManagerService per-scene follow rules', () => {
       expect(steps()).toEqual([0, 1, 2, 3]);
     });
 
+    it('repeats only the selected notes as one undo step', () => {
+      seed();
+      service.tracks.update((ts) =>
+        ts.map((track) => ({
+          ...track,
+          notes: track.notes.map((n) =>
+            n.id === 'n1' ? { ...n, length: 4 } : n,
+          ),
+        })) as any,
+      );
+      service.repeatTrack('track-1', ['n1'], 1);
+
+      const notes = service.tracks()[0].notes;
+      const repeated = notes.filter((n) => n.midi === 60);
+      expect(repeated.map((n) => n.step)).toEqual([0, 1, 2, 3]);
+      expect(repeated.every((n) => n.id.startsWith('rep_n1_'))).toBe(true);
+      expect(repeated.every((n) => n.length === 0.9)).toBe(true);
+      // Untouched notes keep their original timing and length.
+      expect(notes.filter((n) => n.midi !== 60).map((n) => n.step)).toEqual([
+        1, 2, 3,
+      ]);
+
+      TestBed.inject(HistoryService).undo();
+      expect(steps()).toEqual([0, 1, 2, 3]);
+      expect(
+        service.tracks()[0].notes.find((n) => n.id === 'n1')?.length,
+      ).toBe(4);
+    });
+
+    it('repeats at the requested rate and clamps invalid rates', () => {
+      seed();
+      service.tracks.update((ts) =>
+        ts.map((track) => ({
+          ...track,
+          notes: track.notes.map((n) =>
+            n.id === 'n2' ? { ...n, length: 4 } : n,
+          ),
+        })) as any,
+      );
+      service.repeatTrack('track-1', ['n2'], 2);
+
+      const repeated = service.tracks()[0].notes.filter((n) => n.midi === 62);
+      expect(repeated.map((n) => n.step)).toEqual([1, 3]);
+      expect(repeated.every((n) => n.length === 2 * 0.9)).toBe(true);
+      TestBed.inject(HistoryService).undo();
+
+      service.repeatTrack('track-1', ['n2'], 0);
+      const fallback = service.tracks()[0].notes.filter((n) => n.midi === 62);
+      expect(fallback.map((n) => n.step)).toEqual([1, 2, 3, 4]);
+    });
+
+    it('keeps a note shorter than the repeat interval at its own length', () => {
+      seed();
+      service.tracks.update((ts) =>
+        ts.map((track) => ({
+          ...track,
+          notes: [
+            { id: 'short', midi: 60, step: 4, length: 0.1, velocity: 0.8 },
+            { id: 'other', midi: 64, step: 6, length: 1, velocity: 0.8 },
+          ],
+        })) as any,
+      );
+
+      service.repeatTrack('track-1', ['short'], 1);
+
+      const repeated = service.tracks()[0].notes.filter((n) => n.midi === 60);
+      expect(repeated).toHaveLength(1);
+      expect(repeated[0].step).toBe(4);
+      expect(repeated[0].length).toBeCloseTo(0.1, 6);
+      expect(service.tracks()[0].notes.find((n) => n.id === 'other')).toEqual({
+        id: 'other',
+        midi: 64,
+        step: 6,
+        length: 1,
+        velocity: 0.8,
+      });
+    });
+
     it('writes many notes in one step and coalesces a drag', () => {
       seed();
       const updates = ['n1', 'n2', 'n3'].map((id) => ({

@@ -253,6 +253,26 @@
       <span class="material-symbols-outlined">ssid_chart</span>
       <span>Arp</span>
     </button>
+    <button
+      type="button"
+      class="pr-ai-chip"
+      (click)="repeatNotes()"
+      [disabled]="selectionCount() === 0"
+      [title]="'Repeat selected notes at ' + noteRepeatRateLabel()"
+      [attr.aria-label]="'Repeat selected notes at ' + noteRepeatRateLabel()"
+    >
+      <span class="material-symbols-outlined">repeat</span>
+      <span>Repeat</span>
+    </button>
+    <button
+      type="button"
+      class="pr-snap-btn pr-repeat-rate"
+      (click)="cycleNoteRepeatRate()"
+      [title]="'Note repeat rate: ' + noteRepeatRateLabel() + ' (tap to cycle)'"
+      [attr.aria-label]="'Note repeat rate ' + noteRepeatRateLabel()"
+    >
+      {{ noteRepeatRateLabel() }}
+    </button>
     <div class="pr-snap" role="group" aria-label="Quantization controls">
       <span class="pr-snap-label">Quantize</span>
       <select
