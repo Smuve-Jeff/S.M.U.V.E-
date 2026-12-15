@@ -279,6 +279,27 @@ export interface TrackModel extends StudioTrack {
   frozenBackup?: import("../studio/track-freeze.util").FrozenTrackBackup;
 }
 
+const clampPan = (value: number): number => Math.max(-1, Math.min(1, value));
+
+/**
+ * Old projects could save `stereoWidth` and `pan` with different values. Live
+ * playback uses one pan position, so align both fields when a project loads.
+ * A non-zero width is the explicit width choice; a zero width leaves a real
+ * pan intact, and absent fields stay absent for minimal legacy records.
+ */
+export function normalizeTrackPanWidth<
+  T extends { pan?: number; stereoWidth?: number },
+>(track: T): T {
+  const hasPan = typeof track.pan === 'number' && Number.isFinite(track.pan);
+  const hasWidth =
+    typeof track.stereoWidth === 'number' && Number.isFinite(track.stereoWidth);
+  if (!hasPan && !hasWidth) return track;
+  const pan = hasPan ? clampPan(track.pan as number) : undefined;
+  const width = hasWidth ? clampPan(track.stereoWidth as number) : undefined;
+  const value = width !== undefined && width !== 0 ? width : pan ?? width ?? 0;
+  return { ...track, pan: value, stereoWidth: value };
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -650,7 +671,9 @@ export class MusicManagerService {
       () => {
         const project = this.projectService.currentProject();
         if (project && this.tracks().length === 0) {
-          this.tracks.set((project.tracks || []) as any);
+          this.tracks.set(
+            ((project.tracks || []) as any[]).map(normalizeTrackPanWidth) as any,
+          );
           this.engine.tempo.set(project.bpm || 120);
           if (Array.isArray(project.timeSignature)) {
             this.engine.setTimeSignature(
@@ -897,7 +920,9 @@ export class MusicManagerService {
     // Sprint B2 Phase 1 — restore tracks + tempo first so the take-lane
     // restore lands on top of the correct arrangement.
     if (snapshot.tracks && Array.isArray(snapshot.tracks)) {
-      this.tracks.set(this.clone(snapshot.tracks) as any);
+      this.tracks.set(
+        this.clone(snapshot.tracks).map(normalizeTrackPanWidth) as any,
+      );
     }
     if (snapshot.bpm && typeof snapshot.bpm === 'number') {
       this.engine.tempo.set(snapshot.bpm);

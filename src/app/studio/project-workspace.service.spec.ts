@@ -2501,6 +2501,29 @@ describe("ProjectWorkspaceService", () => {
     expect(loaded?.metadata.timeSignature).toEqual([7, 8]);
   });
 
+  it("normalizes legacy pan and stereo width when an old project opens", async () => {
+    const legacy = {
+      id: "project_proj_width",
+      ...makeBundle(),
+      metadata: { ...metadata, id: "proj_width" },
+      tracks: [
+        { id: "track-width", name: "Pad", notes: [], pan: 0, stereoWidth: 0.6 },
+        { id: "track-pan", name: "Lead", notes: [], pan: -0.4, stereoWidth: 0 },
+      ],
+      savedAt: 900,
+      source: "manual",
+    };
+    getItem.mockResolvedValue(legacy);
+
+    const loaded = await service.loadProject("proj_width");
+
+    expect(tracks()).toEqual([
+      expect.objectContaining({ id: "track-width", pan: 0.6, stereoWidth: 0.6 }),
+      expect.objectContaining({ id: "track-pan", pan: -0.4, stereoWidth: -0.4 }),
+    ]);
+    expect(loaded?.tracks).toEqual(tracks());
+  });
+
   it("loads a set whose only record is an autosave snapshot", async () => {
     const autosaveBundle = {
       id: "autosave_proj_solo",

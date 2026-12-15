@@ -2,7 +2,11 @@ import { DestroyRef, Injectable, computed, effect, inject, signal } from "@angul
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { AuthService } from "../services/auth.service";
 import { Project } from "../types";
-import { MusicManagerService, type SongSection } from "../services/music-manager.service";
+import {
+  MusicManagerService,
+  normalizeTrackPanWidth,
+  type SongSection,
+} from "../services/music-manager.service";
 import {
   LiveEngineService,
   type LivePerformanceState,
@@ -2691,6 +2695,7 @@ export class ProjectWorkspaceService {
     this.acquireProjectLease(bundle.metadata.id);
     this.applyPersistedSyncWarning();
     if (bundle.tracks) {
+      bundle.tracks = bundle.tracks.map(normalizeTrackPanWidth) as any;
       this.musicManager.tracks.set(bundle.tracks as any);
       this.isDirty.set(false);
     }

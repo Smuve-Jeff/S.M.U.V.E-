@@ -1350,6 +1350,21 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     expect(service.tracks()[0].stereoWidth).toBeCloseTo(-0.4, 6);
   });
 
+  it('normalizes legacy stereo width and pan when a snapshot loads', () => {
+    (service as any).takeManager.restore = jest.fn();
+    service.loadProject({
+      tracks: [
+        makeTrack({ id: 'a', pan: 0, stereoWidth: 0.6 }),
+        makeTrack({ id: 'b', pan: -0.4, stereoWidth: 0 }),
+      ],
+    });
+
+    expect(service.tracks().map((track) => [track.pan, track.stereoWidth])).toEqual([
+      [0.6, 0.6],
+      [-0.4, -0.4],
+    ]);
+  });
+
   it('adds a Chorus from the Add Effect menu as a real insert', () => {
     const id = service.addFxSlot('track-1', 'Chorus');
 
