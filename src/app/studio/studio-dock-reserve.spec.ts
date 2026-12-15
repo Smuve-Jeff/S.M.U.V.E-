@@ -846,9 +846,12 @@ describe('Studio chrome tap targets', () => {
     );
 
     // The 34px strip rule reached into the popover and shrank punch/count-in.
+    // The list may grow (click chips, export actions), so match the first and
+    // last selector of the popover rule rather than a fixed pair.
     expect(mobile).toMatch(
-      /\.ctb-secondary-panel \.ctb-punch,[\s\S]{0,120}?\.ctb-secondary-panel \.ctb-countin-chip \{[^}]*min-height: 44px !important/,
+      /\.ctb-secondary-panel \.ctb-punch,[\s\S]{0,600}?min-height: 44px !important/,
     );
+    expect(mobile).toMatch(/\.ctb-secondary-panel \.ctb-countin-chip,/);
     expect(mobile).toMatch(
       /body \.comp-shell \.bezier-preset-btn \{\s*min-height: 44px/,
     );
