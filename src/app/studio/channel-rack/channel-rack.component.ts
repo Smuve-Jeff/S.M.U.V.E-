@@ -19,6 +19,7 @@ import { InstrumentsService } from "../../services/instruments.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { InteractionDialogService } from "../../services/interaction-dialog.service";
 import { countClipsUsingPattern } from "../pattern-slots.util";
+import { StudioBottomSheetComponent } from "../shared/studio-bottom-sheet/studio-bottom-sheet.component";
 
 /** LFO target options for the channel rack. */
 export enum LfoTarget {
@@ -35,7 +36,7 @@ const MIN_BARS = 4;
 @Component({
   selector: "app-channel-rack",
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, StudioBottomSheetComponent],
   templateUrl: "./channel-rack.component.html",
   styleUrls: ["./channel-rack.component.css", "../shared/platform-ux.css"],
 })
@@ -62,6 +63,7 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     if (this.meterTimer) clearInterval(this.meterTimer);
     this.meterTimer = null;
+    this.clearStepPressTimer();
   }
 
   /**
@@ -146,6 +148,47 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
   private stepPaintMode: "add" | "remove" | null = null;
   private stepPaintTrackId: string | null = null;
   private lastPaintedStep: number | null = null;
+  /** Pending step press: a quick tap toggles, a drag paints, a hold edits velocity. */
+  private stepPress: {
+    trackId: string;
+    cell: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+    longPressed: boolean;
+  } | null = null;
+  private stepPressTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly STEP_LONG_PRESS_MS = 520;
+
+  // ── Per-step velocity sheet ──────────────────────────────────────────
+  readonly stepVelocityOpen = signal(false);
+  readonly stepVelocityTrackId = signal<string | null>(null);
+  readonly stepVelocityStep = signal(0);
+  readonly velocityStepTarget = computed(() => {
+    const trackId = this.stepVelocityTrackId();
+    if (!trackId) return null;
+    const track = this.tracks().find((candidate) => candidate.id === trackId);
+    if (!track) return null;
+    const step = this.stepVelocityStep();
+    const notes = track.notes.filter((note) => Math.floor(note.step) === step);
+    return {
+      track,
+      step,
+      notes,
+      velocity: notes[0]?.velocity ?? 0.8,
+    };
+  });
+  readonly stepVelocityPercent = computed(() =>
+    Math.round(
+      Math.max(0, Math.min(1, this.velocityStepTarget()?.velocity ?? 0.8)) * 100,
+    ),
+  );
+  readonly stepVelocityTitle = computed(() => {
+    const target = this.velocityStepTarget();
+    return target
+      ? `${target.track.name} · step ${target.step + 1}`
+      : "Step velocity";
+  });
 
   /** Update one LFO parameter for a track (or the selected track). */
   updateLfoParam(
@@ -715,6 +758,37 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
     );
   }
 
+  /** Open the velocity sheet when the held cell has at least one hit. */
+  openStepVelocity(track: TrackModel, cell: number): void {
+    const step = this.cellStep(track, cell);
+    const hits = track.notes.filter((note) => Math.floor(note.step) === step);
+    if (hits.length === 0) {
+      this.snackbar.info("Add a step first, then hold it to set velocity");
+      return;
+    }
+    this.stepVelocityTrackId.set(track.id);
+    this.stepVelocityStep.set(step);
+    this.stepVelocityOpen.set(true);
+  }
+
+  closeStepVelocity(): void {
+    this.stepVelocityOpen.set(false);
+  }
+
+  /** Update every hit on the selected step as one undoable edit. */
+  updateStepVelocity(value: number | string): void {
+    const trackId = this.stepVelocityTrackId();
+    if (!trackId) return;
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return;
+    const clamped = Math.max(0.05, Math.min(1, Math.round(numeric * 100) / 100));
+    this.musicManager.setStepVelocity(
+      trackId,
+      this.stepVelocityStep(),
+      clamped,
+    );
+  }
+
   /**
    * Toggle the audible note at a lane cell. Clicking a lit cell removes the
    * note(s) on that step; clicking an empty cell adds one at the track's
@@ -746,11 +820,65 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
    */
   startStepPaint(track: TrackModel, cell: number, event?: PointerEvent) {
     if (event && event.pointerType === "mouse" && event.button !== 0) return;
+    this.clearStepPressTimer();
+    this.stepPress = null;
     const isLit = this.cellLit(track, cell);
     this.stepPaintMode = isLit ? "remove" : "add";
     this.stepPaintTrackId = track.id;
     this.lastPaintedStep = this.cellStep(track, cell);
     this.toggleStepCell(track, cell);
+  }
+
+  /**
+   * Pointer press begins as a pending gesture. A quick release toggles one
+   * step, a move paints across lanes, and a hold opens that step's velocity
+   * sheet without changing the pattern.
+   */
+  onStepPointerDown(track: TrackModel, cell: number, event?: PointerEvent) {
+    if (event && event.pointerType === "mouse" && event.button !== 0) return;
+    this.clearStepPressTimer();
+    this.endStepPaint();
+    this.stepPress = {
+      trackId: track.id,
+      cell,
+      startX: Number(event?.clientX ?? 0),
+      startY: Number(event?.clientY ?? 0),
+      moved: false,
+      longPressed: false,
+    };
+    this.stepPressTimer = setTimeout(() => {
+      this.stepPressTimer = null;
+      const press = this.stepPress;
+      if (!press || press.trackId !== track.id || press.cell !== cell) return;
+      if (press.moved) return;
+      press.longPressed = true;
+      const current = this.tracks().find((candidate) => candidate.id === track.id);
+      if (current) this.openStepVelocity(current, cell);
+    }, ChannelRackComponent.STEP_LONG_PRESS_MS);
+  }
+
+  /** Release a pending press: toggle on a quick tap, ignore after a hold or drag. */
+  completeStepPress() {
+    const press = this.stepPress;
+    this.clearStepPressTimer();
+    this.stepPress = null;
+    if (press && !press.moved && !press.longPressed) {
+      const track = this.tracks().find((candidate) => candidate.id === press.trackId);
+      if (track) this.toggleStepCell(track, press.cell);
+    }
+    this.endStepPaint();
+  }
+
+  /** Cancel a pending press without editing the pattern. */
+  cancelStepPress() {
+    this.clearStepPressTimer();
+    this.stepPress = null;
+    this.endStepPaint();
+  }
+
+  private clearStepPressTimer() {
+    if (this.stepPressTimer) clearTimeout(this.stepPressTimer);
+    this.stepPressTimer = null;
   }
 
   continueStepPaint(track: TrackModel, cell: number) {
@@ -773,12 +901,18 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
    * this the rack stayed in paint mode and the next tap on any step edited it.
    */
   @HostListener("window:pointerup")
-  @HostListener("window:pointercancel")
   onWindowPointerRelease() {
-    this.endStepPaint();
+    this.completeStepPress();
+  }
+
+  @HostListener("window:pointercancel")
+  onWindowPointerCancel() {
+    this.cancelStepPress();
   }
 
   endStepPaint() {
+    this.clearStepPressTimer();
+    this.stepPress = null;
     this.stepPaintMode = null;
     this.stepPaintTrackId = null;
     this.lastPaintedStep = null;
@@ -794,9 +928,23 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
    * so the two routes cannot double-toggle one cell.
    */
   onStepPaintMove(track: TrackModel, event: PointerEvent) {
-    if (!this.stepPaintMode || this.stepPaintTrackId !== track.id) return;
     const cell = this.stepCellUnderPointer(event, track.id);
     if (cell === null) return;
+    if (this.stepPress && this.stepPress.trackId === track.id && !this.stepPress.longPressed) {
+      const dx = Number(event.clientX ?? 0) - this.stepPress.startX;
+      const dy = Number(event.clientY ?? 0) - this.stepPress.startY;
+      const movedFar = dx * dx + dy * dy > 64;
+      if (cell !== this.stepPress.cell || movedFar) {
+        const pressCell = this.stepPress.cell;
+        this.stepPress.moved = true;
+        this.clearStepPressTimer();
+        this.stepPress = null;
+        this.startStepPaint(track, pressCell, event);
+        if (cell !== pressCell) this.continueStepPaint(track, cell);
+        return;
+      }
+    }
+    if (!this.stepPaintMode || this.stepPaintTrackId !== track.id) return;
     this.continueStepPaint(track, cell);
   }
 

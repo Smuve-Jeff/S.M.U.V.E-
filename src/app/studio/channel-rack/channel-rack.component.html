@@ -580,9 +580,9 @@
           "
           [attr.data-track-id]="track.id"
           (pointermove)="onStepPaintMove(track, $event)"
-          (pointerup)="endStepPaint()"
-          (pointercancel)="endStepPaint()"
-          (pointerleave)="endStepPaint()"
+          (pointerup)="completeStepPress()"
+          (pointercancel)="cancelStepPress()"
+          (pointerleave)="cancelStepPress()"
         >
           <!-- Pads in their own row: on a phone the 16 steps pan inside this
                box while the LFO panel wraps underneath it. -->
@@ -600,7 +600,7 @@
                     ? 'rgba(255,255,255,0.06)'
                     : 'rgba(255,255,255,0.02)'
               "
-              (pointerdown)="startStepPaint(track, sIdx, $event); $event.stopPropagation()"
+              (pointerdown)="onStepPointerDown(track, sIdx, $event); $event.stopPropagation()"
               (pointerenter)="continueStepPaint(track, sIdx)"
               (click)="$event.stopPropagation()"
               (keydown.enter)="toggleStepCell(track, sIdx); $event.stopPropagation()"
@@ -617,7 +617,8 @@
                 (stepWindowBar() * 16 + sIdx + 1) +
                 ' of pattern · ' +
                 (cellLit(track, sIdx) ? 'active' : 'empty') +
-                (cellNow(sIdx) ? ' · currently playing' : '')
+                (cellNow(sIdx) ? ' · currently playing' : '') +
+                ' · hold to set velocity'
               "
               [attr.aria-pressed]="cellLit(track, sIdx)"
             ></div>
@@ -697,4 +698,41 @@
       </div>
     </div>
   </div>
+
+  <app-studio-bottom-sheet
+    [open]="stepVelocityOpen()"
+    [title]="stepVelocityTitle()"
+    description="Hold a lit step to edit its velocity without leaving the grid."
+    (closed)="closeStepVelocity()"
+  >
+    <div class="channel-step-velocity" *ngIf="velocityStepTarget() as target">
+      <div class="channel-step-velocity-readout">
+        <strong>{{ target.track.name }} · step {{ target.step + 1 }}</strong>
+        <span>
+          {{ target.notes.length }} note{{ target.notes.length === 1 ? '' : 's' }}
+          · {{ stepVelocityPercent() }}%
+        </span>
+      </div>
+      <input
+        type="range"
+        min="0.05"
+        max="1"
+        step="0.05"
+        [value]="target.velocity"
+        (input)="updateStepVelocity($any($event.target).value)"
+        class="channel-step-velocity-slider"
+        aria-label="Step velocity"
+      />
+      <div
+        class="channel-step-velocity-presets"
+        role="group"
+        aria-label="Velocity presets"
+      >
+        <button type="button" (click)="updateStepVelocity(0.25)">Soft</button>
+        <button type="button" (click)="updateStepVelocity(0.5)">Medium</button>
+        <button type="button" (click)="updateStepVelocity(0.8)">Loud</button>
+        <button type="button" (click)="updateStepVelocity(1)">Full</button>
+      </div>
+    </div>
+  </app-studio-bottom-sheet>
 </div>

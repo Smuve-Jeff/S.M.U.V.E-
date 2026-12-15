@@ -43,20 +43,43 @@
       type="button"
       class="ctb-btn ctb-rec"
       [class.ctb-rec-active]="isRecording()"
-      (click)="toggleRecord()"
+      [class.ctb-rec-punch-armed]="punchInActive()"
+      (pointerdown)="onRecordPointerDown($event)"
+      (pointerup)="onRecordPointerUp()"
+      (pointercancel)="onRecordPointerCancel()"
+      (pointerleave)="onRecordPointerCancel()"
+      (click)="onRecordClick()"
       [attr.aria-label]="
         (isRecording() ? 'Stop recording' : 'Start recording') +
         ' (R) — ' +
-        recordTargetLabel()
+        recordTargetLabel() +
+        (punchInActive()
+          ? ' · punch-in armed, hold to disarm'
+          : ' · hold to arm punch-in')
       "
       [attr.aria-pressed]="isRecording()"
       [attr.title]="
         isRecording()
-          ? 'Stop recording — R'
-          : 'Start recording — R · ' + recordTargetLabel()
+          ? 'Stop recording — R · ' +
+            (punchInActive()
+              ? 'punch-in armed (hold to disarm)'
+              : 'hold to arm punch-in')
+          : 'Start recording — R · ' +
+            (punchInActive()
+              ? 'punch-in armed (hold to disarm)'
+              : 'hold to arm punch-in') +
+            ' · ' +
+            recordTargetLabel()
       "
     >
       <span class="material-symbols-outlined">fiber_manual_record</span>
+      <span
+        class="ctb-rec-punch-badge"
+        *ngIf="punchInActive()"
+        aria-hidden="true"
+      >
+        <span class="material-symbols-outlined">radio_button_checked</span>
+      </span>
     </button>
 
     <!-- Idle readout: name the exact take destination before REC, so arming a

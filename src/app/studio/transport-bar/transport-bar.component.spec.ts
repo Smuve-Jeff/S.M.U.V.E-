@@ -190,10 +190,21 @@ describe("TransportBarComponent", () => {
     previousSceneColumn: jest.fn(() => 0),
   };
 
+  const punchSignals = new Map<string, ReturnType<typeof signal<boolean>>>();
+  const punchSignalFor = (id: string) => {
+    let value = punchSignals.get(id);
+    if (!value) {
+      value = signal(false);
+      punchSignals.set(id, value);
+    }
+    return value;
+  };
   const mockTakeManager = {
-    isPunchIn: (_id: string) => signal(false),
+    isPunchIn: punchSignalFor,
     getTakes: (_id: string) => signal([] as unknown[]),
-    setPunchIn: jest.fn(),
+    setPunchIn: jest.fn((id: string, armed: boolean) => {
+      punchSignalFor(id).set(armed);
+    }),
     stampTake: jest.fn(() => ({ startStep: 0, endStep: 15 })),
   };
 
@@ -272,6 +283,7 @@ describe("TransportBarComponent", () => {
     mockRecordingStatus.recordingDetail.set("");
     mockRecordingStatus.recordingCount.set(0);
     mockAudioSession.recordDestinations.set([]);
+    punchSignals.clear();
     jest.clearAllMocks();
 
     fixture = TestBed.createComponent(TransportBarComponent);
@@ -351,6 +363,56 @@ describe("TransportBarComponent", () => {
     component.togglePunchIn();
 
     expect(mockTakeManager.setPunchIn).toHaveBeenCalledWith("track-2", true);
+  });
+
+  it("arms punch-in on a long press of REC without starting recording", () => {
+    jest.useFakeTimers();
+    try {
+      mockAudioSession.recordDestinations.set([
+        { trackId: "track-2", trackName: "Bass" },
+      ]);
+
+      component.onRecordPointerDown({
+        pointerType: "touch",
+        button: 0,
+      } as PointerEvent);
+      jest.advanceTimersByTime(520);
+      expect(mockTakeManager.setPunchIn).toHaveBeenCalledWith("track-2", true);
+      expect(mockAudioSession.toggleRecord).not.toHaveBeenCalled();
+
+      component.onRecordPointerUp();
+      component.onRecordClick();
+      expect(mockAudioSession.toggleRecord).not.toHaveBeenCalled();
+
+      fixture.detectChanges();
+      const rec = fixture.nativeElement.querySelector(
+        ".ctb-rec",
+      ) as HTMLButtonElement;
+      expect(component.punchInActive()).toBe(true);
+      expect(rec.classList.contains("ctb-rec-punch-armed")).toBe(true);
+      expect(rec.querySelector(".ctb-rec-punch-badge")).not.toBeNull();
+      expect(rec.getAttribute("aria-label")).toContain("punch-in armed");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("still starts recording on a quick REC tap", () => {
+    jest.useFakeTimers();
+    try {
+      component.onRecordPointerDown({
+        pointerType: "touch",
+        button: 0,
+      } as PointerEvent);
+      jest.advanceTimersByTime(100);
+      component.onRecordPointerUp();
+      component.onRecordClick();
+
+      expect(mockAudioSession.toggleRecord).toHaveBeenCalled();
+      expect(mockTakeManager.setPunchIn).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("maps a game controller onto transport and scenes", () => {

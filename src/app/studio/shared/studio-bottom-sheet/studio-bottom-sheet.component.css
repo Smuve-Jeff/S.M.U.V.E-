@@ -96,6 +96,18 @@
   display: none;
 }
 
+@media (max-width: 768px) {
+  /* The studio's mobile bottom nav sits above the canvas stacking context, so
+     keep the sheet above the nav instead of hiding its last row behind it. */
+  .studio-sheet-layer {
+    box-sizing: border-box;
+    padding-bottom: calc(
+      var(--transport-dock-height, 0px) + var(--mobile-nav-height, 68px) +
+        env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+
 @media (min-width: 769px) {
   .studio-sheet-layer {
     align-items: stretch;

@@ -31,11 +31,11 @@ us, or stop Play review from shipping us).
 | # | Component | Verdict | The single most important gap | Effort |
 |---|---|---|---|---|
 | 1 | Shell / navigation / onboarding | At parity | No first-run project template tour; help is a shortcuts sheet | S |
-| 2 | Transport bar | At parity | Tempo and meter maps ship in the transport with full edit panels; note-repeat also ships | S |
+| 2 | Transport bar | At parity | Tempo and meter maps, note-repeat and REC long-press punch-in ship; count-in is still global | S |
 | 3 | Arrangement view | Behind | Timeline follows the song; crossfades, ripple delete, track freeze and clip gain/reverse ship; still no insert-time range edit | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; no launch sync to external clock | S |
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
-| 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length and pattern transforms ship in the pattern menu; no per-lane step velocity editing yet | S |
+| 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length, pattern transforms and long-press step velocity ship | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
 | 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting, no per-slot preset browser, no metering per insert | M |
@@ -90,8 +90,9 @@ L > 1 week of focused work).
 
 **Ships** (`transport-bar/transport-bar.component.ts`)
 - Play/stop/record, tap tempo, tempo nudge, loop toggle, loop markers, count-in,
-  punch-in, metronome + volume, master volume, undo/redo, ideas sheet,
-  WAV/MIDI export + share, output-device picker.
+  punch-in (Controls button and REC long-press with an armed badge),
+  metronome + volume, master volume, undo/redo, ideas sheet, WAV/MIDI export +
+  share, output-device picker.
 - Play modes (song/pattern) and song-end acknowledgement in the arrangement.
 
 **Baseline**
@@ -109,8 +110,8 @@ L > 1 week of focused work).
 3. **No external sync indication.** There is a DJ-side MIDI clock transmitter
    (`services/dj-midi.service.ts`) but the studio transport neither sends nor
    receives clock, and there is no Link-style phase indicator.
-4. **Count-in is global, not per-record-mode** (audio vs MIDI), and punch-in state
-   is not reflected in the record button's long-press affordance.
+4. **Count-in is global, not per-record-mode** (audio vs MIDI). Punch-in state
+   now shows on the record button and a long press arms/disarms it.
 
 **Improvements**
 - ~~**M** — Tempo map: `TempoEvent[]` on the project, consulted by
@@ -271,6 +272,8 @@ L > 1 week of focused work).
 - Per-lane swing slider and lane-length buttons in the selected channel's
   pattern menu. Swing delays odd 16th steps on that lane, and the cycle length
   applies to live playback, scene playback and offline render.
+- Long-press a lit step to edit its velocity. The sheet has a slider and four
+  presets; it updates every hit on that step as one undoable edit.
 
 **Baseline**
 - FL Mobile's channel rack is the direct ancestor of this design and remains the
@@ -286,6 +289,8 @@ L > 1 week of focused work).
 - ~~No "flip/rotate/shift" pattern transforms.~~ **Closed 2026-12-15** — shift
   left/right, invert pitches, double and halve act on the visible bar from the
   pattern menu, with undo.
+- ~~No per-step velocity editing.~~ **Closed 2026-12-15** — hold a lit step to
+  open its velocity sheet; quick taps still toggle and drag still paints.
 
 **Improvements**
 - ~~**S** — Swing per lane.~~ **Shipped 2026-12-15** — slider in the channel pattern
@@ -294,7 +299,9 @@ L > 1 week of focused work).
   mirror `DrumMachineComponent.setPolymeter` and apply to all channel types.
 - ~~**S** — Pattern transforms (shift left/right, invert, double/halve) with undo.~~
   **Shipped 2026-12-15.**
-- **S** — Step velocity via long-press (the drum machine already has this gesture).
+- ~~**S** — Step velocity via long-press.~~ **Shipped 2026-12-15** — velocity
+  sheet with a slider and Soft/Medium/Loud/Full presets, applied to note
+  playback as one undoable edit.
 
 ## 7. Drum machine
 

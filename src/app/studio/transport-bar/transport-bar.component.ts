@@ -6,6 +6,7 @@ import {
   effect,
   untracked,
   HostListener,
+  OnDestroy,
 } from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
@@ -59,7 +60,8 @@ import { TimingDiagnosticsComponent } from "../timing/timing-diagnostics.compone
   templateUrl: "./transport-bar.component.html",
   styleUrls: ["./transport-bar.component.css", "../shared/platform-ux.css"],
 })
-export class TransportBarComponent {
+export class TransportBarComponent implements OnDestroy {
+  private static readonly REC_LONG_PRESS_MS = 520;
   private readonly audioSession = inject(AudioSessionService);
   readonly audioEngine = inject(AudioEngineService);
   private readonly exportService = inject(ExportService);
@@ -943,6 +945,47 @@ export class TransportBarComponent {
     // Priming capture is async; the session owns the in-flight guard. The
     // count-in picker applies to REC as well as Play.
     void this.audioSession.toggleRecord(this.countInBars());
+  }
+
+  /** Hold REC to arm/disarm punch-in; a quick tap still starts recording. */
+  private recPressTimer: ReturnType<typeof setTimeout> | null = null;
+  private suppressRecClick = false;
+
+  onRecordPointerDown(event: PointerEvent): void {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    this.clearRecPressTimer();
+    this.suppressRecClick = false;
+    this.recPressTimer = setTimeout(() => {
+      this.recPressTimer = null;
+      this.suppressRecClick = true;
+      this.togglePunchIn();
+    }, TransportBarComponent.REC_LONG_PRESS_MS);
+  }
+
+  onRecordPointerUp(): void {
+    this.clearRecPressTimer();
+  }
+
+  onRecordPointerCancel(): void {
+    this.clearRecPressTimer();
+    this.suppressRecClick = false;
+  }
+
+  onRecordClick(): void {
+    if (this.suppressRecClick) {
+      this.suppressRecClick = false;
+      return;
+    }
+    this.toggleRecord();
+  }
+
+  private clearRecPressTimer(): void {
+    if (this.recPressTimer) clearTimeout(this.recPressTimer);
+    this.recPressTimer = null;
+  }
+
+  ngOnDestroy(): void {
+    this.clearRecPressTimer();
   }
   stop(): void {
     this.audioSession.stop();

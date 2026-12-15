@@ -297,7 +297,6 @@ export interface TrackModel extends StudioTrack {
   /** Optional per-channel cycle in sixteenth-note steps; absent uses the transport length. */
   drumPatternLength?: number;
   collapsed?: boolean;
-  stepVelocities?: Record<number, number>;
   /**
    * Present while the track is frozen: its pattern/notes were replaced by one
    * rendered audio clip, and this backup is what un-freezing restores.
@@ -4383,15 +4382,26 @@ export class MusicManagerService {
     );
   }
 
-  setStepVelocity(id: string, stepIndex: number, velocity: number) {
-    this.tracks.update((ts) =>
-      ts.map((t) => {
-        if (t.id !== id) return t;
-        const stepVelocities = { ...t.stepVelocities };
-        stepVelocities[stepIndex] = velocity;
-        return { ...t, stepVelocities };
-      })
+  /**
+   * Set the velocity of every note starting on one pattern step. Notes are
+   * the source of truth for playback and export, so this edits them directly
+   * as one undoable step.
+   */
+  setStepVelocity(id: string, stepIndex: number, velocity: number): boolean {
+    const t = this.tracks().find((x) => x.id === id);
+    if (!t || !Number.isFinite(stepIndex) || !Number.isFinite(velocity)) {
+      return false;
+    }
+    const targets = t.notes.filter((n) => Math.floor(n.step) === stepIndex);
+    if (targets.length === 0) return false;
+    const value = Math.max(0.05, Math.min(1, Math.round(velocity * 100) / 100));
+    this.updateNotes(
+      id,
+      targets.map((n) => ({ id: n.id, patch: { velocity: value } })),
+      'Set Step Velocity',
+      `step-velocity:${id}:${stepIndex}`,
     );
+    return true;
   }
 
   snapshotPatternVersion(trackId: string, slotId: string, versionName: string) {

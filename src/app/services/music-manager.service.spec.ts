@@ -274,6 +274,27 @@ describe('MusicManagerService clip glue workflows', () => {
     expect(engineMock.triggerAttack.mock.calls.map((call) => call[2])).toEqual([0, 5, 10]);
   });
 
+  it('sets velocity for every note on a step as one undoable edit', () => {
+    const base = service.tracks()[0];
+    service.tracks.set([{
+      ...base,
+      notes: [
+        { id: 'n1', midi: 60, step: 2, length: 1, velocity: 0.8 },
+        { id: 'n2', midi: 64, step: 2.5, length: 1, velocity: 0.7 },
+        { id: 'n3', midi: 67, step: 3, length: 1, velocity: 0.8 },
+      ],
+    } as any]);
+
+    expect(service.setStepVelocity('track-1', 2, 0.4)).toBe(true);
+    expect(service.tracks()[0].notes.map((n) => n.velocity)).toEqual([0.4, 0.4, 0.8]);
+    expect(service.setStepVelocity('track-1', 9, 0.5)).toBe(false);
+
+    history.undo();
+    expect(service.tracks()[0].notes.map((n) => n.velocity)).toEqual([0.8, 0.7, 0.8]);
+    history.redo();
+    expect(service.tracks()[0].notes.map((n) => n.velocity)).toEqual([0.4, 0.4, 0.8]);
+  });
+
   it('schedules swung drum ratchets evenly with one probability decision', () => {
     const base = service.tracks()[0];
     service.tracks.set([{ ...base, id: 'kit', type: 'drum', drumSwing: 0.5,

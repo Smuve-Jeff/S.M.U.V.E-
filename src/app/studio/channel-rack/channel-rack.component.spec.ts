@@ -11,6 +11,7 @@ describe("ChannelRackComponent step lane", () => {
   let replaceTrackNotes: jest.Mock;
   let updateSynthParams: jest.Mock;
   let applyTrackPatch: jest.Mock;
+  let setStepVelocity: jest.Mock;
   let selectedTrackId: ReturnType<typeof signal<string | null>>;
 
   const makeTrack = (overrides: any = {}) => ({
@@ -45,6 +46,7 @@ describe("ChannelRackComponent step lane", () => {
     replaceTrackNotes = jest.fn();
     updateSynthParams = jest.fn();
     applyTrackPatch = jest.fn(() => true);
+    setStepVelocity = jest.fn(() => true);
     selectedTrackId = signal<string | null>("track-1");
     tracks.set([makeTrack({ synthParams: { type: "sawtooth" } })]);
 
@@ -70,6 +72,7 @@ describe("ChannelRackComponent step lane", () => {
             removeNotes,
             replaceTrackNotes,
             applyTrackPatch,
+            setStepVelocity,
             setActivePatternSlot: jest.fn(),
             createPatternSlot: jest.fn(() => "slot-new"),
             duplicatePatternSlot: jest.fn(() => "slot-copy"),
@@ -323,6 +326,71 @@ describe("ChannelRackComponent step lane", () => {
       "Set Channel Swing",
     );
     expect(component.swingPercent(makeTrack({ drumSwing: Number.NaN }))).toBe(0);
+  });
+
+  it("opens step velocity on a hold, not a quick tap", () => {
+    jest.useFakeTimers();
+    try {
+      const track = makeTrack({
+        notes: [{ id: "n1", midi: 60, step: 2, length: 1, velocity: 0.8 }],
+      });
+      tracks.set([track]);
+      const event = { pointerType: "touch", button: 0, clientX: 10, clientY: 10 } as any;
+
+      component.onStepPointerDown(track, 2, event);
+      jest.advanceTimersByTime(520);
+      expect(component.stepVelocityOpen()).toBe(true);
+      expect(component.stepVelocityTrackId()).toBe("track-1");
+      expect(component.stepVelocityStep()).toBe(2);
+      expect(component.stepVelocityPercent()).toBe(80);
+      expect(removeNotes).not.toHaveBeenCalled();
+      component.completeStepPress();
+      expect(removeNotes).not.toHaveBeenCalled();
+
+      component.closeStepVelocity();
+      component.onStepPointerDown(track, 2, event);
+      jest.advanceTimersByTime(100);
+      component.completeStepPress();
+      expect(removeNotes).toHaveBeenCalledWith("track-1", ["n1"]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("updates step velocity through the manager with clamping", () => {
+    const track = makeTrack({
+      notes: [{ id: "n1", midi: 60, step: 2, length: 1, velocity: 0.8 }],
+    });
+    tracks.set([track]);
+    component.stepVelocityTrackId.set("track-1");
+    component.stepVelocityStep.set(2);
+
+    component.updateStepVelocity(0.5);
+    expect(setStepVelocity).toHaveBeenCalledWith("track-1", 2, 0.5);
+    component.updateStepVelocity(2);
+    expect(setStepVelocity).toHaveBeenLastCalledWith("track-1", 2, 1);
+    component.updateStepVelocity("0");
+    expect(setStepVelocity).toHaveBeenLastCalledWith("track-1", 2, 0.05);
+  });
+
+  it("does not open velocity for an empty step", () => {
+    jest.useFakeTimers();
+    try {
+      const track = makeTrack();
+      tracks.set([track]);
+      component.onStepPointerDown(track, 1, {
+        pointerType: "touch",
+        button: 0,
+        clientX: 4,
+        clientY: 4,
+      } as any);
+      jest.advanceTimersByTime(520);
+      expect(component.stepVelocityOpen()).toBe(false);
+      expect(addNote).not.toHaveBeenCalled();
+      component.completeStepPress();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("reads and stores per-lane cycle length", () => {
