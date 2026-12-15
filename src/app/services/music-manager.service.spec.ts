@@ -1638,6 +1638,93 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     });
   });
 
+  it('restores the stored level fallback when the last level lane is disabled', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([makeTrack({ gain: 0.4, volume: 0.4 })]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const gainLane = automation.addLane('track-1', 'gain', {
+      min: 0,
+      max: 1.5,
+    });
+    automation.addPoint(gainLane.id, 0, 1.1);
+
+    service.updateVolume('track-1', 0.5);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', { gain: 0.5 });
+
+    const volumeLane = automation.addLane('track-1', 'volume', {
+      min: 0,
+      max: 1.5,
+    });
+    automation.addPoint(volumeLane.id, 0, 1.2);
+    engine.updateTrack.mockClear();
+    automation.setLaneEnabled(gainLane.id, false);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', { gain: 0.5 });
+
+    automation.setLaneEnabled(volumeLane.id, false);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { gain: 0.5 });
+  });
+
+  it('restores stored pan, width, and send fallbacks when a lane is cleared or removed', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([
+      makeTrack({
+        gain: 0.8,
+        volume: 0.8,
+        pan: 0,
+        stereoWidth: 0,
+        sendA: 0.1,
+        sendB: 0.2,
+      }),
+    ]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+
+    const panLane = automation.addLane('track-1', 'pan', {
+      min: -1,
+      max: 1,
+    });
+    automation.addPoint(panLane.id, 0, 0.6);
+    service.updateTrackPan('track-1', 25);
+    automation.removeLane(panLane.id);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { pan: 0.25 });
+
+    engine.updateTrack.mockClear();
+    const widthLane = automation.addLane('track-1', 'stereoWidth', {
+      min: -1,
+      max: 1,
+    });
+    automation.addPoint(widthLane.id, 0, 0.7);
+    service.updateStereoWidth('track-1', 50);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      stereoWidth: 0.5,
+    });
+    automation.removePoint(widthLane.id, 0);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', {
+      stereoWidth: 0.5,
+    });
+
+    engine.updateTrack.mockClear();
+    const reverbLane = automation.addLane('track-1', 'reverb', {
+      min: 0,
+      max: 1,
+    });
+    automation.addPoint(reverbLane.id, 0, 0.8);
+    service.updateSend('track-1', 'A', 0.6);
+    automation.setPoints(reverbLane.id, []);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { sendA: 0.6 });
+
+    engine.updateTrack.mockClear();
+    const sendBLane = automation.addLane('track-1', 'sendB', {
+      min: 0,
+      max: 1,
+    });
+    automation.addPoint(sendBLane.id, 0, 0.9);
+    service.updateSend('track-1', 'B', 0.7);
+    automation.removeLane(sendBLane.id);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { sendB: 0.7 });
+  });
+
   it('keeps the static pan slider from bumping an active pan lane', () => {
     const automation = TestBed.inject(AutomationService);
     service.tracks.set([makeTrack({ pan: 0 })]);

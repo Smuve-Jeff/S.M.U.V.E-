@@ -396,6 +396,22 @@ describe("AutomationService", () => {
     expect(guard.hasActiveMasterLane("volume")).toBe(true);
   });
 
+  it("restores a track fallback when its lane stops owning the value", () => {
+    const fallback = jest.fn();
+    service.registerTrackFallbackHandler(fallback);
+    const lane = service.addLane("track-1", "gain", { min: 0, max: 1 });
+    service.addPoint(lane.id, 0, 0.5);
+    const sendLane = service.addLane("track-1", "sendA", { min: 0, max: 1 });
+    service.addPoint(sendLane.id, 0, 0.2);
+
+    service.removeLane(lane.id);
+    expect(fallback).toHaveBeenCalledWith("track-1", "gain");
+
+    fallback.mockClear();
+    service.hydrateSnapshot({ lanes: [] });
+    expect(fallback).toHaveBeenCalledWith("track-1", "sendA");
+  });
+
   it("supports snapshot hydration", () => {
     const lane = service.addLane("3", "tempo");
     service.addPoint(lane.id, 0, 120);

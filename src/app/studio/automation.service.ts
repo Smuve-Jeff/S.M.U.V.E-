@@ -79,6 +79,45 @@ export class AutomationService {
     return `${prefix}-${Date.now().toString(36)}-${this.idCounter.toString(36)}`;
   }
 
+  /** Registered by MusicManagerService so disabled lanes can restore live values. */
+  registerTrackFallbackHandler(
+    handler: (trackId: string, parameter: string) => void,
+  ): void {
+    this.trackFallbackHandler = handler;
+  }
+
+  private isActiveLane(lane: AutomationLane): boolean {
+    return lane.enabled && lane.points.length > 0;
+  }
+
+  private laneKey(trackId: string, parameter: string): string {
+    const canonical =
+      parameter === "volume"
+        ? "gain"
+        : parameter === "reverb"
+          ? "sendA"
+          : parameter;
+    return `${trackId}\u0000${canonical}`;
+  }
+
+  /** Restore the stored fallback for lanes that are active before but not now. */
+  private restoreInactiveLanes(before: readonly AutomationLane[]): void {
+    if (!this.trackFallbackHandler) return;
+    const activeNow = new Set(
+      this.lanes()
+        .filter((lane) => this.isActiveLane(lane))
+        .map((lane) => this.laneKey(lane.target.trackId, lane.target.parameter)),
+    );
+    const restored = new Set<string>();
+    for (const lane of before) {
+      if (!this.isActiveLane(lane)) continue;
+      const key = this.laneKey(lane.target.trackId, lane.target.parameter);
+      if (activeNow.has(key) || restored.has(key)) continue;
+      restored.add(key);
+      this.trackFallbackHandler(lane.target.trackId, lane.target.parameter);
+    }
+  }
+
   lanes = signal<AutomationLane[]>([]);
   modulationSources = signal<ModulationSource[]>([]);
   macros = signal<PerformanceMacro[]>([]);
@@ -101,6 +140,8 @@ export class AutomationService {
     string,
     { trackId: string; parameter: string; value: number }
   >();
+  /** Restores a stored channel fallback when its lane stops owning the value. */
+  private trackFallbackHandler: ((trackId: string, parameter: string) => void) | null = null;
 
   constructor() {
     this.laneGuard.registerSource(() => this.lanes());
@@ -294,7 +335,9 @@ export class AutomationService {
   }
 
   removeLane(laneId: string) {
+    const before = this.lanes();
     this.lanes.update((lanes) => lanes.filter((lane) => lane.id !== laneId));
+    this.restoreInactiveLanes(before);
     this.modulationSources.update((sources) =>
       sources.map((source) => ({
         ...source,
@@ -343,9 +386,11 @@ export class AutomationService {
   }
 
   setLaneEnabled(laneId: string, enabled: boolean) {
+    const before = this.lanes();
     this.lanes.update((lanes) =>
       lanes.map((lane) => (lane.id === laneId ? { ...lane, enabled } : lane)),
     );
+    this.restoreInactiveLanes(before);
   }
 
   setLaneInterpolation(laneId: string, interpolation: AutomationInterpolation) {
@@ -368,6 +413,12 @@ export class AutomationService {
   }
 
   removePoint(laneId: string, pointIndex: number) {
+    // The update below mutates the lane's point list in place, so keep a
+    // snapshot of the active lanes before it runs.
+    const before = this.lanes().map((lane) => ({
+      ...lane,
+      points: [...lane.points],
+    }));
     this.lanes.update((lanes) => {
       const lane = lanes.find((l) => l.id === laneId);
       if (lane) {
@@ -375,10 +426,12 @@ export class AutomationService {
       }
       return [...lanes];
     });
+    this.restoreInactiveLanes(before);
   }
 
   /** Replace the full point list of a lane (used for undo/redo snapshots). */
   setPoints(laneId: string, points: AutomationPoint[]) {
+    const before = this.lanes();
     this.lanes.update((lanes) =>
       lanes.map((lane) =>
         lane.id === laneId
@@ -389,6 +442,7 @@ export class AutomationService {
           : lane,
       ),
     );
+    this.restoreInactiveLanes(before);
   }
 
   /**
@@ -812,7 +866,9 @@ export class AutomationService {
     modulationSources?: ModulationSource[];
     macros?: PerformanceMacro[];
   }) {
+    const before = this.lanes();
     this.lanes.set(snapshot.lanes ?? []);
+    this.restoreInactiveLanes(before);
     this.modulationSources.set(snapshot.modulationSources ?? []);
     this.macros.set(snapshot.macros ?? []);
   }

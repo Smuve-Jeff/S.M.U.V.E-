@@ -608,6 +608,9 @@ export class MusicManagerService {
   );
 
   constructor() {
+    this.automation.registerTrackFallbackHandler((trackId, parameter) =>
+      this.restoreTrackLaneFallback(trackId, parameter),
+    );
     this.setupProjectSync();
     this.engine.onPreparePlayback = () => this.preparePlaybackSamples();
     this.engine.onScheduleStep = (
@@ -2547,6 +2550,40 @@ export class MusicManagerService {
   /** Public check for callers that write channel parameters outside this store. */
   hasActiveAutomationLane(trackId: string, parameter: string): boolean {
     return this.hasActiveLane(trackId, parameter);
+  }
+
+  /**
+   * Push the stored fallback back to the engine when a track lane stops owning
+   * its parameter. While the lane was active, static edits updated the stored
+   * value but skipped this live write.
+   */
+  private restoreTrackLaneFallback(trackId: string, parameter: string): void {
+    const t = this.tracks().find((x) => x.id === trackId);
+    if (!t) return;
+    switch (parameter) {
+      case 'volume':
+      case 'gain': {
+        const raw = t.gain ?? t.volume ?? 0.8;
+        const gain = Number.isFinite(raw)
+          ? Math.max(0, Math.min(1.5, raw))
+          : 0.8;
+        this.engine.updateTrack(trackId, { gain });
+        break;
+      }
+      case 'pan':
+        this.engine.updateTrack(trackId, { pan: t.pan ?? 0 });
+        break;
+      case 'stereoWidth':
+        this.engine.updateTrack(trackId, { stereoWidth: t.stereoWidth ?? 0 });
+        break;
+      case 'sendA':
+      case 'reverb':
+        this.engine.updateTrack(trackId, { sendA: t.sendA ?? 0 });
+        break;
+      case 'sendB':
+        this.engine.updateTrack(trackId, { sendB: t.sendB ?? 0 });
+        break;
+    }
   }
 
   updateStereoWidth(id: string, val: number) {
