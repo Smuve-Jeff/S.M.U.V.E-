@@ -1896,20 +1896,33 @@ export class MusicManagerService {
     for (const key of Object.keys(patch)) {
       (before as any)[key] = this.clone((track as any)[key]);
     }
+    // A batch patch still updates the stored fallback, but an active lane
+    // owns the live pan/width/level until it is cleared or disabled. Check
+    // the lane state when the edit or its undo actually runs.
+    const livePatch = (source: Partial<TrackModel>): Partial<TrackModel> => {
+      const next = { ...source };
+      if (this.hasActivePanLane(trackId)) delete next.pan;
+      if (this.hasActiveStereoWidthLane(trackId)) delete next.stereoWidth;
+      if (this.hasActiveLevelLane(trackId)) {
+        delete next.gain;
+        delete next.volume;
+      }
+      return next;
+    };
     this.runCommand(
       label,
       () => {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === trackId ? { ...x, ...patch } : x))
         );
-        this.engine.updateTrack(trackId, patch);
+        this.engine.updateTrack(trackId, livePatch(patch));
         if (patch.fxSlots) this.syncTrackFxChain(trackId);
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === trackId ? { ...x, ...before } : x))
         );
-        this.engine.updateTrack(trackId, before);
+        this.engine.updateTrack(trackId, livePatch(before));
         if (patch.fxSlots) this.syncTrackFxChain(trackId);
       }
     );
@@ -2378,6 +2391,13 @@ export class MusicManagerService {
     if (!t) return;
     const oldGain = t.gain;
     const newGain = Math.max(0, Math.min(1.5, vol));
+    const syncEngine = (value: number) => {
+      // An active level lane owns the live fader; the stored gain is only
+      // the fallback for when the lane is cleared or disabled.
+      if (!this.hasActiveLevelLane(id)) {
+        this.engine.updateTrack(id, { gain: value });
+      }
+    };
     // Coalesce: consecutive fader moves on the same track collapse to one
     // undo step that rewinds to the original pre-drag volume.
     this.runMerge(
@@ -2389,7 +2409,7 @@ export class MusicManagerService {
             x.id === id ? { ...x, gain: newGain, volume: newGain } : x
           )
         );
-        this.engine.updateTrack(id, { gain: newGain });
+        syncEngine(newGain);
       },
       () => {
         this.tracks.update((ts) =>
@@ -2397,7 +2417,7 @@ export class MusicManagerService {
             x.id === id ? { ...x, gain: oldGain, volume: oldGain } : x
           )
         );
-        this.engine.updateTrack(id, { gain: oldGain });
+        syncEngine(oldGain);
       }
     );
     // Automation write: an armed AUTO pass captures the fader move.
@@ -2502,6 +2522,11 @@ export class MusicManagerService {
   /** True when an enabled pan lane with keyframes owns this track's pan. */
   private hasActivePanLane(id: string): boolean {
     return this.hasActiveLane(id, 'pan');
+  }
+
+  /** True when an enabled level lane (volume or gain) owns this track's fader. */
+  private hasActiveLevelLane(id: string): boolean {
+    return this.hasActiveLane(id, 'volume') || this.hasActiveLane(id, 'gain');
   }
 
   updateStereoWidth(id: string, val: number) {
@@ -5186,8 +5211,11 @@ export class MusicManagerService {
       // per-track channel gain. It used to be folded into every voice's peak as
       // well, so once the artist moved the fader the live level became gain²
       // while the bounce stayed at gain. Prime the fader (base × VCA) here and
-      // let voice peaks carry only velocity / clip gain.
-      this.engine.setBaseFaderGain(t.id, t.gain);
+      // let voice peaks carry only velocity / clip gain. An active level lane
+      // owns the live fader instead.
+      if (!this.hasActiveLevelLane(t.id)) {
+        this.engine.setBaseFaderGain(t.id, t.gain);
+      }
       const normalizedTrack = normalizeTrackPanWidth(t);
       const trackPan = normalizedTrack.pan ?? 0;
       // Keep the live channel's M/S width stage in sync with the saved track,

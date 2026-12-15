@@ -832,6 +832,80 @@ describe('MusicManagerService pattern slots (channel rack / performance grid)', 
     expect(service.applyTrackPatch('nope', { fxSlots: [] })).toBe(false);
   });
 
+  it('keeps a batch patch from bumping active pan and width lanes', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([makeTrack({ pan: 0, stereoWidth: 0, gain: 0.8 })]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const panLane = automation.addLane('track-1', 'pan', {
+      min: -1,
+      max: 1,
+    });
+    automation.addPoint(panLane.id, 0, -1);
+    const widthLane = automation.addLane('track-1', 'stereoWidth', {
+      min: -1,
+      max: 1,
+    });
+    automation.addPoint(widthLane.id, 0, 1);
+
+    service.applyTrackPatch('track-1', {
+      pan: 0.5,
+      stereoWidth: -0.5,
+      gain: 0.7,
+    });
+
+    expect(service.tracks()[0].pan).toBe(0.5);
+    expect(service.tracks()[0].stereoWidth).toBe(-0.5);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { gain: 0.7 });
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      pan: 0.5,
+      stereoWidth: -0.5,
+      gain: 0.7,
+    });
+
+    history.undo();
+    expect(service.tracks()[0].pan).toBe(0);
+    expect(service.tracks()[0].stereoWidth).toBe(0);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      pan: 0,
+      stereoWidth: 0,
+      gain: 0.8,
+    });
+  });
+
+  it('keeps a batch patch from bumping an active volume lane', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([makeTrack({ gain: 0.8, volume: 0.8 })]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const lane = automation.addLane('track-1', 'volume', {
+      min: 0,
+      max: 1.5,
+    });
+    automation.addPoint(lane.id, 0, 0.4);
+
+    service.applyTrackPatch('track-1', {
+      gain: 0.2,
+      volume: 0.2,
+      muted: true,
+    });
+
+    expect(service.tracks()[0].gain).toBe(0.2);
+    expect(service.tracks()[0].muted).toBe(true);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { muted: true });
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      gain: 0.2,
+      volume: 0.2,
+      muted: true,
+    });
+
+    history.undo();
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      gain: 0.8,
+      volume: 0.8,
+    });
+  });
+
   it('patches an optional field the track never had, and undoes it', () => {
     service.tracks.set([makeTrack()]);
     expect(service.tracks()[0].eqData).toBeUndefined();
@@ -1446,6 +1520,52 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     expect(service.tracks()[0].stereoWidth).toBe(0);
     expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
       stereoWidth: 0,
+    });
+  });
+
+  it('does not overwrite an enabled volume automation lane on each step', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([
+      makeTrack({
+        gain: 0.2,
+        notes: [{ id: 'v', midi: 60, step: 0, length: 1, velocity: 0.8 }],
+      }),
+    ]);
+    const engine = (service as any).engine;
+    engine.setBaseFaderGain = jest.fn();
+    const lane = automation.addLane('track-1', 'volume', {
+      min: 0,
+      max: 1.5,
+    });
+    automation.addPoint(lane.id, 0, 0.8);
+
+    service.playStep(0, 1, 0.25);
+
+    expect(engine.setBaseFaderGain).not.toHaveBeenCalledWith('track-1', 0.2);
+  });
+
+  it('keeps the static volume slider from bumping an active volume lane', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([makeTrack({ gain: 0.8, volume: 0.8 })]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const lane = automation.addLane('track-1', 'volume', {
+      min: 0,
+      max: 1.5,
+    });
+    automation.addPoint(lane.id, 0, 0.4);
+
+    service.updateVolume('track-1', 0.2);
+
+    expect(service.tracks()[0].gain).toBe(0.2);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      gain: 0.2,
+    });
+
+    history.undo();
+    expect(service.tracks()[0].gain).toBe(0.8);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      gain: 0.8,
     });
   });
 
