@@ -1907,6 +1907,8 @@ export class MusicManagerService {
         delete next.gain;
         delete next.volume;
       }
+      if (this.hasActiveSendLane(trackId, 'sendA')) delete next.sendA;
+      if (this.hasActiveSendLane(trackId, 'sendB')) delete next.sendB;
       return next;
     };
     this.runCommand(
@@ -2441,6 +2443,13 @@ export class MusicManagerService {
       Math.min(1, Number.isFinite(level) ? level : before)
     );
     if (before === next) return;
+    const syncEngine = (value: number) => {
+      // An active send lane owns the live aux gain; the stored value is only
+      // the fallback for when the lane is cleared or disabled.
+      if (!this.hasActiveSendLane(trackId, send)) {
+        this.engine.updateTrack(trackId, { [send]: value });
+      }
+    };
     const label = `Set ${send === 'sendA' ? 'Send A' : 'Send B'} · ` + t.name;
     this.runMerge(
       `send:${send}:${trackId}`,
@@ -2449,13 +2458,13 @@ export class MusicManagerService {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === trackId ? { ...x, [send]: next } : x))
         );
-        this.engine.updateTrack(trackId, { [send]: next });
+        syncEngine(next);
       },
       () => {
         this.tracks.update((ts) =>
           ts.map((x) => (x.id === trackId ? { ...x, [send]: before } : x))
         );
-        this.engine.updateTrack(trackId, { [send]: before });
+        syncEngine(before);
       }
     );
     this.automation.captureWrite(trackId, send, next);
@@ -2529,6 +2538,17 @@ export class MusicManagerService {
     return this.hasActiveLane(id, 'volume') || this.hasActiveLane(id, 'gain');
   }
 
+  /** True when an enabled lane owns this track's aux send. `reverb` maps to send A. */
+  private hasActiveSendLane(id: string, send: 'sendA' | 'sendB'): boolean {
+    if (this.hasActiveLane(id, send)) return true;
+    return send === 'sendA' && this.hasActiveLane(id, 'reverb');
+  }
+
+  /** Public check for callers that write channel parameters outside this store. */
+  hasActiveAutomationLane(trackId: string, parameter: string): boolean {
+    return this.hasActiveLane(trackId, parameter);
+  }
+
   updateStereoWidth(id: string, val: number) {
     const t = this.tracks().find((x) => x.id === id);
     if (!t) return;
@@ -2573,6 +2593,14 @@ export class MusicManagerService {
     if (!t) return;
     const oldSend = send === 'A' ? t.sendA : t.sendB;
     const newSend = Math.max(0, Math.min(1, value));
+    const parameter = send === 'A' ? 'sendA' : 'sendB';
+    const syncEngine = (level: number) => {
+      // An active send lane owns the live aux gain; the stored value is only
+      // the fallback for when the lane is cleared or disabled.
+      if (!this.hasActiveSendLane(id, parameter)) {
+        this.engine.updateTrack(id, { [parameter]: level });
+      }
+    };
     this.runMerge(
       'send' + send + ':' + id,
       'Set Send ' + send + ' · ' + t.name,
@@ -2588,10 +2616,7 @@ export class MusicManagerService {
                 : x
           )
         );
-        this.engine.updateTrack(
-          id,
-          send === 'A' ? { sendA: newSend } : { sendB: newSend }
-        );
+        syncEngine(newSend);
       },
       () => {
         this.tracks.update((ts) =>
@@ -2605,10 +2630,7 @@ export class MusicManagerService {
                 : x
           )
         );
-        this.engine.updateTrack(
-          id,
-          send === 'A' ? { sendA: oldSend } : { sendB: oldSend }
-        );
+        syncEngine(oldSend);
       }
     );
     // Automation write: an armed pass captures send moves, not only faders.

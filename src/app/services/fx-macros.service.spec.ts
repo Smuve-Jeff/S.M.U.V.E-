@@ -27,13 +27,14 @@ describe('FxMacrosService (reset parity)', () => {
     cutoff: number[];
     send: Array<[string, string, number]>;
     selected: string | null;
+    cutoffAutomated: boolean;
   };
 
   const defaults = AudioEngineService.MASTER_DEFAULTS;
 
   beforeEach(() => {
     calls = { filter: [], limiter: [], comp: [], reverb: [] };
-    channel = { cutoff: [], send: [], selected: null };
+    channel = { cutoff: [], send: [], selected: null, cutoffAutomated: false };
 
     const audioMock = {
       setMasterFilterHz: jest.fn((v: number) => calls.filter.push(v)),
@@ -52,6 +53,10 @@ describe('FxMacrosService (reset parity)', () => {
       ]),
       setChannelSend: jest.fn((id: string, send: string, level: number) =>
         channel.send.push([id, send, level])
+      ),
+      hasActiveAutomationLane: jest.fn(
+        (_id: string, parameter: string) =>
+          channel.cutoffAutomated && parameter === 'cutoff',
       ),
     };
 
@@ -175,6 +180,16 @@ describe('FxMacrosService (reset parity)', () => {
       AudioEngineService.CHANNEL_FILTER_DEFAULT_HZ
     );
     expect(channel.send[channel.send.length - 1]).toEqual(['lead', 'sendA', 0.2]);
+  });
+
+  it('does not bump channel cutoff while an active cutoff lane owns it', () => {
+    channel.selected = 'lead';
+    channel.cutoffAutomated = true;
+    service.setMacro('tape-stop'); // X = reverb, Y = filter
+    service.setXY(1, 0);
+
+    expect(channel.cutoff).toEqual([]);
+    expect(channel.send[channel.send.length - 1]).toEqual(['lead', 'sendA', 1]);
   });
 
   it('mix scope keeps the classic master-bus macros', () => {

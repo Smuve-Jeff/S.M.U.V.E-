@@ -733,9 +733,7 @@ describe("MixerComponent", () => {
 
   it("updates track volume", () => {
     component.updateTrackVolume("1", 120);
-    expect(mockMusicManager.engine.updateTrack).toHaveBeenCalledWith("1", {
-      gain: 1.2,
-    });
+    expect(mockMusicManager.updateVolume).toHaveBeenCalledWith("1", 1.2);
   });
 
   it("removes track after an in-app confirm (never window.confirm)", async () => {

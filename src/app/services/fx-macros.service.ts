@@ -332,8 +332,9 @@ export class FxMacrosService {
   ): void {
     if (field === 'cutoff') {
       // The channel filter is live engine state rather than a persisted track
-      // field, so it is written straight to the graph (the mixer's own cutoff
-      // control does the same).
+      // field, so it is written straight to the graph. An active cutoff lane
+      // owns it; the macro must not bump the filter away from the curve.
+      if (this.channels.hasActiveAutomationLane?.(trackId, 'cutoff')) return;
       this.audio.updateTrack(trackId, {
         cutoff: Math.max(20, Math.min(20000, value)),
       });

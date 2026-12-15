@@ -873,6 +873,40 @@ describe('MusicManagerService pattern slots (channel rack / performance grid)', 
     });
   });
 
+  it('keeps a batch patch from bumping active send lanes', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set(
+      [makeTrack({ sendA: 0.1, sendB: 0.2, muted: false })],
+    );
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const sendALane = automation.addLane('track-1', 'sendA', {
+      min: 0,
+      max: 1,
+    });
+    automation.addPoint(sendALane.id, 0, 0.8);
+    const sendBLane = automation.addLane('track-1', 'sendB', {
+      min: 0,
+      max: 1,
+    });
+    automation.addPoint(sendBLane.id, 0, 0.7);
+
+    service.applyTrackPatch('track-1', {
+      sendA: 0.5,
+      sendB: 0.6,
+      muted: true,
+    });
+
+    expect(service.tracks()[0].sendA).toBe(0.5);
+    expect(service.tracks()[0].sendB).toBe(0.6);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { muted: true });
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      sendA: 0.5,
+      sendB: 0.6,
+      muted: true,
+    });
+  });
+
   it('keeps a batch patch from bumping an active volume lane', () => {
     const automation = TestBed.inject(AutomationService);
     service.tracks.set([makeTrack({ gain: 0.8, volume: 0.8 })]);
@@ -1566,6 +1600,41 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     expect(service.tracks()[0].gain).toBe(0.8);
     expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
       gain: 0.8,
+    });
+  });
+
+  it('keeps static send moves from bumping active send lanes', () => {
+    const automation = TestBed.inject(AutomationService);
+    service.tracks.set([makeTrack({ sendA: 0.1, sendB: 0.2 })]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+    const sendALane = automation.addLane('track-1', 'sendA', {
+      min: 0,
+      max: 1,
+    });
+    automation.addPoint(sendALane.id, 0, 0.8);
+    const sendBLane = automation.addLane('track-1', 'sendB', {
+      min: 0,
+      max: 1,
+    });
+    automation.addPoint(sendBLane.id, 0, 0.7);
+
+    service.updateSend('track-1', 'A', 0.5);
+    expect(service.tracks()[0].sendA).toBe(0.5);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      sendA: 0.5,
+    });
+
+    history.undo();
+    expect(service.tracks()[0].sendA).toBe(0.1);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      sendA: 0.1,
+    });
+
+    service.setChannelSend('track-1', 'sendB', 0.6);
+    expect(service.tracks()[0].sendB).toBe(0.6);
+    expect(engine.updateTrack).not.toHaveBeenCalledWith('track-1', {
+      sendB: 0.6,
     });
   });
 

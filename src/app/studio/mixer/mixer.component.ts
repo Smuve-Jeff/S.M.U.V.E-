@@ -1097,11 +1097,8 @@ export class MixerComponent implements OnInit, OnDestroy {
 
   updateTrackVolume(id: string | number, value: number) {
     const gain = Math.max(0, Math.min(1.5, value / 100));
-    // The mixer component drives the audio engine directly so the fader
-    // response stays in lock-step with the AudioContext graph. The
-    // companion `updateVolume` call still updates the in-memory track state
-    // so the UI keeps the new fader position.
-    (this.musicManager as any).engine?.updateTrack?.(id, { gain });
+    // MusicManagerService.updateVolume moves the engine fader and the stored
+    // value together, and skips the live write while a level lane owns it.
     this.musicManager.updateVolume(id as any, gain);
   }
 
@@ -1121,14 +1118,10 @@ export class MixerComponent implements OnInit, OnDestroy {
   }
 
   updateSend(id: string, send: "A" | "B", value: number) {
-    // MusicManagerService.updateSend clamps at 1.0 (100%), so the UI must not
-    // offer 150%: at 150 the engine would get 1.5 while the store held 1.0,
-    // leaving the readout and the audible level permanently out of sync.
+    // MusicManagerService.updateSend clamps at 1.0 (100%), moves the aux send
+    // in the engine, and skips the live write while a send lane owns it.
     const normalized = Math.max(0, Math.min(1, value / 100));
     this.musicManager.updateSend(id, send, normalized);
-    // Also drive the AudioContext so the aux level is audible immediately.
-    // Uses optional chaining — no-op in test environments without the method.
-    (this.musicManager as any).engine?.setSendLevel?.(id, send, normalized);
   }
 
   // ── Pro: Sidechain routing ─────────────────────────────────
