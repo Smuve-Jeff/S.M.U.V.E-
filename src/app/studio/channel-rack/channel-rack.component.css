@@ -1562,6 +1562,66 @@ them. Desktop keeps the inline panel. */
   font-size: 17px;
 }
 
+/* Per-lane swing lives in the pattern menu: one slider, full-width, so it
+   stays usable on phones without adding another row to every channel card. */
+.channel-pattern-swing {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(180, 200, 255, 0.14);
+}
+
+.channel-pattern-swing-slider {
+  width: calc(100% - 8px);
+  margin: 0 4px;
+  height: 6px;
+  accent-color: var(--rack-teal);
+  cursor: pointer;
+}
+
+.channel-pattern-swing-hint {
+  display: block;
+  padding: 2px 4px 0;
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0.55;
+}
+
+.channel-pattern-length {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(180, 200, 255, 0.14);
+}
+
+.channel-length-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0 4px 4px;
+}
+
+.channel-length-option {
+  min-height: 36px;
+  padding: 0 4px;
+  border: 1px solid rgba(180, 200, 255, 0.18);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: 800 11px/1 var(--font-mono, monospace);
+  cursor: pointer;
+}
+
+.channel-length-option:hover,
+.channel-length-option:focus-visible {
+  border-color: var(--rack-teal);
+  background: color-mix(in srgb, var(--rack-teal) 12%, transparent);
+}
+
+.channel-length-option.is-on {
+  border-color: var(--rack-teal);
+  background: color-mix(in srgb, var(--rack-teal) 22%, transparent);
+  color: var(--rack-teal);
+}
+
 /* Pattern transforms live under the pattern list. They act on the bar the
    step lane is showing, so the menu names that bar. */
 .channel-pattern-transform {
@@ -1626,6 +1686,14 @@ them. Desktop keeps the inline panel. */
   .channel-pattern-action {
     width: 44px;
     height: 44px;
+  }
+
+  .channel-pattern-swing-slider {
+    height: 44px;
+  }
+
+  .channel-length-option {
+    min-height: 44px;
   }
 
   .channel-pattern-menu {

@@ -10,6 +10,7 @@ describe("ChannelRackComponent step lane", () => {
   let removeNotes: jest.Mock;
   let replaceTrackNotes: jest.Mock;
   let updateSynthParams: jest.Mock;
+  let applyTrackPatch: jest.Mock;
   let selectedTrackId: ReturnType<typeof signal<string | null>>;
 
   const makeTrack = (overrides: any = {}) => ({
@@ -43,6 +44,7 @@ describe("ChannelRackComponent step lane", () => {
     removeNotes = jest.fn();
     replaceTrackNotes = jest.fn();
     updateSynthParams = jest.fn();
+    applyTrackPatch = jest.fn(() => true);
     selectedTrackId = signal<string | null>("track-1");
     tracks.set([makeTrack({ synthParams: { type: "sawtooth" } })]);
 
@@ -67,6 +69,7 @@ describe("ChannelRackComponent step lane", () => {
             addNoteToTrack: addNote,
             removeNotes,
             replaceTrackNotes,
+            applyTrackPatch,
             setActivePatternSlot: jest.fn(),
             createPatternSlot: jest.fn(() => "slot-new"),
             duplicatePatternSlot: jest.fn(() => "slot-copy"),
@@ -299,6 +302,46 @@ describe("ChannelRackComponent step lane", () => {
 
     lane.remove();
     otherLane.lane.remove();
+  });
+
+  it("reads and stores per-lane swing as a clamped fraction", () => {
+    const track = makeTrack({ drumSwing: 0.35 });
+    tracks.set([track]);
+    expect(component.swingPercent(track)).toBe(35);
+
+    component.setSwing(track, 120);
+    expect(applyTrackPatch).toHaveBeenCalledWith(
+      "track-1",
+      { drumSwing: 0.75 },
+      "Set Channel Swing",
+    );
+
+    component.setSwing(track, -10);
+    expect(applyTrackPatch).toHaveBeenLastCalledWith(
+      "track-1",
+      { drumSwing: 0 },
+      "Set Channel Swing",
+    );
+    expect(component.swingPercent(makeTrack({ drumSwing: Number.NaN }))).toBe(0);
+  });
+
+  it("reads and stores per-lane cycle length", () => {
+    const track = makeTrack({ drumPatternLength: 7 });
+    tracks.set([track]);
+    expect(component.laneLength(track)).toBe(7);
+    expect(component.laneLength(makeTrack())).toBe(64);
+    expect(component.laneLength(makeTrack({ drumPatternLength: 99 }))).toBe(64);
+
+    component.setLaneLength(track, 13);
+    expect(applyTrackPatch).toHaveBeenCalledWith(
+      "track-1",
+      { drumPatternLength: 13 },
+      "Set Channel Length",
+    );
+
+    applyTrackPatch.mockClear();
+    component.setLaneLength(track, 10);
+    expect(applyTrackPatch).not.toHaveBeenCalled();
   });
 
   it("updates per-track LFO parameters through MusicManagerService.updateSynthParams", () => {

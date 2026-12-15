@@ -292,9 +292,9 @@ export interface TrackModel extends StudioTrack {
   activePatternSlotId?: string | null;
   patternSlots?: PatternSlot[];
   swingAmount?: number;
-  /** Drum-channel swing as a fraction of a sixteenth note (0..0.75). */
+  /** Per-channel swing as a fraction of a sixteenth note (0..0.75). */
   drumSwing?: number;
-  /** Optional channel cycle in sixteenth-note steps; absent preserves legacy transport length. */
+  /** Optional per-channel cycle in sixteenth-note steps; absent uses the transport length. */
   drumPatternLength?: number;
   collapsed?: boolean;
   stepVelocities?: Record<number, number>;
@@ -5443,9 +5443,9 @@ export class MusicManagerService {
 
   // ── Playback engine stepper ───────────────────────────────────────
 
-  /** Apply drum-channel swing before moving a pattern note to song time. */
-  private noteWithDrumSwing(track: TrackModel, note: TrackNote): TrackNote {
-    if (track.type !== 'drum' || !Number.isFinite(track.drumSwing) || Math.floor(note.step) % 2 === 0) return note;
+  /** Apply per-channel swing before moving a pattern note to song time. */
+  private noteWithTrackSwing(track: TrackModel, note: TrackNote): TrackNote {
+    if (!Number.isFinite(track.drumSwing) || Math.floor(note.step) % 2 === 0) return note;
     const swing = Math.max(0, Math.min(0.75, track.drumSwing!));
     return { ...note, microOffset: (note.microOffset ?? 0) + swing };
   }
@@ -5453,7 +5453,7 @@ export class MusicManagerService {
   /** Invalid or absent saved values retain the legacy transport-length cycle. */
   drumPatternSpan(track: TrackModel): number {
     const length = track.drumPatternLength;
-    return track.type === 'drum' && Number.isInteger(length) && length! >= 1 && length! <= 64
+    return Number.isInteger(length) && length! >= 1 && length! <= 64
       ? length! : Math.max(1, this.engine.loopLengthSteps?.() ?? 64);
   }
 
@@ -5514,9 +5514,9 @@ export class MusicManagerService {
   /** Expand pattern clips to absolute note positions for offline rendering. */
   arrangementNotes(track: TrackModel, endStep?: number): TrackNote[] {
     const clips = track.clips ?? [];
-    // Existing projects with no explicit drum cycle keep their old export behavior.
-    if (!clips.length && !(track.type === 'drum' && track.drumPatternLength && endStep !== undefined))
-      return (track.notes ?? []).map((note) => this.noteWithDrumSwing(track, note));
+    // Existing projects with no explicit channel cycle keep their old export behavior.
+    if (!clips.length && !(track.drumPatternLength && endStep !== undefined))
+      return (track.notes ?? []).map((note) => this.noteWithTrackSwing(track, note));
     const windows = clips.length ? clips : [{ start: 0, length: this.barsForEndStep(endStep!), type: 'midi' } as StudioClip];
     const result: TrackNote[] = [];
     for (const clip of windows) {
@@ -5531,7 +5531,7 @@ export class MusicManagerService {
       for (let base = start; base < end; base += span) {
         for (const note of notes) {
           if (note.step < 0 || note.step >= span || base + Math.floor(note.step) >= end) continue;
-          result.push({ ...this.noteWithDrumSwing(track, note), step: base + note.step });
+          result.push({ ...this.noteWithTrackSwing(track, note), step: base + note.step });
         }
       }
     }
@@ -5676,7 +5676,8 @@ export class MusicManagerService {
             sceneLive ? t.activePatternSlotId : clip.patternSlotId,
           );
           const continuousClip = startStep === 0 && endStep >= (this.engine.loopLengthSteps?.() ?? 64);
-          const position = t.type === 'drum' && (this.scenePlaybackActive() || !clips.length || continuousClip)
+          const followsPatternClock = t.type === 'drum' || !!t.drumPatternLength;
+          const position = followsPatternClock && (this.scenePlaybackActive() || !clips.length || continuousClip)
             ? patternStep : step - startStep;
           const localStep = ((position % patternSpan) + patternSpan) % patternSpan;
           clipNotes
@@ -5692,7 +5693,7 @@ export class MusicManagerService {
               // half/third of a step early — the on-screen grid and what you
               // heard disagreed. microOffset stays additive on top.
               const stepFraction = n.step - Math.floor(n.step);
-              const swungNote = this.noteWithDrumSwing(t, n);
+              const swungNote = this.noteWithTrackSwing(t, n);
               // Both the sub-step position and the artist's micro-offset are
               // quantized onto the PPQ grid once, then converted with the
               // step's exact seconds-per-tick. No per-tempo re-rounding.

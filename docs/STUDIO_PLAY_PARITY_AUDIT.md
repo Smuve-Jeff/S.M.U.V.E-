@@ -35,7 +35,7 @@ us, or stop Play review from shipping us).
 | 3 | Arrangement view | Behind | Timeline follows the song; crossfades, ripple delete, track freeze and clip gain/reverse ship; still no insert-time range edit | M |
 | 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; no launch sync to external clock | S |
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
-| 6 | Channel rack + step sequencer | At parity | No per-lane length presets beyond polymeter; no swing-per-lane UI; pattern transforms ship in the pattern menu | S |
+| 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length and pattern transforms ship in the pattern menu; no per-lane step velocity editing yet | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
 | 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting, no per-slot preset browser, no metering per insert | M |
@@ -268,21 +268,30 @@ L > 1 week of focused work).
 - Per-track channel strip with instrument picker, mute/solo, volume/pan, clone,
   reorder, drag-and-drop, a 16-step-per-bar sequencer grid with paint-drag,
   bar windowing and per-step pitch entry.
+- Per-lane swing slider and lane-length buttons in the selected channel's
+  pattern menu. Swing delays odd 16th steps on that lane, and the cycle length
+  applies to live playback, scene playback and offline render.
 
 **Baseline**
 - FL Mobile's channel rack is the direct ancestor of this design and remains the
   benchmark for fast pattern work.
 
 **Gaps**
-- No per-lane step count UI (polymeter exists in the drum machine, not here).
-- No swing/shuffle per lane; swing is a global drum-track attribute.
-- No pattern *length* control per lane beyond the bar window.
+- ~~No per-lane step count UI.~~ **Closed 2026-12-15** — the pattern menu sets a
+  channel cycle length (5, 7, 9, 11, 13, 16, 32 or 64 steps) for any lane.
+- ~~No swing/shuffle per lane.~~ **Closed 2026-12-15** — every channel stores its
+  own swing amount, and the pattern menu edits it for the selected lane.
+- ~~No pattern *length* control per lane beyond the bar window.~~ **Closed
+  2026-12-15** — same lane-length control; notes beyond the cycle stay saved.
 - ~~No "flip/rotate/shift" pattern transforms.~~ **Closed 2026-12-15** — shift
   left/right, invert pitches, double and halve act on the visible bar from the
   pattern menu, with undo.
 
 **Improvements**
-- **S** — Lane length + swing per lane, mirrored from `DrumMachineComponent.setPolymeter`.
+- ~~**S** — Swing per lane.~~ **Shipped 2026-12-15** — slider in the channel pattern
+  menu, stored on the track and applied to all channel types.
+- ~~**S** — Lane length per lane.~~ **Shipped 2026-12-15** — step-count buttons
+  mirror `DrumMachineComponent.setPolymeter` and apply to all channel types.
 - ~~**S** — Pattern transforms (shift left/right, invert, double/halve) with undo.~~
   **Shipped 2026-12-15.**
 - **S** — Step velocity via long-press (the drum machine already has this gesture).

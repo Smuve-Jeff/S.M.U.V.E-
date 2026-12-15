@@ -497,6 +497,45 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
     return step >= start && step < start + LANE_STEPS && step - start === cell;
   }
 
+  /** Per-lane swing percentage (0..75), read from the track's stored fraction. */
+  swingPercent(track: TrackModel): number {
+    const value = Number(track.drumSwing ?? 0);
+    if (!Number.isFinite(value)) return 0;
+    return Math.round(Math.max(0, Math.min(0.75, value)) * 100);
+  }
+
+  /** Store per-lane swing as one undoable track edit. */
+  setSwing(track: TrackModel, percent: number): void {
+    const value = Number(percent);
+    if (!Number.isFinite(value)) return;
+    const clamped = Math.max(0, Math.min(75, Math.round(value)));
+    this.musicManager.applyTrackPatch(
+      track.id,
+      { drumSwing: clamped / 100 },
+      "Set Channel Swing",
+    );
+  }
+
+  readonly laneLengthOptions: readonly number[] = [5, 7, 9, 11, 13, 16, 32, 64];
+
+  /** Channel cycle length in steps; 64 is the legacy transport-length default. */
+  laneLength(track: TrackModel): number {
+    const length = track.drumPatternLength;
+    return Number.isInteger(length) && length! >= 1 && length! <= 64
+      ? length!
+      : 64;
+  }
+
+  /** Store per-lane cycle length as one undoable track edit. */
+  setLaneLength(track: TrackModel, length: number): void {
+    if (!this.laneLengthOptions.includes(length)) return;
+    this.musicManager.applyTrackPatch(
+      track.id,
+      { drumPatternLength: length },
+      "Set Channel Length",
+    );
+  }
+
   /** Number of full 16-step bars this track reaches (min 4 to extend). */
   barCount(track: TrackModel): number {
     const maxStep = track.notes.reduce((max, n) => Math.max(max, n.step), -1);

@@ -142,6 +142,65 @@
             NEW PATTERN
           </button>
 
+          <div class="channel-pattern-swing" (click)="$event.stopPropagation()">
+            <div class="channel-pattern-menu-head">
+              <span>CHANNEL SWING</span>
+              <span class="channel-pattern-menu-track"
+                >{{ swingPercent(patternTrack) }}%</span
+              >
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="75"
+              step="1"
+              [ngModel]="swingPercent(patternTrack)"
+              (ngModelChange)="setSwing(patternTrack, $event)"
+              class="channel-pattern-swing-slider"
+              [attr.aria-label]="
+                'Swing for ' +
+                patternTrack.name +
+                ': ' +
+                swingPercent(patternTrack) +
+                ' percent'
+              "
+              [title]="'Swing ' + swingPercent(patternTrack) + '%'"
+            />
+            <span class="channel-pattern-swing-hint">
+              Delays odd 16th steps on this lane. 0% is straight.
+            </span>
+          </div>
+
+          <div class="channel-pattern-length" (click)="$event.stopPropagation()">
+            <div class="channel-pattern-menu-head">
+              <span>LANE LENGTH</span>
+              <span class="channel-pattern-menu-track"
+                >{{ laneLength(patternTrack) }} steps</span
+              >
+            </div>
+            <div
+              class="channel-length-options"
+              role="group"
+              aria-label="Channel cycle length in steps"
+            >
+              <button
+                *ngFor="let length of laneLengthOptions"
+                type="button"
+                class="channel-length-option"
+                [class.is-on]="laneLength(patternTrack) === length"
+                [attr.aria-pressed]="laneLength(patternTrack) === length"
+                [attr.aria-label]="length + ' step channel cycle'"
+                (click)="setLaneLength(patternTrack, length)"
+              >
+                {{ length }}
+              </button>
+            </div>
+            <span class="channel-pattern-swing-hint">
+              Channel cycle in steps. Notes beyond the length are kept but do not
+              play.
+            </span>
+          </div>
+
           <!-- Pattern transforms act on the bar the step lane is showing. -->
           <div class="channel-pattern-transform">
             <div class="channel-pattern-menu-head">

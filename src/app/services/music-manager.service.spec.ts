@@ -220,6 +220,60 @@ describe('MusicManagerService clip glue workflows', () => {
     expect(service.tracks()[0].notes[0].microOffset).toBe(0.1);
   });
 
+  it('applies per-lane swing to MIDI channels without moving another lane', () => {
+    const base = service.tracks()[0];
+    service.tracks.set([
+      {
+        ...base,
+        id: 'keys',
+        type: 'midi' as const,
+        drumSwing: 0.25,
+        notes: [
+          { id: 'odd', midi: 60, step: 1, length: 1, velocity: 0.8 },
+          { id: 'even', midi: 64, step: 2, length: 1, velocity: 0.8 },
+        ],
+      },
+      {
+        ...base,
+        id: 'plain',
+        type: 'midi' as const,
+        notes: [{ id: 'plain-note', midi: 60, step: 1, length: 1, velocity: 0.8 }],
+      },
+    ] as any);
+    engineMock.triggerAttack.mockClear();
+    service.playStep(1, 1, 0.25);
+    const keysCall = engineMock.triggerAttack.mock.calls.find((call) => call[0] === 'keys')!;
+    const plainCall = engineMock.triggerAttack.mock.calls.find((call) => call[0] === 'plain')!;
+    expect(keysCall[2]).toBeCloseTo(1.0625, 5);
+    expect(plainCall[2]).toBe(1);
+
+    const rendered = service.arrangementNotes(service.tracks()[0]);
+    expect(rendered.find((n) => n.id === 'odd')?.microOffset).toBeCloseTo(0.25, 5);
+    expect(rendered.find((n) => n.id === 'even')?.microOffset).toBeUndefined();
+    expect(service.arrangementNotes(service.tracks()[1])[0].microOffset).toBeUndefined();
+  });
+
+  it('applies per-lane pattern length to MIDI channels in live and rendered playback', () => {
+    const base = service.tracks()[0];
+    const track = {
+      ...base,
+      id: 'keys',
+      type: 'midi' as const,
+      drumPatternLength: 5,
+      notes: [
+        { id: 'hit', midi: 60, step: 0, length: 1, velocity: 0.8 },
+        { id: 'hidden', midi: 64, step: 5, length: 1, velocity: 0.8 },
+      ],
+    } as any;
+    service.tracks.set([track]);
+    expect(service.drumPatternSpan(track)).toBe(5);
+    expect(service.arrangementNotes(track, 13).map((n) => n.step)).toEqual([0, 5, 10]);
+
+    engineMock.triggerAttack.mockClear();
+    for (let raw = 0; raw < 11; raw++) service.playStep(raw, raw, 0.25, raw);
+    expect(engineMock.triggerAttack.mock.calls.map((call) => call[2])).toEqual([0, 5, 10]);
+  });
+
   it('schedules swung drum ratchets evenly with one probability decision', () => {
     const base = service.tracks()[0];
     service.tracks.set([{ ...base, id: 'kit', type: 'drum', drumSwing: 0.5,
