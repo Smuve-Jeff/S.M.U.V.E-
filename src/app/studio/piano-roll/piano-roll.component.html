@@ -147,6 +147,17 @@
       </button>
       <button
         type="button"
+        class="pr-tool pr-fretboard-toggle"
+        [class.active]="fretboardOpen()"
+        [attr.aria-pressed]="fretboardOpen()"
+        (click)="toggleFretboardView()"
+        aria-label="Toggle fretboard view"
+        title="Fretboard view"
+      >
+        <span class="material-symbols-outlined">music_note</span>
+      </button>
+      <button
+        type="button"
         class="pr-tool pr-phone-expand"
         (click)="expandGrid()"
         title="Add one more bar"
@@ -417,6 +428,70 @@
       + Bar
     </button>
   </div>
+
+  <!-- GUITAR FRETBOARD VIEW -->
+  <section
+    class="pr-fretboard"
+    *ngIf="fretboardOpen()"
+    aria-label="Guitar fretboard view"
+    data-testid="fretboard-view"
+  >
+    <header class="pr-fretboard-head">
+      <strong class="pr-fretboard-title">Fretboard</strong>
+      <span class="pr-fretboard-tuning">Standard · E2 A2 D3 G3 B3 E4</span>
+      <span class="pr-fretboard-step">Step {{ focusedStep() + 1 }}</span>
+      <span class="pr-fretboard-hint">Tap a fret to add or select a note at this step</span>
+      <button
+        type="button"
+        class="pr-fretboard-close"
+        aria-label="Close fretboard view"
+        (click)="toggleFretboardView()"
+      >
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </header>
+    <div class="pr-fretboard-scroll no-scrollbar">
+      <div class="pr-fretboard-grid" role="grid" aria-label="Guitar fretboard">
+        <div class="pr-fretboard-row pr-fretboard-frets" aria-hidden="true">
+          <span class="pr-fretboard-string-label">Tuning</span>
+          <span
+            class="pr-fretboard-fret-label"
+            *ngFor="let fret of fretboardFrets"
+            >{{ fret === 0 ? 'Nut' : fret }}</span
+          >
+        </div>
+        <div
+          class="pr-fretboard-row"
+          *ngFor="let row of fretboardRows()"
+          role="row"
+          [attr.aria-label]="row.label + ' string'"
+        >
+          <span class="pr-fretboard-string-label">{{ row.label }}</span>
+          <button
+            *ngFor="let cell of row.cells"
+            type="button"
+            class="pr-fret-cell"
+            [class.active]="cell.active"
+            [class.selected]="cell.selected"
+            [class.in-scale]="cell.inScale"
+            [attr.aria-label]="
+              row.label +
+              ' string fret ' +
+              cell.fret +
+              ': ' +
+              cell.noteName +
+              (cell.active ? ', note present' : '')
+            "
+            [attr.aria-pressed]="cell.active"
+            [title]="row.label + ' · fret ' + cell.fret + ' · ' + cell.noteName"
+            (click)="onFretboardCellClick(cell.midi)"
+          >
+            <span class="pr-fret-marker" *ngIf="cell.active" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <!-- MAIN CANVAS ROW -->
   <div class="pr-canvas-row">

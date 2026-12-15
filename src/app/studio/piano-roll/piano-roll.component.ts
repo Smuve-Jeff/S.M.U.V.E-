@@ -63,6 +63,22 @@ const TOUCH_RESIZE_SLOP_PX = 20;
 export type PianoTool = "draw" | "select" | "erase" | "velocity" | "chord";
 
 const PIANO_ROLL_ROWS_KEY = "smuve_piano_roll_rows";
+const PIANO_ROLL_FRETBOARD_KEY = "smuve_piano_roll_fretboard";
+
+export interface FretboardCell {
+  fret: number;
+  midi: number;
+  noteName: string;
+  active: boolean;
+  selected: boolean;
+  inScale: boolean;
+}
+
+export interface FretboardRow {
+  label: string;
+  midi: number;
+  cells: FretboardCell[];
+}
 
 /** A dropped file that the MIDI importer should accept. */
 function isMidiFile(file: File): boolean {
@@ -365,6 +381,128 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
     } catch {
       /* private mode / WebView — the choice still applies for this session */
     }
+  }
+
+  /** Guitar fretboard view: 13 frets across the six standard-tuning strings. */
+  readonly fretboardFrets = Array.from({ length: 13 }, (_, fret) => fret);
+  private readonly fretboardTuning = [
+    { label: "E2", midi: 40 },
+    { label: "A2", midi: 45 },
+    { label: "D3", midi: 50 },
+    { label: "G3", midi: 55 },
+    { label: "B3", midi: 59 },
+    { label: "E4", midi: 64 },
+  ];
+  fretboardOpen = signal<boolean>(this.initialFretboardOpen());
+
+  private initialFretboardOpen(): boolean {
+    try {
+      return (
+        typeof localStorage !== "undefined" &&
+        localStorage.getItem(PIANO_ROLL_FRETBOARD_KEY) === "true"
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  toggleFretboardView(): void {
+    this.fretboardOpen.update((open) => !open);
+    try {
+      if (typeof localStorage !== "undefined") {
+        saveString(
+          PIANO_ROLL_FRETBOARD_KEY,
+          String(this.fretboardOpen()),
+          "localStorage",
+        );
+      }
+    } catch {
+      /* private mode / WebView — the view still toggles for this session */
+    }
+    this.haptic.light();
+    this.markDirty();
+    // The panel changes the canvas height, so redraw on the next frame.
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => this.markDirty());
+    }
+  }
+
+  /** Step the fretboard edits: the grid's snapped focus step. */
+  readonly fretboardStep = computed(() => this.applySnap(this.focusedStep()));
+
+  readonly fretboardRows = computed<FretboardRow[]>(() => {
+    const track = this.selectedTrack();
+    const step = this.fretboardStep();
+    const selected = this.selectedNoteIds();
+    const notesAtStep = (track?.notes ?? []).filter(
+      (note) => Math.abs(note.step - step) < 1e-6,
+    );
+    return this.fretboardTuning.map((string) => ({
+      label: string.label,
+      midi: string.midi,
+      cells: this.fretboardFrets.map((fret) => {
+        const midi = string.midi + fret;
+        const matches = notesAtStep.filter((note) => note.midi === midi);
+        return {
+          fret,
+          midi,
+          noteName: this.getKeyName(midi) + this.getOctaveLabel(midi),
+          active: matches.length > 0,
+          selected: matches.some((note) => selected.has(note.id)),
+          inScale: this.isInScale(midi),
+        };
+      }),
+    }));
+  });
+
+  /**
+   * Tap a fret: select the note already sounding at this step and pitch, or
+   * create one there (honouring snap and Scale Lock like the grid).
+   */
+  onFretboardCellClick(midi: number): void {
+    const track = this.selectedTrack();
+    if (!track) return;
+    const step = this.fretboardStep();
+    const existing = (track.notes ?? []).filter(
+      (note) => note.midi === midi && Math.abs(note.step - step) < 1e-6,
+    );
+    if (existing.length > 0) {
+      this.selectedNoteIds.set(new Set(existing.map((note) => note.id)));
+      this.previewNoteOn(midi, existing[0].velocity ?? 0.8);
+      this.haptic.light();
+      this.markDirty();
+      return;
+    }
+    const constrainedMidi = this.scaleLockEnabled()
+      ? this.constrainMidiToScale(midi)
+      : midi;
+    if (constrainedMidi !== midi) {
+      const scaledExisting = (track.notes ?? []).filter(
+        (note) =>
+          note.midi === constrainedMidi && Math.abs(note.step - step) < 1e-6,
+      );
+      if (scaledExisting.length > 0) {
+        this.selectedNoteIds.set(
+          new Set(scaledExisting.map((note) => note.id)),
+        );
+        this.previewNoteOn(constrainedMidi, scaledExisting[0].velocity ?? 0.8);
+        this.haptic.light();
+        this.markDirty();
+        return;
+      }
+    }
+    const id = "fret-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+    this.musicManager.addNoteToTrack(track.id, {
+      id,
+      midi: constrainedMidi,
+      step,
+      length: this.lengthFromSnap(),
+      velocity: 0.8,
+    });
+    this.selectedNoteIds.set(new Set([id]));
+    this.previewNoteOn(constrainedMidi, 0.8);
+    this.haptic.light();
+    this.markDirty();
   }
 
   /** True when the primary pointer is a finger (Android phone/tablet). */

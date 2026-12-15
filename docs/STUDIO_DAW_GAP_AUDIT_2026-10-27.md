@@ -37,8 +37,10 @@ spec or by the real service path, not merely that a control is rendered.
   micro-offset, slide, cross-link to arrangement, external keyboard preview.
 - Scale lock/fold is implemented (`scaleLockEnabled`, applied to new and moved
   notes).
-- **Gaps: MPE per-note expression** and a fretboard view are absent. CC lanes
-  exist in the piano roll but their curves are not yet applied to playback.
+- **Closed:** MPE per-note expression (pitch bend, pressure, CC74 timbre) ships
+  per note. The Piano Roll has a six-string fretboard view (13 frets, tap to
+  add or select a note at the focused step). CC lanes exist in the piano roll
+  and their curves are applied in playback and export.
 
 ## Arrangement
 
@@ -110,7 +112,10 @@ tone parameters are now lane targets and are scheduled onto the offline master c
 2. Apply automation curves in offline export; the current render is live-faithful
    for notes, gain, pan and clip fades but not for automation.
 3. CC lane playback (piano-roll CC curves are recorded/edited but silent).
-4. MPE per-note expression and a fretboard view in the piano roll.
+4. ~~MPE per-note expression and a fretboard view in the piano roll.~~ **Closed**
+   — per-note MPE pitch, pressure and timbre ship, and the Piano Roll has a
+   six-string fretboard view (tap a fret to add or select a note at the focused
+   step).
 5. User-authored project templates.
 6. `OfflineBounceService.renderArrangement` is a simplified second renderer
    (oscillator + envelope only); the ExportService path is the faithful one and

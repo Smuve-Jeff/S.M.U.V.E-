@@ -410,6 +410,114 @@
   box-shadow: 0 4px 10px var(--teal-glow);
 }
 
+/* ---------- GUITAR FRETBOARD VIEW ---------- */
+.pr-fretboard {
+  flex: 0 0 auto;
+  padding: 4px 12px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  background: linear-gradient(180deg, rgba(17, 23, 38, 0.99), rgba(9, 13, 24, 0.99));
+}
+.pr-fretboard-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+  font-size: 10px;
+  color: rgba(231, 236, 240, 0.68);
+}
+.pr-fretboard-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #eafcff;
+}
+.pr-fretboard-tuning,
+.pr-fretboard-step {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(207, 230, 238, 0.85);
+}
+.pr-fretboard-hint {
+  margin-left: auto;
+  color: rgba(231, 236, 240, 0.56);
+}
+.pr-fretboard-close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #cfe6ee;
+  cursor: pointer;
+}
+.pr-fretboard-close .material-symbols-outlined {
+  font-size: 17px;
+}
+.pr-fretboard-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.pr-fretboard-grid {
+  min-width: 620px;
+}
+.pr-fretboard-row {
+  display: grid;
+  grid-template-columns: 44px repeat(13, minmax(38px, 1fr));
+  gap: 2px;
+  align-items: center;
+  margin-bottom: 2px;
+}
+.pr-fretboard-frets {
+  margin-bottom: 2px;
+}
+.pr-fretboard-string-label,
+.pr-fretboard-fret-label {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  color: rgba(207, 230, 238, 0.68);
+}
+.pr-fret-cell {
+  position: relative;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(67, 45, 29, 0.85), rgba(31, 21, 13, 0.92));
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pr-fret-cell.in-scale {
+  border-color: rgba(94, 234, 212, 0.26);
+}
+.pr-fret-cell:hover,
+.pr-fret-cell:focus-visible {
+  border-color: rgba(32, 215, 210, 0.85);
+  background: linear-gradient(180deg, rgba(57, 76, 82, 0.9), rgba(17, 30, 35, 0.95));
+}
+.pr-fret-cell.active {
+  border-color: rgba(32, 215, 210, 0.75);
+  background: rgba(32, 215, 210, 0.18);
+}
+.pr-fret-cell.selected {
+  box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.78);
+}
+.pr-fret-marker {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: var(--teal-500, #20d7d2);
+  box-shadow: 0 0 8px rgba(32, 215, 210, 0.55);
+}
+
 /* ---------- CANVAS AREA (Keys + Grid + Velocity + Sidebar) ---------- */
 .pr-canvas-row {
   flex: 1 1 auto;
@@ -1806,6 +1914,22 @@
 }
 
 @media (max-width: 768px) {
+  .pr-fretboard { padding: 7px 10px 9px; }
+  .pr-fretboard-head {
+    position: relative;
+    min-height: 44px;
+    padding-right: 54px;
+    align-items: flex-start;
+  }
+  .pr-fretboard-hint { flex-basis: 100%; margin-left: 0; }
+  .pr-fretboard-close {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
+  .pr-fret-cell { height: 44px; }
   .pr-shell { border-radius: 10px; }
   .pr-header { padding: 8px 10px; }
   .pr-header-tools { flex-wrap: wrap; }

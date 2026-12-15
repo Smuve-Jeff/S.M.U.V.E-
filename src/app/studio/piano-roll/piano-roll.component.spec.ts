@@ -1652,6 +1652,79 @@ describe("PianoRollComponent", () => {
   });
 
 
+  it("shows a six-string fretboard view and adds a note at the focused step", () => {
+    mockTracks.update((list) => [{ ...list[0], notes: [] }]);
+    mockMusicManager.addNoteToTrack.mockClear();
+    component.snap.set("1/16");
+    component.scaleLockEnabled.set(false);
+    component.focusedStep.set(4);
+    component.toggleFretboardView();
+    fixture.detectChanges();
+
+    try {
+      const panel = fixture.nativeElement.querySelector(
+        ".pr-fretboard",
+      ) as HTMLElement;
+      expect(panel).toBeTruthy();
+      expect(
+        panel.querySelectorAll(".pr-fretboard-row:not(.pr-fretboard-frets)"),
+      ).toHaveLength(6);
+      expect(panel.querySelectorAll(".pr-fret-cell")).toHaveLength(78);
+
+      const cell = panel.querySelector(
+        '[aria-label="E4 string fret 0: E4"]',
+      ) as HTMLButtonElement;
+      expect(cell).toBeTruthy();
+      cell.click();
+
+      expect(mockMusicManager.addNoteToTrack).toHaveBeenCalledWith(
+        "1",
+        expect.objectContaining({ midi: 64, step: 4, velocity: 0.8 }),
+      );
+      expect(component.selectedNoteIds().size).toBe(1);
+    } finally {
+      component.fretboardOpen.set(false);
+      try {
+        localStorage.removeItem("smuve_piano_roll_fretboard");
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  });
+
+  it("marks notes already at the focused step and selects one on fret tap", () => {
+    mockTracks.update((list) => [
+      {
+        ...list[0],
+        notes: [
+          { id: "fret-note", midi: 45, step: 8, length: 1, velocity: 0.7 },
+        ],
+      },
+    ]);
+    mockMusicManager.addNoteToTrack.mockClear();
+    component.snap.set("1/16");
+    component.focusedStep.set(8);
+    component.selectedNoteIds.set(new Set());
+    component.fretboardOpen.set(true);
+    fixture.detectChanges();
+
+    try {
+      const cell = fixture.nativeElement.querySelector(
+        '[aria-label="A2 string fret 0: A2, note present"]',
+      ) as HTMLButtonElement;
+      expect(cell).toBeTruthy();
+      expect(cell.classList.contains("active")).toBe(true);
+      cell.click();
+      fixture.detectChanges();
+      expect(component.selectedNoteIds().has("fret-note")).toBe(true);
+      expect(mockMusicManager.addNoteToTrack).not.toHaveBeenCalled();
+    } finally {
+      component.fretboardOpen.set(false);
+      component.selectedNoteIds.set(new Set());
+      mockTracks.update((list) => [{ ...list[0], notes: [] }]);
+    }
+  });
+
   it("stands down while another view owns the shortcuts", () => {
     const focus = TestBed.inject(StudioFocusService);
     const duplicate = jest
