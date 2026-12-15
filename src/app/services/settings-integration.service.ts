@@ -1,6 +1,7 @@
-import { Injectable, inject, effect } from '@angular/core';
+import { Injectable, inject, effect, untracked } from '@angular/core';
 import { UserProfileService } from './user-profile.service';
 import { AudioEngineService } from './audio-engine.service';
+import { AutomationLaneGuardService } from './automation-lane-guard.service';
 import { saveString } from './guarded-storage';
 
 @Injectable({
@@ -9,11 +10,20 @@ import { saveString } from './guarded-storage';
 export class SettingsIntegrationService {
   private profileService = inject(UserProfileService);
   private audioEngine = inject(AudioEngineService);
+  private laneGuard = inject(AutomationLaneGuardService);
 
   constructor() {
     // Audio Integration
     effect(() => {
       const audioSettings = this.profileService.profile().settings.audio;
+      // A profile sync must not overwrite the live fader or its saved
+      // fallback while a master volume lane owns that value. Read the lane
+      // state untracked so disabling a lane does not reapply the profile and
+      // overwrite the restored static value.
+      const laneOwnsMaster = untracked(() =>
+        this.laneGuard.hasActiveMasterLane('volume', 'gain'),
+      );
+      if (laneOwnsMaster) return;
       if (this.audioEngine.masterGain) {
         this.audioEngine.setMasterOutputLevel(audioSettings.masterVolume);
       }
