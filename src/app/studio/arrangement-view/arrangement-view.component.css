@@ -2998,11 +2998,18 @@
    controls right), so the 2 x 2 grid would not fit and 32px buttons stayed
    under the 44px floor. The row goes to 48px (fitPhoneTimeline) and the four
    buttons take 44x44 side by side: 4 * 44 + 3 * 3 gap + 3 padding = 188px of
-   controls, and the 340px column that also leaves room for the take chip and
-   an 8-character name still keeps about 420px of timeline on an 844px screen. */
+   controls. The take chip adds 44px + 4px and the arrow, colour strip and
+   padding take about 32px, so the 340px column left the name only 75px (about
+   four characters). The column goes to 400px: the name gets about 144px, a
+   whole "VELVET RHODES" fits, and the timeline keeps about 355px of the 844px
+   screen. No target changes size.
+   On a narrower screen a fixed 400px ate the timeline: at 667px it left only
+   264px, so the column now yields 300px to the timeline instead. It is 400px
+   from 700px of screen up, 367px at 667px (name still about 111px), and never
+   under 320px, where the targets would no longer fit. */
 @media (pointer: coarse) and (orientation: landscape) {
   .playlist-container:is(.fitted-lanes, .compact-lanes) .track-headers {
-    width: 340px;
+    width: clamp(320px, calc(100vw - 300px), 400px);
   }
 
   .playlist-container .track-header .track-controls {
