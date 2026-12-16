@@ -118,6 +118,88 @@
     </span>
   </div>
 
+  <!-- Persisted deck library: analysed BPM/key and saved audio survive reloads. -->
+  <div class="booth-library" role="group" aria-label="Deck library">
+    <button
+      type="button"
+      class="library-toggle"
+      [class.is-active]="libraryOpen()"
+      [attr.aria-expanded]="libraryOpen()"
+      aria-controls="deck-library-panel"
+      (click)="toggleLibrary()"
+      title="Saved tracks with analysed BPM and key"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">library_music</span>
+      <span>DECK LIBRARY</span>
+      <strong>{{ deckLibrary().length }}</strong>
+    </button>
+    <span class="library-summary">
+      {{ deckLibrary().length ? 'Saved BPM + key' : 'Load a record to analyse it' }}
+    </span>
+  </div>
+
+  @if (libraryOpen()) {
+    <section id="deck-library-panel" class="deck-library-panel" aria-label="Saved deck tracks">
+      <header class="deck-library-head">
+        <div>
+          <p class="eyebrow">ANALYSED TRACKS // SAVED BPM + KEY</p>
+          <h2>Deck Library</h2>
+        </div>
+        <button
+          type="button"
+          class="chrome-button library-close"
+          (click)="libraryOpen.set(false)"
+          aria-label="Close deck library"
+        >
+          CLOSE
+        </button>
+      </header>
+      @if (deckLibrary().length === 0) {
+        <p class="library-empty">
+          No saved tracks yet. Load an MP3, WAV or FLAC on Deck A or B. The
+          booth stores the audio, BPM and key here for your next session.
+        </p>
+      } @else {
+        <ul class="library-list" role="list">
+          @for (item of deckLibrary(); track item.id) {
+            <li class="library-row">
+              <div class="library-row-main">
+                <strong class="library-name" [title]="item.name">{{ item.name }}</strong>
+                <span class="library-meta">
+                  <span class="library-bpm">{{ libraryItemBpm(item) }}</span>
+                  <span class="library-key">{{ libraryItemKey(item) }}</span>
+                  @if (item.durationSec) {
+                    <span class="library-duration">{{ formatTimecode(item.durationSec) }}</span>
+                  }
+                </span>
+              </div>
+              <div class="library-actions">
+                <button
+                  type="button"
+                  class="library-load"
+                  (click)="loadLibraryTrack(item, 'A')"
+                  [disabled]="libraryBusyId() === item.id"
+                  [attr.aria-label]="'Load ' + item.name + ' on deck A'"
+                >
+                  {{ libraryBusyId() === item.id ? '…' : 'LOAD A' }}
+                </button>
+                <button
+                  type="button"
+                  class="library-load"
+                  (click)="loadLibraryTrack(item, 'B')"
+                  [disabled]="libraryBusyId() === item.id"
+                  [attr.aria-label]="'Load ' + item.name + ' on deck B'"
+                >
+                  {{ libraryBusyId() === item.id ? '…' : 'LOAD B' }}
+                </button>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  }
+
   <!-- Phone: the crossfader is the booth's primary gesture, so it rides the
        first screen instead of living between the platters — on a 390px phone
        that block sat below the fold. The console copy is hidden at this width

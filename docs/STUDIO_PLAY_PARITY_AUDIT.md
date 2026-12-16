@@ -40,13 +40,13 @@ us, or stop Play review from shipping us).
 | 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting; factory and user insert presets, per-slot preset browser, live meters and gain-reduction readouts ship | M |
 | 10 | Instruments (synth/sampler/browser) | At parity | Patch search spans all instruments; no multi-timbral instrument instance | S |
-| 11 | Audio recording + vocal suite | **Ahead** | No latency-calibration wizard surface; input trim, clip indicator, headphone feedback guard and one-tap latency MEASURE ship | S |
-| 12 | Comping (take lane / vocal comp) | **Ahead** | Arrangement strips expose take lanes on every track; flatten-to-clip and score chip remain open | S |
-| 13 | DJ deck | **Ahead** | No record-a-set export; external MIDI-clock input ships, no Ableton Link | S |
+| 11 | Audio recording + vocal suite | **Ahead** | Guided latency wizard, punch-region handles, input trim, clip indicator and headphone feedback guard ship | S |
+| 12 | Comping (take lane / vocal comp) | **Ahead** | Arrangement strips expose take lanes on every track; comps flatten to a normal audio clip and the score is an inline banner | S |
+| 13 | DJ deck | **Ahead** | No record-a-set export; external MIDI-clock input and a persistent BPM/key deck library ship, no Ableton Link | S |
 | 14 | Mastering suite | Ahead | Reference A/B with loudness matching, spectral delta, one-tap delivery-target conform, idempotent presets and FLAC export ship | M |
 | 15 | Performance mode / pads / performer | At parity | All audited gaps closed: pad MIDI map, note repeat, scale lock and chord latch ship | S |
 | 16 | Automation | At parity | Aux returns, master volume and selected compressor/limiter/filter/tone parameters are lane targets; per-band threshold, ratio, attack, release and knee lanes are exposed and editable on each Mastering Suite band card | S |
-| 17 | Export / bounce / share | Behind | Stems, 24-bit, 48 kHz, FLAC and selectable lossy bitrates (MP3/AAC/Opus) now ship; no project interchange, no export job | **L** |
+| 17 | Export / bounce / share | Behind | Stems, 24-bit, 48 kHz, FLAC, selectable lossy bitrates and DAWproject export/import ship; no `.flp`/AAF interchange, no export job sheet | **L** |
 | 18 | Project workspace / cloud | **Blocking** | Cloud sync is `MockCloudServer` in the shipping build | **L** |
 | 19 | MIDI hardware + sync | **Blocking** | Web MIDI only; Android WebView has no `requestMIDIAccess` | M |
 | 20 | Store/packaging (billing, background, signing) | **Blocking** | Billing is a shim, background playback stops, no release signing config | M |
@@ -504,8 +504,10 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 finalize is better than most Android DAWs), **behind on surface polish**.
 
 **Gaps**
-- No in-app latency **wizard**: the recorder has a one-tap MEASURE button that calls
-  `calibrateLatency`, but there is no guided tap-along wizard screen.
+- ~~No in-app latency **wizard**.~~ **Closed 2026-12-15** — the recorder's
+  CALIBRATE button opens a three-step wizard: connect, run the 3-click loopback
+  (`calibrateWithLoopback`), then show the median, confidence and per-click
+  results. A quick device estimate is the fallback when no loopback path exists.
 - ~~Monitoring is a plain toggle: no headphone/feedback guard, no one-tap mute on
   feedback, and no "monitor through the interface, not the speaker" hint.~~
   **Closed (verified 2026-12-15)** — `audio-recorder-view` shows `monitorRisk` /
@@ -514,14 +516,18 @@ finalize is better than most Android DAWs), **behind on surface polish**.
 - ~~No input gain/trim before the gate (clipping is unrecoverable).~~ **Closed
   (verified 2026-12-15)** — pre-capture `inputTrimDb` (± gain before the noise gate)
   plus a latched `inputClipping` indicator ship in `audio-recorder-view`.
-- No punch-in/out region UI on the recorder (transport has the flag only).
+- ~~No punch-in/out region UI on the recorder (transport has the flag only).~~
+  **Closed 2026-12-15** — the recorder has a punch lane with draggable IN/OUT
+  handles, keyboard arrow support, bar readouts and ARM/CLEAR controls. The
+  handles write the same `SmartRecordingService` punch signals the transport uses.
 
 **Improvements**
-- **S** — Latency calibration wizard with click-track loopback and a stored offset.
-  One-tap MEASURE exists; the guided wizard remains open.
+- ~~**S** — Latency calibration wizard with click-track loopback and a stored offset.~~
+  **Shipped 2026-12-15** — guided loopback wizard with a quick-estimate fallback.
 - ~~**S** — Input trim + clip indicator before the capture buffer.~~ **Shipped
   (verified 2026-12-15)** — `inputTrimDb` + `inputClipping` in the recorder.
-- **S** — Punch region handles on the recorder waveform, wired to transport punch.
+- ~~**S** — Punch region handles on the recorder waveform, wired to transport punch.~~
+  **Shipped 2026-12-15** — draggable IN/OUT handles on the recorder punch lane.
 
 ## 12. Comping (take lane and vocal comp view)
 
@@ -543,8 +549,10 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 - ~~**S** — Enable take-lane comping on any audio track from the arrangement strip,
   not only the vocal path.~~ **Shipped (verified 2026-12-15)** — every arrangement
   track strip has a TAKES toggle that expands `app-take-lane` for that track.
-- **S** — Comp flatten-to-clip command so a comp becomes a normal audio clip for export.
-  `exportComp()` writes a comp mixdown, but it does not replace the track with a clip.
+- ~~**S** — Comp flatten-to-clip command so a comp becomes a normal audio clip for export.~~
+  **Shipped 2026-12-15** — `flattenCompToClip()` renders split comps through
+  `renderCompAssembly`, decodes the result and adds a normal audio track/clip via
+  `MusicManagerService.addAudioTrack`. Unsplit comps use the selected take blob.
 - ~~**S** — Show the comp score ("take 3 is best for bars 5–8") as a chip, not a modal.~~
   **Closed (verified 2026-12-15)** — `suggestBestTake` shows an inline suggestion
   banner with the score and reasons; it is not a modal.
@@ -566,13 +574,18 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 **Gaps**
 - No Ableton Link beat phase; external clock input follows hardware MIDI clock
   only (`MidiClockSyncService`), not network Link peers.
-- No library analysis persistence (BPM/key) across sessions in a visible form.
+- ~~No library analysis persistence (BPM/key) across sessions in a visible form.~~
+  **Closed 2026-12-15** — loading a record runs `analyzeDeckTrack` (onset-envelope
+  BPM + Goertzel chroma key), saves the audio blob in IndexedDB and BPM/key in
+  guarded localStorage, and the Deck Library panel lists saved tracks with BPM,
+  key and Load A/B actions. Manual tap tempo updates the saved BPM.
 
 **Improvements**
 - ~~**S** — Clock input (listen) mode with a phase meter.~~ **Shipped 2026-12-15** —
   the booth has a CLOCK IN button, live status, beat phase meter and 4/4 beat
   count driven by `MidiClockSyncService`. Link-compatible phase remains open.
-- **S** — Persist analysed BPM/key per track and show it in the deck library.
+- ~~**S** — Persist analysed BPM/key per track and show it in the deck library.~~
+  **Shipped 2026-12-15** — persistent Deck Library with analysis and reloadable audio.
 
 ## 14. Mastering suite
 
@@ -717,7 +730,7 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    96–320 kbps for MP3, AAC and Opus, persists the choice in delivery presets,
    and passes both that bitrate and the chosen 44.1/48 kHz render rate through
    mixdown and `exportAndShare`.
-4. **No project interchange**: no `.flp`, no DAWproject, no AAF (§19).
+4. **No `.flp` or AAF interchange**; DAWproject export and import ship (§19).
 5. **Export progress — partly closed 2 Nov 2026.** The Export surface's
    mixdown consumes `renderProjectOffline({ onProgress })` and shows real
    percentages through render, polish and encode. The transport's 16/24-bit
@@ -739,7 +752,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   (verified 2026-12-15)** — lossless 16-bit FLAC via `flac-encoder.util.ts`, and
   MP3/AAC/Opus bitrate selection in the export surface and delivery presets.
 - **S** — Export job sheet with progress, cancel and "share when done".
-- **M** — DAWproject export first (XML + media, no licensing), then import.
+- ~~**M** — DAWproject export first (XML + media, no licensing), then import.~~
+  **Shipped (verified 2026-12-15)** — `exportDawproject()` and
+  `importDawproject()` are wired to the Export surface and project menu.
 
 ## 18. Project workspace, autosave and cloud
 
@@ -769,8 +784,10 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   and `src/services/project.service.ts` already exist server-side): authenticated
   push/pull, ETag/version concurrency, resumable upload for large audio, and a
   migration path for existing local projects.
-- **S** — Surface "last backed up / not backed up" in the project header, so the state
-  is honest even when offline.
+- ~~**S** — Surface "last backed up / not backed up" in the project header, so the state
+  is honest even when offline.~~ **Closed (verified 2026-12-15)** — the project
+  header shows `Saved locally` plus the sync pill (`Local only`, `In cloud`,
+  `Queued`, `Cloud conflict`), and its details show the last cloud save time.
 - **M** — Collaboration: share a project link with per-device push/pull and a review
   pass (BandLab parity), gated behind the billing work in §20.
 
@@ -798,7 +815,8 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    our recording path is the device microphone/WebRTC input).
 3. **No Ableton Link** for the studio transport; external MIDI clock input ships
    (`MidiClockSyncService`, transport/session/DJ listen mode and beat phase).
-4. **No DAWproject/AAF interchange** (Cubasis ships DAWproject since 3.7.5).
+4. **No AAF interchange**; DAWproject export/import ships (Cubasis ships DAWproject
+   since 3.7.5).
 
 **Improvements**
 - **M** — Capacitor MIDI bridge (`@capacitor-community/midi` or a thin Android
@@ -809,8 +827,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 - ~~**M** — Link/clock sync service consumed by transport and session view.~~
   **Clock-in shipped 2026-12-15** — transport, Session View and DJ booth follow
   external MIDI clock; network Ableton Link remains open.
-- **M** — DAWproject export (then import), which buys interchange with Cubasis,
-  Bitwig, Studio One and Reaper without inventing a format.
+- ~~**M** — DAWproject export (then import), which buys interchange with Cubasis,
+  Bitwig, Studio One and Reaper without inventing a format.~~ **Shipped
+  (verified 2026-12-15)** — export and import both ship.
 
 ## 20. Store readiness: packaging, billing, background, signing
 

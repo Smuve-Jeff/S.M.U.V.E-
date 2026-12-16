@@ -8,6 +8,7 @@ import {
 } from "../smart-recording.service";
 import { VocalCompSuggesterService } from "../vocal-comp-suggester.service";
 import { AudioEngineService } from "../../services/audio-engine.service";
+import { MusicManagerService } from "../../services/music-manager.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { LoggingService } from "../../services/logging.service";
 
@@ -18,6 +19,7 @@ describe("VocalCompViewComponent", () => {
   let snackbar: jest.Mocked<SnackbarService>;
   let suggester: any;
   let audioEngine: any;
+  let musicManager: any;
   /** Real signal, like the service exposes, so the view's computeds update. */
   let mockCompGroups: WritableSignal<CompGroup[]>;
 
@@ -118,11 +120,16 @@ describe("VocalCompViewComponent", () => {
       applySuggestion: jest.fn(() => null),
     };
 
+    musicManager = {
+      addAudioTrack: jest.fn(),
+    };
+
     await TestBed.configureTestingModule({
       imports: [VocalCompViewComponent],
       providers: [
         { provide: SmartRecordingService, useValue: smartRecording },
         { provide: AudioEngineService, useValue: audioEngine },
+        { provide: MusicManagerService, useValue: musicManager },
         { provide: SnackbarService, useValue: snackbar },
         { provide: LoggingService, useValue: logging },
         { provide: VocalCompSuggesterService, useValue: suggester },
@@ -511,6 +518,40 @@ describe("VocalCompViewComponent", () => {
       expect(anchors).toHaveLength(0);
       expect(snackbar.warning).toHaveBeenCalledWith(
         "No comp selection to export",
+      );
+    });
+
+    it("flattens a split comp into a normal audio track", async () => {
+      const assembled = new Blob(["comp"]);
+      (smartRecording as any).renderCompAssembly = jest
+        .fn()
+        .mockResolvedValue(assembled);
+      mockCompGroups.set([splitGroup()]);
+
+      await component.flattenCompToClip();
+
+      expect(musicManager.addAudioTrack).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Verse 1 Comp",
+          color: "#c084fc",
+          offset: 0,
+        }),
+      );
+      expect(snackbar.success).toHaveBeenCalledWith(
+        "Comp flattened to audio clip · Verse 1 Comp",
+      );
+      expect(component.isFlattening()).toBe(false);
+    });
+
+    it("flattens an unsplit comp from the selected take", async () => {
+      const assemble = jest.fn();
+      (smartRecording as any).renderCompAssembly = assemble;
+
+      await component.flattenCompToClip();
+
+      expect(assemble).not.toHaveBeenCalled();
+      expect(musicManager.addAudioTrack).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Verse 1 Comp" }),
       );
     });
   });

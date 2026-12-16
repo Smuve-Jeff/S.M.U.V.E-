@@ -227,12 +227,179 @@
     <button
       type="button"
       class="arv-latency-action"
-      (click)="calibrateLatency()"
+      (click)="openLatencyWizard()"
       [disabled]="calibrating()"
     >
-      {{ calibrating() ? "MEASURING…" : "MEASURE" }}
+      {{ calibrating() ? "MEASURING…" : "CALIBRATE" }}
     </button>
   </div>
+
+  <!-- Punch region: the same transport punch signals, with draggable IN/OUT
+       handles on a waveform lane so the region is visible where you record. -->
+  <section class="arv-punch" aria-label="Punch region">
+    <div class="arv-punch-head">
+      <span class="arv-punch-title">PUNCH REGION</span>
+      <span class="arv-punch-status" [class.is-armed]="punchArmed()">
+        {{ punchStatusText() }}
+      </span>
+    </div>
+    <div class="arv-punch-track">
+      <div
+        class="arv-punch-region"
+        [style.left.%]="punchInPercent()"
+        [style.width.%]="punchOutPercent() - punchInPercent()"
+        aria-hidden="true"
+      ></div>
+      <button
+        type="button"
+        class="arv-punch-grip in"
+        [class.is-dragging]="punchDragging() === 'in'"
+        [style.--punch-position]="punchInPercent() + '%'"
+        (pointerdown)="startPunchDrag('in', $event)"
+        (keydown)="onPunchHandleKey('in', $event)"
+        [attr.aria-label]="'Punch in bar ' + punchInBar() + '. Drag or use arrow keys.'"
+      >IN</button>
+      <button
+        type="button"
+        class="arv-punch-grip out"
+        [class.is-dragging]="punchDragging() === 'out'"
+        [style.--punch-position]="punchOutPercent() + '%'"
+        (pointerdown)="startPunchDrag('out', $event)"
+        (keydown)="onPunchHandleKey('out', $event)"
+        [attr.aria-label]="'Punch out bar ' + punchOutBar() + '. Drag or use arrow keys.'"
+      >OUT</button>
+    </div>
+    <div class="arv-punch-readout" aria-live="polite">
+      <span>IN bar {{ punchInBar() }}</span>
+      <span>OUT bar {{ punchOutBar() }}</span>
+    </div>
+    <div class="arv-punch-actions">
+      <button
+        type="button"
+        class="arv-punch-arm"
+        [class.is-armed]="punchArmed()"
+        (click)="armPunchFromRecorder()"
+      >{{ punchArmed() ? 'ARMED' : 'ARM PUNCH' }}</button>
+      <button
+        type="button"
+        class="arv-punch-clear"
+        (click)="clearPunchRegionFromRecorder()"
+      >CLEAR</button>
+    </div>
+    <p class="arv-punch-hint">
+      Drag the handles. Recording starts at IN and stops at OUT. ARM turns on
+      punch mode.
+    </p>
+  </section>
+
+  @if (latencyWizardOpen()) {
+    <div class="arv-wizard-backdrop" (click)="closeLatencyWizard()">
+      <section
+        class="arv-wizard"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="arv-latency-wizard-title"
+        (click)="$event.stopPropagation()"
+      >
+        <header class="arv-wizard-head">
+          <div>
+            <span class="arv-wizard-kicker">LATENCY CALIBRATION</span>
+            <h3 id="arv-latency-wizard-title">Match the take to the beat</h3>
+          </div>
+          <button
+            type="button"
+            class="arv-wizard-close"
+            (click)="closeLatencyWizard()"
+            [disabled]="latencyWizardRunning()"
+            aria-label="Close latency wizard"
+          >×</button>
+        </header>
+
+        <div class="arv-wizard-steps" aria-hidden="true">
+          <span [class.is-active]="latencyWizardStep() === 1" [class.is-done]="latencyWizardStep() > 1">1 Connect</span>
+          <span [class.is-active]="latencyWizardStep() === 2" [class.is-done]="latencyWizardStep() > 2">2 Measure</span>
+          <span [class.is-active]="latencyWizardStep() === 3">3 Result</span>
+        </div>
+
+        @if (latencyWizardStep() === 1) {
+          <div class="arv-wizard-body">
+            <p>
+              The test plays three short clicks and listens for them on your
+              input. Use a loopback cable from output to input, or point the mic
+              at the speakers.
+            </p>
+            <ol class="arv-wizard-list">
+              <li>Connect the input and output, or place the mic near the speaker.</li>
+              <li>Turn the output up. Keep the room quiet.</li>
+              <li>Tap Start. The test takes about three seconds.</li>
+            </ol>
+            <p class="arv-wizard-hint">
+              No cable? Use the quick estimate. It reads the device path without
+              playing a test signal.
+            </p>
+            <div class="arv-wizard-actions">
+              <button type="button" class="is-primary" (click)="runLatencyWizard()">
+                START 3-CLICK TEST
+              </button>
+              <button type="button" (click)="runLatencyEstimate()">
+                QUICK DEVICE ESTIMATE
+              </button>
+            </div>
+          </div>
+        }
+
+        @if (latencyWizardStep() === 2) {
+          <div class="arv-wizard-body arv-wizard-running" role="status" aria-live="polite">
+            <span class="arv-wizard-spinner" aria-hidden="true"></span>
+            <strong>Listening for three clicks…</strong>
+            <p>Keep the output up and the room quiet until the test finishes.</p>
+          </div>
+        }
+
+        @if (latencyWizardStep() === 3) {
+          <div class="arv-wizard-body">
+            @if (latencyWizardError(); as error) {
+              <p class="arv-wizard-error" role="alert">{{ error }}</p>
+              <p class="arv-wizard-hint">
+                Check the input and output routing, then try again. You can also
+                use the quick estimate.
+              </p>
+            } @else if (latencyWizardResult(); as result) {
+              <div class="arv-wizard-result">
+                <strong>{{ result.roundTripMs }} ms round trip</strong>
+                <span>{{ result.confidence }} confidence · {{ latencyWizardGoodClicks() }} good clicks</span>
+              </div>
+              <ul class="arv-wizard-clicks">
+                @for (click of result.clicks; track $index) {
+                  <li>
+                    <span>Click {{ $index + 1 }}</span>
+                    <b>{{ click.roundTripMs }} ms</b>
+                    <em>{{ click.quality }}</em>
+                  </li>
+                }
+              </ul>
+              <p class="arv-wizard-hint">
+                New takes now align by {{ latencyCompensationMs() }} ms.
+              </p>
+            } @else {
+              <div class="arv-wizard-result">
+                <strong>{{ latencyWizardEstimateMs() ?? 0 }} ms device estimate</strong>
+                <span>No test signal was played.</span>
+              </div>
+              <p class="arv-wizard-hint">
+                For a measured result, run the 3-click test with a loopback cable
+                or the mic near the speaker.
+              </p>
+            }
+            <div class="arv-wizard-actions">
+              <button type="button" class="is-primary" (click)="closeLatencyWizard()">DONE</button>
+              <button type="button" (click)="retryLatencyWizard()">TRY AGAIN</button>
+            </div>
+          </div>
+        }
+      </section>
+    </div>
+  }
 
   <!-- WAVEFORM VISUALIZER (during recording) -->
   @if (captureState() === 'recording' || isRecording()) {

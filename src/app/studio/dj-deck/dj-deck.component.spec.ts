@@ -1,4 +1,4 @@
-import { signal } from "@angular/core";
+import { signal, WritableSignal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { DjDeckComponent } from "./dj-deck.component";
 import { FileLoaderService } from "../../services/file-loader.service";
@@ -19,6 +19,27 @@ describe("DjDeckComponent", () => {
   let mockDatabaseService: { saveProject: jest.Mock };
   let mockDeckService: any;
   let mockMidiClock: any;
+  let mockLibrary: any;
+  let mockLibraryItems: WritableSignal<any[]>;
+
+  const clickBuffer = (bpm = 120) => {
+    const sampleRate = 44100;
+    const length = sampleRate * 4;
+    const samples = new Float32Array(length);
+    const interval = Math.floor((60 / bpm) * sampleRate);
+    for (let start = 0; start < length; start += interval) {
+      for (let index = 0; index < 900 && start + index < length; index++) {
+        samples[start + index] = 0.8 * Math.exp(-index / 180);
+      }
+    }
+    return {
+      duration: length / sampleRate,
+      sampleRate,
+      numberOfChannels: 1,
+      length,
+      getChannelData: () => samples,
+    } as unknown as AudioBuffer;
+  };
 
   beforeEach(() => {
     mockMidiClock = {
@@ -44,6 +65,46 @@ describe("DjDeckComponent", () => {
 
     mockDatabaseService = {
       saveProject: jest.fn().mockResolvedValue(undefined),
+    };
+
+    mockLibraryItems = signal<any[]>([]);
+    mockLibrary = {
+      items: mockLibraryItems.asReadonly(),
+      deckItems: () => mockLibraryItems(),
+      saveDeckTrack: jest.fn(async (input: any) => {
+        const item = {
+          id: input.id,
+          name: input.name,
+          addedAt: Date.now(),
+          analysedAt: Date.now(),
+          source: "deck",
+          bpm: input.bpm ?? undefined,
+          musicalKey: input.musicalKey ?? undefined,
+          durationSec: input.durationSec,
+        };
+        mockLibraryItems.update((list) => [
+          ...list.filter((existing) => existing.id !== item.id),
+          item,
+        ]);
+        return item;
+      }),
+      updateDeckAnalysis: jest.fn((identifier: string, analysis: any) => {
+        let found = false;
+        mockLibraryItems.update((list) =>
+          list.map((item) => {
+            if (
+              item.id === identifier ||
+              item.name.toLowerCase() === identifier.toLowerCase()
+            ) {
+              found = true;
+              return { ...item, ...analysis, analysedAt: Date.now() };
+            }
+            return item;
+          }),
+        );
+        return found;
+      }),
+      getOffline: jest.fn().mockResolvedValue(new Blob(["audio"])),
     };
 
     mockDeckService = {
@@ -126,6 +187,7 @@ describe("DjDeckComponent", () => {
       }),
       setDeckSend: jest.fn(),
       setBpm: jest.fn(),
+      loadDeckBuffer: jest.fn(),
       sync: jest.fn(),
       toggleLoop: jest.fn(),
       autoSync: jest.fn(),
@@ -165,7 +227,7 @@ describe("DjDeckComponent", () => {
           },
         },
         { provide: ExportService, useValue: mockExportService },
-        { provide: LibraryService, useValue: {} },
+        { provide: LibraryService, useValue: mockLibrary },
         { provide: DeckService, useValue: mockDeckService },
         {
           provide: AudioEngineService,
@@ -1305,6 +1367,132 @@ describe("DjDeckComponent", () => {
     // second tap would never reach the dialog again.
     expect(fileLoader.pickLocalFiles).toHaveBeenCalledTimes(2);
     expect(fileLoader.decodeToAudioBuffer).not.toHaveBeenCalled();
+  });
+
+  it("analyses a loaded record, stores it in the deck library and sets BPM", async () => {
+    const fileLoader = TestBed.inject(FileLoaderService) as any;
+    const buffer = clickBuffer(120);
+    const file = new File([new Uint8Array(8)], "groove.wav", {
+      type: "audio/wav",
+    });
+    fileLoader.pickLocalFiles.mockResolvedValue([file]);
+    fileLoader.decodeToAudioBuffer.mockResolvedValue(buffer);
+
+    await component.loadTrackFor("A");
+
+    expect(mockDeckService.loadDeckBuffer).toHaveBeenCalledWith(
+      "A",
+      buffer,
+      "groove.wav",
+    );
+    expect(mockDeckService.setBpm).toHaveBeenCalled();
+    const savedBpm = mockDeckService.setBpm.mock.calls.at(-1)[1];
+    expect(savedBpm).toBeGreaterThanOrEqual(118);
+    expect(savedBpm).toBeLessThanOrEqual(122);
+    expect(mockLibrary.saveDeckTrack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "deck:groove.wav",
+        name: "groove.wav",
+        bpm: savedBpm,
+      }),
+    );
+    expect(component.deckLibrary()).toHaveLength(1);
+    expect(component.deckLibrary()[0].name).toBe("groove.wav");
+    expect(component.sessionNotice()).toContain("BPM");
+  });
+
+  it("persists a manual tap-tempo change to the matching library track", () => {
+    mockLibraryItems.set([
+      {
+        id: "deck:track a",
+        name: "Track A",
+        source: "deck",
+        bpm: 120,
+        addedAt: Date.now(),
+      },
+    ]);
+    let now = 1000;
+    jest.spyOn(Date, "now").mockImplementation(() => now);
+    for (const stamp of [1000, 1500, 2000, 2500]) {
+      now = stamp;
+      component.tapBpm("A");
+    }
+    expect(mockDeckService.setBpm).toHaveBeenLastCalledWith("A", 120);
+    expect(mockLibrary.updateDeckAnalysis).toHaveBeenCalledWith("Track A", {
+      bpm: 120,
+    });
+    jest.restoreAllMocks();
+  });
+
+  it("loads a saved library track from its offline audio onto a deck", async () => {
+    const fileLoader = TestBed.inject(FileLoaderService) as any;
+    const savedBlob = new Blob(["saved"]);
+    const buffer = clickBuffer(124);
+    mockLibrary.getOffline.mockResolvedValue(savedBlob);
+    fileLoader.decodeToAudioBuffer.mockResolvedValue(buffer);
+    const item = {
+      id: "deck:saved.wav",
+      name: "saved.wav",
+      addedAt: 1,
+      source: "deck",
+      bpm: 124,
+      musicalKey: "C major",
+      durationSec: 4,
+      analysedAt: 1,
+    };
+
+    await component.loadLibraryTrack(item as any, "B");
+
+    expect(fileLoader.decodeToAudioBuffer).toHaveBeenCalledWith(
+      expect.anything(),
+      savedBlob,
+    );
+    expect(mockDeckService.loadDeckBuffer).toHaveBeenCalledWith(
+      "B",
+      buffer,
+      "saved.wav",
+    );
+    expect(mockDeckService.setBpm).toHaveBeenCalledWith("B", 124);
+    expect(component.libraryBusyId()).toBeNull();
+    expect(component.sessionNotice()).toContain("deck library");
+  });
+
+  it("explains when a saved library track has no offline audio", async () => {
+    const fileLoader = TestBed.inject(FileLoaderService) as any;
+    mockLibrary.getOffline.mockResolvedValue(undefined);
+
+    await component.loadLibraryTrack(
+      { id: "deck:missing.wav", name: "missing.wav", addedAt: 1 } as any,
+      "A",
+    );
+
+    expect(fileLoader.decodeToAudioBuffer).not.toHaveBeenCalled();
+    expect(component.sessionNotice()).toContain("no longer stored");
+  });
+
+  it("toggles the deck library panel and formats saved metadata", () => {
+    mockLibraryItems.set([
+      { id: "deck:old", name: "Old", source: "deck", addedAt: 10, analysedAt: 10 },
+      { id: "deck:new", name: "New", source: "deck", addedAt: 20, analysedAt: 20 },
+    ]);
+    expect(component.libraryOpen()).toBe(false);
+    component.toggleLibrary();
+    expect(component.libraryOpen()).toBe(true);
+    component.toggleLibrary();
+    expect(component.libraryOpen()).toBe(false);
+    expect(component.deckLibrary().map((item) => item.name)).toEqual(["New", "Old"]);
+    expect(
+      component.libraryItemBpm({ id: "x", name: "x", addedAt: 1, bpm: 128 }),
+    ).toBe("128 BPM");
+    expect(
+      component.libraryItemKey({ id: "x", name: "x", addedAt: 1, musicalKey: "A minor" }),
+    ).toBe("A minor");
+    expect(
+      component.libraryItemBpm({ id: "x", name: "x", addedAt: 1 }),
+    ).toBe("BPM —");
+    expect(
+      component.libraryItemKey({ id: "x", name: "x", addedAt: 1 }),
+    ).toBe("Key —");
   });
 
   it("ejects the record and clears what belonged to it", () => {

@@ -14,6 +14,7 @@ import {
   CompSuggestion,
 } from "../vocal-comp-suggester.service";
 import { AudioEngineService } from "../../services/audio-engine.service";
+import { MusicManagerService } from "../../services/music-manager.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { LoggingService } from "../../services/logging.service";
 import { computeWaveformPeaks } from "../waveform-peaks";
@@ -33,6 +34,7 @@ const WAVEFORM_BARS = 48;
 export class VocalCompViewComponent implements OnDestroy {
   private smartRecording = inject(SmartRecordingService);
   private audioEngine = inject(AudioEngineService);
+  private musicManager = inject(MusicManagerService);
   private snackbar = inject(SnackbarService);
   private logger = inject(LoggingService);
   private suggester = inject(VocalCompSuggesterService);
@@ -43,6 +45,7 @@ export class VocalCompViewComponent implements OnDestroy {
   abReferenceTakeId = signal<string | null>(null);
   playingTakeId = signal<string | null>(null);
   isExporting = signal(false);
+  isFlattening = signal(false);
   searchQuery = signal("");
 
   /** Suggested "best" take from the AI comp suggester for the selected group. */
@@ -342,6 +345,51 @@ export class VocalCompViewComponent implements OnDestroy {
       this.snackbar.error("Export failed");
     } finally {
       this.isExporting.set(false);
+    }
+  }
+
+  /**
+   * Bounce the selected comp to a normal audio track. A split section renders
+   * its crossfaded assembly; an unsplit section uses its comp take. The result
+   * is a regular audio clip the arrangement can move, process and export.
+   */
+  async flattenCompToClip() {
+    const group = this.selectedGroup();
+    if (!group || group.takes.length === 0) return;
+
+    this.isFlattening.set(true);
+    try {
+      let blob: Blob | null = null;
+      if (group.segments?.length) {
+        blob = await this.smartRecording.renderCompAssembly(group.id);
+      } else {
+        const compTake =
+          group.takes.find((take) => take.isCompSelection) ||
+          group.takes[group.takes.length - 1];
+        blob = compTake?.blob ?? null;
+      }
+      if (!blob) {
+        this.snackbar.warning("No comp selection to flatten");
+        return;
+      }
+
+      const buffer = await this.audioEngine.ctx.decodeAudioData(
+        await blob.arrayBuffer(),
+      );
+      const name = `${group.sectionLabel} Comp`;
+      this.musicManager.addAudioTrack({
+        id: `comp_${Date.now()}`,
+        name,
+        color: "#c084fc",
+        buffer,
+        offset: 0,
+      });
+      this.snackbar.success(`Comp flattened to audio clip · ${name}`);
+    } catch (error) {
+      this.logger.error("Comp flatten failed", error);
+      this.snackbar.error("Could not flatten this comp");
+    } finally {
+      this.isFlattening.set(false);
     }
   }
 

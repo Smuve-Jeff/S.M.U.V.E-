@@ -30,8 +30,29 @@ describe("AudioRecorderViewComponent", () => {
     revokeRecordingUrl: jest.fn(),
   };
 
+  const punchInBar = signal<number | null>(null);
+  const punchOutBar = signal<number | null>(null);
+  const punchArmed = signal(false);
+  const recordingMode = signal<"normal" | "punch" | "comp">("normal");
+  const punchStatusLabel = signal("");
   const mockSmartRecording = {
     addTakeFromRecording: jest.fn().mockResolvedValue(null),
+    punchInBar,
+    punchOutBar,
+    punchArmed,
+    recordingMode,
+    punchStatusLabel,
+    setPunchIn: jest.fn((bar: number) => punchInBar.set(bar)),
+    setPunchOut: jest.fn((bar: number) => punchOutBar.set(bar)),
+    setRecordingMode: jest.fn((mode: "normal" | "punch" | "comp") =>
+      recordingMode.set(mode),
+    ),
+    armPunch: jest.fn(() => punchArmed.set(true)),
+    clearPunchRegion: jest.fn(() => {
+      punchInBar.set(null);
+      punchOutBar.set(null);
+      punchArmed.set(false);
+    }),
   };
 
   const mockHaptic = { light: jest.fn(), medium: jest.fn(), heavy: jest.fn() };
@@ -74,6 +95,8 @@ describe("AudioRecorderViewComponent", () => {
     trimAudioBuffer: jest.fn((buffer: AudioBuffer) => buffer),
     appliedCompensationMs: latencyCompensation.asReadonly(),
     calibrateAndApply: jest.fn(),
+    calibrateWithLoopback: jest.fn(),
+    lastLoopback: signal<any>(null),
   };
 
   const mockRecordingStatus = {
@@ -113,6 +136,12 @@ describe("AudioRecorderViewComponent", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     latencyCompensation.set(0);
+    punchInBar.set(null);
+    punchOutBar.set(null);
+    punchArmed.set(false);
+    recordingMode.set("normal");
+    punchStatusLabel.set("");
+    mockLatency.lastLoopback.set(null);
     mockMusicManager.tracks.set([]);
     await TestBed.configureTestingModule({
       imports: [AudioRecorderViewComponent],
@@ -219,6 +248,72 @@ describe("AudioRecorderViewComponent", () => {
     expect(component.latencyLabel()).toContain("not calibrated");
     latencyCompensation.set(18);
     expect(component.latencyLabel()).toContain("18 ms");
+  });
+
+  it("sets punch handles and arms transport punch from the recorder", () => {
+    component.setPunchInBar(3);
+    component.setPunchOutBar(8);
+
+    expect(punchInBar()).toBe(3);
+    expect(punchOutBar()).toBe(8);
+
+    component.armPunchFromRecorder();
+
+    expect(mockSmartRecording.setRecordingMode).toHaveBeenCalledWith("punch");
+    expect(mockSmartRecording.armPunch).toHaveBeenCalled();
+    expect(punchArmed()).toBe(true);
+    expect(mockSnackbar.info).toHaveBeenCalledWith("Punch armed · bars 3–8");
+  });
+
+  it("keeps the punch out bar after the in bar", () => {
+    component.setPunchInBar(6);
+    expect(punchOutBar()).toBe(7);
+
+    component.setPunchOutBar(2);
+    expect(punchOutBar()).toBe(7);
+  });
+
+  it("runs the guided loopback test and shows the measured result", async () => {
+    const measurement = {
+      roundTripMs: 24,
+      confidence: "high",
+      clicks: [
+        { roundTripMs: 23, quality: "good" },
+        { roundTripMs: 24, quality: "good" },
+        { roundTripMs: 25, quality: "good" },
+      ],
+    };
+    mockLatency.calibrateWithLoopback.mockImplementation(async () => {
+      latencyCompensation.set(24);
+      return measurement;
+    });
+
+    component.openLatencyWizard();
+    expect(component.latencyWizardOpen()).toBe(true);
+    expect(component.latencyWizardStep()).toBe(1);
+
+    await component.runLatencyWizard();
+
+    expect(mockLatency.calibrateWithLoopback).toHaveBeenCalled();
+    expect(component.latencyWizardStep()).toBe(3);
+    expect(component.latencyWizardResult()?.roundTripMs).toBe(24);
+    expect(component.latencyWizardGoodClicks()).toBe(3);
+    expect(mockSnackbar.success).toHaveBeenCalledWith(
+      "Latency measured · 24 ms compensation active",
+    );
+  });
+
+  it("shows the loopback error in the wizard instead of closing it", async () => {
+    mockLatency.calibrateWithLoopback.mockRejectedValue(
+      new Error("No calibration clicks were captured"),
+    );
+
+    component.openLatencyWizard();
+    await component.runLatencyWizard();
+
+    expect(component.latencyWizardStep()).toBe(3);
+    expect(component.latencyWizardError()).toContain("No calibration clicks");
+    expect(component.latencyWizardOpen()).toBe(true);
   });
 
   it("maps dBFS input levels to a 0-100 percentage", () => {

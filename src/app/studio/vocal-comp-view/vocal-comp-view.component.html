@@ -117,7 +117,7 @@
               group.sectionLabel
             }}</span>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <button
               (click)="suggestBestTake()"
               class="flex items-center gap-2 px-3 py-1.5 bg-fl-blue/15 text-fl-blue border border-fl-blue/30 rounded-lg text-[9px] font-black uppercase tracking-widest hover:bg-fl-blue/30 transition-all"
@@ -134,6 +134,14 @@
                 >file_download</span
               >
               Export Comp
+            </button>
+            <button
+              (click)="flattenCompToClip()"
+              [disabled]="isFlattening() || isExporting()"
+              class="flex items-center gap-2 px-3 py-1.5 bg-vocal-primary/20 text-vocal-primary border border-vocal-primary/30 rounded-lg text-[9px] font-black uppercase tracking-widest hover:bg-vocal-primary/40 transition-all disabled:opacity-30"
+            >
+              <span class="material-symbols-outlined text-xs">layers</span>
+              {{ isFlattening() ? 'Flattening…' : 'Flatten to Clip' }}
             </button>
             <button
               (click)="exportAllTakes()"

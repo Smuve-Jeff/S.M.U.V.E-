@@ -19,7 +19,10 @@ import { LoggingService } from "../../services/logging.service";
 import { AudioEngineService } from "../../services/audio-engine.service";
 import { MusicManagerService } from "../../services/music-manager.service";
 import { InteractionDialogService } from "../../services/interaction-dialog.service";
-import { AudioEngineLatencyService } from "../../services/audio-engine-latency.service";
+import {
+  AudioEngineLatencyService,
+  LoopbackMeasurement,
+} from "../../services/audio-engine-latency.service";
 import { StudioVisualSchedulerService } from "../shared/studio-visual-scheduler.service";
 import { SmartRecordingService } from "../smart-recording.service";
 import { RecordingStatusService } from "../recording-status.service";
@@ -130,6 +133,89 @@ export class AudioRecorderViewComponent
       : "Measure once so takes land on the beat. For a cable loopback, use Transport → External Connections.",
   );
   calibrating = signal(false);
+  readonly latencyWizardOpen = signal(false);
+  readonly latencyWizardStep = signal<1 | 2 | 3>(1);
+  readonly latencyWizardRunning = signal(false);
+  readonly latencyWizardError = signal<string | null>(null);
+  readonly latencyWizardResult = signal<LoopbackMeasurement | null>(null);
+  readonly latencyWizardEstimateMs = signal<number | null>(null);
+  readonly latencyWizardGoodClicks = computed(
+    () =>
+      this.latencyWizardResult()?.clicks.filter(
+        (click) => click.quality === "good",
+      ).length ?? 0,
+  );
+
+  openLatencyWizard(): void {
+    this.latencyWizardOpen.set(true);
+    this.latencyWizardStep.set(1);
+    this.latencyWizardError.set(null);
+    this.latencyWizardEstimateMs.set(null);
+    this.latencyWizardResult.set(this.engineLatency.lastLoopback());
+  }
+
+  closeLatencyWizard(): void {
+    if (this.latencyWizardRunning()) return;
+    this.latencyWizardOpen.set(false);
+  }
+
+  retryLatencyWizard(): void {
+    this.latencyWizardStep.set(1);
+    this.latencyWizardError.set(null);
+    this.latencyWizardEstimateMs.set(null);
+  }
+
+  /** Guided loopback: play three clicks and listen for them on the input. */
+  async runLatencyWizard(): Promise<void> {
+    if (this.latencyWizardRunning()) return;
+    this.latencyWizardStep.set(2);
+    this.latencyWizardRunning.set(true);
+    this.latencyWizardError.set(null);
+    this.latencyWizardEstimateMs.set(null);
+    try {
+      const result = await this.engineLatency.calibrateWithLoopback();
+      this.latencyWizardResult.set(result);
+      this.latencyWizardStep.set(3);
+      this.snackbar.success(
+        `Latency measured · ${Math.round(this.latencyCompensationMs())} ms compensation active`,
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Latency measurement failed";
+      this.latencyWizardError.set(message);
+      this.latencyWizardStep.set(3);
+      this.snackbar.error(message);
+    } finally {
+      this.latencyWizardRunning.set(false);
+    }
+  }
+
+  /** Fallback when a loopback cable or speaker/mic path is not available. */
+  async runLatencyEstimate(): Promise<void> {
+    if (this.latencyWizardRunning()) return;
+    this.latencyWizardStep.set(2);
+    this.latencyWizardRunning.set(true);
+    this.latencyWizardError.set(null);
+    try {
+      const result = await this.engineLatency.calibrateAndApply(1);
+      this.latencyWizardEstimateMs.set(result.recommendedCompensationMs);
+      this.latencyWizardStep.set(3);
+      this.snackbar.info(
+        result.recommendedCompensationMs > 0
+          ? `Device estimate · ${Math.round(result.recommendedCompensationMs)} ms`
+          : "Device estimate · no compensation needed",
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Latency estimate failed";
+      this.latencyWizardError.set(message);
+      this.latencyWizardStep.set(3);
+      this.snackbar.error(message);
+    } finally {
+      this.latencyWizardRunning.set(false);
+    }
+  }
+
   readonly calibrateLatency = async (): Promise<void> => {
     if (this.calibrating()) return;
     this.calibrating.set(true);
@@ -466,6 +552,116 @@ export class AudioRecorderViewComponent
 
   toggleCountIn(): void {
     this.countInEnabled.update((enabled) => !enabled);
+  }
+
+  // ── Punch region ────────────────────────────────────────
+
+  readonly punchInBar = computed(() => this.smartRecording.punchInBar() ?? 1);
+  readonly punchOutBar = computed(() => this.smartRecording.punchOutBar() ?? 4);
+  readonly punchMaxBar = computed(() =>
+    Math.max(16, this.punchInBar() + 4, this.punchOutBar() + 4),
+  );
+  readonly punchInPercent = computed(
+    () => ((this.punchInBar() - 1) / this.punchMaxBar()) * 100,
+  );
+  readonly punchOutPercent = computed(
+    () => (this.punchOutBar() / this.punchMaxBar()) * 100,
+  );
+  readonly punchArmed = computed(() => this.smartRecording.punchArmed());
+  readonly punchMode = computed(
+    () => this.smartRecording.recordingMode() === "punch",
+  );
+  readonly punchStatusText = computed(
+    () =>
+      this.smartRecording.punchStatusLabel() ||
+      (this.punchMode() ? "Punch mode · not armed" : "Punch mode off"),
+  );
+  readonly punchDragging = signal<"in" | "out" | null>(null);
+  private punchDragCleanup: (() => void) | null = null;
+
+  setPunchInBar(value: number): void {
+    const bar = Math.max(1, Math.min(256, Math.round(value)));
+    this.smartRecording.setPunchIn(bar);
+    if ((this.smartRecording.punchOutBar() ?? 4) <= bar) {
+      this.smartRecording.setPunchOut(Math.min(256, bar + 1));
+    }
+  }
+
+  setPunchOutBar(value: number): void {
+    const bar = Math.max(
+      this.punchInBar() + 1,
+      Math.min(256, Math.round(value)),
+    );
+    this.smartRecording.setPunchOut(bar);
+  }
+
+  armPunchFromRecorder(): void {
+    if (!this.punchMode()) this.smartRecording.setRecordingMode("punch");
+    if (this.smartRecording.punchInBar() === null) {
+      this.smartRecording.setPunchIn(this.punchInBar());
+    }
+    if (this.smartRecording.punchOutBar() === null) {
+      this.smartRecording.setPunchOut(this.punchOutBar());
+    }
+    this.smartRecording.armPunch();
+    this.snackbar.info(
+      `Punch armed · bars ${this.punchInBar()}–${this.punchOutBar()}`,
+    );
+  }
+
+  clearPunchRegionFromRecorder(): void {
+    this.smartRecording.clearPunchRegion();
+    this.snackbar.info("Punch region cleared");
+  }
+
+  /** Drag an IN/OUT grip across the punch lane. */
+  startPunchDrag(which: "in" | "out", event: PointerEvent): void {
+    if (event.button !== undefined && event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const track = (event.currentTarget as HTMLElement).closest(
+      ".arv-punch-track",
+    ) as HTMLElement | null;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    this.punchDragging.set(which);
+    const update = (clientX: number) => {
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const bar = Math.max(
+        1,
+        Math.min(this.punchMaxBar(), Math.round(ratio * this.punchMaxBar())),
+      );
+      if (which === "in") this.setPunchInBar(bar);
+      else this.setPunchOutBar(bar);
+    };
+    const move = (moveEvent: PointerEvent) => update(moveEvent.clientX);
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      this.punchDragging.set(null);
+      this.punchDragCleanup = null;
+    };
+    const up = () => cleanup();
+    this.punchDragCleanup?.();
+    this.punchDragCleanup = cleanup;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up, { once: true });
+    window.addEventListener("pointercancel", up, { once: true });
+  }
+
+  onPunchHandleKey(which: "in" | "out", event: KeyboardEvent): void {
+    const delta =
+      event.key === "ArrowLeft" || event.key === "ArrowDown"
+        ? -1
+        : event.key === "ArrowRight" || event.key === "ArrowUp"
+          ? 1
+          : 0;
+    if (!delta) return;
+    event.preventDefault();
+    if (which === "in") this.setPunchInBar(this.punchInBar() + delta);
+    else this.setPunchOutBar(this.punchOutBar() + delta);
   }
 
   /** Load a custom audio file to perform against. */
@@ -838,7 +1034,7 @@ export class AudioRecorderViewComponent
 
   private audioEngine = inject(AudioEngineService);
   private musicManager = inject(MusicManagerService);
-  private smartRecording = inject(SmartRecordingService);
+  public readonly smartRecording = inject(SmartRecordingService);
   /** Tracks a recovered take can be placed onto. */
   readonly tracks = this.musicManager.tracks;
 
@@ -891,6 +1087,8 @@ export class AudioRecorderViewComponent
     this.stopFallbackTimer = null;
     if (this.placeFocusTimer) clearTimeout(this.placeFocusTimer);
     this.placeFocusTimer = null;
+    this.punchDragCleanup?.();
+    this.punchDragCleanup = null;
     this.recorder.stopRecording();
     this.recordingStatus.endRecording(this.captureStatusOwner);
     this.closeAudioGraph();

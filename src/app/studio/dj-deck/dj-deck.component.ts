@@ -19,7 +19,8 @@ import { CommonModule } from "@angular/common";
 import { AppTheme, Stems } from "../../services/user-context.service";
 import { FileLoaderService } from "../../services/file-loader.service";
 import { ExportService } from "../../services/export.service";
-import { LibraryService } from "../../services/library.service";
+import { LibraryItem, LibraryService } from "../../services/library.service";
+import { analyzeDeckTrack } from "../../services/dj-track-analysis.util";
 import { FormsModule } from "@angular/forms";
 import { DeckService } from "../../services/deck.service";
 import { AudioEngineService } from "../../services/audio-engine.service";
@@ -169,6 +170,29 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   midiEnabled = signal(false);
   phantomPowerEnabled = signal(false);
   showSampleLibrary = signal(false);
+  /** Persisted deck library panel: analysed tracks with saved audio. */
+  libraryOpen = signal(false);
+  libraryBusyId = signal<string | null>(null);
+  readonly deckLibrary = computed<LibraryItem[]>(() => {
+    const source =
+      typeof (this.library as any)?.deckItems === "function"
+        ? (this.library as any).deckItems()
+        : ((this.library as any)?.items?.() ?? []);
+    return Array.isArray(source)
+      ? [...source]
+          .filter(
+            (item) =>
+              item.source === "deck" ||
+              item.bpm !== undefined ||
+              item.musicalKey !== undefined,
+          )
+          .sort(
+            (a, b) =>
+              (b.analysedAt ?? b.addedAt ?? 0) -
+              (a.analysedAt ?? a.addedAt ?? 0),
+          )
+      : [];
+  });
   isMobile = signal(false);
   /** Live viewport width so responsive tiers follow rotation and resizes. */
   private viewportWidth = signal(
@@ -931,13 +955,119 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
       this.resetLoopMarkers(deckId);
       this.deckService.syncProgress();
       this.requestRepaint();
-      this.sessionNotice.set(`Deck ${deckId}: ${file.name} on the platter.`);
+      const analysis = await this.analyzeLoadedFile(deckId, file, buffer);
+      const detail = analysis.bpm
+        ? ` · ${analysis.bpm} BPM${analysis.musicalKey ? ` · ${analysis.musicalKey}` : ""}`
+        : "";
+      this.sessionNotice.set(`Deck ${deckId}: ${file.name} on the platter${detail}.`);
     } catch {
       this.sessionNotice.set(
         `Deck ${deckId}: that file could not be loaded on this device.`,
       );
     } finally {
       this.loading[deckId] = false;
+    }
+  }
+
+  private deckLibraryId(name: string): string {
+    return `deck:${name.trim().toLowerCase()}`;
+  }
+
+  /**
+   * Analyse a decoded record and store its audio + BPM/key so the deck library
+   * survives a reload. Storage failures are logged into the notice path only;
+   * the record still plays because it is already on the platter.
+   */
+  private async analyzeLoadedFile(
+    deckId: "A" | "B",
+    file: File,
+    buffer: AudioBuffer,
+  ): Promise<{ bpm: number | null; musicalKey: string | null }> {
+    let analysis: { bpm: number | null; musicalKey: string | null } = {
+      bpm: null,
+      musicalKey: null,
+    };
+    try {
+      analysis = analyzeDeckTrack(buffer);
+    } catch {
+      analysis = { bpm: null, musicalKey: null };
+    }
+    if (analysis.bpm && analysis.bpm > 0) {
+      this.deckService.setBpm(deckId, Math.round(analysis.bpm));
+    }
+    try {
+      if (typeof (this.library as any).saveDeckTrack === "function") {
+        await this.library.saveDeckTrack({
+          id: this.deckLibraryId(file.name),
+          name: file.name,
+          blob: file,
+          bpm: analysis.bpm,
+          musicalKey: analysis.musicalKey,
+          durationSec: buffer.duration,
+        });
+      }
+    } catch {
+      // The record is already playing; a full/blocked library does not stop it.
+    }
+    return analysis;
+  }
+
+  toggleLibrary(): void {
+    this.libraryOpen.update((open) => !open);
+  }
+
+  libraryItemBpm(item: LibraryItem): string {
+    return item.bpm && item.bpm > 0
+      ? `${Math.round(item.bpm)} BPM`
+      : "BPM —";
+  }
+
+  libraryItemKey(item: LibraryItem): string {
+    return item.musicalKey || "Key —";
+  }
+
+  async loadLibraryTrack(
+    item: LibraryItem,
+    deckId: "A" | "B",
+  ): Promise<void> {
+    if (this.libraryBusyId()) return;
+    this.libraryBusyId.set(item.id);
+    try {
+      const blob = await this.library.getOffline(item.id);
+      if (!blob) {
+        this.sessionNotice.set(
+          `Deck Library: audio for ${item.name} is no longer stored on this device.`,
+        );
+        return;
+      }
+      const buffer = await this.fileLoader.decodeToAudioBuffer(
+        this.engine.getContext(),
+        blob,
+      );
+      if (!buffer || !buffer.duration) {
+        this.sessionNotice.set(
+          `Deck Library: ${item.name} could not be decoded on this device.`,
+        );
+        return;
+      }
+      this.deckService.loadDeckBuffer(deckId, buffer, item.name);
+      this.waveformOverview[deckId] = null;
+      this.waveformOverviewSource[deckId] = null;
+      this.resetLoopMarkers(deckId);
+      this.deckService.syncProgress();
+      if (item.bpm && item.bpm > 0) {
+        this.deckService.setBpm(deckId, Math.round(item.bpm));
+      }
+      this.requestRepaint();
+      this.sessionNotice.set(
+        `Deck ${deckId}: ${item.name} loaded from the deck library.`,
+      );
+    } catch {
+      this.sessionNotice.set(
+        `Deck Library: ${item.name} could not be loaded.`,
+      );
+    } finally {
+      this.libraryBusyId.set(null);
     }
   }
 
@@ -954,6 +1084,13 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
       const avg = diffs.reduce((a, b) => a + b) / diffs.length;
       const bpm = Math.round(60000 / avg);
       this.deckService.setBpm(deck, bpm);
+      const trackName = this.getDeckState(deck).track?.name;
+      if (
+        trackName &&
+        typeof (this.library as any).updateDeckAnalysis === "function"
+      ) {
+        this.library.updateDeckAnalysis(trackName, { bpm });
+      }
     }
   }
 
