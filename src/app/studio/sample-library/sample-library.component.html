@@ -98,6 +98,26 @@
         hidden
         aria-label="Pick a pack manifest and its audio files"
       />
+      <button
+        type="button"
+        class="sl-fav-filter"
+        (click)="folderInput.click()"
+        aria-label="Watch a sample folder"
+        title="Import a folder as a watched pack; rescan it when files change"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">create_new_folder</span>
+        Watch folder
+      </button>
+      <input
+        #folderInput
+        type="file"
+        webkitdirectory
+        multiple
+        accept=".wav,.mp3,.ogg,audio/wav,audio/mpeg,audio/ogg"
+        (change)="installFolder($event)"
+        hidden
+        aria-label="Pick a sample folder to watch"
+      />
       <ng-container *ngFor="let factory of factoryPackState()">
         <button
           *ngIf="!factory.installed"
@@ -113,6 +133,18 @@
         </button>
       </ng-container>
       <ng-container *ngIf="selectedCommunityPack() as community">
+        <button
+          *ngIf="isFolderPack(community.id)"
+          type="button"
+          class="sl-fav-filter"
+          [class.is-active]="needsRelink(community.id)"
+          (click)="beginFolderRescan(community.id)"
+          [attr.aria-label]="'Rescan ' + community.name"
+          [title]="needsRelink(community.id) ? 'Audio is missing — relink this folder' : 'Re-read this folder for new or changed files'"
+        >
+          <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+          {{ needsRelink(community.id) ? "Relink" : "Rescan" }}
+        </button>
         <button
           type="button"
           class="sl-fav-filter"

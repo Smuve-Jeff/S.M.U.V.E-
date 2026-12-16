@@ -487,14 +487,20 @@ is more than FL Mobile's step editor). The gap is content, not engine.
    **Closed (verified 2026-12-15)** — `SoundBrowser.allPresets` is computed from
    `instruments.getPresets()` and `presets` filters that full set by name, id, tags,
    category and pack.
-5. **No user sample folders** with rescan/relink (import is per-file).
+5. ~~**No user sample folders** with rescan/relink (import is per-file).~~
+   **Closed (verified 2026-12-16)** — the Sample Library has **Watch folder**.
+   It imports WAV/MP3/OGG files as a folder pack, keeps each source path, and
+   shows **Rescan** for that pack. If stored audio is missing, the pack shows
+   **Relink** and the same folder picker restores it.
 
 **Improvements**
 - **M** — Ship 3 genre packs (trap/afrobeats/lo-fi) as JSON + audio, with a
   "load pack" action; this is content work, not engine work.
 - ~~**S** — Global patch search across all instruments and sample tags.~~
   **Shipped (verified 2026-12-15)** — `allPresets` spans every instrument preset.
-- **S** — Sample folder watch with relink on project load (reuse `SampleStreamer` source URL).
+- ~~**S** — Sample folder watch with relink on project load (reuse `SampleStreamer` source URL).~~
+  **Shipped (verified 2026-12-16)** — Watch folder, Rescan and Relink in the
+  Sample Library; source paths are saved with the pack.
 
 ## 11. Audio recording, microphone interface and vocal suite
 
@@ -888,8 +894,10 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 3. **No release signing config.** `android/app/build.gradle` has only a `release`
    block with `minifyEnabled false` and no `signingConfig`; versionCode/versionName
    are `1` / `"1.0"`.
-4. **AD_ID permission declared with no ads SDK** (`AndroidManifest.xml` line ~83,
-   no AdMob dependency). Play's Data Safety form will be inconsistent with the manifest.
+4. ~~**AD_ID permission declared with no ads SDK** (`AndroidManifest.xml` line ~83,
+   no AdMob dependency). Play's Data Safety form will be inconsistent with the manifest.~~
+   **Closed (verified 2026-12-16)** — the unused `com.google.android.gms.permission.AD_ID`
+   permission is removed, so the manifest matches the no-ads build.
 5. **No crash/ANR telemetry wiring in the store build** beyond the in-app telemetry
    service; Play vitals will be the only signal.
 6. **Bundle budget already exceeded** (1.97 MB initial vs 1.75 MB budget) — Play

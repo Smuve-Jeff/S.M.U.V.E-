@@ -24,6 +24,8 @@ export interface SamplePackSample {
   /** Library category (`drum`, `bass`, `keys`, `lead`, `pad`, `vox`, `vfx`, `loop`, …). */
   category: string;
   tags?: string[];
+  /** Original folder-relative path, used to relink a watched folder. */
+  sourcePath?: string;
 }
 
 /** The validated manifest as written to `pack.smuvepack.json`. */
@@ -151,6 +153,16 @@ export function validateSamplePackManifest(data: unknown):
         error: `Sample "${entry["file"]}" has invalid tags.`,
       };
     }
+    if (
+      entry["sourcePath"] !== undefined &&
+      (typeof entry["sourcePath"] !== "string" ||
+        entry["sourcePath"].length > 512)
+    ) {
+      return {
+        ok: false,
+        error: `Sample "${entry["file"]}" has an invalid source path.`,
+      };
+    }
     samples.push({
       file: entry["file"],
       name: (entry["name"] as string).trim(),
@@ -158,6 +170,9 @@ export function validateSamplePackManifest(data: unknown):
       tags: Array.isArray(entry["tags"])
         ? (entry["tags"] as string[]).map((tag) => tag.trim()).filter((tag) => tag.length > 0)
         : [],
+      ...(typeof entry["sourcePath"] === "string"
+        ? { sourcePath: entry["sourcePath"] }
+        : {}),
     });
   }
   return {

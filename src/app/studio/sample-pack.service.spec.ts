@@ -208,6 +208,56 @@ describe("SamplePackService", () => {
     expect(service.packs()).toHaveLength(0);
   });
 
+  it("watches a folder, reports missing audio, and relinks it on rescan", async () => {
+    const kick = wavFile("Kick One.wav");
+    const bass = mp3File("Bass Loop.mp3");
+    Object.defineProperty(kick, "webkitRelativePath", {
+      value: "My Samples/Kick One.wav",
+    });
+    Object.defineProperty(bass, "webkitRelativePath", {
+      value: "My Samples/Bass Loop.mp3",
+    });
+
+    const result = await service.installFromFolder([kick, bass]);
+
+    expect(result).toEqual({ ok: true, packId: "folder-my-samples" });
+    const pack = service.packs()[0];
+    expect(pack.name).toBe("My Samples");
+    expect(pack.samples.map((sample) => sample.sourcePath)).toEqual([
+      "My Samples/Kick One.wav",
+      "My Samples/Bass Loop.mp3",
+    ]);
+    expect(pack.samples[0].category).toBe("drum");
+    expect(pack.samples[1].category).toBe("bass");
+    await expect(service.folderNeedsRelink(pack.id)).resolves.toBe(false);
+
+    store.delete("pack:folder-my-samples/Kick One.wav");
+    await expect(service.folderNeedsRelink(pack.id)).resolves.toBe(true);
+
+    const rescan = await service.rescanFolder(pack.id, [
+      wavFile("Kick One.wav"),
+      mp3File("Bass Loop.mp3"),
+      wavFile("Snare.wav"),
+    ]);
+    expect(rescan).toEqual({ ok: true, packId: "folder-my-samples" });
+    expect(service.packs()).toHaveLength(1);
+    expect(service.packs()[0].samples).toHaveLength(3);
+    await expect(service.folderNeedsRelink(pack.id)).resolves.toBe(false);
+  });
+
+  it("refuses a second watch of the same folder", async () => {
+    const kick = wavFile("Kick.wav");
+    Object.defineProperty(kick, "webkitRelativePath", {
+      value: "My Samples/Kick.wav",
+    });
+    await service.installFromFolder([kick]);
+
+    const again = await service.installFromFolder([kick]);
+
+    expect(again.ok).toBe(false);
+    expect(again.error).toMatch(/already watched/);
+  });
+
   it("uninstalls the manifest and deletes every stored blob", async () => {
     await service.installFromFiles(packFiles());
 

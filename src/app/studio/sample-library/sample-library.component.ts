@@ -1,4 +1,12 @@
-import { Component, inject, signal, computed, OnInit } from "@angular/core";
+import {
+  Component,
+  ElementRef,
+  ViewChild,
+  inject,
+  signal,
+  computed,
+  OnInit,
+} from "@angular/core";
 import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { AudioRecorderService } from "../audio-recorder.service";
@@ -546,9 +554,78 @@ export class SampleLibraryComponent implements OnInit {
   private longPressSampleId: string | null = null;
   private suppressCardClickId: string | null = null;
 
+  @ViewChild("folderInput") folderInput?: ElementRef<HTMLInputElement>;
+  /** Folder pack waiting for a rescan/relink picker. */
+  folderRescanPackId = signal<string | null>(null);
+  /** Watched folders whose stored audio is missing. */
+  folderRelink = signal<Set<string>>(new Set());
+
   ngOnInit(): void {
     // Touch recorder to pull any offline takes metadata on mount
     void this.recorder.getOfflineRecordings().catch(() => []);
+    void this.checkFolderRelinks();
+  }
+
+  private async checkFolderRelinks(): Promise<void> {
+    const missing = new Set<string>();
+    for (const pack of this.packService.packs()) {
+      if (!this.isFolderPack(pack.id)) continue;
+      if (await this.packService.folderNeedsRelink(pack.id)) missing.add(pack.id);
+    }
+    this.folderRelink.set(missing);
+  }
+
+  isFolderPack(packId: string): boolean {
+    return packId.startsWith("folder-");
+  }
+
+  needsRelink(packId: string): boolean {
+    return this.folderRelink().has(packId);
+  }
+
+  /** Pick a whole folder and install it as a watched pack. */
+  async installFolder(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement | null;
+    const files = input?.files ? Array.from(input.files) : [];
+    if (input) input.value = "";
+    if (files.length === 0) return;
+    const result = await this.packService.installFromFolder(files);
+    if (result.ok && result.packId) {
+      this.haptic.medium();
+      this.snackbar.success("Folder watched — rescan it when files change.");
+      this.selectPack(`community:${result.packId}`);
+    } else {
+      this.haptic.heavy();
+      this.snackbar.error(result.error ?? "Could not watch that folder.");
+    }
+  }
+
+  /** Reopen the folder picker for a watched pack. */
+  beginFolderRescan(packId: string): void {
+    this.folderRescanPackId.set(packId);
+    this.folderInput?.nativeElement.click();
+  }
+
+  async rescanFolder(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement | null;
+    const files = input?.files ? Array.from(input.files) : [];
+    if (input) input.value = "";
+    const packId = this.folderRescanPackId();
+    this.folderRescanPackId.set(null);
+    if (!packId || files.length === 0) return;
+    const result = await this.packService.rescanFolder(packId, files);
+    if (result.ok) {
+      this.folderRelink.update((ids) => {
+        const next = new Set(ids);
+        next.delete(packId);
+        return next;
+      });
+      this.haptic.medium();
+      this.snackbar.success("Folder rescanned and relinked.");
+    } else {
+      this.haptic.heavy();
+      this.snackbar.error(result.error ?? "Could not rescan that folder.");
+    }
   }
 
   // ── Drag-to-track ────────────────────────────────────

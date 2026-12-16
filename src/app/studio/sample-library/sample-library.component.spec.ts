@@ -65,6 +65,10 @@ describe("SampleLibraryComponent", () => {
   const mockPackService = {
     packs: signal<any[]>([]),
     installFromFiles: jest.fn(),
+    installFactoryPack: jest.fn(),
+    installFromFolder: jest.fn(),
+    rescanFolder: jest.fn(),
+    folderNeedsRelink: jest.fn().mockResolvedValue(false),
     uninstall: jest.fn(),
     readSample: jest.fn(),
     buildExport: jest.fn(),
@@ -376,6 +380,40 @@ describe("SampleLibraryComponent", () => {
     expect(mockPackService.installFromFiles).toHaveBeenCalledTimes(1);
     expect(mockSnackbar.success).toHaveBeenCalled();
     expect(component.selectedPack()).toBe("community:night-drums");
+  });
+
+  it("watches a folder and selects its shelf", async () => {
+    mockPackService.installFromFolder.mockResolvedValue({
+      ok: true,
+      packId: "folder-my-samples",
+    });
+
+    await component.installFolder({
+      target: { files: [new File(["RIFF"], "Kick.wav")], value: "" },
+    } as any);
+
+    expect(mockPackService.installFromFolder).toHaveBeenCalledTimes(1);
+    expect(component.selectedPack()).toBe("community:folder-my-samples");
+    expect(component.isFolderPack("folder-my-samples")).toBe(true);
+  });
+
+  it("rescans a watched folder and clears its relink flag", async () => {
+    mockPackService.rescanFolder.mockResolvedValue({
+      ok: true,
+      packId: "folder-my-samples",
+    });
+    component.folderRescanPackId.set("folder-my-samples");
+    component.folderRelink.set(new Set(["folder-my-samples"]));
+
+    await component.rescanFolder({
+      target: { files: [new File(["RIFF"], "Kick.wav")], value: "" },
+    } as any);
+
+    expect(mockPackService.rescanFolder).toHaveBeenCalledWith(
+      "folder-my-samples",
+      expect.any(Array),
+    );
+    expect(component.needsRelink("folder-my-samples")).toBe(false);
   });
 
   it("reports an install refusal instead of switching shelf", async () => {
