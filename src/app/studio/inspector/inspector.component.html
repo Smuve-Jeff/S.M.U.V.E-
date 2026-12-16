@@ -185,6 +185,44 @@
             aria-label="Send B amount"
           />
         </div>
+        <div class="insp-field insp-field-compact">
+          <div class="insp-field-head">
+            <label class="insp-label" for="insp-send-c">Chorus&nbsp;(C)</label>
+            <output class="insp-value insp-value-num" for="insp-send-c"
+              >{{ sendCPercent }}</output
+            >
+          </div>
+          <input
+            id="insp-send-c"
+            class="insp-slider"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            [value]="sendCPercent"
+            (input)="onSend('C', $any($event.target).value)"
+            aria-label="Send C amount"
+          />
+        </div>
+        <div class="insp-field insp-field-compact">
+          <div class="insp-field-head">
+            <label class="insp-label" for="insp-send-d">Room&nbsp;(D)</label>
+            <output class="insp-value insp-value-num" for="insp-send-d"
+              >{{ sendDPercent }}</output
+            >
+          </div>
+          <input
+            id="insp-send-d"
+            class="insp-slider"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            [value]="sendDPercent"
+            (input)="onSend('D', $any($event.target).value)"
+            aria-label="Send D amount"
+          />
+        </div>
       </div>
 
       <!-- Inserts -->

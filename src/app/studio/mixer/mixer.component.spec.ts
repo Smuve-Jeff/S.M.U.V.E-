@@ -889,6 +889,11 @@ describe("MixerComponent", () => {
   it('clamps sends to the range MusicManagerService actually stores', () => {
     component.updateSend('1', 'A', 150);
     expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'A', 1);
+
+    component.updateSend('1', 'C', 35);
+    expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'C', 0.35);
+    component.updateSend('1', 'D', 20);
+    expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'D', 0.2);
   });
 
   it("updates track volume", () => {

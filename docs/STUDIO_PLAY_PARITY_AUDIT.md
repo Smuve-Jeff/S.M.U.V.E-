@@ -397,8 +397,12 @@ is more than FL Mobile's step editor). The gap is content, not engine.
    2026-12-15).** The Mixer has a Group Buses panel, track-to-bus routing and
    bus strips; `AudioEngineService` sums members into the bus, and
    `ExportService` handles `track.busId`.
-2. **Sends are fixed A/B.** Cubasis exposes eight global send buses with their own
-   FX; we have two hard-wired destinations.
+2. ~~**Sends are fixed A/B.** Cubasis exposes eight global send buses with their own
+   FX; we have two hard-wired destinations.~~ **Closed (verified 2026-12-16)** —
+   every track now has four aux sends: A reverb, B tempo-synced echo, C chorus and
+   D room reverb. The mixer strips, Sends view, inspector, MIDI learn, live engine
+   and offline bounce all carry C/D. Eight fully configurable send buses remain a
+   later extension; the fixed two-destination limit is gone.
 3. ~~**No insert count per channel in the mixer UI.**~~ **Shipped 3 Nov 2026** —
    every strip shows its macro + live insert count, per-strip, global and
    momentary A/B bypass with measured per-strip and global level matching
@@ -423,7 +427,9 @@ is more than FL Mobile's step editor). The gap is content, not engine.
   inserts in the mixer, and mix buses in `ExportService.renderProjectOffline`.~~
   **Shipped** — the Mixer routes tracks to group buses and the engine/export sum
   them.
-- **M** — Expand sends to N aux buses with a send matrix.
+- ~~**M** — Expand sends to N aux buses with a send matrix.~~ **Partly closed
+  (verified 2026-12-16)** — four fixed destinations (A-D) run live and offline;
+  a configurable N-bus matrix remains open.
 - ~~**M** — Meter scaling selector (peak/RMS/LUFS) per strip.~~ **Shipped
   2026-12-15** with a per-strip mode button and shared BS.1770 loudness math.
 - ~~**S** — Insert slots on the strip that open `EffectsRackUiComponent` in a sheet.~~
@@ -905,8 +911,13 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    no AdMob dependency). Play's Data Safety form will be inconsistent with the manifest.~~
    **Closed (verified 2026-12-16)** — the unused `com.google.android.gms.permission.AD_ID`
    permission is removed, so the manifest matches the no-ads build.
-5. **No crash/ANR telemetry wiring in the store build** beyond the in-app telemetry
-   service; Play vitals will be the only signal.
+5. ~~**No crash/ANR telemetry wiring in the store build** beyond the in-app telemetry
+   service; Play vitals will be the only signal.~~ **Partly closed (verified
+   2026-12-16)** — `GlobalErrorHandler` now records uncaught Angular errors, window
+   errors and unhandled rejections as `studio_error` in Studio telemetry, with
+   repeat throttling and teardown-noise exclusion. The crash-free metric now
+   reflects real uncaught failures. An external crash service (Sentry/Crashlytics)
+   and native ANR reporting remain open.
 6. **Bundle budget already exceeded** (1.97 MB initial vs 1.75 MB budget) — Play
    doesn't care, but cold start on a low-end phone does.
 

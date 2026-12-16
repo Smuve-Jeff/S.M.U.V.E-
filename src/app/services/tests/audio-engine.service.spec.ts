@@ -440,20 +440,30 @@ describe('AudioEngineService', () => {
     );
   });
 
-  it('taps both aux sends from the per-strip A/B trim', () => {
+  it('taps all four aux sends from the per-strip A/B trim', () => {
     service.getTrackOutput('t1');
     const trim = (service as any).trackAbMatchGains.get('t1');
     const sendA = (service as any).trackSendAGains.get('t1');
     const sendB = (service as any).trackSendBGains.get('t1');
+    const sendC = (service as any).trackSendCGains.get('t1');
+    const sendD = (service as any).trackSendDGains.get('t1');
 
     expect(trim.connect).toHaveBeenCalledWith(sendA);
     expect(trim.connect).toHaveBeenCalledWith(sendB);
+    expect(trim.connect).toHaveBeenCalledWith(sendC);
+    expect(trim.connect).toHaveBeenCalledWith(sendD);
     expect(sendA.gain.value).toBe(0);
     expect(sendB.gain.value).toBe(0);
+    expect(sendC.gain.value).toBe(0);
+    expect(sendD.gain.value).toBe(0);
+    expect(sendC.connect).toHaveBeenCalledWith(service.sendCReturn);
+    expect(sendD.connect).toHaveBeenCalledWith(service.sendDReturn);
 
     const sendMeters = (service as any).trackSendAnalysers.get('t1');
     expect(sendA.connect).toHaveBeenCalledWith(sendMeters.a);
     expect(sendB.connect).toHaveBeenCalledWith(sendMeters.b);
+    expect(sendC.connect).toHaveBeenCalledWith(sendMeters.c);
+    expect(sendD.connect).toHaveBeenCalledWith(sendMeters.d);
   });
 
   it('builds and tears down an isolated per-strip wet return', () => {
@@ -1077,6 +1087,11 @@ describe('AudioEngineService', () => {
     );
     expect(snapshot.echo.dampingHz).toBe(
       (service as any).echoDamp.frequency.value,
+    );
+    expect(snapshot.chorus.wet).toBeCloseTo(service.auxChorusWet.gain.value, 5);
+    expect(snapshot.room.wet).toBeCloseTo(service.auxDRoomWet.gain.value, 5);
+    expect(snapshot.room.impulse).toBe(
+      (service as any).auxDRoomConvolver.buffer,
     );
   });
 

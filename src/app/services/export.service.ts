@@ -823,6 +823,8 @@ export class ExportService {
         : null;
     let reverbReturn: AudioNode | null = null;
     let echoReturn: AudioNode | null = null;
+    let chorusReturn: AudioNode | null = null;
+    let roomReturn: AudioNode | null = null;
     const ensureReverbReturn = (): AudioNode | null => {
       if (reverbReturn || !sendSnapshot?.impulse) return reverbReturn;
       const sum = offline.createGain();
@@ -879,6 +881,79 @@ export class ExportService {
       damp.connect(wet);
       wet.connect(master);
       echoReturn = sum;
+      return sum;
+    };
+    const ensureChorusReturn = (): AudioNode | null => {
+      if (chorusReturn || !sendSnapshot) return chorusReturn;
+      const chorus = (sendSnapshot as any).chorus;
+      if (!chorus) return null;
+      const sum = offline.createGain();
+      const delay = offline.createDelay(0.1);
+      const delaySeconds = Number(chorus.delaySeconds);
+      delay.delayTime.value =
+        Number.isFinite(delaySeconds) && delaySeconds > 0
+          ? Math.max(0.002, Math.min(0.08, delaySeconds))
+          : 0.018;
+      const wet = offline.createGain();
+      wet.gain.value = Number.isFinite(chorus.wet) ? Math.max(0, chorus.wet) : 0.55;
+      const depthSeconds = Number(chorus.depthSeconds);
+      const rateHz = Number(chorus.rateHz);
+      if (
+        typeof offline.createOscillator === 'function' &&
+        Number.isFinite(depthSeconds) &&
+        depthSeconds > 0 &&
+        Number.isFinite(rateHz) &&
+        rateHz > 0
+      ) {
+        const lfo = offline.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.value = Math.max(0.05, Math.min(10, rateHz));
+        const depth = offline.createGain();
+        depth.gain.value = Math.max(0, Math.min(0.02, depthSeconds));
+        lfo.connect(depth);
+        depth.connect(delay.delayTime);
+        lfo.start(0);
+      }
+      const returnLane = laneFor('aux:chorus', 'volume');
+      if (returnLane) {
+        this.scheduleLaneCurve(
+          wet.gain,
+          returnLane,
+          totalSeconds,
+          timing.minStepSeconds,
+          (value) => Math.max(0, Math.min(1, value)),
+        );
+      }
+      sum.connect(delay);
+      delay.connect(wet);
+      wet.connect(master);
+      chorusReturn = sum;
+      return sum;
+    };
+    const ensureRoomReturn = (): AudioNode | null => {
+      if (roomReturn || !sendSnapshot) return roomReturn;
+      const room = (sendSnapshot as any).room;
+      const impulse = room?.impulse ?? sendSnapshot.impulse;
+      if (!impulse) return null;
+      const sum = offline.createGain();
+      const convolver = offline.createConvolver();
+      convolver.buffer = impulse;
+      const wet = offline.createGain();
+      wet.gain.value = Number.isFinite(room?.wet) ? Math.max(0, room.wet) : 0.38;
+      const returnLane = laneFor('aux:room', 'volume');
+      if (returnLane) {
+        this.scheduleLaneCurve(
+          wet.gain,
+          returnLane,
+          totalSeconds,
+          timing.minStepSeconds,
+          (value) => Math.max(0, Math.min(1, value)),
+        );
+      }
+      sum.connect(convolver);
+      convolver.connect(wet);
+      wet.connect(master);
+      roomReturn = sum;
       return sum;
     };
 
@@ -1143,8 +1218,12 @@ export class ExportService {
       // offers for send A, so both spellings resolve to the same return.
       const sendALane = laneFor(track.id, 'sendA', 'reverb');
       const sendBLane = laneFor(track.id, 'sendB');
+      const sendCLane = laneFor(track.id, 'sendC');
+      const sendDLane = laneFor(track.id, 'sendD');
       const staticSendA = Math.max(0, Math.min(1, track.sendA ?? 0));
       const staticSendB = Math.max(0, Math.min(1, track.sendB ?? 0));
+      const staticSendC = Math.max(0, Math.min(1, track.sendC ?? 0));
+      const staticSendD = Math.max(0, Math.min(1, track.sendD ?? 0));
       if (!preChannel && audible && (sendALane || staticSendA > 0)) {
         const bus = ensureReverbReturn();
         if (bus) {
@@ -1167,6 +1246,32 @@ export class ExportService {
           send.connect(bus);
           if (sendBLane) {
             this.scheduleLaneCurve(send.gain, sendBLane, totalSeconds,
+              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
+          }
+        }
+      }
+      if (!preChannel && audible && (sendCLane || staticSendC > 0)) {
+        const bus = ensureChorusReturn();
+        if (bus) {
+          const send = offline.createGain();
+          send.gain.value = staticSendC;
+          sendSource.connect(send);
+          send.connect(bus);
+          if (sendCLane) {
+            this.scheduleLaneCurve(send.gain, sendCLane, totalSeconds,
+              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
+          }
+        }
+      }
+      if (!preChannel && audible && (sendDLane || staticSendD > 0)) {
+        const bus = ensureRoomReturn();
+        if (bus) {
+          const send = offline.createGain();
+          send.gain.value = staticSendD;
+          sendSource.connect(send);
+          send.connect(bus);
+          if (sendDLane) {
+            this.scheduleLaneCurve(send.gain, sendDLane, totalSeconds,
               timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
           }
         }

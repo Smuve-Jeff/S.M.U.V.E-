@@ -76,6 +76,14 @@ export class InspectorComponent {
     return Math.round((this.track()?.sendB ?? 0) * 100);
   }
 
+  get sendCPercent(): number {
+    return Math.round((this.track()?.sendC ?? 0) * 100);
+  }
+
+  get sendDPercent(): number {
+    return Math.round((this.track()?.sendD ?? 0) * 100);
+  }
+
   /** "C" at dead centre, otherwise an L/R offset — a text cue, not just a dot. */
   get panLabel(): string {
     const pan = this.track()?.pan ?? 0;
@@ -104,7 +112,7 @@ export class InspectorComponent {
     this.haptic.light();
   }
 
-  onSend(which: "A" | "B", value: string | number) {
+  onSend(which: "A" | "B" | "C" | "D", value: string | number) {
     const track = this.track();
     if (!track) return;
     this.musicManager.updateSend(track.id, which, Number(value) / 100);

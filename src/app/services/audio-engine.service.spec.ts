@@ -19,6 +19,8 @@ function makeBareEngine() {
   const svc = Object.create(AudioEngineService.prototype) as AudioEngineService;
   (svc as any).trackSendAGains = new Map();
   (svc as any).trackSendBGains = new Map();
+  (svc as any).trackSendCGains = new Map();
+  (svc as any).trackSendDGains = new Map();
   (svc as any).ctx = { currentTime: 1.234, sampleRate: 44100 };
   // Sprint B1 Phase 3 — audition + master-bus signal stubs
   (svc as any).auditionPlaying = signal(false);
@@ -110,6 +112,8 @@ describe('AudioEngineService.setSendLevel', () => {
     // Pre-populate with one track of each
     gain((svc as any).trackSendAGains, 't1');
     gain((svc as any).trackSendBGains, 't1');
+    gain((svc as any).trackSendCGains, 't1');
+    gain((svc as any).trackSendDGains, 't1');
     gain((svc as any).trackSendAGains, 't2');
   });
 
@@ -156,14 +160,30 @@ describe('AudioEngineService.setSendLevel', () => {
     expect(() => (svc as any).setSendLevel('does-not-exist', 'B', 0.5)).not.toThrow();
   });
 
-  it('invalid sendId returns without mutating either map', () => {
-    (svc as any).setSendLevel('t1', 'C' as any, 0.5);
+  it('clamps and routes sends C and D to their own maps', () => {
+    (svc as any).setSendLevel('t1', 'C', 0.55);
+    (svc as any).setSendLevel('t1', 'D', 99);
+    expect(
+      (svc as any).trackSendCGains.get('t1').gain.setTargetAtTime
+    ).toHaveBeenCalledWith(0.55, 1.234, 0.05);
+    expect(
+      (svc as any).trackSendDGains.get('t1').gain.setTargetAtTime
+    ).toHaveBeenCalledWith(1.5, 1.234, 0.05);
     expect(
       (svc as any).trackSendAGains.get('t1').gain.setTargetAtTime
     ).not.toHaveBeenCalled();
-    expect(
-      (svc as any).trackSendBGains.get('t1').gain.setTargetAtTime
-    ).not.toHaveBeenCalled();
+  });
+
+  it('invalid sendId returns without mutating any send map', () => {
+    (svc as any).setSendLevel('t1', 'Z' as any, 0.5);
+    for (const map of [
+      (svc as any).trackSendAGains,
+      (svc as any).trackSendBGains,
+      (svc as any).trackSendCGains,
+      (svc as any).trackSendDGains,
+    ]) {
+      expect(map.get('t1').gain.setTargetAtTime).not.toHaveBeenCalled();
+    }
   });
 
   it('uses the current AudioContext time as the ramp anchor', () => {

@@ -1522,6 +1522,14 @@ describe('MusicManagerService pattern slots (channel rack / performance grid)', 
     expect(capture).toHaveBeenCalledWith('track-1', 'sendB', 0.2);
     expect(service.tracks()[0].sendB).toBeCloseTo(0.2, 6);
 
+    service.updateSend('track-1', 'C', 0.35);
+    expect(capture).toHaveBeenCalledWith('track-1', 'sendC', 0.35);
+    expect(service.tracks()[0].sendC).toBeCloseTo(0.35, 6);
+
+    service.updateSend('track-1', 'D', 0.15);
+    expect(capture).toHaveBeenCalledWith('track-1', 'sendD', 0.15);
+    expect(service.tracks()[0].sendD).toBeCloseTo(0.15, 6);
+
     capture.mockRestore();
   });
 

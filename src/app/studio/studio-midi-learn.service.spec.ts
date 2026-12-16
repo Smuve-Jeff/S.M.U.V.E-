@@ -134,6 +134,8 @@ describe("StudioMidiLearnService", () => {
     const ids = service.targets().map((target) => target.id);
     expect(ids).toContain("track:t1:sendA");
     expect(ids).toContain("track:t1:sendB");
+    expect(ids).toContain("track:t1:sendC");
+    expect(ids).toContain("track:t1:sendD");
     // Audio channels have sends too, even though they have no fader target.
     expect(ids).toContain("track:t2:sendA");
     expect(ids).toContain("plugin:smuve.saturation.v2:amount");
@@ -158,6 +160,16 @@ describe("StudioMidiLearnService", () => {
     cc.next({ controller: 93, value: 1, channel: 0 });
     cc.next({ controller: 93, value: 0.2, channel: 0 });
     expect(musicManager.updateSend).toHaveBeenCalledWith("t1", "B", 0.2);
+
+    service.startLearning("track:t1:sendC");
+    cc.next({ controller: 94, value: 1, channel: 0 });
+    cc.next({ controller: 94, value: 0.3, channel: 0 });
+    expect(musicManager.updateSend).toHaveBeenCalledWith("t1", "C", 0.3);
+
+    service.startLearning("track:t1:sendD");
+    cc.next({ controller: 95, value: 1, channel: 0 });
+    cc.next({ controller: 95, value: 0.4, channel: 0 });
+    expect(musicManager.updateSend).toHaveBeenCalledWith("t1", "D", 0.4);
   });
 
   it("maps a knob onto the plugin parameter's own range", () => {

@@ -875,6 +875,9 @@ export class AudioEngineService {
 
   public readonly sendAReturn = this.ctx.createGain();
   public readonly sendBReturn = this.ctx.createGain();
+  /** Send C (chorus) and Send D (room reverb) returns. */
+  public readonly sendCReturn = this.ctx.createGain();
+  public readonly sendDReturn = this.ctx.createGain();
 
   /** Send B's processor (tempo-synced echo) and its wet return trim. */
   private readonly echoDelay = this.ctx.createDelay(2);
@@ -882,18 +885,29 @@ export class AudioEngineService {
   private readonly echoDamp = this.ctx.createBiquadFilter();
   public readonly echoWet = this.ctx.createGain();
 
+  /** Send C's LFO-modulated delay (chorus) and wet trim. */
+  private readonly auxChorusDelay = this.ctx.createDelay(0.1);
+  private readonly auxChorusLfo = this.ctx.createOscillator();
+  private readonly auxChorusDepth = this.ctx.createGain();
+  public readonly auxChorusWet = this.ctx.createGain();
+  /** Send D's short room reverb and wet trim. */
+  private readonly auxDRoomConvolver = this.ctx.createConvolver();
+  public readonly auxDRoomWet = this.ctx.createGain();
+
   // ── Pro: DAW Routing & Bus Logic ────────────────────────────
   public auxBuses = new Map<
     string,
     { gain: GainNode; analyser: AnalyserNode }
   >();
   private trackSendAGains = new Map<string, GainNode>();
+  private trackSendCGains = new Map<string, GainNode>();
+  private trackSendDGains = new Map<string, GainNode>();
   /** Dead-end analyser per track id, feeding the Channel Rack's level meters. */
   private trackAnalysers = new Map<string, AnalyserNode>();
   /** Per-strip send taps, used to include wet returns in A/B matching. */
   private trackSendAnalysers = new Map<
     string,
-    { a: AnalyserNode; b: AnalyserNode }
+    { a: AnalyserNode; b: AnalyserNode; c: AnalyserNode; d: AnalyserNode }
   >();
   /** Temporary isolated wet-return chains used only during strip A/B calibration. */
   private trackIsolatedReturns = new Map<
@@ -1257,6 +1271,29 @@ export class AudioEngineService {
     this.echoFeedback.connect(this.echoDelay);
     this.echoDelay.connect(this.echoWet);
     this.echoWet.connect(this.masterGain);
+
+    // ── Aux C = chorus, Aux D = short room reverb ──
+    this.auxChorusDelay.delayTime.value = 0.018;
+    this.auxChorusDepth.gain.value = 0.0045;
+    this.auxChorusLfo.type = 'sine';
+    this.auxChorusLfo.frequency.value = 0.8;
+    this.auxChorusLfo.connect(this.auxChorusDepth);
+    this.auxChorusDepth.connect(this.auxChorusDelay.delayTime);
+    try {
+      this.auxChorusLfo.start();
+    } catch {
+      /* already started or unavailable in a minimal host */
+    }
+    this.auxChorusWet.gain.value = 0.55;
+    this.sendCReturn.connect(this.auxChorusDelay);
+    this.auxChorusDelay.connect(this.auxChorusWet);
+    this.auxChorusWet.connect(this.masterGain);
+
+    this.auxDRoomConvolver.buffer = this.createReverbImpulse(0.9, 3.4);
+    this.auxDRoomWet.gain.value = 0.38;
+    this.sendDReturn.connect(this.auxDRoomConvolver);
+    this.auxDRoomConvolver.connect(this.auxDRoomWet);
+    this.auxDRoomWet.connect(this.masterGain);
 
     // Keep the echo on a dotted eighth so the repeats stay musical at any
     // tempo; every tempo write in the app goes through this signal.
@@ -5131,6 +5168,18 @@ export class AudioEngineService {
           analyser: sends.b,
           gain: Math.max(0, this.echoWet.gain.value),
         });
+        if (sends.c) {
+          parts.push({
+            analyser: sends.c,
+            gain: Math.max(0, this.auxChorusWet?.gain.value ?? 0),
+          });
+        }
+        if (sends.d) {
+          parts.push({
+            analyser: sends.d,
+            gain: Math.max(0, this.auxDRoomWet?.gain.value ?? 0),
+          });
+        }
       }
     }
 
@@ -5339,6 +5388,10 @@ export class AudioEngineService {
     this.releaseTrackCorrelation(id);
     this.endTrackAbMeasurement(id);
     this.trackSendAnalysers.delete(id);
+    this.trackSendAGains.delete(id);
+    this.trackSendBGains.delete(id);
+    this.trackSendCGains.delete(id);
+    this.trackSendDGains.delete(id);
     this.trackOutputs.delete(id);
     this.trackOutputDestinations.delete(id);
     this.trackBusRoutes.delete(id);
@@ -5448,7 +5501,30 @@ export class AudioEngineService {
       sendBMeter.fftSize = 256;
       sB.connect(sendBMeter);
       this.trackSendBGains.set(id, sB);
-      this.trackSendAnalysers.set(id, { a: sendAMeter, b: sendBMeter });
+
+      const sC = this.ctx.createGain();
+      sC.gain.value = 0;
+      abTrim.connect(sC);
+      sC.connect(this.sendCReturn);
+      const sendCMeter = this.ctx.createAnalyser();
+      sendCMeter.fftSize = 256;
+      sC.connect(sendCMeter);
+      this.trackSendCGains.set(id, sC);
+
+      const sD = this.ctx.createGain();
+      sD.gain.value = 0;
+      abTrim.connect(sD);
+      sD.connect(this.sendDReturn);
+      const sendDMeter = this.ctx.createAnalyser();
+      sendDMeter.fftSize = 256;
+      sD.connect(sendDMeter);
+      this.trackSendDGains.set(id, sD);
+      this.trackSendAnalysers.set(id, {
+        a: sendAMeter,
+        b: sendBMeter,
+        c: sendCMeter,
+        d: sendDMeter,
+      });
     }
     return this.trackPhaseNodes.get(id)!;
   }
@@ -5986,6 +6062,14 @@ export class AudioEngineService {
       this.trackSendBGains
         .get(idStr)
         ?.gain.setTargetAtTime(patch.sendB, this.ctx.currentTime, 0.05);
+    if (patch.sendC !== undefined)
+      this.trackSendCGains
+        .get(idStr)
+        ?.gain.setTargetAtTime(patch.sendC, this.ctx.currentTime, 0.05);
+    if (patch.sendD !== undefined)
+      this.trackSendDGains
+        .get(idStr)
+        ?.gain.setTargetAtTime(patch.sendD, this.ctx.currentTime, 0.05);
 
     this.tracksMap.set(idStr, {
       ...(this.tracksMap.get(idStr) || {}),
@@ -6098,6 +6182,16 @@ export class AudioEngineService {
       dampingHz: number;
       wet: number;
     };
+    chorus: {
+      delaySeconds: number;
+      depthSeconds: number;
+      rateHz: number;
+      wet: number;
+    };
+    room: {
+      impulse: AudioBuffer | null;
+      wet: number;
+    };
   } {
     return {
       impulse: this.reverbConvolver.buffer,
@@ -6107,6 +6201,16 @@ export class AudioEngineService {
         feedback: this.echoFeedback.gain.value,
         dampingHz: this.echoDamp.frequency.value,
         wet: this.echoWet.gain.value,
+      },
+      chorus: {
+        delaySeconds: this.auxChorusDelay.delayTime.value,
+        depthSeconds: this.auxChorusDepth.gain.value,
+        rateHz: this.auxChorusLfo.frequency.value,
+        wet: this.auxChorusWet.gain.value,
+      },
+      room: {
+        impulse: this.auxDRoomConvolver.buffer,
+        wet: this.auxDRoomWet.gain.value,
       },
     };
   }
@@ -7385,11 +7489,16 @@ if (deviceId) {
    * (TrackModel.sendA/sendB → updateTrack → setTargetAtTime) remain unchanged;
    * this is a fast narrow entry point for live aux-send nudging from the mixer.
    */
-  setSendLevel(trackId: string, sendId: 'A' | 'B', level: number): void {
-    if (sendId !== 'A' && sendId !== 'B') return;
+  setSendLevel(trackId: string, sendId: 'A' | 'B' | 'C' | 'D', level: number): void {
+    if (sendId !== 'A' && sendId !== 'B' && sendId !== 'C' && sendId !== 'D') return;
     const safe = Math.max(0, Math.min(1.5, level));
-    const map = sendId === 'A' ? this.trackSendAGains : this.trackSendBGains;
-    const node = map.get(String(trackId));
+    const maps = {
+      A: this.trackSendAGains,
+      B: this.trackSendBGains,
+      C: this.trackSendCGains,
+      D: this.trackSendDGains,
+    } as const;
+    const node = maps[sendId].get(String(trackId));
     if (!node) return;
     node.gain.setTargetAtTime(safe, this.ctx.currentTime, 0.05);
   }

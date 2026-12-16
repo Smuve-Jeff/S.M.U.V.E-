@@ -284,6 +284,9 @@ export interface TrackModel extends StudioTrack {
   gain: number;
   sendA: number;
   sendB: number;
+  /** Aux C (chorus) and Aux D (room) sends; older saved tracks omit them. */
+  sendC?: number;
+  sendD?: number;
   /** Pro: Phase inversion state */
   phaseInvert?: boolean;
   /**
@@ -1152,6 +1155,8 @@ export class MusicManagerService {
       pluginIds: [],
       sendA: 0,
       sendB: 0,
+      sendC: 0,
+      sendD: 0,
       color: '#af25f4',
       synthParams: preset?.synth || { type: 'sine' },
       effects: [],
@@ -2080,6 +2085,8 @@ export class MusicManagerService {
       }
       if (this.hasActiveSendLane(trackId, 'sendA')) delete next.sendA;
       if (this.hasActiveSendLane(trackId, 'sendB')) delete next.sendB;
+      if (this.hasActiveSendLane(trackId, 'sendC')) delete next.sendC;
+      if (this.hasActiveSendLane(trackId, 'sendD')) delete next.sendD;
       return next;
     };
     this.runCommand(
@@ -2653,7 +2660,7 @@ export class MusicManagerService {
    * throw on the pad is neither a silent audio-only write nor a hundred
    * separate history entries.
    */
-  setChannelSend(trackId: string, send: 'sendA' | 'sendB', level: number) {
+  setChannelSend(trackId: string, send: 'sendA' | 'sendB' | 'sendC' | 'sendD', level: number) {
     const t = this.tracks().find((x) => x.id === trackId);
     if (!t) return;
     const before = t[send] ?? 0;
@@ -2669,7 +2676,9 @@ export class MusicManagerService {
         this.engine.updateTrack(trackId, { [send]: value });
       }
     };
-    const label = `Set ${send === 'sendA' ? 'Send A' : 'Send B'} · ` + t.name;
+    const label =
+      `Set Send ${{ sendA: 'A', sendB: 'B', sendC: 'C', sendD: 'D' }[send]} · ` +
+      t.name;
     this.runMerge(
       `send:${send}:${trackId}`,
       label,
@@ -2758,7 +2767,10 @@ export class MusicManagerService {
   }
 
   /** True when an enabled lane owns this track's aux send. `reverb` maps to send A. */
-  private hasActiveSendLane(id: string, send: 'sendA' | 'sendB'): boolean {
+  private hasActiveSendLane(
+    id: string,
+    send: 'sendA' | 'sendB' | 'sendC' | 'sendD',
+  ): boolean {
     if (this.hasActiveLane(id, send)) return true;
     return send === 'sendA' && this.hasActiveLane(id, 'reverb');
   }
@@ -2798,6 +2810,12 @@ export class MusicManagerService {
         break;
       case 'sendB':
         this.engine.updateTrack(trackId, { sendB: t.sendB ?? 0 });
+        break;
+      case 'sendC':
+        this.engine.updateTrack(trackId, { sendC: t.sendC ?? 0 });
+        break;
+      case 'sendD':
+        this.engine.updateTrack(trackId, { sendD: t.sendD ?? 0 });
         break;
     }
   }
@@ -2841,12 +2859,17 @@ export class MusicManagerService {
     this.automation.captureWrite(id, 'stereoWidth', width);
   }
 
-  updateSend(id: string, send: 'A' | 'B', value: number) {
+  updateSend(id: string, send: 'A' | 'B' | 'C' | 'D', value: number) {
     const t = this.tracks().find((x) => x.id === id);
     if (!t) return;
-    const oldSend = send === 'A' ? t.sendA : t.sendB;
+    const parameter =
+      send === 'A' ? 'sendA' : send === 'B' ? 'sendB' : send === 'C' ? 'sendC' : 'sendD';
+    const oldSend = t[parameter] ?? 0;
     const newSend = Math.max(0, Math.min(1, value));
-    const parameter = send === 'A' ? 'sendA' : 'sendB';
+    const patchTrack = (level: number) =>
+      this.tracks.update((ts) =>
+        ts.map((x) => (x.id === id ? { ...x, [parameter]: level } : x))
+      );
     const syncEngine = (level: number) => {
       // An active send lane owns the live aux gain; the stored value is only
       // the fallback for when the lane is cleared or disabled.
@@ -2858,40 +2881,16 @@ export class MusicManagerService {
       'send' + send + ':' + id,
       'Set Send ' + send + ' · ' + t.name,
       () => {
-        this.tracks.update((ts) =>
-          ts.map((x) =>
-            send === 'A'
-              ? x.id === id
-                ? { ...x, sendA: newSend }
-                : x
-              : x.id === id
-                ? { ...x, sendB: newSend }
-                : x
-          )
-        );
+        patchTrack(newSend);
         syncEngine(newSend);
       },
       () => {
-        this.tracks.update((ts) =>
-          ts.map((x) =>
-            send === 'A'
-              ? x.id === id
-                ? { ...x, sendA: oldSend }
-                : x
-              : x.id === id
-                ? { ...x, sendB: oldSend }
-                : x
-          )
-        );
+        patchTrack(oldSend);
         syncEngine(oldSend);
       }
     );
     // Automation write: an armed pass captures send moves, not only faders.
-    this.automation.captureWrite(
-      id,
-      send === 'A' ? "sendA" : "sendB",
-      newSend
-    );
+    this.automation.captureWrite(id, parameter, newSend);
   }
 
   /**
@@ -5559,6 +5558,8 @@ export class MusicManagerService {
       fxSlots: [{ id: 'fx1', type: 'Reverb', params: {}, enabled: true }],
       sendA: 0,
       sendB: 0,
+      sendC: 0,
+      sendD: 0,
       color: '#af25f4',
       synthParams: preset?.synth || { type: 'sine' },
       effects: [],
@@ -5749,6 +5750,8 @@ export class MusicManagerService {
       fxSlots: [{ id: 'fx1', type: 'Reverb', params: {}, enabled: true }],
       sendA: 0,
       sendB: 0,
+      sendC: 0,
+      sendD: 0,
       color: opts.color || '#E11D48',
       synthParams: { type: 'sine' },
       effects: [],

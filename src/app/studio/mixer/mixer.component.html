@@ -581,7 +581,7 @@
           <span class="mix-mono-value">{{ trackMonoText(track.id) }}</span>
         </div>
 
-        <!-- ――― AUX Sends — A feeds the master reverb, B the tempo-synced echo,
+        <!-- ――― AUX Sends — A reverb, B echo, C chorus, D room,
              0-150 % faders ――― -->
         <div class="mix-strip-sends">
           <span class="mix-sends-label">AUX</span>
@@ -600,7 +600,7 @@
               [attr.aria-label]="'Reverb send (A) level for ' + track.name"
             />
           </label>
-          <label class="mix-send-knob-wrap" title="Send B · tempo-synced echo">
+          <label class="mix-send-knob-wrap mix-send-b" title="Send B · tempo-synced echo">
             B
             <span class="mix-send-db">{{ sendDb(track.sendB || 0) }}</span>
             <input
@@ -613,6 +613,36 @@
               (input)="updateSend(track.id, 'B', +$any($event.target).value); $event.stopPropagation()"
               (click)="$event.stopPropagation()"
               [attr.aria-label]="'Echo send (B) level for ' + track.name"
+            />
+          </label>
+          <label class="mix-send-knob-wrap mix-send-c" title="Send C · chorus">
+            C
+            <span class="mix-send-db">{{ sendDb(track.sendC || 0) }}</span>
+            <input
+              type="range"
+              class="mix-send-range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="(track.sendC || 0) * 100"
+              (input)="updateSend(track.id, 'C', +$any($event.target).value); $event.stopPropagation()"
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Chorus send (C) level for ' + track.name"
+            />
+          </label>
+          <label class="mix-send-knob-wrap mix-send-d" title="Send D · room reverb">
+            D
+            <span class="mix-send-db">{{ sendDb(track.sendD || 0) }}</span>
+            <input
+              type="range"
+              class="mix-send-range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="(track.sendD || 0) * 100"
+              (input)="updateSend(track.id, 'D', +$any($event.target).value); $event.stopPropagation()"
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Room send (D) level for ' + track.name"
             />
           </label>
         </div>
@@ -792,6 +822,42 @@
             />
             <span class="mix-sends-readout">{{
               (track.sendB ?? 0) * 100 | number: '1.0-0'
+            }}</span>
+          </div>
+          <div class="mix-sends-row">
+            <span class="mix-sends-label" title="Send C · chorus">CHOR</span>
+            <input
+              type="range"
+              class="mix-sends-slider"
+              min="0"
+              max="100"
+              [ngModel]="(track.sendC ?? 0) * 100"
+              (ngModelChange)="
+                updateSend(track.id, 'C', $event); $event.stopPropagation()
+              "
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Chorus send (C) level on ' + track.name"
+            />
+            <span class="mix-sends-readout">{{
+              (track.sendC ?? 0) * 100 | number: '1.0-0'
+            }}</span>
+          </div>
+          <div class="mix-sends-row">
+            <span class="mix-sends-label" title="Send D · room reverb">ROOM</span>
+            <input
+              type="range"
+              class="mix-sends-slider"
+              min="0"
+              max="100"
+              [ngModel]="(track.sendD ?? 0) * 100"
+              (ngModelChange)="
+                updateSend(track.id, 'D', $event); $event.stopPropagation()
+              "
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Room send (D) level on ' + track.name"
+            />
+            <span class="mix-sends-readout">{{
+              (track.sendD ?? 0) * 100 | number: '1.0-0'
             }}</span>
           </div>
         </div>

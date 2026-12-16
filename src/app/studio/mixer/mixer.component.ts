@@ -1365,7 +1365,7 @@ export class MixerComponent implements OnInit, OnDestroy {
     return `${sign}${Math.abs(db).toFixed(1)} dB`;
   }
 
-  updateSend(id: string, send: "A" | "B", value: number) {
+  updateSend(id: string, send: "A" | "B" | "C" | "D", value: number) {
     // MusicManagerService.updateSend clamps at 1.0 (100%), moves the aux send
     // in the engine, and skips the live write while a send lane owns it.
     const normalized = Math.max(0, Math.min(1, value / 100));

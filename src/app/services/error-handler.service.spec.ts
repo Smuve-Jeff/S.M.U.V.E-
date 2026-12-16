@@ -4,6 +4,7 @@ import { appConfig } from '../app.config';
 import { GlobalErrorHandler } from './error-handler.service';
 import { LoggingService } from './logging.service';
 import { NotificationService } from './notification.service';
+import { StudioTelemetryService } from '../studio/studio-telemetry.service';
 
 describe('GlobalErrorHandler', () => {
   let service: GlobalErrorHandler;
@@ -40,6 +41,68 @@ describe('GlobalErrorHandler', () => {
 
     expect(provider).toBeDefined();
     expect(provider?.useClass).toBe(GlobalErrorHandler);
+  });
+
+  it('records uncaught Angular errors in Studio telemetry', () => {
+    const telemetry = TestBed.inject(StudioTelemetryService);
+    const trackEvent = jest
+      .spyOn(telemetry, 'trackEvent')
+      .mockImplementation(() => undefined);
+
+    service.handleError(new Error('audio graph crashed'));
+
+    expect(trackEvent).toHaveBeenCalledWith(
+      'studio_error',
+      expect.objectContaining({
+        source: 'angular',
+        name: 'Error',
+        message: 'audio graph crashed',
+      }),
+      false
+    );
+  });
+
+  it('records uncaught window errors and rejections in Studio telemetry', () => {
+    const telemetry = TestBed.inject(StudioTelemetryService);
+    const trackEvent = jest
+      .spyOn(telemetry, 'trackEvent')
+      .mockImplementation(() => undefined);
+
+    window.dispatchEvent(
+      new ErrorEvent('error', {
+        message: 'window boom',
+        error: new Error('window boom'),
+      })
+    );
+    expect(trackEvent).toHaveBeenCalledWith(
+      'studio_error',
+      expect.objectContaining({ source: 'window', message: 'window boom' }),
+      false
+    );
+
+    trackEvent.mockClear();
+    const rejection = new Event('unhandledrejection') as any;
+    rejection.reason = new Error('rejection boom');
+    window.dispatchEvent(rejection);
+    expect(trackEvent).toHaveBeenCalledWith(
+      'studio_error',
+      expect.objectContaining({
+        source: 'unhandledrejection',
+        message: 'rejection boom',
+      }),
+      false
+    );
+  });
+
+  it('does not count teardown noise as a crash', () => {
+    const telemetry = TestBed.inject(StudioTelemetryService);
+    const trackEvent = jest
+      .spyOn(telemetry, 'trackEvent')
+      .mockImplementation(() => undefined);
+
+    service.handleError(new Error('AbortError: The operation was aborted'));
+
+    expect(trackEvent).not.toHaveBeenCalled();
   });
 
   it('always logs the failure through LoggingService', () => {

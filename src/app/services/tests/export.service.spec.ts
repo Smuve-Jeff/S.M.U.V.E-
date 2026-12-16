@@ -1498,6 +1498,28 @@ describe("ExportService", () => {
       expect(tap).toBeTruthy();
     });
 
+    it("feeds sends C and D into chorus and room returns in the bounce", async () => {
+      const recording = recordingContext();
+      const reverbImpulse = { duration: 2, sampleRate: 44100 } as AudioBuffer;
+      const roomImpulse = { duration: 0.9, sampleRate: 44100 } as AudioBuffer;
+      (service as any).engine.getSendBusSnapshot = jest.fn(() => ({
+        impulse: reverbImpulse,
+        reverbWet: 0.25,
+        echo: { delaySeconds: 0.375, feedback: 0.32, dampingHz: 3200, wet: 0.45 },
+        chorus: { delaySeconds: 0.02, depthSeconds: 0.004, rateHz: 0.8, wet: 0.55 },
+        room: { impulse: roomImpulse, wet: 0.38 },
+      }));
+
+      await render(recording, [track({ sendC: 0.3, sendD: 0.2 })]);
+
+      expect(recording.delays).toHaveLength(1);
+      expect(recording.delays[0].delayTime.value).toBeCloseTo(0.02, 5);
+      expect(recording.convolvers).toHaveLength(1);
+      expect(recording.convolvers[0].buffer).toBe(roomImpulse);
+      expect(recording.gains.some((node) => node.gain.value === 0.3)).toBe(true);
+      expect(recording.gains.some((node) => node.gain.value === 0.2)).toBe(true);
+    });
+
     it("taps aux sends after the VCA so the wet path follows the group fader", async () => {
       const recording = recordingContext();
       const vca = (service as any).vcaBuses;

@@ -1,6 +1,7 @@
 import { LoggingService } from './logging.service';
-import { ErrorHandler, Injectable, inject } from '@angular/core';
+import { DestroyRef, ErrorHandler, Injectable, Injector, inject } from '@angular/core';
 import { NotificationService } from './notification.service';
+import { StudioTelemetryService } from '../studio/studio-telemetry.service';
 
 /** How long one identical anomaly stays suppressed before it may toast again. */
 const ANOMALY_REPEAT_WINDOW_MS = 10_000;
@@ -41,6 +42,8 @@ const TEARDOWN_NOISE = [
 export class GlobalErrorHandler implements ErrorHandler {
   private logger = inject(LoggingService);
   private notificationService = inject(NotificationService);
+  private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
 
   /**
    * Last toasted anomaly and when, so a fault that repeats every frame toasts
@@ -48,9 +51,37 @@ export class GlobalErrorHandler implements ErrorHandler {
    */
   private lastAnomaly = '';
   private lastAnomalyAt = 0;
+  private lastCrashKey = '';
+  private lastCrashAt = 0;
+
+  /** Lazy lookup avoids a cycle if telemetry ever needs the error handler. */
+  private get telemetry(): StudioTelemetryService {
+    return this.injector.get(StudioTelemetryService);
+  }
+
+  private readonly onWindowError = (event: ErrorEvent): void => {
+    this.logger.error('S.M.U.V.E 2.0 uncaught window error:', event.error ?? event.message);
+    this.recordCrash(event.error ?? event.message, 'window');
+  };
+
+  private readonly onUnhandledRejection = (event: PromiseRejectionEvent): void => {
+    this.logger.error('S.M.U.V.E 2.0 unhandled rejection:', event.reason);
+    this.recordCrash(event.reason, 'unhandledrejection');
+  };
+
+  constructor() {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('error', this.onWindowError);
+    window.addEventListener('unhandledrejection', this.onUnhandledRejection);
+    this.destroyRef.onDestroy(() => {
+      window.removeEventListener('error', this.onWindowError);
+      window.removeEventListener('unhandledrejection', this.onUnhandledRejection);
+    });
+  }
 
   handleError(error: any): void {
     this.logger.error('S.M.U.V.E 2.0 Critical System Error:', error);
+    this.recordCrash(error, 'angular');
 
     /*
      * Angular hands this handler whatever was thrown, which includes
@@ -89,6 +120,59 @@ export class GlobalErrorHandler implements ErrorHandler {
    */
   private isTeardownNoise(message: string): boolean {
     return TEARDOWN_NOISE.some((pattern) => message.includes(pattern));
+  }
+
+  /**
+   * Feed uncaught failures into the Studio's crash-free metric once per repeat
+   * window, so a frame loop cannot flood the local event log. Teardown noise
+   * is not a crash and stays out of the metric.
+   */
+  private recordCrash(error: unknown, source: 'angular' | 'window' | 'unhandledrejection'): void {
+    const { name, message } = this.describeError(error);
+    if (
+      !message ||
+      message.includes('ExpressionChangedAfterItHasBeenCheckedError') ||
+      this.isTeardownNoise(message)
+    ) {
+      return;
+    }
+    const now = Date.now();
+    const key = `${name}:${message}`;
+    if (key === this.lastCrashKey && now - this.lastCrashAt < ANOMALY_REPEAT_WINDOW_MS) {
+      return;
+    }
+    this.lastCrashKey = key;
+    this.lastCrashAt = now;
+    try {
+      this.telemetry.trackEvent(
+        'studio_error',
+        { source, name, message: message.slice(0, 500) },
+        false,
+      );
+    } catch (reportError) {
+      this.logger.warn('Could not record crash telemetry:', reportError);
+    }
+  }
+
+  private describeError(error: unknown): { name: string; message: string } {
+    try {
+      if (error && typeof error === 'object') {
+        const entry = error as { name?: unknown; message?: unknown };
+        return {
+          name: typeof entry.name === 'string' && entry.name ? entry.name : 'Error',
+          message:
+            typeof entry.message === 'string'
+              ? entry.message
+              : 'Unknown error',
+        };
+      }
+      if (error === undefined || error === null) {
+        return { name: 'Error', message: 'Unknown error' };
+      }
+      return { name: 'Error', message: String(error) };
+    } catch {
+      return { name: 'Error', message: 'Unknown error' };
+    }
   }
 
   /**

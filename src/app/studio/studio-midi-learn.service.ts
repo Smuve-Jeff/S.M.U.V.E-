@@ -125,6 +125,18 @@ export class StudioMidiLearnService {
           group: "Sends",
           kind: "continuous",
         },
+        {
+          id: `track:${track.id}:sendC`,
+          label: `${track.name} · Send C (chorus)`,
+          group: "Sends",
+          kind: "continuous",
+        },
+        {
+          id: `track:${track.id}:sendD`,
+          label: `${track.name} · Send D (room)`,
+          group: "Sends",
+          kind: "continuous",
+        },
       );
       if (track.type === "audio") continue;
       list.push(
@@ -359,12 +371,21 @@ export class StudioMidiLearnService {
       this.musicManager.updateVolume(trackId, value * 1.5);
     } else if (parameter === "pan") {
       this.musicManager.updateTrackPan(trackId, (value * 2 - 1) * 100);
-    } else if (parameter === "sendA" || parameter === "sendB") {
-      this.musicManager.updateSend(
-        trackId,
-        parameter === "sendA" ? "A" : "B",
-        value,
-      );
+    } else if (
+      parameter === "sendA" ||
+      parameter === "sendB" ||
+      parameter === "sendC" ||
+      parameter === "sendD"
+    ) {
+      const send =
+        parameter === "sendA"
+          ? "A"
+          : parameter === "sendB"
+            ? "B"
+            : parameter === "sendC"
+              ? "C"
+              : "D";
+      this.musicManager.updateSend(trackId, send, value);
     }
   }
 

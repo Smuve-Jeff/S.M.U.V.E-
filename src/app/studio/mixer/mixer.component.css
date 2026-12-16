@@ -1211,8 +1211,10 @@
   color: rgba(14, 124, 123, 0.9);
   letter-spacing: 0.04em;
 }
-/* send B uses amber tint to distinguish from A's teal */
-.mix-send-knob-wrap:last-child { color: rgba(217, 119, 6, 0.9); }
+/* Each send has its own tint so A-D read apart at a glance. */
+.mix-send-knob-wrap.mix-send-b { color: rgba(217, 119, 6, 0.9); }
+.mix-send-knob-wrap.mix-send-c { color: rgba(124, 58, 237, 0.9); }
+.mix-send-knob-wrap.mix-send-d { color: rgba(2, 132, 199, 0.9); }
 
 /* Real dB readout beside each AUX send (the tooltip has always promised one) */
 .mix-send-db {
