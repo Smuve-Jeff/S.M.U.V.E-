@@ -46,7 +46,7 @@ us, or stop Play review from shipping us).
 | 14 | Mastering suite | Ahead | Reference A/B with loudness matching, spectral delta, one-tap delivery-target conform, idempotent presets and FLAC export ship | M |
 | 15 | Performance mode / pads / performer | At parity | All audited gaps closed: pad MIDI map, note repeat, scale lock and chord latch ship | S |
 | 16 | Automation | At parity | Aux returns, master volume and selected compressor/limiter/filter/tone parameters are lane targets; per-band threshold, ratio, attack, release and knee lanes are exposed and editable on each Mastering Suite band card | S |
-| 17 | Export / bounce / share | Behind | Stems, 24-bit, 48 kHz, FLAC, selectable lossy bitrates and DAWproject export/import ship; no `.flp`/AAF interchange, no export job sheet | **L** |
+| 17 | Export / bounce / share | Behind | Stems, 24-bit, 48 kHz, FLAC, selectable lossy bitrates, DAWproject export/import and an export job sheet with progress/cancel/share-when-done ship; no `.flp`/AAF interchange | **L** |
 | 18 | Project workspace / cloud | **Blocking** | Cloud sync is `MockCloudServer` in the shipping build | **L** |
 | 19 | MIDI hardware + sync | **Blocking** | Web MIDI only; Android WebView has no `requestMIDIAccess` | M |
 | 20 | Store/packaging (billing, background, signing) | **Blocking** | Billing is a shim, background playback stops, no release signing config | M |
@@ -702,7 +702,8 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   WAV fallback, MIDI export, canvas video export with master audio, Web
   Share/download fallback, mastering polish pass, project MIDI. Stems are 24-bit at
   the same chosen rate as the master; a 32-bit-float master is available through
-  `OfflineBounceService` and the mastering suite.
+  `OfflineBounceService` and the mastering suite. A job sheet lists recent exports
+  with live progress, cancel on running jobs, and Share on retained finished files.
 
 **Baseline**
 - FL Mobile: WAV, MP3, AAC, FLAC, MIDI, `.flp` interchange, cloud backup, device-to-device share.
@@ -736,13 +737,13 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    and passes both that bitrate and the chosen 44.1/48 kHz render rate through
    mixdown and `exportAndShare`.
 4. **No `.flp` or AAF interchange**; DAWproject export and import ship (§19).
-5. **Export progress — partly closed 2 Nov 2026.** The Export surface's
-   mixdown consumes `renderProjectOffline({ onProgress })` and shows real
-   percentages through render, polish and encode. The transport's 16/24-bit
-   WAV and stem exports now show the same render percentage instead of a bare
-   "Rendering…". The mixdown adds an ETA and a best-effort Cancel that aborts
-   between render stages; transport WAV and stem exports have the same
-   best-effort Cancel and a progress-derived ETA.
+5. ~~**Export progress — partly closed 2 Nov 2026.**~~ **Closed (verified
+   2026-12-16)** — the Export surface's mixdown consumes
+   `renderProjectOffline({ onProgress })`, shows real percentages through render,
+   polish and encode, and adds an ETA plus best-effort Cancel. The transport's
+   16/24-bit WAV and stem exports show the same render percentage and cancel.
+   The new EXPORT JOBS sheet keeps the last five jobs with live progress, cancel
+   on a running job, and Share on a finished file whose bytes are retained.
 6. ~~**Video export is a separate flow** without a "share to social" preset (9:16 vs 16:9).~~
    **Closed (verified 2026-12-15)** — `video-engine.service.ts` has
    `DELIVERY_PRESETS` and `SOCIAL_CUTDOWNS`; the Image & Video Lab exposes a
@@ -756,7 +757,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 - ~~**M** — FLAC encoder and a bitrate choice for MP3.~~ **Shipped
   (verified 2026-12-15)** — lossless 16-bit FLAC via `flac-encoder.util.ts`, and
   MP3/AAC/Opus bitrate selection in the export surface and delivery presets.
-- **S** — Export job sheet with progress, cancel and "share when done".
+- ~~**S** — Export job sheet with progress, cancel and "share when done".~~
+  **Closed (verified 2026-12-16)** — the Export surface has a job sheet with
+  recent jobs, live progress, Cancel and Share for retained finished files.
 - ~~**M** — DAWproject export first (XML + media, no licensing), then import.~~
   **Shipped (verified 2026-12-15)** — `exportDawproject()` and
   `importDawproject()` are wired to the Export surface and project menu.

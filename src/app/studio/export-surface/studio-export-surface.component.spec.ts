@@ -777,6 +777,72 @@ describe("StudioExportSurfaceComponent", () => {
     });
   });
 
+  describe("export job sheet", () => {
+    it("tracks mixdown render and export, then shares the finished file", async () => {
+      await component.exportMixdown();
+      expect(component.exportJobs()[0]).toEqual(
+        expect.objectContaining({
+          label: "Mixdown render",
+          status: "done",
+        }),
+      );
+
+      await component.confirmExport();
+      const job = component.exportJobs()[0];
+      expect(job).toEqual(
+        expect.objectContaining({
+          label: "Mixdown export",
+          status: "done",
+          canShare: true,
+        }),
+      );
+      expect(job.blob).toBeInstanceOf(Blob);
+      expect(job.fileName).toMatch(/\.wav$/);
+
+      await component.shareJob(job);
+
+      expect(exportService.shareBlob).toHaveBeenCalledWith(
+        job.blob,
+        job.fileName,
+      );
+      expect(component.feedback()?.text).toContain("Share sheet opened");
+    });
+
+    it("marks a cancelled render in the job sheet", async () => {
+      exportService.renderProjectOffline.mockImplementation(
+        (options: any) =>
+          new Promise((_resolve, reject) => {
+            options.signal.addEventListener("abort", () =>
+              reject(new DOMException("Export cancelled.", "AbortError")),
+            );
+          }),
+      );
+
+      const pending = component.exportMixdown();
+      component.cancelExport();
+      await pending;
+
+      expect(component.exportJobs()[0]).toEqual(
+        expect.objectContaining({ status: "cancelled" }),
+      );
+    });
+
+    it("keeps a finished stem job shareable", async () => {
+      await component.exportStems();
+
+      const job = component.exportJobs()[0];
+      expect(job).toEqual(
+        expect.objectContaining({
+          label: "Stems",
+          status: "done",
+          canShare: true,
+          fileName: "Demo_Set_stems.zip",
+        }),
+      );
+      expect(job.blob).toBeInstanceOf(Blob);
+    });
+  });
+
   describe("project, MIDI and share", () => {
     it("downloads the project bundle", () => {
       component.exportProject();

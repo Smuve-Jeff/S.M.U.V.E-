@@ -212,6 +212,176 @@
   font-weight: 600;
 }
 
+/* ── Export job sheet ────────────────────────────────────── */
+
+.export-job-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
+  border-radius: 12px;
+  background: var(--espresso-soft, rgba(180, 200, 255, 0.06));
+}
+
+.export-job-sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.export-job-sheet-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.export-job-sheet-kicker {
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--teal-300, #a5f8ff);
+}
+
+.export-job-sheet-count {
+  font-size: 10px;
+  color: var(--espresso-muted, #94a3c8);
+}
+
+.export-job-sheet-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.export-job-sheet-tools button,
+.export-job-action {
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--espresso-text, #f1f5ff);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.export-job-sheet-tools button:hover,
+.export-job-action:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--teal-500, #00e5ff) 46%, transparent);
+  background: color-mix(in srgb, var(--teal-500, #00e5ff) 12%, transparent);
+}
+
+.export-job-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.export-job-action.is-share {
+  border-color: color-mix(in srgb, var(--teal-500, #00e5ff) 42%, transparent);
+  color: var(--teal-300, #a5f8ff);
+}
+
+.export-job-action.is-cancel {
+  border-color: color-mix(in srgb, #ff9e80 42%, transparent);
+  color: #ff9e80;
+}
+
+.export-job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-job {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.export-job.is-error {
+  border-color: color-mix(in srgb, #ff9e80 34%, transparent);
+}
+
+.export-job.is-cancelled {
+  opacity: 0.78;
+}
+
+.export-job-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.export-job-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.export-job-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--espresso-text, #f1f5ff);
+}
+
+.export-job-status {
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--espresso-muted, #94a3c8);
+}
+
+.export-job.is-running .export-job-status {
+  color: var(--teal-300, #a5f8ff);
+}
+
+.export-job.is-error .export-job-status {
+  color: #ff9e80;
+}
+
+.export-job-file,
+.export-job-message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.export-job-file {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  color: var(--espresso-muted, #94a3c8);
+}
+
+.export-job-message {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--espresso-muted, #94a3c8);
+}
+
+@media (max-width: 460px) {
+  .export-job-sheet-tools button,
+  .export-job-action {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+}
+
 /* ── Measured export analysis ────────────────────────────── */
 
 .export-analysis {

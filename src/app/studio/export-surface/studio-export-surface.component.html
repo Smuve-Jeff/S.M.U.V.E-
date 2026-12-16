@@ -246,6 +246,93 @@
     {{ result.text }}
   </p>
 
+  <!-- Job sheet: progress, cancel, and share retained bytes when done. -->
+  <section
+    class="export-job-sheet"
+    *ngIf="exportJobs().length > 0"
+    aria-label="Export jobs"
+  >
+    <div class="export-job-sheet-head">
+      <div class="export-job-sheet-title">
+        <span class="export-job-sheet-kicker">EXPORT JOBS</span>
+        <span class="export-job-sheet-count">{{ exportJobs().length }} recent</span>
+      </div>
+      <div class="export-job-sheet-tools">
+        <button
+          type="button"
+          class="export-job-sheet-clear"
+          *ngIf="hasFinishedJobs()"
+          (click)="clearFinishedJobs()"
+        >
+          Clear finished
+        </button>
+        <button
+          type="button"
+          class="export-job-sheet-toggle"
+          (click)="toggleJobSheet()"
+          [attr.aria-expanded]="jobSheetOpen()"
+        >
+          {{ jobSheetOpen() ? 'Hide' : 'Show' }}
+        </button>
+      </div>
+    </div>
+    <div class="export-job-list" *ngIf="jobSheetOpen()">
+      <article
+        class="export-job"
+        *ngFor="let job of exportJobs(); trackBy: trackJob"
+        [class.is-running]="job.status === 'running'"
+        [class.is-error]="job.status === 'error'"
+        [class.is-cancelled]="job.status === 'cancelled'"
+      >
+        <div class="export-job-row">
+          <div class="export-job-copy">
+            <span class="export-job-label">{{ job.label }}</span>
+            <span class="export-job-status">{{ jobStatusLabel(job) }}</span>
+          </div>
+          <button
+            type="button"
+            class="export-job-action is-cancel"
+            *ngIf="job.status === 'running' && canCancel()"
+            (click)="cancelExport()"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="export-job-action is-share"
+            *ngIf="job.status === 'done' && job.canShare && job.blob"
+            (click)="shareJob(job)"
+            [disabled]="sharingJobId() === job.id"
+          >
+            {{ sharingJobId() === job.id ? 'Sharing…' : 'Share' }}
+          </button>
+          <button
+            type="button"
+            class="export-job-action"
+            *ngIf="job.status !== 'running'"
+            (click)="dismissJob(job.id)"
+            [attr.aria-label]="'Dismiss ' + job.label + ' job'"
+          >
+            Dismiss
+          </button>
+        </div>
+        <p class="export-job-file" *ngIf="job.fileName">{{ job.fileName }}</p>
+        <div class="export-job-progress" *ngIf="job.status === 'running'">
+          <div
+            class="export-progress-track"
+            [class.indeterminate]="job.progress === null"
+          >
+            <span
+              class="export-progress-fill"
+              [style.width.%]="job.progress === null ? 100 : job.progress"
+            ></span>
+          </div>
+        </div>
+        <p class="export-job-message" *ngIf="job.message">{{ job.message }}</p>
+      </article>
+    </div>
+  </section>
+
   <!-- Measured from the bytes that were encoded, so "bounced" also means
        "checked". Warnings name the number that triggered them. -->
   <div

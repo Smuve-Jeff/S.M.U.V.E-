@@ -54,6 +54,22 @@ interface DeliveryReceipt {
   comparison: DeliveryComparison;
 }
 
+export type ExportJobStatus = "running" | "done" | "cancelled" | "error";
+
+/** One row in the export job sheet, kept long enough to share the file. */
+export interface ExportJob {
+  id: string;
+  label: string;
+  status: ExportJobStatus;
+  progress: number | null;
+  createdAt: number;
+  finishedAt?: number;
+  fileName?: string;
+  message?: string;
+  blob?: Blob;
+  canShare: boolean;
+}
+
 /** A saved delivery setup: the same options a finished release needs twice. */
 export interface ExportPreset {
   id: string;
@@ -176,6 +192,15 @@ export class StudioExportSurfaceComponent {
   readonly eta = signal<string | null>(null);
   readonly canCancel = signal(false);
   readonly status = signal("");
+  /** Recent export jobs, newest first; completed jobs keep their blob for sharing. */
+  readonly exportJobs = signal<ExportJob[]>([]);
+  readonly jobSheetOpen = signal(true);
+  readonly sharingJobId = signal<string | null>(null);
+  readonly hasFinishedJobs = computed(() =>
+    this.exportJobs().some((job) => job.status !== "running"),
+  );
+  private activeJobId: string | null = null;
+  private jobSequence = 0;
   private exportStartedAt = 0;
   private exportController: AbortController | null = null;
   readonly feedback = signal<ExportFeedback | null>(null);
@@ -342,7 +367,7 @@ export class StudioExportSurfaceComponent {
     // for the master that is about to be measured.
     this.deliveryReceipt.set(null);
     this.releaseFiling.set(null);
-    this.begin("Rendering mixdown…", true);
+    this.begin("Rendering mixdown…", true, "Mixdown render");
     try {
       // Render the arrangement without the master chain. The mix is retained,
       // so a later Mastering change costs one master pass, not a full bounce.
@@ -351,16 +376,16 @@ export class StudioExportSurfaceComponent {
         preMaster: true,
         signal: this.exportController?.signal,
         onProgress: (percent) => {
-          this.progress.set(percent);
+          this.setProgress(percent);
           this.status.set(`Rendering mixdown… ${percent}%`);
           this.updateEta(percent);
         },
       });
 
-      this.progress.set(94);
+      this.setProgress(94);
       this.status.set("Applying master chain…");
       const mastered = await this.exportService.masterRetainedMix(preMaster);
-      this.progress.set(97);
+      this.setProgress(97);
       this.status.set("Applying master polish…");
       const polished = await this.exportService.applySmuvePolish(mastered);
       // Measure the exact audio that will be encoded, not a re-render or an
@@ -374,6 +399,7 @@ export class StudioExportSurfaceComponent {
       this.progress.set(null);
       this.eta.set(null);
       this.exportStartedAt = 0;
+      this.completeActiveJob("done", "Ready to review");
       const pending: PendingMixdown = {
         preMaster,
         format: this.format(),
@@ -389,7 +415,7 @@ export class StudioExportSurfaceComponent {
       this.status.set("Master measured — choose Export Anyway or Open Mastering.");
     } catch (error) {
       if (this.isAbortError(error)) {
-        this.finish("ok", "Export cancelled");
+        this.finish("ok", "Export cancelled", "cancelled");
       } else {
         this.fail("Mixdown export failed", error);
       }
@@ -423,9 +449,9 @@ export class StudioExportSurfaceComponent {
     this.pendingExport.set(null);
     this.exportReview.clear();
     this.reviewNeedsRefresh.set(false);
-    this.begin(`Encoding ${pending.formatLabel}…`);
+    this.begin(`Encoding ${pending.formatLabel}…`, false, "Mixdown export");
     this.analysis.set(analysis);
-    this.progress.set(20);
+    this.setProgress(20);
     try {
       const blob = pending.supportsBitrate
         ? await this.exportService.exportToFormat(
@@ -443,7 +469,7 @@ export class StudioExportSurfaceComponent {
         blob.type === "audio/wav" ? "wav" : this.formatInfo(pending.format).ext;
       const filename = `${this.projectBase()}_${Date.now()}.${extension}`;
       this.exportService.downloadBlob(blob, filename);
-      this.progress.set(100);
+      this.setProgress(100);
       this.analysis.set(analysis);
       if (analysis) {
         this.deliveryReceipt.set(
@@ -451,7 +477,14 @@ export class StudioExportSurfaceComponent {
         );
       }
       this.releaseFiling.set(null);
-      this.finish("ok", `Downloaded ${filename}`);
+      this.finish(
+        "ok",
+        `Downloaded ${filename}`,
+        "done",
+        blob,
+        filename,
+        true,
+      );
       this.delivered.emit("mixdown");
     } catch (error) {
       // The reviewed file was never delivered; its measurements no longer
@@ -512,7 +545,7 @@ export class StudioExportSurfaceComponent {
   /** Encode and share the retained mix at the review's captured settings. */
   private async shareReviewedMaster(pending: PendingMixdown): Promise<void> {
     if (this.blockOnCollaborationConflicts("sharing this master")) return;
-    this.begin(`Preparing ${pending.formatLabel} for sharing…`);
+    this.begin(`Preparing ${pending.formatLabel} for sharing…`, false, "Share master");
     try {
       const current = await this.masterPending(pending);
       const blob = pending.supportsBitrate
@@ -548,6 +581,10 @@ export class StudioExportSurfaceComponent {
         shared
           ? "Share sheet opened with the reviewed master"
           : "Reviewed master share finished",
+        "done",
+        blob,
+        filename,
+        true,
       );
       this.delivered.emit("share");
     } catch (error) {
@@ -603,14 +640,14 @@ export class StudioExportSurfaceComponent {
   async exportStems() {
     if (this.busy()) return;
 
-    this.begin("Rendering master stem…");
-    this.progress.set(0);
+    this.begin("Rendering master stem…", false, "Stems");
+    this.setProgress(0);
     try {
-      await this.exportService.exportStems({
+      const blob = await this.exportService.exportStems({
         bitDepth: this.stemBitDepth(),
         sampleRate: this.sampleRate(),
         onProgress: (completed, total) => {
-          this.progress.set(Math.round((completed / total) * 100));
+          this.setProgress(Math.round((completed / total) * 100));
           this.status.set(
             completed >= total
               ? "Packaging stems…"
@@ -619,9 +656,14 @@ export class StudioExportSurfaceComponent {
         },
       });
 
+      const filename = `${this.projectBase()}_stems.zip`;
       this.finish(
         "ok",
         `Stems exported · master + ${this.stemBitDepth()}-bit WAV per track (.zip) at ${this.rateLabel(this.sampleRate())}`,
+        "done",
+        blob,
+        filename,
+        true,
       );
       this.delivered.emit("stems");
     } catch (error) {
@@ -633,6 +675,7 @@ export class StudioExportSurfaceComponent {
   exportProject() {
     try {
       this.projectWorkspace.downloadProjectBundle();
+      this.recordCompletedJob("Project bundle", "Project bundle exported (.smuve)");
       this.feedback.set({
         tone: "ok",
         text: "Project bundle exported (.smuve)",
@@ -647,9 +690,14 @@ export class StudioExportSurfaceComponent {
   exportMidi() {
     try {
       const blob = this.exportService.exportProjectMidi();
-      this.exportService.downloadBlob(
+      const filename = `${this.projectBase()}_${Date.now()}.mid`;
+      this.exportService.downloadBlob(blob, filename);
+      this.recordCompletedJob(
+        "MIDI arrangement",
+        "MIDI arrangement exported (.mid)",
+        filename,
         blob,
-        `${this.projectBase()}_${Date.now()}.mid`,
+        true,
       );
       this.feedback.set({
         tone: "ok",
@@ -669,7 +717,7 @@ export class StudioExportSurfaceComponent {
   async exportDawproject() {
     if (this.busy()) return;
 
-    this.begin("Packaging DAWproject…");
+    this.begin("Packaging DAWproject…", false, "DAWproject");
     try {
       const blob = await this.exportService.exportDawproject();
       const filename = `${this.projectBase()}_${Date.now()}.dawproject`;
@@ -677,6 +725,10 @@ export class StudioExportSurfaceComponent {
       this.finish(
         "ok",
         `Downloaded ${filename} — notes, audio and mixer levels for another DAW`,
+        "done",
+        blob,
+        filename,
+        true,
       );
       this.delivered.emit("dawproject");
     } catch (error) {
@@ -698,7 +750,7 @@ export class StudioExportSurfaceComponent {
       return;
     }
 
-    this.begin(`Rendering ${this.formatLabel()} for sharing…`);
+    this.begin(`Rendering ${this.formatLabel()} for sharing…`, false, "Share mixdown");
     try {
       const shared = await this.exportService.exportAndShare(this.format(), {
         ...(this.supportsBitrate() ? { bitrate: this.bitrate() } : {}),
@@ -709,6 +761,7 @@ export class StudioExportSurfaceComponent {
         shared
           ? "Share sheet opened with the mixdown"
           : "Mixdown downloaded and share link copied",
+        "done",
       );
       this.delivered.emit("mixdown");
     } catch (error) {
@@ -881,7 +934,130 @@ export class StudioExportSurfaceComponent {
     this.releaseFiling.set(null);
   }
 
-  private begin(status: string, cancellable = false) {
+  jobStatusLabel(job: ExportJob): string {
+    switch (job.status) {
+      case "running":
+        return job.progress === null ? "Working…" : `${job.progress}%`;
+      case "done":
+        return "Done";
+      case "cancelled":
+        return "Cancelled";
+      default:
+        return "Failed";
+    }
+  }
+
+  trackJob(_: number, job: ExportJob): string {
+    return job.id;
+  }
+
+  toggleJobSheet(): void {
+    this.jobSheetOpen.update((open) => !open);
+  }
+
+  dismissJob(id: string): void {
+    this.exportJobs.update((jobs) => jobs.filter((job) => job.id !== id));
+  }
+
+  clearFinishedJobs(): void {
+    this.exportJobs.update((jobs) =>
+      jobs.filter((job) => job.status === "running"),
+    );
+  }
+
+  /** Share a finished job's retained bytes; falls back to download + link. */
+  async shareJob(job: ExportJob): Promise<void> {
+    if (!job.blob || !job.fileName || this.sharingJobId()) return;
+    if (this.blockOnCollaborationConflicts("sharing an export")) return;
+    this.sharingJobId.set(job.id);
+    try {
+      const shared = await this.exportService.shareBlob(job.blob, job.fileName);
+      this.feedback.set({
+        tone: "ok",
+        text: shared
+          ? `Share sheet opened with ${job.fileName}`
+          : `Downloaded ${job.fileName} and share link copied`,
+      });
+      this.delivered.emit("share");
+    } catch (error) {
+      this.feedback.set({
+        tone: "error",
+        text: `Share failed · ${error instanceof Error ? error.message : "unknown error"}`,
+      });
+    } finally {
+      this.sharingJobId.set(null);
+    }
+  }
+
+  private createJob(label: string): void {
+    const id = `export-job-${++this.jobSequence}`;
+    this.activeJobId = id;
+    const job: ExportJob = {
+      id,
+      label,
+      status: "running",
+      progress: null,
+      createdAt: Date.now(),
+      canShare: false,
+    };
+    this.exportJobs.update((jobs) => [job, ...jobs].slice(0, 5));
+  }
+
+  private updateActiveJob(patch: Partial<ExportJob>): void {
+    const id = this.activeJobId;
+    if (!id) return;
+    this.exportJobs.update((jobs) =>
+      jobs.map((job) => (job.id === id ? { ...job, ...patch } : job)),
+    );
+  }
+
+  private setProgress(value: number | null): void {
+    this.progress.set(value);
+    this.updateActiveJob({ progress: value });
+  }
+
+  private completeActiveJob(
+    status: ExportJobStatus,
+    message: string,
+    blob?: Blob,
+    fileName?: string,
+    canShare = false,
+  ): void {
+    this.updateActiveJob({
+      status,
+      message,
+      progress: status === "done" ? 100 : this.progress(),
+      finishedAt: Date.now(),
+      blob,
+      fileName,
+      canShare: canShare && !!blob && !!fileName,
+    });
+    this.activeJobId = null;
+  }
+
+  private recordCompletedJob(
+    label: string,
+    message: string,
+    fileName?: string,
+    blob?: Blob,
+    canShare = false,
+  ): void {
+    const job: ExportJob = {
+      id: `export-job-${++this.jobSequence}`,
+      label,
+      status: "done",
+      progress: 100,
+      createdAt: Date.now(),
+      finishedAt: Date.now(),
+      fileName,
+      message,
+      blob,
+      canShare: canShare && !!blob && !!fileName,
+    };
+    this.exportJobs.update((jobs) => [job, ...jobs].slice(0, 5));
+  }
+
+  private begin(status: string, cancellable = false, jobLabel = status) {
     this.busy.set(true);
     this.progress.set(null);
     this.eta.set(null);
@@ -891,11 +1067,19 @@ export class StudioExportSurfaceComponent {
     // stale numbers sitting under a new export.
     this.analysis.set(null);
     this.status.set(status);
+    this.createJob(jobLabel);
     this.exportStartedAt = Date.now();
     this.exportController = new AbortController();
   }
 
-  private finish(tone: ExportFeedback["tone"], text: string) {
+  private finish(
+    tone: ExportFeedback["tone"],
+    text: string,
+    jobStatus?: ExportJobStatus,
+    blob?: Blob,
+    fileName?: string,
+    canShare = false,
+  ) {
     this.busy.set(false);
     this.progress.set(null);
     this.eta.set(null);
@@ -904,6 +1088,13 @@ export class StudioExportSurfaceComponent {
     this.exportController = null;
     this.status.set("");
     this.feedback.set({ tone, text });
+    this.completeActiveJob(
+      jobStatus ?? (tone === "ok" ? "done" : "error"),
+      text,
+      blob,
+      fileName,
+      canShare,
+    );
   }
 
   private fail(prefix: string, error: unknown) {
