@@ -51,6 +51,8 @@ describe("MasteringSuite reference A/B", () => {
       },
       outputLufs: signal(-12),
       outputTruePeak: signal(-1),
+      masterWorkletTruePeak: signal(-0.8),
+      masterWorkletTruePeakOver: signal(true),
       outputLra: signal(4),
       outputCorrelation: signal(1),
       auditionPlaying: signal(false),
@@ -88,6 +90,11 @@ describe("MasteringSuite reference A/B", () => {
       ],
     });
     component = TestBed.createComponent(MasteringSuiteComponent).componentInstance;
+  });
+
+  it("exposes the master worklet 4x true-peak readout and over-ceiling flag", () => {
+    expect(component.masterWorkletTruePeak()).toBe(-0.8);
+    expect(component.masterWorkletTruePeakOver()).toBe(true);
   });
 
   it("decodes and measures a picked reference with the shared meter", async () => {

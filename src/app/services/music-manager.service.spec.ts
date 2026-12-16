@@ -301,6 +301,52 @@ describe('MusicManagerService clip glue workflows', () => {
     }
   });
 
+  it('plays layered instrument timbres with layer transpose and gain', () => {
+    const track = service.tracks()[0];
+    service.tracks.set([
+      {
+        ...track,
+        instrumentId: 'analog-warmth',
+        synthParams: { type: 'sawtooth', oscillator: 'sawtooth' },
+        notes: [{ id: 'layer-note', midi: 60, step: 0, length: 4, velocity: 0.8 }],
+      },
+    ]);
+
+    const layer = service.addInstrumentLayer('track-1', 'glass-pad');
+    expect(layer).not.toBeNull();
+    service.updateInstrumentLayer('track-1', layer!.id, { transpose: 12, gain: 0.5 });
+
+    engineMock.triggerAttack.mockClear();
+    service.playStep(0, 1, 0.25);
+
+    const calls = engineMock.triggerAttack.mock.calls.filter((call) => call[0] === 'track-1');
+    expect(calls).toHaveLength(2);
+    expect(calls[0][1]).toBeCloseTo(261.63, 1);
+    expect(calls[1][1]).toBeCloseTo(523.25, 1);
+    expect(calls[0][3]).toBeCloseTo(0.8, 5);
+    expect(calls[1][3]).toBeCloseTo(0.4, 5);
+
+    history.undo();
+    expect(service.tracks()[0].instrumentLayers?.[0].transpose).toBe(0);
+    history.undo();
+    expect(service.tracks()[0].instrumentLayers).toEqual([]);
+  });
+
+  it('mutes and removes a layer, and enforces the layer limit', () => {
+    const layer = service.addInstrumentLayer('track-1', 'glass-pad')!;
+    service.updateInstrumentLayer('track-1', layer.id, { enabled: false });
+    expect(service.tracks()[0].instrumentLayers?.[0].enabled).toBe(false);
+
+    service.addInstrumentLayer('track-1', 'deep-bass');
+    service.addInstrumentLayer('track-1', 'saw-lead');
+    service.addInstrumentLayer('track-1', 'sub-commander');
+    expect(service.tracks()[0].instrumentLayers).toHaveLength(4);
+    expect(service.addInstrumentLayer('track-1', 'trap-kit-elite')).toBeNull();
+
+    expect(service.removeInstrumentLayer('track-1', layer.id)).toBe(true);
+    expect(service.tracks()[0].instrumentLayers).toHaveLength(3);
+  });
+
   it('passes the sampled CC curve into live note playback', () => {
     const automation = TestBed.inject(AutomationService);
     const track = service.tracks()[0];

@@ -260,9 +260,31 @@ export interface ClipClipboardEntry {
   sourceTrackId: string;
 }
 
+/**
+ * One extra timbre layered on a track's main instrument. Every note on the
+ * track plays through the main preset and through each enabled layer, with
+ * its own transpose, key range and optional synth patch.
+ */
+export interface InstrumentLayer {
+  id: string;
+  instrumentId: string;
+  /** Linear level multiplier applied to note velocity (0..1). */
+  gain: number;
+  /** Semitone offset added to every note (-24..24). */
+  transpose: number;
+  /** Inclusive MIDI key range this layer responds to. */
+  lowNote: number;
+  highNote: number;
+  enabled?: boolean;
+  /** Captured patch for synth presets; sample presets keep their sample maps. */
+  synthParams?: any;
+}
+
 export interface TrackModel extends StudioTrack {
   id: string;
   instrumentId: string;
+  /** Extra instrument layers played with the main preset; absent on old projects. */
+  instrumentLayers?: InstrumentLayer[];
   notes: TrackNote[];
   steps: boolean[];
   fxSlots: FxSlot[];
@@ -2154,6 +2176,177 @@ export class MusicManagerService {
         );
       }
     );
+  }
+
+  /** Maximum layers per track; the UI and save format keep this bounded. */
+  static readonly MAX_INSTRUMENT_LAYERS = 4;
+
+  private synthParamsForInstrument(preset: any): any {
+    if (!preset) return { type: 'sine', oscillator: 'sine' };
+    if (preset.synth) {
+      return {
+        ...preset.synth,
+        oscillator: preset.synth.type,
+        type: preset.synth.type,
+      };
+    }
+    return synthParamsForPreset(preset);
+  }
+
+  /**
+   * Layer another preset onto a track's existing instrument. The main preset
+   * keeps its own patch; notes now play through both timbres.
+   */
+  addInstrumentLayer(trackId: string, instrumentId: string): InstrumentLayer | null {
+    const t = this.tracks().find((x) => x.id === trackId);
+    if (!t || t.type === 'audio' || t.type === 'bus') return null;
+    const existing = t.instrumentLayers ?? [];
+    if (existing.length >= MusicManagerService.MAX_INSTRUMENT_LAYERS) {
+      this.notify?.show(
+        `Layer limit reached (${MusicManagerService.MAX_INSTRUMENT_LAYERS}). Remove a layer before adding another.`,
+        'warning',
+      );
+      return null;
+    }
+    const preset = this.instruments.getPresets().find((p) => p.id === instrumentId);
+    const layer: InstrumentLayer = {
+      id: `layer_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      instrumentId,
+      gain: 0.7,
+      transpose: 0,
+      lowNote: 0,
+      highNote: 127,
+      enabled: true,
+      synthParams: this.synthParamsForInstrument(preset),
+    };
+    const before = this.clone(existing);
+    this.runCommand(
+      'Add Layer · ' + t.name,
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) =>
+            x.id === trackId
+              ? { ...x, instrumentLayers: [...(x.instrumentLayers ?? []), layer] }
+              : x,
+          ),
+        );
+      },
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) =>
+            x.id === trackId ? { ...x, instrumentLayers: before } : x,
+          ),
+        );
+      },
+    );
+    return layer;
+  }
+
+  updateInstrumentLayer(
+    trackId: string,
+    layerId: string,
+    patch: Partial<Pick<InstrumentLayer, 'gain' | 'transpose' | 'lowNote' | 'highNote' | 'enabled'>>,
+  ): boolean {
+    const t = this.tracks().find((x) => x.id === trackId);
+    const layer = t?.instrumentLayers?.find((l) => l.id === layerId);
+    if (!t || !layer) return false;
+    const next: InstrumentLayer = { ...layer };
+    if (patch.gain !== undefined && Number.isFinite(patch.gain)) {
+      next.gain = Math.max(0, Math.min(1, patch.gain));
+    }
+    if (patch.transpose !== undefined && Number.isFinite(patch.transpose)) {
+      next.transpose = Math.max(-24, Math.min(24, Math.round(patch.transpose)));
+    }
+    if (patch.lowNote !== undefined && Number.isFinite(patch.lowNote)) {
+      next.lowNote = Math.max(0, Math.min(127, Math.round(patch.lowNote)));
+    }
+    if (patch.highNote !== undefined && Number.isFinite(patch.highNote)) {
+      next.highNote = Math.max(0, Math.min(127, Math.round(patch.highNote)));
+    }
+    if (next.lowNote > next.highNote) {
+      if (patch.lowNote !== undefined) next.highNote = next.lowNote;
+      else next.lowNote = next.highNote;
+    }
+    if (patch.enabled !== undefined) next.enabled = !!patch.enabled;
+    const before = this.clone(layer);
+    this.runCommand(
+      'Edit Layer · ' + t.name,
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) =>
+            x.id === trackId
+              ? {
+                  ...x,
+                  instrumentLayers: (x.instrumentLayers ?? []).map((l) =>
+                    l.id === layerId ? next : l,
+                  ),
+                }
+              : x,
+          ),
+        );
+      },
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) =>
+            x.id === trackId
+              ? {
+                  ...x,
+                  instrumentLayers: (x.instrumentLayers ?? []).map((l) =>
+                    l.id === layerId ? before : l,
+                  ),
+                }
+              : x,
+          ),
+        );
+      },
+    );
+    return true;
+  }
+
+  removeInstrumentLayer(trackId: string, layerId: string): boolean {
+    const t = this.tracks().find((x) => x.id === trackId);
+    if (!t?.instrumentLayers?.some((l) => l.id === layerId)) return false;
+    const before = this.clone(t.instrumentLayers);
+    const after = before.filter((l) => l.id !== layerId);
+    this.runCommand(
+      'Remove Layer · ' + t.name,
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) =>
+            x.id === trackId ? { ...x, instrumentLayers: after } : x,
+          ),
+        );
+      },
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((x) =>
+            x.id === trackId ? { ...x, instrumentLayers: before } : x,
+          ),
+        );
+      },
+    );
+    return true;
+  }
+
+  /** Enabled layers in key range for one note, with their resolved timbre. */
+  private activeLayersForNote(track: TrackModel, midi: number): Array<{
+    layer: InstrumentLayer;
+    params: any;
+  }> {
+    const layers = track.instrumentLayers ?? [];
+    if (!layers.length) return [];
+    const out: Array<{ layer: InstrumentLayer; params: any }> = [];
+    for (const layer of layers) {
+      if (layer.enabled === false || layer.gain <= 0) continue;
+      const note = midi + layer.transpose;
+      if (note < layer.lowNote || note > layer.highNote) continue;
+      const preset = this.instruments.getPresets().find((p) => p.id === layer.instrumentId);
+      out.push({
+        layer,
+        params: layer.synthParams ?? this.synthParamsForInstrument(preset),
+      });
+    }
+    return out;
   }
 
   // ── Notes ──────────────────────────────────────────────────────────
@@ -5971,19 +6164,38 @@ export class MusicManagerService {
 
   /** Preload the working notes and pattern clips before transport or export. */
   async prepareTrackSamples(track: TrackModel, strict = false): Promise<void> {
-    if (!this.instruments.isSamplePreset?.(track.instrumentId)) return;
+    const sampleInstruments: Array<{ instrumentId: string; transpose: number }> = [];
+    if (this.instruments.isSamplePreset?.(track.instrumentId)) {
+      sampleInstruments.push({ instrumentId: track.instrumentId, transpose: 0 });
+    }
+    for (const layer of track.instrumentLayers ?? []) {
+      if (layer.enabled === false || layer.gain <= 0) continue;
+      if (this.instruments.isSamplePreset?.(layer.instrumentId)) {
+        sampleInstruments.push({ instrumentId: layer.instrumentId, transpose: layer.transpose });
+      }
+    }
+    if (!sampleInstruments.length) return;
     const notes = strict ? this.arrangementNotes(track, track.clips?.length ? undefined : this.drumPatternSpan(track)) : [
       ...(track.notes ?? []), ...this.arrangementNotes(track),
     ];
-    const unique = new Map<string, TrackNote>();
+    const unique = new Map<string, { instrumentId: string; midi: number; velocity: number }>();
     for (const note of notes) {
       if (note.params?.sampleBuffer?.duration > 0 ||
           (note.params?.sampleRefId && this.stemAudioCache.has(note.params.sampleRefId))) continue;
-      unique.set(`${note.midi}:${note.velocity ?? 0.8}`, note);
+      for (const inst of sampleInstruments) {
+        const midi = note.midi + inst.transpose;
+        if (midi < 0 || midi > 127) continue;
+        const velocity = note.velocity ?? 0.8;
+        unique.set(`${inst.instrumentId}:${midi}:${velocity}`, {
+          instrumentId: inst.instrumentId,
+          midi,
+          velocity,
+        });
+      }
     }
-    await Promise.all([...unique.values()].map(async (note) => {
+    await Promise.all([...unique.values()].map(async ({ instrumentId, midi, velocity }) => {
       try {
-        await this.instruments.loadPresetSample(track.instrumentId, note.midi, note.velocity ?? 0.8);
+        await this.instruments.loadPresetSample(instrumentId, midi, velocity);
       } catch (error) {
         if (strict) throw error;
         this.logger.warn(`Studio: sample unavailable on “${track.name}”; using synth fallback.`, error);
@@ -5993,9 +6205,16 @@ export class MusicManagerService {
 
   private preparePlaybackSamples(): Promise<void> | void {
     const allTracks = this.tracks();
-    const tracks = allTracks.filter((track) =>
-      isTrackAudibleUnderSolo(track, allTracks) &&
-      track.type !== 'audio' && this.instruments.isSamplePreset?.(track.instrumentId));
+    const tracks = allTracks.filter((track) => {
+      if (!isTrackAudibleUnderSolo(track, allTracks) || track.type === 'audio') return false;
+      if (this.instruments.isSamplePreset?.(track.instrumentId)) return true;
+      return (track.instrumentLayers ?? []).some(
+        (layer) =>
+          layer.enabled !== false &&
+          layer.gain > 0 &&
+          this.instruments.isSamplePreset?.(layer.instrumentId),
+      );
+    });
     if (!tracks.length) return;
     return Promise.all(tracks.map((track) => this.prepareTrackSamples(track))).then(() => undefined);
   }
@@ -6312,51 +6531,91 @@ export class MusicManagerService {
                 return;
               }
 
-              if (this.instruments.isSamplePreset?.(t.instrumentId)) {
-                const sample = this.instruments.getPresetSample(
-                  t.instrumentId, n.midi, n.velocity ?? 0.8, n.pitchBend ?? 0,
-                );
-                if (sample) {
-                  const noteDuration = Math.max(0.01, ratchetDuration);
-                  const sampleDuration = Math.min(
-                    sample.buffer.duration / sample.rate,
-                    sample.oneShot ? Infinity : noteDuration + sample.release,
-                  );
-                  for (let hit = 0; hit < ratchet; hit++) {
-                    const args: any[] = [
-                      t.id, sample.buffer, time + tickSeconds(swungTicks + startOffsetTicks + ratchetOffsetTicks(hit, ratchet)), n.velocity ?? 0.8, ccPan,
-                      sampleDuration, sample.rate, 0,
-                      sample.oneShot ? 0 : Math.min(sample.release, sampleDuration),
-                      0, 0, 48000, 2, true, 0, ccCurve,
-                    ];
-                    args.push(
-                      noteParams?.chokeGroup ?? null,
-                      noteParams?.voiceKey ?? null,
-                      noteParams?.maxVoices ?? 0,
-                    );
-                    (this.engine.triggerSampler as any)(...args);
-                  }
-                  return;
+              const glideBase = (voiceParams as any)?.glideTo as number | undefined;
+              const voicePlans: Array<{
+                instrumentId: string;
+                midi: number;
+                gain: number;
+                freq: number;
+                params: any;
+              }> = [
+                {
+                  instrumentId: t.instrumentId,
+                  midi: n.midi,
+                  gain: 1,
+                  freq: startFreq,
+                  params: voiceParams,
+                },
+              ];
+              for (const { layer, params: layerParams } of this.activeLayersForNote(t, n.midi)) {
+                const ratio = Math.pow(2, layer.transpose / 12);
+                const transposedParams: any = {
+                  ...layerParams,
+                  ...(ccCurve.length ? { midiCc: ccCurve } : {}),
+                };
+                if (glideBase !== undefined) {
+                  transposedParams.glideTo = glideBase * ratio;
                 }
-                // Notes added while playing are loaded for subsequent steps/loops.
-                void this.instruments.loadPresetSample(t.instrumentId, n.midi, n.velocity ?? 0.8)
-                  .catch((error) => this.logger.warn(`Studio: sample unavailable on “${t.name}”; using synth fallback.`, error));
+                voicePlans.push({
+                  instrumentId: layer.instrumentId,
+                  midi: n.midi + layer.transpose,
+                  gain: layer.gain,
+                  freq: startFreq * ratio,
+                  params: transposedParams,
+                });
               }
 
-              for (let hit = 0; hit < ratchet; hit++) {
-                this.engine.triggerAttack(
-                  t.id,
-                  startFreq,
-                  time + tickSeconds(swungTicks + startOffsetTicks + ratchetOffsetTicks(hit, ratchet)),
-                  n.velocity,
-                  ratchetDuration,
-                  // Track gain lives on the fader, not in the voice peak.
-                  1.0,
-                  ccPan,
-                  0,
-                  0,
-                  voiceParams
-                );
+              for (const plan of voicePlans) {
+                const effectiveVelocity =
+                  plan.gain === 1
+                    ? (n.velocity ?? 0.8)
+                    : Math.max(0, Math.min(1, (n.velocity ?? 0.8) * plan.gain));
+                if (this.instruments.isSamplePreset?.(plan.instrumentId)) {
+                  const sample = this.instruments.getPresetSample(
+                    plan.instrumentId, plan.midi, effectiveVelocity, n.pitchBend ?? 0,
+                  );
+                  if (sample) {
+                    const noteDuration = Math.max(0.01, ratchetDuration);
+                    const sampleDuration = Math.min(
+                      sample.buffer.duration / sample.rate,
+                      sample.oneShot ? Infinity : noteDuration + sample.release,
+                    );
+                    for (let hit = 0; hit < ratchet; hit++) {
+                      const args: any[] = [
+                        t.id, sample.buffer, time + tickSeconds(swungTicks + startOffsetTicks + ratchetOffsetTicks(hit, ratchet)), effectiveVelocity, ccPan,
+                        sampleDuration, sample.rate, 0,
+                        sample.oneShot ? 0 : Math.min(sample.release, sampleDuration),
+                        0, 0, 48000, 2, true, 0, ccCurve,
+                      ];
+                      args.push(
+                        noteParams?.chokeGroup ?? null,
+                        noteParams?.voiceKey ?? null,
+                        noteParams?.maxVoices ?? 0,
+                      );
+                      (this.engine.triggerSampler as any)(...args);
+                    }
+                    continue;
+                  }
+                  // Notes added while playing are loaded for subsequent steps/loops.
+                  void this.instruments.loadPresetSample(plan.instrumentId, plan.midi, effectiveVelocity)
+                    .catch((error) => this.logger.warn(`Studio: sample unavailable on “${t.name}”; using synth fallback.`, error));
+                }
+
+                for (let hit = 0; hit < ratchet; hit++) {
+                  this.engine.triggerAttack(
+                    t.id,
+                    plan.freq,
+                    time + tickSeconds(swungTicks + startOffsetTicks + ratchetOffsetTicks(hit, ratchet)),
+                    effectiveVelocity,
+                    ratchetDuration,
+                    // Track gain lives on the fader, not in the voice peak.
+                    1.0,
+                    ccPan,
+                    0,
+                    0,
+                    plan.params
+                  );
+                }
               }
             });
         }

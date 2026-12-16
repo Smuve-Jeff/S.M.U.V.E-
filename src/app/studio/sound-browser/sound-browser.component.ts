@@ -40,6 +40,15 @@ export class SoundBrowserComponent {
 
   allPresets = computed(() => this.instruments.getPresets());
 
+  /** Track that receives preset clicks and extra layers. */
+  selectedTrack = computed(() => {
+    const id = this.musicManager.selectedTrackId();
+    if (id === null) return null;
+    return (this.musicManager.tracks?.() ?? []).find((t) => t.id === id) ?? null;
+  });
+
+  selectedLayers = computed(() => this.selectedTrack()?.instrumentLayers ?? []);
+
   /** Presets that are in the smartSound favorites */
   favoritePresetIds = computed(() => this.smartSound.favoriteIds());
 
@@ -110,6 +119,48 @@ export class SoundBrowserComponent {
 
   addAsNewTrack(preset: InstrumentPreset) {
     this.musicManager.ensureTrack(preset.id);
+  }
+
+  /** Add a preset as a second timbre on the selected track. */
+  addLayer(preset: InstrumentPreset, event?: Event) {
+    event?.stopPropagation?.();
+    const selectedTrackId = this.musicManager.selectedTrackId();
+    if (selectedTrackId === null) return;
+    this.musicManager.addInstrumentLayer(selectedTrackId, preset.id);
+  }
+
+  presetName(presetId: string): string {
+    return this.allPresets().find((p) => p.id === presetId)?.name ?? presetId;
+  }
+
+  updateLayer(
+    layerId: string,
+    patch: Partial<{
+      gain: number;
+      transpose: number;
+      lowNote: number;
+      highNote: number;
+      enabled: boolean;
+    }>,
+  ) {
+    const trackId = this.selectedTrack()?.id;
+    if (!trackId) return;
+    this.musicManager.updateInstrumentLayer(trackId, layerId, patch);
+  }
+
+  nudgeLayerTranspose(layer: { id: string; transpose: number }, delta: number) {
+    this.updateLayer(layer.id, { transpose: layer.transpose + delta });
+  }
+
+  toggleLayer(layer: { id: string; enabled?: boolean }) {
+    this.updateLayer(layer.id, { enabled: layer.enabled === false });
+  }
+
+  removeLayer(layerId: string, event?: Event) {
+    event?.stopPropagation?.();
+    const trackId = this.selectedTrack()?.id;
+    if (!trackId) return;
+    this.musicManager.removeInstrumentLayer(trackId, layerId);
   }
 
   async previewPreset(preset: InstrumentPreset, event?: Event) {

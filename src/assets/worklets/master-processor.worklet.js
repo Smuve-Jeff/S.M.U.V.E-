@@ -422,6 +422,83 @@ class MasterLimiter {
 /* ══════════════════════════════════════════════════════════
    Master Processor (AudioWorkletProcessor)
    ══════════════════════════════════════════════════════════ */
+/* ══════════════════════════════════════════════════════════
+   4× Oversampled True-Peak Detector
+   ══════════════════════════════════════════════════════════ */
+class TruePeakDetector {
+  constructor(tapsPerPhase = 16) {
+    this.L = 4;
+    this.taps = tapsPerPhase;
+    const total = this.L * this.taps;
+    this.coeffs = [];
+    for (let p = 0; p < this.L; p++) {
+      const row = [];
+      let sum = 0;
+      for (let k = 0; k < this.taps; k++) {
+        const m = this.L * k + p;
+        const d = m - (total - 1) / 2;
+        const sinc = Math.abs(d) < 1e-9
+          ? 1
+          : Math.sin((Math.PI * d) / this.L) / ((Math.PI * d) / this.L);
+        const window = 0.54 - 0.46 * Math.cos((2 * Math.PI * m) / (total - 1));
+        const value = sinc * window;
+        row.push(value);
+        sum += value;
+      }
+      // Normalise each phase to unity DC gain so a steady signal does not
+      // ripple at the 4× rate.
+      this.coeffs.push(row.map((value) => value / (sum || 1)));
+    }
+    this.histL = new Float64Array(this.taps);
+    this.histR = new Float64Array(this.taps);
+    this.max = 0;
+  }
+
+  reset() {
+    this.histL.fill(0);
+    this.histR.fill(0);
+    this.max = 0;
+  }
+
+  /** Feed one stereo frame and accumulate the 4× inter-sample peak. */
+  push(l, r) {
+    const taps = this.taps;
+    const hL = this.histL;
+    const hR = this.histR;
+    for (let k = taps - 1; k > 0; k--) {
+      hL[k] = hL[k - 1];
+      hR[k] = hR[k - 1];
+    }
+    hL[0] = l;
+    hR[0] = r;
+    let peak = this.max;
+    for (let p = 0; p < this.L; p++) {
+      const row = this.coeffs[p];
+      let yL = 0;
+      let yR = 0;
+      for (let k = 0; k < taps; k++) {
+        const c = row[k];
+        yL += hL[k] * c;
+        yR += hR[k] * c;
+      }
+      const absL = Math.abs(yL);
+      const absR = Math.abs(yR);
+      if (absL > peak) peak = absL;
+      if (absR > peak) peak = absR;
+    }
+    this.max = peak;
+  }
+
+  takeMax() {
+    const value = this.max;
+    this.max = 0;
+    return value;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════
+   Master Processor (AudioWorkletProcessor)
+   ══════════════════════════════════════════════════════════ */
 class MasterProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -434,6 +511,10 @@ class MasterProcessor extends AudioWorkletProcessor {
     this.multibandEnabled = false;
     this.saturation = new MasterSaturation();
     this.limiter = new MasterLimiter(sr);
+    this.truePeakDetector = new TruePeakDetector(16);
+    this.truePeakBlocks = 0;
+    /** Report every 8 blocks (~21 ms at 48 kHz). */
+    this.truePeakIntervalBlocks = 8;
 
     // Enable compressor and limiter by default
     this.compressorEnabled = true;
@@ -499,6 +580,13 @@ class MasterProcessor extends AudioWorkletProcessor {
           }
           break;
         }
+        case 'truePeak': {
+          if (msg.action === 'reset') {
+            this.truePeakDetector.reset();
+            this.truePeakBlocks = 0;
+          }
+          break;
+        }
         case 'reset': {
           this.eq.reset();
           this.filter.reset();
@@ -506,6 +594,8 @@ class MasterProcessor extends AudioWorkletProcessor {
           this.multiband.reset();
           this.saturation.reset();
           this.limiter.reset();
+          this.truePeakDetector.reset();
+          this.truePeakBlocks = 0;
           break;
         }
       }
@@ -552,6 +642,24 @@ class MasterProcessor extends AudioWorkletProcessor {
       // 6. Final safety clamp
       outL[i] = clamp(sL, -1, 1);
       outR[i] = clamp(sR, -1, 1);
+
+      // 7. Measure the true peak of the emitted master signal at 4× the
+      //    sample rate so inter-sample overs are visible to the engine UI.
+      this.truePeakDetector.push(outL[i], outR[i]);
+    }
+
+    this.truePeakBlocks++;
+    if (this.truePeakBlocks >= this.truePeakIntervalBlocks) {
+      this.truePeakBlocks = 0;
+      const peak = this.truePeakDetector.takeMax();
+      const peakDb = peak > 1e-10 ? linToDb(peak) : -120;
+      const ceilingDb = this.limiter.ceilingDb;
+      this.port.postMessage({
+        slot: 'truePeak',
+        peakDb: Math.round(Math.max(-120, Math.min(6, peakDb)) * 100) / 100,
+        ceilingDb,
+        over: peakDb > ceilingDb + 0.005,
+      });
     }
 
     return true;

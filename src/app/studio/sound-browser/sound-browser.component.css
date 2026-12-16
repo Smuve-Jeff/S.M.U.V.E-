@@ -1858,3 +1858,153 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
   background: rgba(255, 255, 255, 0.08);
   color: #7dd3cf;
 }
+
+/* ---- multi-timbral instrument layers ---- */
+.sb-layers {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--browser-line);
+  background: color-mix(in srgb, var(--browser-panel) 78%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sb-layers-head {
+  min-width: 0;
+}
+.sb-layers-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--browser-muted);
+}
+.sb-layers-title .material-symbols-outlined {
+  font-size: 15px;
+  color: var(--browser-teal);
+}
+.sb-layers-rail {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.sb-layer-chip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border: 1px solid var(--browser-line);
+  border-radius: 11px;
+  background: var(--browser-surface);
+  color: var(--browser-ink);
+}
+.sb-layer-name {
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.sb-layer-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sb-layer-controls button {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 7px;
+  border: 1px solid var(--browser-line);
+  border-radius: 8px;
+  background: var(--browser-panel);
+  color: var(--browser-ink);
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+}
+.sb-layer-controls button .material-symbols-outlined {
+  font-size: 15px;
+}
+.sb-layer-controls button:hover,
+.sb-layer-controls button:focus-visible {
+  border-color: var(--browser-teal);
+  color: var(--browser-teal);
+}
+.sb-layer-st {
+  min-width: 42px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--browser-muted);
+}
+.sb-layer-controls .sb-layer-state.muted {
+  border-color: #ca8a04;
+  color: #a16207;
+}
+.sb-layer-controls .sb-layer-remove {
+  color: #b91c1c;
+}
+.sb-card-layer {
+  position: absolute;
+  right: 50px;
+  bottom: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--browser-line);
+  background: var(--browser-panel);
+  color: var(--browser-teal);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 2;
+}
+.sb-card-layer .material-symbols-outlined {
+  font-size: 17px;
+}
+.sb-card:hover .sb-card-layer,
+.sb-card:focus-within .sb-card-layer {
+  opacity: 1;
+}
+.sb-card-layer:hover,
+.sb-card-layer:focus-visible {
+  border-color: var(--browser-teal);
+  background: color-mix(in srgb, var(--browser-teal) 14%, var(--browser-panel));
+}
+@media (pointer: coarse) {
+  .sb-card-layer {
+    right: 56px;
+    bottom: 8px;
+    min-width: 44px;
+    min-height: 44px;
+    opacity: 1;
+  }
+  .sb-card-similar {
+    right: 8px;
+    bottom: 8px;
+  }
+  .sb-layer-controls button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 760px) {
+  .sb-layers {
+    padding: 7px 10px 9px;
+  }
+  .sb-layer-chip {
+    padding: 6px 8px;
+  }
+  .sb-layer-controls button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

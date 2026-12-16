@@ -9,7 +9,11 @@ import {
   type StereoWidthStage,
   type VoiceControlPoint,
 } from './audio-engine.service';
-import { InstrumentsService, scheduleOfflinePresetSample } from './instruments.service';
+import {
+  InstrumentsService,
+  scheduleOfflinePresetSample,
+  synthParamsForPreset,
+} from './instruments.service';
 import {
   connectOfflineMasterChain,
   type OfflineMasterChain,
@@ -17,6 +21,7 @@ import {
 import {
   FX_TYPE_TO_PLUGIN_ID,
   drumRatchetCount,
+  InstrumentLayer,
   MusicManagerService,
   normalizeTrackPanWidth,
   TrackNote,
@@ -1320,7 +1325,8 @@ export class ExportService {
         this.scheduleTrackNotes(offline, input, notes,
           track.synthParams ?? { type: 'sine' }, timing,
           notePan,
-          track.instrumentId, track.type === 'drum', track.id);
+          track.instrumentId, track.type === 'drum', track.id,
+          track.instrumentLayers ?? []);
       }
       for (const clip of track.clips ?? []) {
         if (clip.type !== 'audio') continue;
@@ -2322,6 +2328,7 @@ export class ExportService {
     instrumentId: string,
     isDrum: boolean,
     trackId: string,
+    layers: InstrumentLayer[] = [],
   ): void {
     for (const n of notes) {
       if (n.velocity <= 0) continue;
@@ -2412,7 +2419,6 @@ export class ExportService {
       const tune = Number.isFinite(tuneRaw)
         ? Math.max(-24, Math.min(24, tuneRaw))
         : 0;
-      const freq = baseFreq * Math.pow(2, ((n.pitchBend ?? 0) + tune) / 12);
 
       // Articulation-driven length multiplier — same table as live playStep
       let lengthMul = 1.0;
@@ -2423,59 +2429,94 @@ export class ExportService {
         case 'accent': lengthMul = 0.5; break;
       }
       const noteDuration = timing.secondsForSteps(noteStartStep, noteLength) * lengthMul;
-      if (this.instruments.isSamplePreset(instrumentId)) {
-        const sample = this.instruments.getPresetSample(
-          instrumentId, n.midi, n.velocity ?? 0.8, n.pitchBend ?? 0,
-        );
-        if (!sample) throw new Error(`Sample for MIDI ${n.midi} in “${instrumentId}” is unavailable.`);
+
+      const voicePlans: Array<{
+        instrumentId: string;
+        midi: number;
+        gain: number;
+        startFreq: number;
+        params: any;
+      }> = [];
+      const pushVoice = (voiceInstrumentId: string, voiceParams: any, transpose: number, gain: number) => {
+        const ratio = Math.pow(2, transpose / 12);
+        const voiceBaseFreq = baseFreq * ratio;
+        const voiceFreq = voiceBaseFreq * Math.pow(2, ((n.pitchBend ?? 0) + tune) / 12);
+        const glideTo =
+          n.isSlide && (n.pitchBend ?? 0) !== 0 ? voiceFreq : undefined;
+        const startFreq =
+          glideTo !== undefined
+            ? voiceBaseFreq * Math.pow(2, tune / 12)
+            : voiceFreq;
+        const voiceParamsWithGlide =
+          glideTo !== undefined ? { ...voiceParams, glideTo: voiceFreq } : voiceParams;
+        voicePlans.push({
+          instrumentId: voiceInstrumentId,
+          midi: (n.midi ?? 60) + transpose,
+          gain,
+          startFreq,
+          params: voiceParamsWithGlide,
+        });
+      };
+      pushVoice(instrumentId, params, 0, 1);
+      for (const layer of layers) {
+        if (layer.enabled === false || layer.gain <= 0) continue;
+        const note = (n.midi ?? 60) + layer.transpose;
+        if (note < layer.lowNote || note > layer.highNote) continue;
+        if (note < 0 || note > 127) continue;
+        const preset = this.instruments.getPresets().find((p) => p.id === layer.instrumentId);
+        const layerParams =
+          layer.synthParams ??
+          (preset?.synth
+            ? { ...preset.synth, oscillator: preset.synth.type, type: preset.synth.type }
+            : preset
+              ? synthParamsForPreset(preset)
+              : { type: 'sine', oscillator: 'sine' });
+        pushVoice(layer.instrumentId, layerParams, layer.transpose, layer.gain);
+      }
+
+      for (const plan of voicePlans) {
+        const effectiveVelocity =
+          plan.gain === 1
+            ? (n.velocity ?? 0.8)
+            : Math.max(0, Math.min(1, (n.velocity ?? 0.8) * plan.gain));
+        if (this.instruments.isSamplePreset(plan.instrumentId)) {
+          const sample = this.instruments.getPresetSample(
+            plan.instrumentId, plan.midi, effectiveVelocity, n.pitchBend ?? 0,
+          );
+          if (!sample) throw new Error(`Sample for MIDI ${plan.midi} in “${plan.instrumentId}” is unavailable.`);
+          for (let hit = 0; hit < ratchet; hit++) {
+            const hitStep = noteStartStep + (hit * noteLength) / ratchet;
+            const hitDuration = timing.secondsForSteps(hitStep, noteLength / ratchet);
+            scheduleOfflinePresetSample(
+              ctx, master, sample, timing.timeAtStep(hitStep),
+              ratchet > 1 ? Math.min(noteDuration, hitDuration) : Math.max(0.05, noteDuration),
+              effectiveVelocity, ccPan, midiCc,
+            );
+          }
+          continue;
+        }
+
+        const notePan = ccPan;
+        const ccVoiceParams = midiCc.length
+          ? { ...plan.params, midiCc }
+          : plan.params;
         for (let hit = 0; hit < ratchet; hit++) {
           const hitStep = noteStartStep + (hit * noteLength) / ratchet;
           const hitDuration = timing.secondsForSteps(hitStep, noteLength / ratchet);
-          scheduleOfflinePresetSample(
-            ctx, master, sample, timing.timeAtStep(hitStep),
-            ratchet > 1 ? Math.min(noteDuration, hitDuration) : Math.max(0.05, noteDuration),
-            n.velocity ?? 0.8, ccPan, midiCc,
+          const dur = ratchet > 1
+            ? Math.min(noteDuration, hitDuration)
+            : Math.max(0.05, noteDuration);
+          this.engine.scheduleOfflineNote(
+            ctx,
+            master,
+            plan.startFreq,
+            timing.timeAtStep(hitStep),
+            effectiveVelocity,
+            dur,
+            ccVoiceParams,
+            notePan
           );
         }
-        continue;
-      }
-
-      // Slide notes: glide from the base pitch to the pitch-bend target.
-      // The voice starts at the un-bent pitch: starting at the bent
-      // frequency made every bounced slide a no-op (start == target).
-      const glideTo =
-        n.isSlide && (n.pitchBend ?? 0) !== 0
-          ? baseFreq * Math.pow(2, ((n.pitchBend ?? 0) + tune) / 12)
-          : undefined;
-      const startFreq =
-        glideTo !== undefined
-          ? baseFreq * Math.pow(2, tune / 12)
-          : freq;
-      const voiceParams =
-        glideTo !== undefined
-          ? { ...params, glideTo: baseFreq * Math.pow(2, ((n.pitchBend ?? 0) + tune) / 12) }
-          : params;
-
-      const notePan = ccPan;
-      const ccVoiceParams = midiCc.length
-        ? { ...voiceParams, midiCc }
-        : voiceParams;
-      for (let hit = 0; hit < ratchet; hit++) {
-        const hitStep = noteStartStep + (hit * noteLength) / ratchet;
-        const hitDuration = timing.secondsForSteps(hitStep, noteLength / ratchet);
-        const dur = ratchet > 1
-          ? Math.min(noteDuration, hitDuration)
-          : Math.max(0.05, noteDuration);
-        this.engine.scheduleOfflineNote(
-          ctx,
-          master,
-          startFreq,
-          timing.timeAtStep(hitStep),
-          n.velocity ?? 0.8,
-          dur,
-          ccVoiceParams,
-          notePan
-        );
       }
     }
   }

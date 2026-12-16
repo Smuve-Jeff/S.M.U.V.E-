@@ -38,8 +38,8 @@ us, or stop Play review from shipping us).
 | 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length, pattern transforms and long-press step velocity ship | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
 | 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
-| 9 | Effects + plugin store | Behind | No third-party plugin hosting; factory and user insert presets, per-slot preset browser, live meters and gain-reduction readouts ship | M |
-| 10 | Instruments (synth/sampler/browser) | At parity | Patch search spans all instruments; no multi-timbral instrument instance | S |
+| 9 | Effects + plugin store | Behind | No third-party plugin hosting; factory and user insert presets, per-slot preset browser, live meters, gain-reduction readouts and 4× true-peak master detection ship | M |
+| 10 | Instruments (synth/sampler/browser) | At parity | Patch search spans all instruments; tracks now play up to four multi-timbral layers with transpose and key range | S |
 | 11 | Audio recording + vocal suite | **Ahead** | Guided latency wizard, punch-region handles, input trim, clip indicator and headphone feedback guard ship | S |
 | 12 | Comping (take lane / vocal comp) | **Ahead** | Arrangement strips expose take lanes on every track; comps flatten to a normal audio clip and the score is an inline banner | S |
 | 13 | DJ deck | **Ahead** | No record-a-set export; external MIDI-clock input and a persistent BPM/key deck library ship, no Ableton Link | S |
@@ -457,14 +457,20 @@ is more than FL Mobile's step editor). The gap is content, not engine.
   offers factory sounds for every macro effect type plus saved user presets, and
   the Add Effect menu can add a slot with a factory sound selected.
 - ~~No per-insert gain-reduction/reduction meter in the rack UI.~~ **Shipped 2026-12-15** — compressor and mastering-chain inserts show a live GR meter and dB readout.
-- Master worklet has no true-peak oversampling readout, so the limiter ceiling is
-  a target, not a measured guarantee (see §14).
+- ~~Master worklet has no true-peak oversampling readout, so the limiter ceiling is
+  a target, not a measured guarantee (see §14).~~ **Closed (verified 2026-12-16)**
+  — `master-processor.worklet.js` runs a 4× oversampled true-peak detector on the
+  emitted master signal and reports it every 8 blocks; `AudioEngineService`
+  (`masterWorkletTruePeak`, `masterWorkletTruePeakOver`) surfaces it in the
+  Mastering Suite with an over-ceiling flag.
 
 **Improvements**
 - ~~**S** — Factory insert presets per effect type, exposed in the rack's add menu.~~ **Shipped 2026-12-15** — factory banks for Reverb, Delay, Compressor, EQ, Saturation, Chorus, Filter and Limiter; readable from the preset browser and Add Effect menu.
 - ~~**S** — GR meter on compressor/limiter slots (the analyser tap already exists).~~ **Shipped 2026-12-15** for compressor and mastering-chain inserts.
-- **M** — Optional 4× oversampled true-peak detector in the master worklet, surfaced
-  as "TP" in the mastering suite.
+- ~~**M** — Optional 4× oversampled true-peak detector in the master worklet, surfaced
+  as "TP" in the mastering suite.~~ **Shipped (verified 2026-12-16)** — worklet
+  true-peak report feeds `outputTruePeak` peak-hold and the Mastering Suite has a
+  dedicated 4× Master Worklet TP row.
 
 ## 10. Instruments, sampler, sound browser
 
@@ -485,7 +491,11 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 **Gaps**
 1. **Library size and curation.** We ship a preset set, not a 1 000-sound library with
    genre packs; FL and BandLab win the "open it and something sounds good" test.
-2. **No multi-timbral instrument** (one instance per track only).
+2. ~~**No multi-timbral instrument** (one instance per track only).~~ **Closed
+   (verified 2026-12-16)** — a track plays its main instrument plus up to four
+   `instrumentLayers` in live playback and offline export, each with transpose,
+   gain, key range, mute and its own synth patch or sample map. The Sound Matrix
+   has a layer button on cards and a Layers strip for the selected track.
 3. ~~**No streamed audition** for large samples in the browser (Koala/FL both preview
    without downloading); `SoundBrowser.previewPreset` synthesises, so this is only a
    gap for audio libraries.~~ **Closed (verified 2026-12-16)** — stored pack and
@@ -503,6 +513,10 @@ is more than FL Mobile's step editor). The gap is content, not engine.
    **Relink** and the same folder picker restores it.
 
 **Improvements**
+- ~~**S** — Multi-timbral instrument layers on one track.~~ **Shipped (verified
+  2026-12-16)** — `addInstrumentLayer` / `updateInstrumentLayer` /
+  `removeInstrumentLayer` (undoable, max 4), live and offline scheduling, sample
+  preloading for layered presets, and the Sound Matrix Layers strip.
 - **M** — Ship 3 genre packs (trap/afrobeats/lo-fi) as JSON + audio, with a
   "load pack" action; this is content work, not engine work.
 - ~~**S** — Global patch search across all instruments and sample tags.~~

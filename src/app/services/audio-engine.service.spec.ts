@@ -1565,6 +1565,38 @@ describe('master-processor worklet stereo path', () => {
       expect(outL[i]).toBeCloseTo(-outR[i], 5);
     }
   });
+
+  it('reports 4x oversampled true peak above the sample peak', () => {
+    const processor = loadMasterProcessor();
+    processor.port.onmessage({ data: { slot: 'preset', payload: 'flat' } });
+    processor.port.onmessage({
+      data: { slot: 'limiter', action: 'configure', payload: { ceilingDb: -4 } },
+    });
+    processor.port.postMessage.mockClear();
+    const block = 128;
+    const inL = new Float32Array(block);
+    const outL = new Float32Array(block);
+    const outR = new Float32Array(block);
+    let sample = 0;
+    // 0.8-amplitude 12 kHz sine at 45°: sample peaks are ±0.566 (-4.95 dBFS)
+    // while the inter-sample true peak is 0.8 (-1.94 dBFS).
+    for (let blockIndex = 0; blockIndex < 10; blockIndex++) {
+      for (let i = 0; i < block; i++) {
+        inL[i] = 0.8 * Math.sin((2 * Math.PI * 12000 * sample) / 48000 + Math.PI / 4);
+        sample++;
+      }
+      processor.process([[inL, inL]], [[outL, outR]]);
+    }
+    const reports = processor.port.postMessage.mock.calls
+      .map((call: any[]) => call[0])
+      .filter((message: any) => message?.slot === 'truePeak');
+    expect(reports.length).toBeGreaterThan(0);
+    const report = reports[reports.length - 1];
+    expect(report.peakDb).toBeGreaterThan(-3);
+    expect(report.peakDb).toBeLessThan(-1);
+    expect(report.ceilingDb).toBe(-4);
+    expect(report.over).toBe(true);
+  });
 });
 
 describe('AudioEngineService.setMasteringBands (five-band master compressor)', () => {

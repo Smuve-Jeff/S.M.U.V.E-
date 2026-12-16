@@ -47,7 +47,11 @@ describe("SoundBrowserComponent", () => {
     ensureTrack: jest.fn(),
     addAudioTrack: jest.fn(),
     selectedTrackId: signal<string | null>(null),
+    tracks: signal<any[]>([]),
     setInstrument: jest.fn(),
+    addInstrumentLayer: jest.fn(),
+    updateInstrumentLayer: jest.fn(),
+    removeInstrumentLayer: jest.fn(),
     importAudio: jest.fn(),
   };
 
@@ -82,6 +86,7 @@ describe("SoundBrowserComponent", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockMusicManager.selectedTrackId.set(null);
+    mockMusicManager.tracks.set([]);
     await TestBed.configureTestingModule({
       imports: [SoundBrowserComponent],
       providers: [
@@ -166,6 +171,59 @@ describe("SoundBrowserComponent", () => {
   it("adds a preset as a brand new track", () => {
     component.addAsNewTrack(presets[2]);
     expect(mockMusicManager.ensureTrack).toHaveBeenCalledWith("glass-pad");
+  });
+
+  it("adds a preset as a layer on the selected track", () => {
+    mockMusicManager.selectedTrackId.set("track-1");
+    mockMusicManager.tracks.set([
+      {
+        id: "track-1",
+        name: "Keys",
+        instrumentId: "deep-bass",
+        instrumentLayers: [],
+      },
+    ]);
+    component.addLayer(presets[2], { stopPropagation: jest.fn() } as any);
+    expect(mockMusicManager.addInstrumentLayer).toHaveBeenCalledWith(
+      "track-1",
+      "glass-pad",
+    );
+  });
+
+  it("shows layers for the selected track and edits or removes them", () => {
+    const layer = {
+      id: "layer-1",
+      instrumentId: "glass-pad",
+      gain: 0.7,
+      transpose: 0,
+      lowNote: 0,
+      highNote: 127,
+      enabled: true,
+    };
+    mockMusicManager.selectedTrackId.set("track-1");
+    mockMusicManager.tracks.set([
+      { id: "track-1", name: "Keys", instrumentId: "deep-bass", instrumentLayers: [layer] },
+    ]);
+    expect(component.selectedLayers()).toHaveLength(1);
+    expect(component.presetName("glass-pad")).toBe("Glass Pad");
+
+    component.nudgeLayerTranspose(layer, 1);
+    expect(mockMusicManager.updateInstrumentLayer).toHaveBeenCalledWith(
+      "track-1",
+      "layer-1",
+      { transpose: 1 },
+    );
+    component.toggleLayer(layer);
+    expect(mockMusicManager.updateInstrumentLayer).toHaveBeenCalledWith(
+      "track-1",
+      "layer-1",
+      { enabled: false },
+    );
+    component.removeLayer("layer-1");
+    expect(mockMusicManager.removeInstrumentLayer).toHaveBeenCalledWith(
+      "track-1",
+      "layer-1",
+    );
   });
 
   it("auditions a preset and clears the previewing state after the timeout", async () => {

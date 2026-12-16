@@ -482,6 +482,11 @@ export class MasteringSuiteComponent implements AfterViewInit, OnDestroy {
   // labelled "True Peak", which told the artist nothing about their master.
   lufsIntegrated = this.audioEngine.outputLufs;
   truePeak = this.audioEngine.outputTruePeak;
+  /** Dedicated 4× oversampled true-peak reading from the master worklet. */
+  masterWorkletTruePeak =
+    (this.audioEngine as any).masterWorkletTruePeak ?? signal(-120);
+  masterWorkletTruePeakOver =
+    (this.audioEngine as any).masterWorkletTruePeakOver ?? signal(false);
   lra = this.audioEngine.outputLra;
   correlation = this.audioEngine.outputCorrelation;
   targetLufs = signal(-14);

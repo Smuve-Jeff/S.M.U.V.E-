@@ -616,6 +616,22 @@
             correlation()
           }}</span>
         </div>
+        <div class="col-span-2 flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+          <span
+            class="text-[8px] font-black text-slate-500 uppercase tracking-widest"
+            >Master Worklet TP · 4× Oversampled</span
+          >
+          <span class="flex items-center gap-2">
+            <span class="text-sm font-black font-mono text-white">
+              {{ masterWorkletTruePeak() > -120 ? masterWorkletTruePeak() + ' dBFS' : '—' }}
+            </span>
+            <span
+              *ngIf="masterWorkletTruePeakOver()"
+              class="rounded-full bg-red-500/20 px-2 py-0.5 text-[8px] font-black uppercase tracking-widest text-red-300"
+              >Over ceiling</span
+            >
+          </span>
+        </div>
       </div>
 
       <div

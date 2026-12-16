@@ -309,6 +309,61 @@
     </div>
   </div>
 
+  <section
+    class="sb-layers sound-browser-layers"
+    *ngIf="selectedLayers().length > 0"
+    aria-label="Instrument layers on selected track"
+  >
+    <div class="sb-layers-head">
+      <span class="sb-layers-title">
+        <span class="material-symbols-outlined">layers</span>
+        Layers · {{ selectedTrack()?.name }}
+      </span>
+    </div>
+    <div class="sb-layers-rail studio-horizontal-rail">
+      <div class="sb-layer-chip" *ngFor="let layer of selectedLayers()">
+        <span class="sb-layer-name">{{ presetName(layer.instrumentId) }}</span>
+        <div class="sb-layer-controls">
+          <button
+            type="button"
+            (click)="nudgeLayerTranspose(layer, -1)"
+            [attr.aria-label]="'Transpose ' + presetName(layer.instrumentId) + ' down one semitone'"
+          >
+            <span class="material-symbols-outlined">remove</span>
+          </button>
+          <span class="sb-layer-st">
+            {{ layer.transpose > 0 ? '+' : '' }}{{ layer.transpose }} st
+          </span>
+          <button
+            type="button"
+            (click)="nudgeLayerTranspose(layer, 1)"
+            [attr.aria-label]="'Transpose ' + presetName(layer.instrumentId) + ' up one semitone'"
+          >
+            <span class="material-symbols-outlined">add</span>
+          </button>
+          <button
+            type="button"
+            class="sb-layer-state"
+            [class.muted]="layer.enabled === false"
+            (click)="toggleLayer(layer)"
+            [attr.aria-pressed]="layer.enabled !== false"
+            [attr.aria-label]="(layer.enabled === false ? 'Enable ' : 'Mute ') + presetName(layer.instrumentId)"
+          >
+            {{ layer.enabled === false ? 'Muted' : 'On' }}
+          </button>
+          <button
+            type="button"
+            class="sb-layer-remove"
+            (click)="removeLayer(layer.id, $event)"
+            [attr.aria-label]="'Remove layer ' + presetName(layer.instrumentId)"
+          >
+            <span class="material-symbols-outlined">close</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <div
     class="sb-list studio-module-scroll"
     role="list"
@@ -370,6 +425,17 @@
           {{ preset.type || 'sample' }} · {{ preset.category || 'misc' }}
         </div>
       </div>
+      <!-- Layer on the selected track -->
+      <button
+        *ngIf="musicManager.selectedTrackId() !== null"
+        type="button"
+        class="sb-card-layer"
+        (click)="addLayer(preset, $event)"
+        title="Layer on selected track"
+        [attr.aria-label]="'Add ' + preset.name + ' as a layer on the selected track'"
+      >
+        <span class="material-symbols-outlined">layers</span>
+      </button>
       <!-- Similar button -->
       <button
         type="button"

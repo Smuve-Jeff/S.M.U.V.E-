@@ -1677,12 +1677,16 @@ export class AudioEngineService {
         workletNode.connect(this.masterOutput);
         this._preMasterGain.disconnect(this.masterToneLowShelf);
 
+        workletNode.port.onmessage = (event: MessageEvent) =>
+          this.handleMasterWorkletMessage(event);
         workletNode.port.postMessage({ slot: 'preset', payload: 'smuve' });
         workletNode.port.postMessage({
           slot: 'limiter',
           action: 'configure',
           payload: { ceilingDb: this.masteringTargets.truePeak },
         });
+        this.masterWorkletTruePeak.set(-120);
+        this.masterWorkletTruePeakOver.set(false);
         this.masterWorkletNode = workletNode;
         this._masterWorkletLoaded = true;
         this.masterWorkletActive.set(true);
@@ -1713,6 +1717,20 @@ export class AudioEngineService {
   configureMasterWorklet(slot: string, action: string, payload?: any): void {
     if (!this.masterWorkletNode) return;
     this.masterWorkletNode.port.postMessage({ slot, action, payload });
+  }
+
+  private handleMasterWorkletMessage(event: MessageEvent) {
+    const msg = event?.data;
+    if (!msg || msg.slot !== 'truePeak') return;
+    const peakDb = Number(msg.peakDb);
+    if (!Number.isFinite(peakDb)) return;
+    const rounded = Math.max(-120, Math.min(6, Math.round(peakDb * 10) / 10));
+    this.masterWorkletTruePeak.set(rounded);
+    this.masterWorkletTruePeakOver.set(!!msg.over);
+    if (rounded > this._liveTruePeakDb) {
+      this._liveTruePeakDb = rounded;
+      this.outputTruePeak.set(rounded);
+    }
   }
 
   /**
@@ -7097,6 +7115,14 @@ export class AudioEngineService {
    * below this, so a ceiling checked against it can still clip on transcode.
    */
   readonly outputTruePeak = signal<number>(-120);
+  /**
+   * Latest true-peak reading from the master AudioWorklet's own 4×
+   * oversampled detector. -120 while the main-thread fallback chain owns
+   * the master bus.
+   */
+  readonly masterWorkletTruePeak = signal<number>(-120);
+  /** True when the worklet's measured true peak sits above the limiter ceiling. */
+  readonly masterWorkletTruePeakOver = signal<boolean>(false);
 
   readonly outputLevelDb = computed(() => {
     const p = Math.max(this.outputPeak(), 1e-6);
@@ -7373,6 +7399,9 @@ if (deviceId) {
     this.outputCorrelation.set(0);
     this.outputLra.set(0);
     this.outputTruePeak.set(-120);
+    this.masterWorkletTruePeak.set(-120);
+    this.masterWorkletTruePeakOver.set(false);
+    this.masterWorkletNode?.port.postMessage({ slot: 'truePeak', action: 'reset' });
   }
 
   private startOutputMetering(): void {
