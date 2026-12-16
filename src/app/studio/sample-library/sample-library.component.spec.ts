@@ -351,6 +351,48 @@ describe("SampleLibraryComponent", () => {
     expect(component.previewingId()).toBe("pack:night-drums/kick.wav");
   });
 
+  it("streams a stored pack sample through an audio element", async () => {
+    const audio = {
+      preload: "",
+      src: "",
+      currentTime: 0,
+      onended: null as null | (() => void),
+      onerror: null as null | (() => void),
+      play: jest.fn().mockResolvedValue(undefined),
+      pause: jest.fn(),
+    };
+    const OriginalAudio = (window as any).Audio;
+    (window as any).Audio = jest.fn(() => audio);
+    const urlApi = URL as any;
+    const originalCreate = urlApi.createObjectURL;
+    const originalRevoke = urlApi.revokeObjectURL;
+    urlApi.createObjectURL = jest.fn(() => "blob:kick");
+    urlApi.revokeObjectURL = jest.fn();
+
+    try {
+      mockPackService.readSample.mockResolvedValue(
+        new Blob(["RIFF"], { type: "audio/wav" }),
+      );
+      mockPackService.packs.set([communityPack]);
+
+      await component.previewSample("pack:night-drums/kick.wav");
+
+      expect(urlApi.createObjectURL).toHaveBeenCalledTimes(1);
+      expect(audio.play).toHaveBeenCalledTimes(1);
+      expect(component.previewingId()).toBe("pack:night-drums/kick.wav");
+
+      await component.previewSample("pack:night-drums/kick.wav");
+
+      expect(audio.pause).toHaveBeenCalled();
+      expect(urlApi.revokeObjectURL).toHaveBeenCalledWith("blob:kick");
+      expect(component.previewingId()).toBeNull();
+    } finally {
+      (window as any).Audio = OriginalAudio;
+      urlApi.createObjectURL = originalCreate;
+      urlApi.revokeObjectURL = originalRevoke;
+    }
+  });
+
   it("loads a community sample onto the sampler pads", async () => {
     const bytes = new Uint8Array(64);
     mockPackService.readSample.mockResolvedValue({

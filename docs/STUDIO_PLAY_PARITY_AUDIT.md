@@ -480,9 +480,12 @@ is more than FL Mobile's step editor). The gap is content, not engine.
 1. **Library size and curation.** We ship a preset set, not a 1 000-sound library with
    genre packs; FL and BandLab win the "open it and something sounds good" test.
 2. **No multi-timbral instrument** (one instance per track only).
-3. **No streamed audition** for large samples in the browser (Koala/FL both preview
+3. ~~**No streamed audition** for large samples in the browser (Koala/FL both preview
    without downloading); `SoundBrowser.previewPreset` synthesises, so this is only a
-   gap for audio libraries.
+   gap for audio libraries.~~ **Closed (verified 2026-12-16)** — stored pack and
+   folder samples preview through an `HTMLAudioElement` and object URL, so a
+   large file starts without decoding the whole buffer. The decoded path stays
+   as a fallback.
 4. ~~**No patch-level search across instruments** (search filters presets of one instrument).~~
    **Closed (verified 2026-12-15)** — `SoundBrowser.allPresets` is computed from
    `instruments.getPresets()` and `presets` filters that full set by name, id, tags,
@@ -891,9 +894,13 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 2. **Background playback stops.** `finalizeForBackground` tears down the audio session
    on `pagehide`/`freeze`; a user locking the screen during a mix loses playback.
    (Defensible vs FL, but Cubasis/n-Track set the expectation.)
-3. **No release signing config.** `android/app/build.gradle` has only a `release`
+3. ~~**No release signing config.** `android/app/build.gradle` has only a `release`
    block with `minifyEnabled false` and no `signingConfig`; versionCode/versionName
-   are `1` / `"1.0"`.
+   are `1` / `"1.0"`.~~ **Closed (verified 2026-12-16)** — `build.gradle` reads
+   `android/version.properties` and applies a release signing config when the
+   `SMUVE_RELEASE_*` Gradle properties or environment values are set. Run
+   `npm run android:bump-version` to bump the build number or set a new version
+   name.
 4. ~~**AD_ID permission declared with no ads SDK** (`AndroidManifest.xml` line ~83,
    no AdMob dependency). Play's Data Safety form will be inconsistent with the manifest.~~
    **Closed (verified 2026-12-16)** — the unused `com.google.android.gms.permission.AD_ID`
@@ -910,8 +917,11 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 - **M** — Background playback via a foreground media service that keeps the
   AudioContext alive (or a native audio bridge), with an explicit "playback may stop
   in background" setting for battery-sensitive users.
-- **S** — Release keystore + `signingConfig` + versioning script; strip AD_ID or add
-  the ad SDK deliberately.
+- ~~**S** — Release keystore + `signingConfig` + versioning script; strip AD_ID or add
+  the ad SDK deliberately.~~ **Closed (verified 2026-12-16)** — release signing
+  reads `SMUVE_RELEASE_*` values, `android/version.properties` drives the build
+  number and name, and `scripts/bump-android-version.mjs` bumps them. AD_ID is
+  removed.
 - **S** — Crash reporting (Sentry/Crashlytics) in the release build.
 
 ## 21. Cross-cutting: performance and visual layer

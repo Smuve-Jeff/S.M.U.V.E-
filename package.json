@@ -42,6 +42,7 @@
     "cap:init": "cap init \"S.M.U.V.E.\" com.smuve.smuve2 --web-dir=Build/browser",
     "cap:add:android": "cap add android",
     "cap:sync": "cap sync android",
+    "android:bump-version": "node scripts/bump-android-version.mjs",
     "cap:copy:android": "cap copy android",
     "cap:open:android": "cap open android",
     "cap:add:electron": "cap add @capacitor-community/electron",

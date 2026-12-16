@@ -549,6 +549,9 @@ export class SampleLibraryComponent implements OnInit {
   previewingId = signal<string | null>(null);
   /** The preview that is sounding right now, so a new one can replace it. */
   private previewSource: AudioBufferSourceNode | null = null;
+  /** Streamed preview for stored pack audio; avoids decoding the whole file. */
+  private previewAudio: HTMLAudioElement | null = null;
+  private previewObjectUrl: string | null = null;
   dragSampleId = signal<string | null>(null);
   private cardPreviewTimer: ReturnType<typeof setTimeout> | null = null;
   private longPressSampleId: string | null = null;
@@ -971,6 +974,50 @@ export class SampleLibraryComponent implements OnInit {
   }): Promise<void> {
     // The caller already claimed previewingId for this entry (and guards
     // re-entry), so no second guard here — it would always bail out.
+    const blob = await this.packService.readSample(
+      entry.packAudio.packId,
+      entry.packAudio.file,
+    );
+    if (!blob) {
+      this.previewingId.set(null);
+      this.snackbar.error(`Could not preview ${entry.name}.`);
+      return;
+    }
+    // Stream the stored audio through an HTMLAudioElement first: a large
+    // folder or factory sample starts without decoding every channel into RAM.
+    if (
+      blob instanceof Blob &&
+      typeof Audio !== "undefined" &&
+      typeof URL !== "undefined" &&
+      typeof URL.createObjectURL === "function"
+    ) {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio();
+      audio.preload = "auto";
+      audio.src = url;
+      const cleanup = () => {
+        if (this.previewAudio === audio) {
+          this.previewAudio = null;
+          this.releasePreviewObjectUrl();
+        }
+        if (this.previewingId() === entry.id) this.previewingId.set(null);
+      };
+      audio.onended = cleanup;
+      audio.onerror = () => {
+        cleanup();
+        this.snackbar.error(`Could not preview ${entry.name}.`);
+      };
+      this.previewAudio = audio;
+      this.previewObjectUrl = url;
+      try {
+        await audio.play();
+        this.snackbar.info(`Previewing ${entry.name}`);
+        return;
+      } catch {
+        cleanup();
+        // Autoplay or codec refusal falls through to the decoded path.
+      }
+    }
     const ctx = this.audioEngine.ctx as AudioContext | null | undefined;
     const buffer = await this.decodePackSample(entry);
     if (!buffer || !ctx) {
@@ -1002,6 +1049,20 @@ export class SampleLibraryComponent implements OnInit {
 
   /** Silence the current preview, if any. */
   private stopSamplePreview(): void {
+    const audio = this.previewAudio;
+    this.previewAudio = null;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch {
+        /* already stopped */
+      }
+      audio.src = "";
+    }
+    this.releasePreviewObjectUrl();
     const source = this.previewSource;
     this.previewSource = null;
     if (!source) return;
@@ -1014,6 +1075,17 @@ export class SampleLibraryComponent implements OnInit {
       source.disconnect();
     } catch {
       /* already detached */
+    }
+  }
+
+  private releasePreviewObjectUrl(): void {
+    const url = this.previewObjectUrl;
+    this.previewObjectUrl = null;
+    if (!url || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") return;
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      /* already released */
     }
   }
 
