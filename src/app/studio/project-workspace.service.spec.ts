@@ -59,6 +59,8 @@ describe("ProjectWorkspaceService", () => {
   let sceneFollowEnabled: ReturnType<typeof signal<boolean>>;
   let sceneFollowBars: ReturnType<typeof signal<number>>;
   let sceneFollowRules: ReturnType<typeof signal<Record<string, any>>>;
+  let sceneTempoOverrides: ReturnType<typeof signal<Record<string, number>>>;
+  let sceneBaseTempo: ReturnType<typeof signal<number>>;
   let getItem: jest.Mock;
   let getAllItems: jest.Mock;
   let deleteItems: jest.Mock;
@@ -212,6 +214,8 @@ describe("ProjectWorkspaceService", () => {
     sceneFollowEnabled = signal(false);
     sceneFollowBars = signal(4);
     sceneFollowRules = signal<Record<string, any>>({});
+    sceneTempoOverrides = signal<Record<string, number>>({});
+    sceneBaseTempo = signal(120);
     getItem = jest.fn().mockResolvedValue(null);
     getAllItems = jest.fn().mockResolvedValue([]);
     deleteItems = jest.fn().mockResolvedValue(undefined);
@@ -285,6 +289,13 @@ describe("ProjectWorkspaceService", () => {
               return sceneFollowRules();
             },
             clearSceneFollowRules: () => sceneFollowRules.set({}),
+            sceneTempoOverrides,
+            sceneBaseTempo,
+            setSceneTempoOverrides: (overrides: Record<string, number>) => {
+              sceneTempoOverrides.set({ ...(overrides ?? {}) });
+              return sceneTempoOverrides();
+            },
+            clearSceneTempoOverrides: () => sceneTempoOverrides.set({}),
             livePerformance: signal({ octave: 0, chordType: "minor" }),
             setLivePerformance: jest.fn(),
             structure: signal([]),
@@ -1597,6 +1608,7 @@ describe("ProjectWorkspaceService", () => {
             activeVersionId: "v1",
             versions: [],
             launchQuantize: "2bar",
+            launchMode: "trigger",
           },
           {
             id: "slot-b",
@@ -1604,6 +1616,7 @@ describe("ProjectWorkspaceService", () => {
             activeVersionId: "v2",
             versions: [],
             launchQuantize: null,
+            launchMode: "toggle",
           },
         ],
       },
@@ -1617,6 +1630,7 @@ describe("ProjectWorkspaceService", () => {
       "slot-a": { mode: "loop" },
       "slot-b": { mode: "advance", bars: 8 },
     });
+    sceneTempoOverrides.set({ "slot-a": 140 });
 
     const snapshot = service.createSnapshot();
     expect(snapshot.mixState.monitorMono).toBe(true);
@@ -1628,9 +1642,12 @@ describe("ProjectWorkspaceService", () => {
       "slot-a": { mode: "loop" },
       "slot-b": { mode: "advance", bars: 8 },
     });
+    expect(snapshot.session?.sceneTempoOverrides).toEqual({ "slot-a": 140 });
     expect(snapshot.tracks[0].soloSafe).toBe(true);
     expect(snapshot.tracks[0].patternSlots[0].launchQuantize).toBe("2bar");
     expect(snapshot.tracks[0].patternSlots[1].launchQuantize).toBeNull();
+    expect(snapshot.tracks[0].patternSlots[0].launchMode).toBe("trigger");
+    expect(snapshot.tracks[0].patternSlots[1].launchMode).toBe("toggle");
 
     monitorMono.set(false);
     launchQuantize.set("none");
@@ -1638,6 +1655,7 @@ describe("ProjectWorkspaceService", () => {
     sceneFollowEnabled.set(false);
     sceneFollowBars.set(2);
     sceneFollowRules.set({});
+    sceneTempoOverrides.set({});
     tracks.set([{ id: "track-1", notes: [] }]);
     service.restoreFromSnapshot(snapshot);
 
@@ -1650,8 +1668,12 @@ describe("ProjectWorkspaceService", () => {
       "slot-a": { mode: "loop" },
       "slot-b": { mode: "advance", bars: 8 },
     });
+    expect(sceneTempoOverrides()).toEqual({ "slot-a": 140 });
+    expect(sceneBaseTempo()).toBe(snapshot.metadata.bpm);
     expect(tracks()[0].soloSafe).toBe(true);
     expect(tracks()[0].patternSlots[0].launchQuantize).toBe("2bar");
+    expect(tracks()[0].patternSlots[0].launchMode).toBe("trigger");
+    expect(tracks()[0].patternSlots[1].launchMode).toBe("toggle");
   });
 
   it("defaults an older bundle to immediate launch instead of leaking the last set", () => {
@@ -1659,12 +1681,15 @@ describe("ProjectWorkspaceService", () => {
     sceneFollowEnabled.set(true);
     sceneFollowBars.set(16);
     sceneFollowRules.set({ "0": { mode: "loop" } });
+    sceneTempoOverrides.set({ "0": 150 });
     const legacy = makeBundle();
     service.restoreFromSnapshot(legacy);
     expect(launchQuantize()).toBe("none");
     expect(sceneFollowEnabled()).toBe(false);
     expect(sceneFollowBars()).toBe(4);
     expect(sceneFollowRules()).toEqual({});
+    expect(sceneTempoOverrides()).toEqual({});
+    expect(sceneBaseTempo()).toBe(legacy.metadata.bpm);
   });
 
   it("round-trips tempo map, markers, VCA, sidechain, loop and master state", () => {
@@ -2204,6 +2229,13 @@ describe("ProjectWorkspaceService", () => {
               return sceneFollowRules();
             },
             clearSceneFollowRules: () => sceneFollowRules.set({}),
+            sceneTempoOverrides,
+            sceneBaseTempo,
+            setSceneTempoOverrides: (overrides: Record<string, number>) => {
+              sceneTempoOverrides.set({ ...(overrides ?? {}) });
+              return sceneTempoOverrides();
+            },
+            clearSceneTempoOverrides: () => sceneTempoOverrides.set({}),
             livePerformance: signal({ octave: 0, chordType: "minor" }),
             setLivePerformance: jest.fn(),
             structure: signal([]),

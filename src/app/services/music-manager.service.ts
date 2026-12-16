@@ -179,6 +179,13 @@ export interface PatternVersion {
 export type LaunchQuantize = "none" | "1bar" | "2bar" | "4bar";
 
 /**
+ * How a clip reacts to a second tap while it is already playing.
+ * `repeat` loops until replaced (the default), `toggle` stops that channel on
+ * the second tap, and `trigger` plays one pattern cycle then stops it.
+ */
+export type ClipLaunchMode = "trigger" | "toggle" | "repeat";
+
+/**
  * Per-scene follow behaviour. A scene with a rule ignores the global Follow
  * toggle: `loop` holds that scene until the artist launches another, while
  * `advance` moves on after its own bar count. Scenes without a rule inherit the
@@ -208,6 +215,8 @@ export interface PatternSlot {
    * inside a longer scene or arrangement window.
    */
   loopBars?: number | null;
+  /** Per-clip launch mode; null/absent means `repeat`. */
+  launchMode?: ClipLaunchMode | null;
 }
 
 export interface SongSection {
@@ -632,6 +641,17 @@ export class MusicManagerService {
    * the launched scene ends.
    */
   sceneFollowRules = signal<Record<string, SceneFollowRule>>({});
+  /**
+   * Per-scene tempo overrides keyed by scene identity (the scene's leftmost
+   * pattern slot), so an override stays with its scene through column edits.
+   */
+  sceneTempoOverrides = signal<Record<string, number>>({});
+  /** Song tempo the set returns to after an overridden scene stops. */
+  sceneBaseTempo = signal(120);
+  /** Live stopped channels (toggle mode / finished one-shot trigger). */
+  private liveStoppedSlots = signal<Record<string, string>>({});
+  /** Steps left for a `trigger` clip before its channel stops. */
+  private oneShotStates = new Map<string, { slotId: string; remaining: number }>();
   /** Bars elapsed since the current scene was launched. */
   private sceneBarsElapsed = 0;
   projectLoaded = signal(true);
@@ -712,6 +732,7 @@ export class MusicManagerService {
             ((project.tracks || []) as any[]).map(normalizeTrackPanWidth) as any,
           );
           this.engine.tempo.set(project.bpm || 120);
+          this.sceneBaseTempo.set(project.bpm || 120);
           if (Array.isArray(project.timeSignature)) {
             this.engine.setTimeSignature(
               project.timeSignature[0],
@@ -783,6 +804,8 @@ export class MusicManagerService {
     const oldFollowEnabled = this.sceneFollowEnabled();
     const oldFollowBars = this.sceneFollowBars();
     const oldFollowRules = { ...this.sceneFollowRules() };
+    const oldTempoOverrides = { ...this.sceneTempoOverrides() };
+    const oldBaseTempo = this.sceneBaseTempo();
     this.runCommand(
       'New Project',
       () => {
@@ -793,6 +816,10 @@ export class MusicManagerService {
         this.sceneFollowEnabled.set(false);
         this.sceneFollowBars.set(4);
         this.sceneFollowRules.set({});
+        this.sceneTempoOverrides.set({});
+        this.sceneBaseTempo.set(this.engine.tempo());
+        this.liveStoppedSlots.set({});
+        this.oneShotStates.clear();
         this.engine.stop();
         if (!skipDefaults) {
           this.addTrack('Piano', 'grand-piano');
@@ -808,6 +835,10 @@ export class MusicManagerService {
         this.sceneFollowEnabled.set(oldFollowEnabled);
         this.sceneFollowBars.set(oldFollowBars);
         this.sceneFollowRules.set(oldFollowRules);
+        this.sceneTempoOverrides.set(oldTempoOverrides);
+        this.sceneBaseTempo.set(oldBaseTempo);
+        this.liveStoppedSlots.set({});
+        this.oneShotStates.clear();
         this.syncSoloIsolation();
       }
     );
@@ -955,6 +986,97 @@ export class MusicManagerService {
     this.sceneFollowRules.set({});
   }
 
+  /** Per-scene tempo override in BPM, or null when the scene uses song tempo. */
+  sceneTempoOverride(column: number): number | null {
+    const key = this.sceneIdentity(column);
+    if (!key) return null;
+    const bpm = this.sceneTempoOverrides()[key];
+    return typeof bpm === "number" && Number.isFinite(bpm) ? bpm : null;
+  }
+
+  /**
+   * Save or clear one scene's tempo override. Clamped to the engine's 20–300
+   * BPM range and applied at once when that scene is playing.
+   */
+  setSceneTempoOverride(column: number, bpm: number | null): number | null {
+    const key = this.sceneIdentity(column);
+    if (!key) return null;
+    const next = { ...this.sceneTempoOverrides() };
+    let saved: number | null = null;
+    if (bpm !== null && Number.isFinite(bpm)) {
+      saved = Math.min(300, Math.max(20, Math.round(bpm * 10) / 10));
+      next[key] = saved;
+    } else {
+      delete next[key];
+    }
+    this.sceneTempoOverrides.set(next);
+    if (this.scenePlaybackActive() && this.activeSceneColumn() === column) {
+      this.applyEngineTempo(saved ?? this.sceneBaseTempo());
+    }
+    return saved;
+  }
+
+  /** Restore per-scene tempo overrides from a project (malformed entries dropped). */
+  setSceneTempoOverrides(overrides: unknown): Record<string, number> {
+    const next: Record<string, number> = {};
+    if (overrides && typeof overrides === "object" && !Array.isArray(overrides)) {
+      const live = new Set<string>();
+      const columns = this.sceneColumnCount();
+      for (let column = 0; column < columns; column++) {
+        const identity = this.sceneIdentity(column);
+        if (identity) live.add(identity);
+      }
+      for (const [rawKey, value] of Object.entries(
+        overrides as Record<string, unknown>,
+      )) {
+        const key = /^\d+$/.test(rawKey)
+          ? this.sceneIdentity(Number(rawKey))
+          : rawKey;
+        if (!key || !live.has(key)) continue;
+        const bpm = Number(value);
+        if (!Number.isFinite(bpm)) continue;
+        next[key] = Math.min(300, Math.max(20, Math.round(bpm * 10) / 10));
+      }
+    }
+    this.sceneTempoOverrides.set(next);
+    return next;
+  }
+
+  /** Drop tempo overrides whose scene no longer exists. */
+  pruneSceneTempoOverrides(): Record<string, number> {
+    const overrides = this.sceneTempoOverrides();
+    const live = new Set<string>();
+    const columns = this.sceneColumnCount();
+    for (let column = 0; column < columns; column++) {
+      const key = this.sceneIdentity(column);
+      if (key) live.add(key);
+    }
+    const next: Record<string, number> = {};
+    for (const [key, bpm] of Object.entries(overrides)) {
+      if (live.has(key)) next[key] = bpm;
+    }
+    this.sceneTempoOverrides.set(next);
+    return next;
+  }
+
+  clearSceneTempoOverrides(): void {
+    const active = this.activeSceneColumn();
+    const wasOverridden =
+      this.scenePlaybackActive() &&
+      active !== null &&
+      this.sceneTempoOverride(active) !== null;
+    this.sceneTempoOverrides.set({});
+    if (wasOverridden) this.applyEngineTempo(this.sceneBaseTempo());
+  }
+
+  private applyEngineTempo(bpm: number): number {
+    const next = Math.min(300, Math.max(20, Math.round(bpm * 10) / 10));
+    const engine: any = this.engine;
+    if (typeof engine.setTempo === "function") engine.setTempo(next);
+    else engine.tempo?.set?.(next);
+    return next;
+  }
+
   loadProject(snapshot: any) {
     if (!snapshot) return;
     this.logger.info('Loading project snapshot...');
@@ -968,6 +1090,7 @@ export class MusicManagerService {
     }
     if (snapshot.bpm && typeof snapshot.bpm === 'number') {
       this.engine.tempo.set(snapshot.bpm);
+      this.sceneBaseTempo.set(snapshot.bpm);
     }
     if (Array.isArray(snapshot.timeSignature)) {
       this.engine.setTimeSignature(
@@ -4226,6 +4349,72 @@ export class MusicManagerService {
     return true;
   }
 
+  /** Effective launch mode for a slot; missing means `repeat`. */
+  patternSlotLaunchMode(
+    track: TrackModel,
+    slotId: string | null | undefined,
+  ): ClipLaunchMode {
+    if (!slotId) return "repeat";
+    const mode = track.patternSlots?.find((slot) => slot.id === slotId)?.launchMode;
+    return mode === "trigger" || mode === "toggle" ? mode : "repeat";
+  }
+
+  /**
+   * Set (or clear) a pattern slot's launch mode. Stored on the slot with undo,
+   * so project save/load and duplicate carry it.
+   */
+  setPatternSlotLaunchMode(
+    trackId: string,
+    slotId: string,
+    value: ClipLaunchMode | null,
+  ): boolean {
+    const track = this.tracks().find((candidate) => candidate.id === trackId);
+    const slot = track?.patternSlots?.find((candidate) => candidate.id === slotId);
+    if (!track || !slot) return false;
+    const previous = slot.launchMode ?? null;
+    const next: ClipLaunchMode | null =
+      value === "trigger" || value === "toggle" || value === "repeat"
+        ? value
+        : null;
+    if (previous === next) return true;
+    this.runCommand(
+      "Set Launch Mode · " + track.name,
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((candidate) =>
+            candidate.id === trackId
+              ? {
+                  ...candidate,
+                  patternSlots: (candidate.patternSlots ?? []).map((entry) =>
+                    entry.id === slotId
+                      ? { ...entry, launchMode: next }
+                      : entry,
+                  ),
+                }
+              : candidate,
+          ),
+        );
+      },
+      () => {
+        this.tracks.update((ts) =>
+          ts.map((candidate) =>
+            candidate.id === trackId
+              ? {
+                  ...candidate,
+                  patternSlots: (candidate.patternSlots ?? []).map((entry) =>
+                    entry.id === slotId
+                      ? { ...entry, launchMode: previous }
+                      : entry,
+                  ),
+                }
+              : candidate,
+          ),
+        );
+      },
+    );
+    return true;
+  }
+
   renamePatternSlot(trackId: string, slotId: string, name: string): boolean {
     const track = this.tracks().find((t) => t.id === trackId);
     const slot = track?.patternSlots?.find((s) => s.id === slotId);
@@ -4304,6 +4493,12 @@ export class MusicManagerService {
                   versions,
                   ...(source.loopBars !== undefined
                     ? { loopBars: source.loopBars }
+                    : {}),
+                  ...(source.launchQuantize !== undefined
+                    ? { launchQuantize: source.launchQuantize }
+                    : {}),
+                  ...(source.launchMode !== undefined
+                    ? { launchMode: source.launchMode }
                     : {}),
                 },
               ],
@@ -5069,8 +5264,19 @@ export class MusicManagerService {
       if (track.activePatternSlotId !== slot.id) {
         this.setActivePatternSlot(track.id, slot.id);
       }
+      this.clearLiveStop(track.id);
+      this.prepareClipLaunchState(track.id, slot.id, slot);
       switched++;
     }
+    const currentColumn = this.activeSceneColumn();
+    const currentOverridden =
+      this.scenePlaybackActive() &&
+      currentColumn !== null &&
+      this.sceneTempoOverride(currentColumn) !== null;
+    if (!currentOverridden) this.sceneBaseTempo.set(this.engine.tempo());
+    this.applyEngineTempo(
+      this.sceneTempoOverride(column) ?? this.sceneBaseTempo(),
+    );
     this.activeSceneColumn.set(column);
     this.sceneBarsElapsed = 0;
     this.scenePlaybackActive.set(true);
@@ -5090,17 +5296,93 @@ export class MusicManagerService {
     if (track.activePatternSlotId !== slotId) {
       this.setActivePatternSlot(trackId, slotId);
     }
+    this.clearLiveStop(trackId);
+    this.prepareClipLaunchState(trackId, slotId, slot);
     this.scenePlaybackActive.set(true);
     const setMode = (this.engine as any).setPlayMode;
     if (typeof setMode === "function") setMode.call(this.engine, "pattern");
     return true;
   }
 
+  /** Stop one playing channel without stopping the rest of the scene. */
+  stopClipPattern(trackId: string, slotId: string): boolean {
+    const track = this.tracks().find((t) => t.id === trackId);
+    const slot = track?.patternSlots?.find((s) => s.id === slotId);
+    if (!track || !slot) return false;
+    this.oneShotStates.delete(trackId);
+    this.liveStoppedSlots.update((stopped) => ({
+      ...stopped,
+      [trackId]: slotId,
+    }));
+    return true;
+  }
+
+  /** True while this channel is stopped by toggle or a finished one-shot clip. */
+  isClipLaunchStopped(trackId: string, slotId: string): boolean {
+    return this.liveStoppedSlots()[trackId] === slotId;
+  }
+
+  private clearLiveStop(trackId: string): void {
+    if (!(trackId in this.liveStoppedSlots())) return;
+    this.liveStoppedSlots.update((stopped) => {
+      const next = { ...stopped };
+      delete next[trackId];
+      return next;
+    });
+  }
+
+  private prepareClipLaunchState(
+    trackId: string,
+    slotId: string,
+    slot: PatternSlot,
+  ): void {
+    const mode = slot.launchMode;
+    if (mode === "trigger") {
+      const track = this.tracks().find((candidate) => candidate.id === trackId);
+      const span = track ? this.patternSpanForSlot(track, slotId) : 16;
+      this.oneShotStates.set(trackId, {
+        slotId,
+        remaining: Math.max(1, span) + 1,
+      });
+    } else {
+      this.oneShotStates.delete(trackId);
+    }
+  }
+
+  /** Count down trigger clips; stop the channel after one pattern cycle. */
+  private tickClipLaunchStates(): void {
+    if (!this.scenePlaybackActive() || this.oneShotStates.size === 0) return;
+    const tracks = this.tracks();
+    for (const [trackId, state] of [...this.oneShotStates.entries()]) {
+      const track = tracks.find((candidate) => candidate.id === trackId);
+      if (!track || track.activePatternSlotId !== state.slotId) {
+        this.oneShotStates.delete(trackId);
+        continue;
+      }
+      state.remaining -= 1;
+      if (state.remaining <= 0) {
+        this.oneShotStates.delete(trackId);
+        this.liveStoppedSlots.update((stopped) => ({
+          ...stopped,
+          [trackId]: state.slotId,
+        }));
+      }
+    }
+  }
+
   /** Leave live scene playback (playback returns to the arrangement clips). */
   stopScenePlayback(): void {
+    const column = this.activeSceneColumn();
+    const overridden =
+      this.scenePlaybackActive() &&
+      column !== null &&
+      this.sceneTempoOverride(column) !== null;
     this.scenePlaybackActive.set(false);
     this.activeSceneColumn.set(null);
     this.sceneBarsElapsed = 0;
+    this.liveStoppedSlots.set({});
+    this.oneShotStates.clear();
+    if (overridden) this.applyEngineTempo(this.sceneBaseTempo());
   }
 
   /** "Back to arrangement": stop the live scene and play the timeline. */
@@ -5724,6 +6006,7 @@ export class MusicManagerService {
     timing?: StepTiming,
   ) {
     this.advanceSceneFollow(step);
+    this.tickClipLaunchStates();
     // Swing delays the second half of each notated beat. The engine owns the
     // meter (4 steps per beat in 4/4, 2 in 6/8, 8 in 2/2), so no fixed
     // 16-step bar is assumed here.
@@ -5746,7 +6029,15 @@ export class MusicManagerService {
 
     const allTracks = this.tracks();
     allTracks
-      .filter((t) => isTrackAudibleUnderSolo(t, allTracks))
+      .filter(
+        (t) =>
+          isTrackAudibleUnderSolo(t, allTracks) &&
+          !(
+            this.scenePlaybackActive() &&
+            t.type !== "audio" &&
+            this.isClipLaunchStopped(t.id, t.activePatternSlotId ?? "")
+          ),
+      )
       .forEach((t) => {
 
       // Track gain is one fader stage, exactly like the offline bounce's

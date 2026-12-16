@@ -289,6 +289,8 @@ export interface ProjectBundle {
       string,
       { mode: "loop" | "advance"; bars?: number }
     >;
+    /** Per-scene tempo overrides keyed by scene identity. */
+    sceneTempoOverrides?: Record<string, number>;
     /** The live rig: chord mode, scale lock/root, note repeat, octave, stamp. */
     performance?: LivePerformanceState;
   };
@@ -1287,6 +1289,8 @@ export class ProjectWorkspaceService {
     this.musicManager.setSceneFollowEnabled(false);
     this.musicManager.setSceneFollowBars(4);
     this.musicManager.clearSceneFollowRules();
+    this.musicManager.clearSceneTempoOverrides();
+    this.musicManager.sceneBaseTempo?.set?.(meta.bpm);
     this.takeManager.restore({ takes: {}, active: {}, punchIn: {}, compStack: {}, sections: {} });
     this.automationService.lanes.set([]);
     this.automationService.macros.set([]);
@@ -2681,6 +2685,9 @@ export class ProjectWorkspaceService {
         sceneFollowRules: {
           ...this.musicManager.sceneFollowRules(),
         },
+        sceneTempoOverrides: {
+          ...this.musicManager.sceneTempoOverrides(),
+        },
         performance: this.captureLivePerformance(),
       },
       notes: this.projectNotes(),
@@ -2766,6 +2773,7 @@ export class ProjectWorkspaceService {
     }
     if (bundle.metadata?.bpm) {
       this.musicManager.engine?.tempo?.set?.(bundle.metadata.bpm);
+      this.musicManager.sceneBaseTempo?.set?.(bundle.metadata.bpm);
     }
     // The meter travels with the set: reopening a 3/4 song must not inherit
     // the previous set's 4/4 metronome and position readout.
@@ -2794,6 +2802,9 @@ export class ProjectWorkspaceService {
     this.musicManager.setSceneFollowBars(bundle.session?.followBars ?? 4);
     this.musicManager.setSceneFollowRules(
       bundle.session?.sceneFollowRules ?? {},
+    );
+    this.musicManager.setSceneTempoOverrides(
+      bundle.session?.sceneTempoOverrides ?? {},
     );
     // Older bundles predate the field; they open with isolation on.
     this.musicManager.setSoloInPlace(bundle.mixState?.soloInPlace !== false);
@@ -3231,6 +3242,7 @@ export class ProjectWorkspaceService {
     sessionFollowEnabled = this.musicManager.sceneFollowEnabled(),
     sessionFollowBars = this.musicManager.sceneFollowBars(),
     sessionSceneFollowRules = this.musicManager.sceneFollowRules(),
+    sessionSceneTempoOverrides = this.musicManager.sceneTempoOverrides(),
     projectState: {
       performance: ProjectPerformanceState;
       master: ProjectMasterState;
@@ -3256,6 +3268,7 @@ export class ProjectWorkspaceService {
       sessionFollowEnabled,
       sessionFollowBars,
       sessionSceneFollowRules,
+      sessionSceneTempoOverrides,
       // The master gain rides in the project state as well, straight off the
       // same float32 AudioParam; normalise it there too.
       projectState: {
@@ -3369,6 +3382,7 @@ export class ProjectWorkspaceService {
       bundle.session?.followEnabled === true,
       bundle.session?.followBars ?? 4,
       bundle.session?.sceneFollowRules ?? {},
+      bundle.session?.sceneTempoOverrides ?? {},
       this.projectStateFromBundle(bundle),
     );
     // An older in-flight save must not rename or clean a newly opened project.

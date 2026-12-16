@@ -33,7 +33,7 @@ us, or stop Play review from shipping us).
 | 1 | Shell / navigation / onboarding | At parity | Four genre starters and the task-based Studio Guide ship; no first-run template tour | S |
 | 2 | Transport bar | At parity | Tempo and meter maps, note-repeat, REC long-press punch-in and separate audio/play vs MIDI count-in ship | S |
 | 3 | Arrangement view | At parity | Timeline follows the song; crossfades, ripple delete, insert-time range edit, track freeze and clip gain/reverse ship | M |
-| 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize and loop length exist; launches wait for external MIDI clock bars | S |
+| 4 | Session view (clip launcher) | At parity | Follow-actions, per-clip quantize/loop/launch modes, per-scene tempo overrides and external MIDI clock launch sync ship | S |
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
 | 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length, pattern transforms and long-press step velocity ship | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
@@ -207,9 +207,14 @@ L > 1 week of focused work).
 **Ships** (`session-view/`, `performance-grid/`)
 - Scene/clip grid, launch quantise, scene rename/duplicate, follow-actions,
   per-clip automation points and curves, long-press move/reorder, level meters.
-- Per-clip launch quantization and loop length (1, 2, 4 or 8 bars, or full
-  pattern) live on the pattern slot, so the engine repeats a short pattern
-  inside a longer scene or clip and project save/undo carry the setting.
+- Per-clip launch quantization, launch mode (repeat, trigger or toggle) and
+  loop length (1, 2, 4 or 8 bars, or full pattern) live on the pattern slot, so
+  the engine repeats a short pattern inside a longer scene or clip, stops a
+  toggled channel, plays one cycle for a trigger and project save/undo carry the
+  settings.
+- Per-scene tempo overrides are keyed by scene identity and saved with the set.
+  Launching a scene applies its tempo, and stopping the session or launching a
+  scene without an override returns to song tempo.
 - `PerformanceGridComponent` adds a second, pad-style launcher.
 
 **Baseline**
@@ -230,12 +235,19 @@ L > 1 week of focused work).
   at the song end with its follow length.
 
 **Improvements**
-- **S** — Per-clip launch mode (trigger/toggle/repeat); per-clip quantize and loop
-  length ship on the pattern slot.
+- ~~**S** — Per-clip launch mode (trigger/toggle/repeat); per-clip quantize and loop
+  length ship on the pattern slot.~~ **Closed (verified 2026-12-16)** — the cell
+  sheet sets Repeat, Trigger (one pattern cycle then stop) or Toggle (second tap
+  stops that channel); the mode lives on the pattern slot with undo, duplicate
+  and project save/load.
 - ~~**S** — "Capture to arrangement": replay the launch history into clips on the
   timeline, which turns a jam into an editable song.~~ **Shipped** — the scene
   actions sheet has Capture to Song.
-- **S** — Per-scene tempo override for transitions.
+- ~~**S** — Per-scene tempo override for transitions.~~ **Closed (verified
+  2026-12-16)** — the scene sheet sets, nudges and clears a per-scene tempo
+  (20–300 BPM), the scene header shows the badge, and the override is saved in
+  `bundle.session.sceneTempoOverrides`. Launch, follow-advance and stop apply or
+  restore the tempo.
 
 ## 5. Piano roll
 

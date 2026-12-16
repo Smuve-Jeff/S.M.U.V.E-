@@ -10,6 +10,7 @@ import { FormsModule } from "@angular/forms";
 
 import { AudioSessionService } from "../audio-session.service";
 import {
+  ClipLaunchMode,
   LaunchQuantize,
   MusicManagerService,
   SceneFollowRule,
@@ -29,6 +30,10 @@ export interface SessionSceneView {
   followRule: SceneFollowRule | null;
   /** `LOOP` / `8B` badge text; empty when the scene inherits. */
   followLabel: string;
+  /** Per-scene tempo override in BPM, or null for the song tempo. */
+  tempoOverride: number | null;
+  /** `140 BPM` badge text; empty when the scene uses song tempo. */
+  tempoLabel: string;
 }
 
 /** One channel × scene cell. A cell without a slot is a create target. */
@@ -46,6 +51,8 @@ export interface SessionClipView {
   launchQuantize?: LaunchQuantize | null;
   /** Per-pattern loop length in bars; null means the full pattern span. */
   loopBars?: number | null;
+  /** How a second tap acts while this clip is playing. */
+  launchMode: ClipLaunchMode;
 }
 
 interface SessionTrackView {
@@ -97,6 +104,7 @@ export class SessionViewComponent implements OnDestroy {
   readonly followEnabled = this.musicManager.sceneFollowEnabled;
   readonly followBars = this.musicManager.sceneFollowBars;
   readonly activeSceneColumn = this.musicManager.activeSceneColumn;
+  readonly songTempo = this.musicManager.sceneBaseTempo;
 
   // ── Launch quantization ─────────────────────────────────────────────
   /** Grid default, owned by the shared session model and saved with the set. */
@@ -166,6 +174,7 @@ export class SessionViewComponent implements OnDestroy {
         .map((track) => track.patternSlots?.[index]?.name)
         .find((name): name is string => !!name && !!name.trim());
       const followRule = this.musicManager.sceneFollowRule(index);
+      const tempoOverride = this.musicManager.sceneTempoOverride(index);
       return {
         id: `scene-${index}`,
         index,
@@ -173,6 +182,8 @@ export class SessionViewComponent implements OnDestroy {
         color: SCENE_COLORS[index % SCENE_COLORS.length],
         followRule,
         followLabel: this.sceneFollowLabel(followRule),
+        tempoOverride,
+        tempoLabel: tempoOverride === null ? "" : `${tempoOverride} BPM`,
       };
     });
   });
@@ -190,12 +201,16 @@ export class SessionViewComponent implements OnDestroy {
           sceneId: `scene-${index}`,
           sceneIndex: index,
           name: slot.name,
-          isPlaying: playing && active === index,
+          isPlaying:
+            playing &&
+            active === index &&
+            !this.musicManager.isClipLaunchStopped(track.id, slot.id),
           color: SCENE_COLORS[index % SCENE_COLORS.length],
           hasContent: this.musicManager.patternSlotHasContent(track, slot),
           slotId: slot.id,
           launchQuantize: slot.launchQuantize ?? null,
           loopBars: slot.loopBars ?? null,
+          launchMode: this.musicManager.patternSlotLaunchMode(track, slot.id),
         });
       });
     }
@@ -296,7 +311,40 @@ export class SessionViewComponent implements OnDestroy {
 
   cellQuantizeBadge(clip: SessionClipView): string {
     const quantize = this.cellQuantizeLabel(clip);
-    return clip.loopBars ? `${quantize} ↻${clip.loopBars}B` : quantize;
+    const loop = clip.loopBars ? ` ↻${clip.loopBars}B` : "";
+    const mode =
+      clip.launchMode === "trigger"
+        ? " · 1×"
+        : clip.launchMode === "toggle"
+          ? " · TGL"
+          : "";
+    return `${quantize}${loop}${mode}`;
+  }
+
+  readonly clipLaunchModes: ClipLaunchMode[] = [
+    "repeat",
+    "trigger",
+    "toggle",
+  ];
+
+  clipLaunchModeLabel(mode: ClipLaunchMode): string {
+    return mode === "trigger" ? "Trigger" : mode === "toggle" ? "Toggle" : "Repeat";
+  }
+
+  setCellLaunchMode(clip: SessionClipView, mode: ClipLaunchMode): void {
+    if (!clip.slotId) return;
+    const saved = this.musicManager.setPatternSlotLaunchMode(
+      clip.trackId,
+      clip.slotId,
+      mode,
+    );
+    if (!saved) {
+      this.snackbar.error("Could not change this pattern's launch mode");
+      return;
+    }
+    this.closeCellActions();
+    this.haptic.light();
+    this.snackbar.info(`${clip.name}: ${this.clipLaunchModeLabel(mode)} mode`);
   }
 
   setCellLoopBars(clip: SessionClipView, bars: number | null): void {
@@ -419,7 +467,10 @@ export class SessionViewComponent implements OnDestroy {
   triggerLabelFor(trackId: string, sceneId: string): string {
     const clip = this.clipFor(trackId, sceneId);
     if (!clip) return "Empty clip";
-    return `${clip.isPlaying ? "Stop" : "Launch"} ${clip.name}`;
+    if (!clip.isPlaying) return `Launch ${clip.name}`;
+    if (clip.launchMode === "toggle") return `Stop ${clip.name}`;
+    if (clip.launchMode === "trigger") return `Restart ${clip.name}`;
+    return `${clip.name} is playing`;
   }
 
   /**
@@ -434,6 +485,14 @@ export class SessionViewComponent implements OnDestroy {
     this.haptic.light();
     if (!clip.slotId) {
       this.createClip(clip);
+      return;
+    }
+    if (clip.isPlaying && clip.launchMode === "toggle") {
+      this.clearCellQuantizeTimer();
+      this.clearClockWait();
+      this.queuedCellKey.set(null);
+      this.musicManager.stopClipPattern(clip.trackId, clip.slotId);
+      this.snackbar.info(`${clip.name} stopped`);
       return;
     }
     const setting = this.cellQuantizeSetting(clip);
@@ -568,6 +627,48 @@ export class SessionViewComponent implements OnDestroy {
     this.haptic.light();
   }
 
+  // ── Per-scene tempo overrides ───────────────────────────────────────
+  adjustSceneTempo(scene: SessionSceneView, delta: number): void {
+    const base = scene.tempoOverride ?? this.songTempo();
+    const saved = this.musicManager.setSceneTempoOverride(
+      scene.index,
+      base + delta,
+    );
+    if (saved === null) {
+      this.snackbar.error("Could not change this scene's tempo");
+      return;
+    }
+    this.haptic.light();
+  }
+
+  toggleSceneTempo(scene: SessionSceneView): void {
+    if (scene.tempoOverride === null) {
+      this.musicManager.setSceneTempoOverride(scene.index, this.songTempo());
+      this.snackbar.info(
+        `Scene “${scene.name}” uses ${this.songTempo()} BPM — adjust with − or +`,
+      );
+    } else {
+      this.clearSceneTempo(scene);
+    }
+    this.haptic.light();
+  }
+
+  clearSceneTempo(scene: SessionSceneView): void {
+    this.musicManager.setSceneTempoOverride(scene.index, null);
+    this.snackbar.info(
+      `Scene “${scene.name}” follows the song tempo (${this.songTempo()} BPM)`,
+    );
+    this.haptic.light();
+  }
+
+  /** The launched scene's tempo override, for the header chip. */
+  readonly activeSceneTempo = computed<SessionSceneView | null>(() => {
+    const column = this.activeSceneColumn();
+    if (column === null) return null;
+    const scene = this.scenes().find((entry) => entry.index === column);
+    return scene && scene.tempoOverride !== null ? scene : null;
+  });
+
   /** The launched scene's override, for the header chip. */
   readonly activeSceneRule = computed<SessionSceneView | null>(() => {
     const column = this.activeSceneColumn();
@@ -636,6 +737,7 @@ export class SessionViewComponent implements OnDestroy {
     // A duplicated scene keeps its ending; the copy is a new scene with new
     // slot ids, so the rule has to be re-applied to the new column.
     const rule = this.musicManager.sceneFollowRule(scene.index);
+    const tempoOverride = scene.tempoOverride;
     let copies = 0;
     for (const track of this.musicManager.tracks()) {
       if (track.type === "audio") continue;
@@ -644,10 +746,13 @@ export class SessionViewComponent implements OnDestroy {
       const copy = this.musicManager.duplicatePatternSlot(track.id, slot.id);
       if (copy) copies++;
     }
-    if (copies > 0 && rule) {
+    if (copies > 0) {
       const copyIndex = this.musicManager.sceneColumnCount() - 1;
       if (copyIndex >= 0) {
-        this.musicManager.setSceneFollowRule(copyIndex, rule);
+        if (rule) this.musicManager.setSceneFollowRule(copyIndex, rule);
+        if (tempoOverride !== null) {
+          this.musicManager.setSceneTempoOverride(copyIndex, tempoOverride);
+        }
       }
     }
     this.closeSceneActions();
@@ -673,6 +778,7 @@ export class SessionViewComponent implements OnDestroy {
     // The scene's rule keyed off a slot that no longer exists; drop it rather
     // than leave it waiting to attach to a future scene.
     this.musicManager.pruneSceneFollowRules();
+    this.musicManager.pruneSceneTempoOverrides();
     this.closeSceneActions();
     if (removed === 0) {
       this.snackbar.error("Nothing could be deleted from this scene");

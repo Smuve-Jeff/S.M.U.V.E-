@@ -233,6 +233,57 @@ describe("SessionViewComponent", () => {
       return true;
     },
   );
+  const setPatternSlotLaunchMode = jest.fn(
+    (trackId: string, slotId: string, value: any) => {
+      tracks.update((list) =>
+        list.map((track) =>
+          track.id === trackId
+            ? {
+                ...track,
+                patternSlots: (track.patternSlots ?? []).map((slot: any) =>
+                  slot.id === slotId ? { ...slot, launchMode: value } : slot,
+                ),
+              }
+            : track,
+        ),
+      );
+      return true;
+    },
+  );
+  const patternSlotLaunchMode = jest.fn((track: any, slotId: string) => {
+    const mode = track.patternSlots?.find((slot: any) => slot.id === slotId)
+      ?.launchMode;
+    return mode === "trigger" || mode === "toggle" ? mode : "repeat";
+  });
+  const liveStoppedSlots = signal<Record<string, string>>({});
+  const stopClipPattern = jest.fn((trackId: string, slotId: string) => {
+    liveStoppedSlots.update((stopped) => ({ ...stopped, [trackId]: slotId }));
+    return true;
+  });
+  const isClipLaunchStopped = jest.fn(
+    (trackId: string, slotId: string) =>
+      liveStoppedSlots()[trackId] === slotId,
+  );
+  const sceneTempoOverrides = signal<Record<string, number>>({});
+  const sceneBaseTempo = signal(120);
+  const sceneTempoOverride = jest.fn(
+    (column: number) => sceneTempoOverrides()[String(column)] ?? null,
+  );
+  const setSceneTempoOverride = jest.fn(
+    (column: number, bpm: number | null) => {
+      const next = { ...sceneTempoOverrides() };
+      if (bpm === null) {
+        delete next[String(column)];
+        sceneTempoOverrides.set(next);
+        return null;
+      }
+      const saved = Math.min(300, Math.max(20, Math.round(bpm * 10) / 10));
+      next[String(column)] = saved;
+      sceneTempoOverrides.set(next);
+      return saved;
+    },
+  );
+  const pruneSceneTempoOverrides = jest.fn(() => sceneTempoOverrides());
   const duplicatePatternSlot = jest.fn(() => "slot-copy");
   const deletePatternSlot = jest.fn(() => null);
   const pruneSceneFollowRules = jest.fn();
@@ -279,6 +330,11 @@ describe("SessionViewComponent", () => {
     sceneFollowEnabled,
     sceneFollowBars,
     sceneFollowRules,
+    sceneTempoOverrides,
+    sceneBaseTempo,
+    sceneTempoOverride,
+    setSceneTempoOverride,
+    pruneSceneTempoOverrides,
     setSceneFollowEnabled: jest.fn((enabled: boolean) => {
       sceneFollowEnabled.set(!!enabled);
       return sceneFollowEnabled();
@@ -333,6 +389,10 @@ describe("SessionViewComponent", () => {
     pruneSceneFollowRules,
     setPatternSlotLaunchQuantize,
     setPatternSlotLoopBars,
+    setPatternSlotLaunchMode,
+    patternSlotLaunchMode,
+    stopClipPattern,
+    isClipLaunchStopped,
     toggleMute,
   };
 
@@ -347,6 +407,9 @@ describe("SessionViewComponent", () => {
     sceneFollowEnabled.set(false);
     sceneFollowBars.set(4);
     sceneFollowRules.set({});
+    sceneTempoOverrides.set({});
+    sceneBaseTempo.set(120);
+    liveStoppedSlots.set({});
     tempo.set(120);
     meter.set({ beats: 4, unit: 4 });
     meterMap.set([]);
@@ -766,6 +829,77 @@ describe("SessionViewComponent", () => {
     expect(component.activeSceneRule()?.followLabel).toBe("LOOP");
     component.openActiveSceneActions();
     expect(component.sceneActionSceneId()).toBe(component.scenes()[1].id);
+  });
+
+  it("stores and shows per-scene tempo overrides", () => {
+    const scene = component.scenes()[1];
+    expect(scene.tempoOverride).toBeNull();
+    expect(scene.tempoLabel).toBe("");
+
+    component.adjustSceneTempo(scene, 20);
+    expect(setSceneTempoOverride).toHaveBeenCalledWith(1, 140);
+    expect(component.scenes()[1].tempoOverride).toBe(140);
+    expect(component.scenes()[1].tempoLabel).toBe("140 BPM");
+
+    component.launchScene(component.scenes()[1]);
+    expect(component.activeSceneTempo()?.tempoOverride).toBe(140);
+
+    component.clearSceneTempo(component.scenes()[1]);
+    expect(sceneTempoOverrides()).toEqual({});
+    expect(component.scenes()[1].tempoOverride).toBeNull();
+    expect(component.activeSceneTempo()).toBeNull();
+
+    component.toggleSceneTempo(component.scenes()[1]);
+    expect(component.scenes()[1].tempoOverride).toBe(120);
+    component.toggleSceneTempo(component.scenes()[1]);
+    expect(component.scenes()[1].tempoOverride).toBeNull();
+  });
+
+  it("stores per-clip launch mode and toggle stops the playing channel", () => {
+    isPlaying.set(true);
+    scenePlaybackActive.set(true);
+    activeSceneColumn.set(1);
+    const clip = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+    expect(clip.launchMode).toBe("repeat");
+    expect(component.triggerLabelFor("t1", "scene-1")).toBe(
+      "Chorus Keys is playing",
+    );
+
+    component.setCellLaunchMode(clip, "toggle");
+    const toggled = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+    expect(setPatternSlotLaunchMode).toHaveBeenCalledWith(
+      "t1",
+      "slot-b",
+      "toggle",
+    );
+    expect(toggled.launchMode).toBe("toggle");
+    expect(component.cellQuantizeBadge(toggled)).toContain("TGL");
+    expect(component.triggerLabelFor("t1", "scene-1")).toBe(
+      "Stop Chorus Keys",
+    );
+
+    component.triggerClip(toggled);
+    expect(stopClipPattern).toHaveBeenCalledWith("t1", "slot-b");
+    expect(launchClipPattern).not.toHaveBeenCalled();
+    expect(
+      component.clips().find((candidate) => candidate.slotId === "slot-b")
+        ?.isPlaying,
+    ).toBe(false);
+
+    const retrigger = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+    component.setCellLaunchMode(retrigger, "trigger");
+    const triggered = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+    expect(component.cellQuantizeBadge(triggered)).toContain("1×");
+    component.triggerClip(triggered);
+    expect(launchClipPattern).toHaveBeenCalledWith("t1", "slot-b");
   });
 
   it("renames a scene across every channel that owns it", () => {

@@ -3250,3 +3250,10 @@ input[type='range'] {
     max-height: 120px;
   }
 }
+
+/* A Studio bottom sheet lives inside the canvas stacking context (z-index 0),
+   which normally sits under the topbar and bottom nav. Lift only the canvas
+   context while a sheet is open so the sheet, scrim and header stay on top. */
+body.studio-sheet-open .comp-shell .comp-canvas {
+  z-index: 1300;
+}

@@ -703,6 +703,127 @@ describe('MusicManagerService clip glue workflows', () => {
     expect(service.launchQuantize()).toBe('none');
   });
 
+  it('stores per-scene tempo overrides by scene identity and applies them on launch and stop', () => {
+    const base = service.tracks()[0];
+    service.tracks.set([
+      {
+        ...base,
+        type: 'midi' as const,
+        activePatternSlotId: 'slot-a',
+        patternSlots: [
+          { id: 'slot-a', name: 'Verse', activeVersionId: 'v1', versions: [] },
+          {
+            id: 'slot-b',
+            name: 'Chorus',
+            activeVersionId: 'v2',
+            versions: [{ id: 'v2', name: 'v2', steps: [true], notes: [] }],
+          },
+        ],
+        notes: [{ id: 'hit', midi: 60, step: 0, length: 1, velocity: 0.8 }],
+      } as any,
+    ]);
+    engineMock.tempo.set(120);
+    service.sceneBaseTempo.set(120);
+
+    expect(service.setSceneTempoOverride(0, 140)).toBe(140);
+    expect(service.sceneTempoOverride(0)).toBe(140);
+    expect(service.launchSceneColumn(0)).toBe(1);
+    expect(engineMock.tempo()).toBe(140);
+
+    // A scene without an override returns to the song tempo.
+    expect(service.launchSceneColumn(1)).toBe(1);
+    expect(engineMock.tempo()).toBe(120);
+
+    // A manual song tempo change becomes the new base on a non-overridden scene.
+    engineMock.tempo.set(110);
+    expect(service.launchSceneColumn(0)).toBe(1);
+    expect(engineMock.tempo()).toBe(140);
+    expect(service.launchSceneColumn(1)).toBe(1);
+    expect(engineMock.tempo()).toBe(110);
+
+    // Stopping a scene with an override restores song tempo.
+    service.launchSceneColumn(0);
+    expect(engineMock.tempo()).toBe(140);
+    service.stopScenePlayback();
+    expect(engineMock.tempo()).toBe(110);
+
+    // Editing the active scene's override applies at once.
+    service.launchSceneColumn(0);
+    expect(service.setSceneTempoOverride(0, 150)).toBe(150);
+    expect(engineMock.tempo()).toBe(150);
+    expect(service.setSceneTempoOverride(0, null)).toBeNull();
+    expect(engineMock.tempo()).toBe(110);
+
+    expect(
+      service.setSceneTempoOverrides({ 'slot-a': 132, missing: 999 }),
+    ).toEqual({ 'slot-a': 132 });
+  });
+
+  it('stores, duplicates and applies per-clip launch modes including one-shot trigger', () => {
+    const base = service.tracks()[0];
+    service.tracks.set([
+      {
+        ...base,
+        type: 'midi' as const,
+        activePatternSlotId: 'slot-a',
+        patternSlots: [
+          {
+            id: 'slot-a',
+            name: 'Hit',
+            activeVersionId: 'v1',
+            versions: [],
+            loopBars: 1,
+          },
+        ],
+        notes: [{ id: 'hit', midi: 60, step: 0, length: 1, velocity: 0.8 }],
+      } as any,
+    ]);
+
+    expect(service.patternSlotLaunchMode(service.tracks()[0], 'slot-a')).toBe(
+      'repeat',
+    );
+    expect(service.setPatternSlotLaunchMode('track-1', 'slot-a', 'trigger')).toBe(
+      true,
+    );
+    expect(service.tracks()[0].patternSlots?.[0].launchMode).toBe('trigger');
+    history.undo();
+    expect(service.tracks()[0].patternSlots?.[0].launchMode).toBeNull();
+    history.redo();
+    expect(service.tracks()[0].patternSlots?.[0].launchMode).toBe('trigger');
+
+    service.setPatternSlotLaunchQuantize('track-1', 'slot-a', '2bar');
+    const copyId = service.duplicatePatternSlot('track-1', 'slot-a');
+    expect(copyId).toBeTruthy();
+    const copy = service.tracks()[0].patternSlots?.find((slot) => slot.id === copyId);
+    expect(copy?.launchMode).toBe('trigger');
+    expect(copy?.launchQuantize).toBe('2bar');
+
+    // trigger plays one pattern cycle (16 steps) then stops the channel.
+    service.scenePlaybackActive.set(false);
+    service.activeSceneColumn.set(null);
+    expect(service.launchClipPattern('track-1', 'slot-a')).toBe(true);
+    engineMock.triggerAttack.mockClear();
+    for (let step = 0; step < 17; step++) service.playStep(step, step, 0.25);
+    expect(engineMock.triggerAttack).toHaveBeenCalledTimes(1);
+    expect(service.isClipLaunchStopped('track-1', 'slot-a')).toBe(true);
+
+    // A new trigger launch clears the stop and fires again.
+    expect(service.launchClipPattern('track-1', 'slot-a')).toBe(true);
+    service.playStep(16, 16, 0.25);
+    expect(engineMock.triggerAttack).toHaveBeenCalledTimes(2);
+
+    expect(service.setPatternSlotLaunchMode('track-1', 'slot-a', 'toggle')).toBe(
+      true,
+    );
+    expect(service.patternSlotLaunchMode(service.tracks()[0], 'slot-a')).toBe(
+      'toggle',
+    );
+    expect(service.stopClipPattern('track-1', 'slot-a')).toBe(true);
+    expect(service.isClipLaunchStopped('track-1', 'slot-a')).toBe(true);
+    expect(service.launchClipPattern('track-1', 'slot-a')).toBe(true);
+    expect(service.isClipLaunchStopped('track-1', 'slot-a')).toBe(false);
+  });
+
   it('stores per-cell launch quantization on the pattern slot and undoes it', () => {
     service.tracks.update((list) =>
       list.map((track) => ({

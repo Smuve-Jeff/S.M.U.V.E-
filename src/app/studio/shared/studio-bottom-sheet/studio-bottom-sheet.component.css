@@ -16,6 +16,7 @@
 
 .studio-bottom-sheet {
   width: min(100%, 720px);
+  min-height: 0;
   max-height: min(88dvh, 760px);
   display: flex;
   flex-direction: column;
@@ -104,6 +105,20 @@
     padding-bottom: calc(
       var(--transport-dock-height, 0px) + var(--mobile-nav-height, 68px) +
         env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  /* A short phone must keep the sheet header and close button on screen even
+     when the body is taller than the space left above the dock and nav. */
+  .studio-bottom-sheet {
+    max-height: min(
+      88dvh,
+      760px,
+      calc(
+        100dvh - var(--transport-dock-height, 0px) -
+          var(--mobile-nav-height, 68px) - env(safe-area-inset-bottom, 0px) -
+          12px
+      )
     );
   }
 }

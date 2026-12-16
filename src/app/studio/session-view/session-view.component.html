@@ -73,6 +73,22 @@
         SCENE {{ ruled.followLabel }}
       </button>
 
+      <button
+        type="button"
+        class="sv-btn sv-scene-tempo-chip"
+        *ngIf="activeSceneTempo() as timed"
+        (click)="openSceneActions(timed)"
+        [attr.aria-label]="
+          'This scene sets its own tempo: ' +
+          timed.tempoOverride +
+          ' BPM. Edit the tempo'
+        "
+        title="This scene overrides the song tempo"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">speed</span>
+        SCENE {{ timed.tempoOverride }} BPM
+      </button>
+
       <button type="button" class="sv-btn" (click)="addScene()">
         <span class="material-symbols-outlined" aria-hidden="true">add</span>
         SCENE
@@ -131,10 +147,20 @@
             <span class="sv-scene-name">{{ scene.name }}</span>
             <span class="sv-scene-state">{{ sceneStateLabel(scene) }}</span>
             <span
-              class="sv-scene-follow"
-              *ngIf="scene.followLabel"
-              [attr.aria-label]="'Follow rule: ' + scene.followLabel"
-            >{{ scene.followLabel }}</span>
+              class="sv-scene-badges"
+              *ngIf="scene.followLabel || scene.tempoLabel"
+            >
+              <span
+                class="sv-scene-follow"
+                *ngIf="scene.followLabel"
+                [attr.aria-label]="'Follow rule: ' + scene.followLabel"
+              >{{ scene.followLabel }}</span>
+              <span
+                class="sv-scene-tempo"
+                *ngIf="scene.tempoLabel"
+                [attr.aria-label]="'Scene tempo: ' + scene.tempoLabel"
+              >{{ scene.tempoLabel }}</span>
+            </span>
           </button>
           <button
             type="button"
@@ -238,7 +264,7 @@
   <app-studio-bottom-sheet
     [open]="!!sceneActionSceneId()"
     [title]="actionScene()?.name ?? 'Scene'"
-    description="Rename, launch, capture to the song, duplicate or delete this scene, or set how it ends when it is playing."
+    description="Rename, launch, capture to the song, duplicate or delete this scene, or set how it ends and its tempo when it is playing."
     (closed)="closeSceneActions()"
   >
     <label class="sv-sheet-field">
@@ -311,6 +337,55 @@
       </span>
     </div>
 
+    <div
+      class="sv-sheet-field"
+      *ngIf="actionScene() as scene"
+      role="group"
+      aria-label="Scene tempo"
+    >
+      <span>SCENE TEMPO</span>
+      <div class="sv-tempo-row">
+        <button
+          type="button"
+          class="sv-sheet-btn sv-tempo-toggle"
+          [class.is-on]="scene.tempoOverride !== null"
+          [attr.aria-pressed]="scene.tempoOverride !== null"
+          (click)="toggleSceneTempo(scene)"
+        >
+          {{
+            scene.tempoOverride === null
+              ? "Song tempo · " + songTempo() + " BPM"
+              : "Scene tempo · " + scene.tempoOverride + " BPM"
+          }}
+        </button>
+        <button
+          type="button"
+          class="sv-step"
+          (click)="adjustSceneTempo(scene, -1)"
+          aria-label="Lower scene tempo by 1 BPM"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="sv-step"
+          (click)="adjustSceneTempo(scene, 1)"
+          aria-label="Raise scene tempo by 1 BPM"
+        >
+          +
+        </button>
+      </div>
+      <span class="sv-sheet-hint">
+        {{
+          scene.tempoOverride === null
+            ? "This scene launches at the song tempo. Tap the button to set its own tempo."
+            : "Launching this scene sets the tempo. Stopping the session or launching a scene without an override returns to " +
+              songTempo() +
+              " BPM."
+        }}
+      </span>
+    </div>
+
     <div class="sv-sheet-actions">
       <button type="button" class="sv-sheet-btn" (click)="renameSelectedScene()">
         Rename
@@ -343,7 +418,7 @@
   <app-studio-bottom-sheet
     [open]="!!cellActionClip()"
     [title]="cellActionClip()?.name ?? 'Clip'"
-    description="Choose when this cell starts and how long its pattern loops. Global follows the Session launch setting."
+    description="Choose when this cell starts, how it launches and how long its pattern loops. Global follows the Session launch setting."
     (closed)="closeCellActions()"
   >
     <div class="sv-sheet-field">
@@ -369,6 +444,35 @@
           }}
         </button>
       </div>
+    </div>
+    <div
+      class="sv-sheet-field"
+      *ngIf="cellActionClip() as clip"
+      role="group"
+      aria-label="Clip launch mode"
+    >
+      <span>LAUNCH MODE</span>
+      <div class="sv-quantize" role="group" aria-label="How this clip launches">
+        <button
+          type="button"
+          class="sv-quantize-btn"
+          *ngFor="let mode of clipLaunchModes"
+          [class.is-on]="clip.launchMode === mode"
+          [attr.aria-pressed]="clip.launchMode === mode"
+          (click)="setCellLaunchMode(clip, mode)"
+        >
+          {{ clipLaunchModeLabel(mode) }}
+        </button>
+      </div>
+      <span class="sv-sheet-hint">
+        {{
+          clip.launchMode === "trigger"
+            ? "Trigger plays one pattern cycle, then stops this channel."
+            : clip.launchMode === "toggle"
+              ? "Toggle starts this clip, and a second tap stops this channel."
+              : "Repeat loops until you stop it or launch another clip."
+        }}
+      </span>
     </div>
     <div
       class="sv-sheet-field"
