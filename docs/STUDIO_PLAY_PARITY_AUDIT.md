@@ -89,8 +89,11 @@ L > 1 week of focused work).
   a 4-bar pattern, reusing `SmartCreationSheet.loadStarter` and `MusicManagerService.addTrack`.~~
   **Shipped (verified 2026-12-15)** — four `genreStarters` with generated recipes.
 - ~~**S** — Contextual coach marks on first visit per surface, stored in the same local memory key the creation sheet already uses.~~ **Closed (verified 2026-12-16)** — Pro Mode shows a compact first-visit tip on each surface (`app-surface-coach`); dismissing it saves the surface in `smuve_smart_sheet_memory` under `surfaceTips`, and the creation sheet preserves and merges that field.
-- **S** — Surface-level "what changed" badge after updates (FL/Cubasis both do this
-  and it measurably reduces one-star "it broke" reviews).
+- ~~**S** — Surface-level "what changed" badge after updates (FL/Cubasis both do this
+  and it measurably reduces one-star "it broke" reviews).~~ **Closed (verified
+  2026-12-16)** — the status strip shows a **What's new** badge until the current
+  release note (`studio-release-notes.ts`) is opened; the bottom sheet lists the
+  recent changes and the seen release id is kept in local storage.
 
 ## 2. Transport bar
 
@@ -791,7 +794,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   **Use cloud**, **Keep this device** and a Cloud Vault link; the service pushes
   a cloud-safe local snapshot when this device wins, and the existing resolver
   still handles merge. Restoring a saved version from the project screen ships
-  in the Versions panel and the My Sets version strip.
+  in the Versions panel and the My Sets version strip. A failed or offline
+  conflict resolve restores the prior manifest, keeps the conflict visible and
+  does not queue a hidden push; retry pushes once.
 - No collaboration/invite model (BandLab's core loop).
 
 **Improvements**

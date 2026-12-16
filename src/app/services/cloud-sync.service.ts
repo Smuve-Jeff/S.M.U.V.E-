@@ -354,8 +354,10 @@ export class CloudSyncService {
     projectId: string,
     title: string,
     payload: unknown,
-    uploadId?: string
+    uploadId?: string,
+    options: { queueOnFailure?: boolean } = {}
   ): Promise<SyncStatus> {
+    const queueOnFailure = options.queueOnFailure !== false;
     const bytes = this.payloadBytes(payload);
     this.largePushNotice.set(
       bytes >= LARGE_PUSH_BYTES ? { bytes, threshold: LARGE_PUSH_BYTES } : null
@@ -373,6 +375,10 @@ export class CloudSyncService {
     };
 
     if (!this.isCloudReachable()) {
+      if (!queueOnFailure) {
+        this.pushStatus.set('error');
+        return 'error';
+      }
       await this.queuePush(projectId, title, payload, uploadId);
       return 'queued';
     }
@@ -416,6 +422,12 @@ export class CloudSyncService {
       return 'success';
     } catch (err) {
       this.logger.error('CloudSync: push failed', err);
+      if (!queueOnFailure) {
+        // Conflict resolution owns its retry: queueing here would leave a
+        // hidden push behind while the conflict stays on screen.
+        this.pushStatus.set('error');
+        return 'error';
+      }
       // Resume, don't drop: the payload goes back through the offline
       // queue so a push that dies mid-upload is replayed after recovery
       // instead of vanishing into an 'error' pill. Unrecoverable payloads
@@ -527,6 +539,7 @@ export class CloudSyncService {
         break;
     }
 
+    const previousManifest = this.localManifests()[projectId];
     try {
       // Stage the local manifest so push() increments from a non-stale
       // baseline (otherwise it re-detects the conflict and re-adds it).
@@ -544,14 +557,16 @@ export class CloudSyncService {
         projectId,
         conflict.remoteSnapshot.title,
         resolvedPayload,
+        undefined,
+        { queueOnFailure: false },
       );
       if (status !== 'success') {
-        this.restoreConflict(projectId, conflict);
+        await this.restoreConflictState(projectId, conflict, previousManifest);
         return false;
       }
     } catch (error) {
       this.logger.error('CloudSync: conflict resolution failed', error);
-      this.restoreConflict(projectId, conflict);
+      await this.restoreConflictState(projectId, conflict, previousManifest);
       return false;
     }
 
@@ -574,10 +589,27 @@ export class CloudSyncService {
   }
 
   /** Keep the original conflict visible if resolution did not reach the cloud. */
-  private restoreConflict(projectId: string, conflict: ConflictRecord): void {
+  private async restoreConflictState(
+    projectId: string,
+    conflict: ConflictRecord,
+    previousManifest: ProjectManifest | undefined,
+  ): Promise<void> {
+    if (previousManifest) {
+      await this.persistManifest(projectId, previousManifest);
+    } else {
+      const next = { ...this.localManifests() };
+      delete next[projectId];
+      this.localManifests.set(next);
+      try {
+        await this.writeLocalValue(PROJECTS_KEY, next);
+      } catch (err) {
+        this.logger.warn('CloudSync: persist manifest failed', err);
+      }
+    }
     this.conflictMap.update((map) =>
       map[projectId] ? map : { ...map, [projectId]: conflict },
     );
+    this.pushStatus.set('conflict');
   }
 
   ngOnDestroy(): void {

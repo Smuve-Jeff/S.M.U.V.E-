@@ -44,6 +44,79 @@
 
 .studio-project-status-dirty { color: #b45309; }
 
+/* One-time release note trigger after an update. */
+.studio-update-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  min-height: 24px;
+  padding: 2px 9px;
+  border: 1px solid rgba(14, 124, 123, 0.45);
+  border-radius: 999px;
+  background: rgba(14, 124, 123, 0.12);
+  color: var(--teal-700, #0f766e);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.studio-update-badge .material-symbols-outlined { font-size: 13px; }
+.studio-update-badge:hover,
+.studio-update-badge:focus-visible {
+  border-color: var(--teal-500, #0e7c7b);
+  background: rgba(14, 124, 123, 0.22);
+}
+
+.studio-whats-new-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.studio-whats-new-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--espresso-line, #d6d3d1);
+  border-radius: 12px;
+  background: rgba(14, 124, 123, 0.05);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.studio-whats-new-list .material-symbols-outlined {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--teal-700, #0f766e);
+  font-size: 16px;
+}
+.studio-whats-new-done {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--teal-700, #0f766e);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+:host-context(.dark-mode) .studio-update-badge {
+  border-color: rgba(94, 234, 212, 0.45);
+  background: rgba(94, 234, 212, 0.14);
+  color: #a7f3d0;
+}
+:host-context(.dark-mode) .studio-whats-new-list li {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+}
+
 /* Durable cloud state: distinct from the local dirty/saved indicator. */
 .studio-sync-status {
   display: inline-flex;

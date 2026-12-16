@@ -1618,6 +1618,32 @@ describe("StudioComponent", () => {
     });
   });
 
+  // ── Release note badge ──
+  describe("what's new badge", () => {
+    it("opens the release note once and remembers the seen release", () => {
+      localStorage.removeItem("smuve_studio_release_seen");
+      component.studioReleaseSeen.set("");
+      expect(component.hasStudioUpdate()).toBe(true);
+
+      component.openWhatsNew();
+      expect(component.showWhatsNew()).toBe(true);
+      expect(component.hasStudioUpdate()).toBe(false);
+      expect(localStorage.getItem("smuve_studio_release_seen")).toBe(
+        component.studioRelease.id,
+      );
+
+      component.closeWhatsNew();
+      expect(component.showWhatsNew()).toBe(false);
+    });
+
+    it("is a dismissible surface for back and Escape", () => {
+      component.openWhatsNew();
+      expect(component.hasOpenOverlay()).toBe(true);
+      expect(component.dismissTopOverlay()).toBe(true);
+      expect(component.showWhatsNew()).toBe(false);
+    });
+  });
+
   // ── Smart Creation sheet host wiring ──
   describe("smart creation sheet", () => {
     it("opens and closes from the 1-Tap triggers", () => {

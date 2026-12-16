@@ -134,6 +134,12 @@ import {
   readSurfaceCoachSeen,
   writeSurfaceCoachSeen,
 } from "./shared/surface-coach/surface-coach.util";
+import { StudioBottomSheetComponent } from "./shared/studio-bottom-sheet/studio-bottom-sheet.component";
+import {
+  STUDIO_RELEASE,
+  readSeenStudioRelease,
+  writeSeenStudioRelease,
+} from "./studio-release-notes";
 import { WorkProtectionService } from "./work-protection.service";
 import { ChordEditorComponent } from "./chord-editor/chord-editor.component";
 import { MidiInputWidgetComponent } from "./midi-input-widget/midi-input-widget.component";
@@ -361,6 +367,7 @@ const SELF_HOSTING_VIEWS = new Set<string>([
     BeginnerWizardComponent,
     BeginnerStepHintComponent,
     SurfaceCoachComponent,
+    StudioBottomSheetComponent,
     ChordEditorComponent,
     MidiInputWidgetComponent,
     SamplerComponent,
@@ -2568,6 +2575,7 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     close: () => void;
   }> {
     return [
+      { open: this.showWhatsNew(), close: () => this.closeWhatsNew() },
       { open: this.showStudioGuide(), close: () => this.closeStudioGuide() },
       {
         open: this.showSmartCreationSheet(),
@@ -2823,6 +2831,25 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     } catch {
       /* profile not ready / test mock — degrade silently */
     }
+  }
+
+  // ── What's new after an update ─────────────────────────────
+  readonly studioRelease = STUDIO_RELEASE;
+  studioReleaseSeen = signal(readSeenStudioRelease());
+  hasStudioUpdate = computed(
+    () => this.studioReleaseSeen() !== STUDIO_RELEASE.id,
+  );
+  showWhatsNew = signal(false);
+
+  openWhatsNew(): void {
+    this.showWhatsNew.set(true);
+    writeSeenStudioRelease(STUDIO_RELEASE.id);
+    this.studioReleaseSeen.set(STUDIO_RELEASE.id);
+    this.haptic.light();
+  }
+
+  closeWhatsNew(): void {
+    this.showWhatsNew.set(false);
   }
 
   // ── Keyboard shortcuts help ────────────────────────────────

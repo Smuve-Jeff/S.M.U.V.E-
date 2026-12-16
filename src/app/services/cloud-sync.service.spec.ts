@@ -215,6 +215,70 @@ describe('CloudSyncService (D1)', () => {
     expect(sut.conflictMap()['p9'].remoteVersion).toBe(6);
   });
 
+  it('does not queue or change the manifest when an offline conflict resolve fails', async () => {
+    await sut.push('p10', 'T', { base: 'mine' });
+    (cloud as any).latestByProject.set('p10', {
+      projectId: 'p10',
+      deviceId: 'dev_other',
+      version: 6,
+      data: { base: 'theirs' },
+      timestamp: Date.now(),
+      title: 'T',
+      byteSize: 14,
+    });
+    await sut.push('p10', 'T', { base: 'mine' });
+    expect(sut.conflictCount()).toBe(1);
+    const before = sut.localManifests()['p10'];
+    offline.queueOperation.mockClear();
+
+    sut.simulatedNetworkOnline.set(false);
+    await expect(sut.resolveConflict('p10', 'theirs')).resolves.toBe(false);
+
+    expect(sut.conflictCount()).toBe(1);
+    expect(sut.pushStatus()).toBe('conflict');
+    expect(sut.localManifests()['p10']).toEqual(before);
+    expect(offline.queueOperation).not.toHaveBeenCalled();
+
+    sut.simulatedNetworkOnline.set(true);
+    const pushSpy = jest.spyOn(cloud, 'push');
+    await expect(sut.resolveConflict('p10', 'theirs')).resolves.toBe(true);
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(sut.conflictCount()).toBe(0);
+    expect(offline.queueOperation).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a failed mid-upload conflict resolve and pushes once on retry', async () => {
+    await sut.push('p11', 'T', { base: 'mine' });
+    (cloud as any).latestByProject.set('p11', {
+      projectId: 'p11',
+      deviceId: 'dev_other',
+      version: 6,
+      data: { base: 'theirs' },
+      timestamp: Date.now(),
+      title: 'T',
+      byteSize: 14,
+    });
+    await sut.push('p11', 'T', { base: 'mine' });
+    const before = sut.localManifests()['p11'];
+    offline.queueOperation.mockClear();
+    const pushSpy = jest
+      .spyOn(cloud, 'push')
+      .mockRejectedValueOnce(new Error('upload dropped'));
+
+    await expect(sut.resolveConflict('p11', 'theirs')).resolves.toBe(false);
+
+    expect(sut.conflictCount()).toBe(1);
+    expect(sut.localManifests()['p11']).toEqual(before);
+    expect(offline.queueOperation).not.toHaveBeenCalled();
+    expect(sut.pushStatus()).toBe('conflict');
+
+    pushSpy.mockClear();
+    await expect(sut.resolveConflict('p11', 'theirs')).resolves.toBe(true);
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(sut.conflictCount()).toBe(0);
+    expect(offline.queueOperation).not.toHaveBeenCalled();
+  });
+
   it('resolveConflict (merge) deep-merges payloads and bumps to max+1', async () => {
     await sut.push('p6', 'T', { a: 1, shared: 'mine' });
     (cloud as any).latestByProject.set('p6', {

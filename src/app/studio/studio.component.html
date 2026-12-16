@@ -93,6 +93,16 @@
     <span>{{ projectWorkspace.isSaving() ? 'Saving…' : projectWorkspace.isDirty() ? 'Unsaved changes' : projectWorkspace.lastPersistedAt() > 0 ? 'Saved locally' : 'New session' }}</span>
     <button
       type="button"
+      class="studio-update-badge"
+      *ngIf="hasStudioUpdate()"
+      (click)="openWhatsNew()"
+      aria-label="See what changed in this Studio update"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">new_releases</span>
+      <span>What's new</span>
+    </button>
+    <button
+      type="button"
       class="studio-sync-status"
       *ngIf="projectWorkspace.currentSyncStatus() as sync"
       [class.studio-sync-status-warning]="sync.state === 'too-large' || sync.state === 'conflict'"
@@ -210,6 +220,10 @@
       </div>
       <!-- Desktop Project Menu Dropdown -->
       <div class="comp-project-menu" *ngIf="showProjectMenu()">
+        <button type="button" class="comp-project-menu-item" (click)="openWhatsNew(); toggleProjectMenu()">
+          <span class="material-symbols-outlined">new_releases</span> What's New
+          <span class="comp-project-menu-meta" *ngIf="hasStudioUpdate()">NEW</span>
+        </button>
         <button type="button" class="comp-project-menu-item" (click)="newProject(); toggleProjectMenu()">
           <span class="material-symbols-outlined">add_circle</span> New Project
         </button>
@@ -4131,6 +4145,28 @@
     (closeSheet)="showSmartCreationSheet.set(false)"
     (navigateToView)="setActiveView($any($event))"
   ></app-smart-creation-sheet>
+
+  <app-studio-bottom-sheet
+    [open]="showWhatsNew()"
+    [title]="studioRelease.title"
+    [description]="studioRelease.summary"
+    (closed)="closeWhatsNew()"
+  >
+    <ul class="studio-whats-new-list">
+      <li *ngFor="let item of studioRelease.highlights">
+        <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+        <span>{{ item }}</span>
+      </li>
+    </ul>
+    <button
+      studio-sheet-actions
+      type="button"
+      class="studio-whats-new-done"
+      (click)="closeWhatsNew()"
+    >
+      Got it
+    </button>
+  </app-studio-bottom-sheet>
 
   <app-studio-guide
     *ngIf="showStudioGuide()"
