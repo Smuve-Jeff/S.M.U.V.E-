@@ -280,7 +280,7 @@ export class DjMidiService {
   }
 
   // ── MIDI Clock Output ────────────────────────────────
-  startClock(): void {
+  startClock(sendStart = true): void {
     if (!this.midiAccess || this.clockEnabled()) return;
     this.clockEnabled.set(true);
 
@@ -289,8 +289,8 @@ export class DjMidiService {
     this.refreshOutputList();
     this.midiOutputs.set(this.midiOutputNames());
 
-    // Send MIDI Start (0xFA)
-    this.sendStart();
+    // Send MIDI Start (0xFA) unless the caller starts the clock quietly.
+    if (sendStart) this.sendStart();
 
     // Calculate clock interval: 60000 / (BPM * 24) ms per tick
     this.updateClockInterval();

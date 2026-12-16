@@ -446,8 +446,10 @@ export class TransportBarComponent implements OnDestroy {
       this.snack.info("MIDI clock out stopped");
       return;
     }
+    const playing = this.isPlaying();
     this.djMidi.setClockBpm(this.effectiveTempo());
-    this.djMidi.startClock();
+    // Enabling clock out while stopped must not start external gear.
+    this.djMidi.startClock(false);
     if (!this.djMidi.clockEnabled()) {
       this.snack.info("MIDI clock out needs a MIDI output");
       return;
@@ -457,7 +459,8 @@ export class TransportBarComponent implements OnDestroy {
       this.snack.info("No MIDI output found — connect a device");
       return;
     }
-    this.clockOutWasPlaying = this.isPlaying();
+    this.clockOutWasPlaying = playing;
+    if (playing) this.djMidi.sendStart();
     this.snack.success(`MIDI clock out on · ${this.effectiveTempo()} BPM`);
   }
 

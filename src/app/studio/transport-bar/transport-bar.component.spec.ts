@@ -864,6 +864,26 @@ describe("TransportBarComponent", () => {
       expect(component.syncStatusLabel()).toBe("");
     });
 
+    it("does not send Start when clock out is enabled while stopped", () => {
+      mockDjMidi.midiOutputs.set(["USB MIDI"]);
+
+      component.toggleClockOut();
+
+      expect(mockDjMidi.clockEnabled()).toBe(true);
+      expect(mockDjMidi.startClock).toHaveBeenCalledWith(false);
+      expect(mockDjMidi.sendStart).not.toHaveBeenCalled();
+    });
+
+    it("sends Start when clock out is enabled while playing", () => {
+      mockDjMidi.midiOutputs.set(["USB MIDI"]);
+      playbackState.set("playing");
+
+      component.toggleClockOut();
+
+      expect(mockDjMidi.startClock).toHaveBeenCalledWith(false);
+      expect(mockDjMidi.sendStart).toHaveBeenCalledTimes(1);
+    });
+
     it("sends transport start and stop to the clock-out device", () => {
       mockDjMidi.midiOutputs.set(["USB MIDI"]);
       component.toggleClockOut();
