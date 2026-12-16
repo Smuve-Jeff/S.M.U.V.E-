@@ -884,17 +884,66 @@ describe("TransportBarComponent", () => {
       expect(mockDjMidi.sendStart).toHaveBeenCalledTimes(1);
     });
 
+    it("does not send Start when clock out is enabled after stopping from playback", () => {
+      mockDjMidi.midiOutputs.set(["USB MIDI"]);
+      playbackState.set("playing");
+      TestBed.flushEffects();
+      playbackState.set("stopped");
+      TestBed.flushEffects();
+
+      component.toggleClockOut();
+
+      expect(mockDjMidi.clockEnabled()).toBe(true);
+      expect(mockDjMidi.startClock).toHaveBeenCalledWith(false);
+      expect(mockDjMidi.sendStart).not.toHaveBeenCalled();
+    });
+
+    it("starts clock out for recording and stops it when recording ends", () => {
+      mockDjMidi.midiOutputs.set(["USB MIDI"]);
+      playbackState.set("recording");
+
+      component.toggleClockOut();
+
+      expect(mockDjMidi.startClock).toHaveBeenCalledWith(false);
+      expect(mockDjMidi.sendStart).toHaveBeenCalledTimes(1);
+
+      playbackState.set("stopped");
+      TestBed.flushEffects();
+
+      expect(mockDjMidi.sendStop).toHaveBeenCalledTimes(1);
+      expect(mockDjMidi.clockEnabled()).toBe(true);
+    });
+
+    it("does not send Stop when playback switches to recording", () => {
+      mockDjMidi.midiOutputs.set(["USB MIDI"]);
+      component.toggleClockOut();
+
+      playbackState.set("playing");
+      TestBed.flushEffects();
+      expect(mockDjMidi.sendStart).toHaveBeenCalledTimes(1);
+
+      playbackState.set("recording");
+      TestBed.flushEffects();
+      expect(mockDjMidi.sendStop).not.toHaveBeenCalled();
+
+      playbackState.set("stopped");
+      TestBed.flushEffects();
+      expect(mockDjMidi.sendStop).toHaveBeenCalledTimes(1);
+      expect(mockDjMidi.clockEnabled()).toBe(true);
+    });
+
     it("sends transport start and stop to the clock-out device", () => {
       mockDjMidi.midiOutputs.set(["USB MIDI"]);
       component.toggleClockOut();
 
       playbackState.set("playing");
       TestBed.flushEffects();
-      expect(mockDjMidi.sendStart).toHaveBeenCalled();
+      expect(mockDjMidi.sendStart).toHaveBeenCalledTimes(1);
 
       playbackState.set("stopped");
       TestBed.flushEffects();
-      expect(mockDjMidi.sendStop).toHaveBeenCalled();
+      expect(mockDjMidi.sendStop).toHaveBeenCalledTimes(1);
+      expect(mockDjMidi.clockEnabled()).toBe(true);
     });
   });
 

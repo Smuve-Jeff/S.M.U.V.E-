@@ -363,7 +363,11 @@ export class TransportBarComponent implements OnDestroy {
   readonly midiClock = inject(MidiClockSyncService);
   /** MIDI clock-out: send the studio tempo to hardware and other DAWs. */
   readonly djMidi = inject(DjMidiService);
-  private clockOutWasPlaying = false;
+  /** Playing or recording both roll the transport and external clock gear. */
+  private readonly clockRolling = computed(
+    () => this.isPlaying() || this.isRecording(),
+  );
+  private clockOutWasRolling = false;
 
   /** Visible sync state for the main transport row. */
   readonly syncStatusLabel = computed(() => {
@@ -446,7 +450,7 @@ export class TransportBarComponent implements OnDestroy {
       this.snack.info("MIDI clock out stopped");
       return;
     }
-    const playing = this.isPlaying();
+    const playing = this.clockRolling();
     this.djMidi.setClockBpm(this.effectiveTempo());
     // Enabling clock out while stopped must not start external gear.
     this.djMidi.startClock(false);
@@ -459,7 +463,7 @@ export class TransportBarComponent implements OnDestroy {
       this.snack.info("No MIDI output found — connect a device");
       return;
     }
-    this.clockOutWasPlaying = playing;
+    this.clockOutWasRolling = playing;
     if (playing) this.djMidi.sendStart();
     this.snack.success(`MIDI clock out on · ${this.effectiveTempo()} BPM`);
   }
@@ -748,15 +752,15 @@ export class TransportBarComponent implements OnDestroy {
       if (this.djMidi.clockEnabled()) this.djMidi.setClockBpm(bpm);
     });
     effect(() => {
-      const playing = this.isPlaying();
+      const rolling = this.clockRolling();
       if (!this.djMidi.clockEnabled()) {
-        this.clockOutWasPlaying = playing;
+        this.clockOutWasRolling = rolling;
         return;
       }
-      if (playing !== this.clockOutWasPlaying) {
-        if (playing) this.djMidi.sendStart();
+      if (rolling !== this.clockOutWasRolling) {
+        if (rolling) this.djMidi.sendStart();
         else this.djMidi.sendStop();
-        this.clockOutWasPlaying = playing;
+        this.clockOutWasRolling = rolling;
       }
     });
 
