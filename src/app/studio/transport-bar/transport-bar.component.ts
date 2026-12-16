@@ -31,6 +31,7 @@ import {
 import { TempoMapService, clampTempoBpm } from "../tempo-map.service";
 import { MeterMapService, METER_OPTIONS } from "../meter-map.service";
 import { MidiClockSyncService } from "../midi-clock-sync.service";
+import { DjMidiService } from "../../services/dj-midi.service";
 import {
   CLICK_OUTPUTS,
   CLICK_OUTPUT_LABELS,
@@ -360,6 +361,21 @@ export class TransportBarComponent implements OnDestroy {
 
   /** External MIDI clock-in: a hardware sequencer can drive this transport. */
   readonly midiClock = inject(MidiClockSyncService);
+  /** MIDI clock-out: send the studio tempo to hardware and other DAWs. */
+  readonly djMidi = inject(DjMidiService);
+  private clockOutWasPlaying = false;
+
+  /** Visible sync state for the main transport row. */
+  readonly syncStatusLabel = computed(() => {
+    const parts: string[] = [];
+    if (this.djMidi.clockEnabled()) {
+      parts.push(`OUT ${this.djMidi.clockBpm()} BPM`);
+    }
+    if (this.midiClock.enabled()) {
+      parts.push(`IN ${this.midiClock.statusLabel()}`);
+    }
+    return parts.join(" · ");
+  });
 
   /**
    * Note repeat for the live keyboard. The performer arpeggiator already
@@ -421,6 +437,28 @@ export class TransportBarComponent implements OnDestroy {
         ? "Mono-sum monitoring — checking L+R for phase cancellation"
         : "Stereo monitoring restored",
     );
+  }
+
+  toggleClockOut(): void {
+    this.haptic.light();
+    if (this.djMidi.clockEnabled()) {
+      this.djMidi.stopClock();
+      this.snack.info("MIDI clock out stopped");
+      return;
+    }
+    this.djMidi.setClockBpm(this.effectiveTempo());
+    this.djMidi.startClock();
+    if (!this.djMidi.clockEnabled()) {
+      this.snack.info("MIDI clock out needs a MIDI output");
+      return;
+    }
+    if (!this.djMidi.midiOutputs().length) {
+      this.djMidi.stopClock();
+      this.snack.info("No MIDI output found — connect a device");
+      return;
+    }
+    this.clockOutWasPlaying = this.isPlaying();
+    this.snack.success(`MIDI clock out on · ${this.effectiveTempo()} BPM`);
   }
 
   async toggleMidiClock(): Promise<void> {
@@ -699,6 +737,25 @@ export class TransportBarComponent implements OnDestroy {
 
   constructor() {
     this.wireGamepad();
+
+    // Keep clock-out on the studio tempo and send transport start/stop to the
+    // receiving device. The clock itself stays on while the transport pauses.
+    effect(() => {
+      const bpm = this.effectiveTempo();
+      if (this.djMidi.clockEnabled()) this.djMidi.setClockBpm(bpm);
+    });
+    effect(() => {
+      const playing = this.isPlaying();
+      if (!this.djMidi.clockEnabled()) {
+        this.clockOutWasPlaying = playing;
+        return;
+      }
+      if (playing !== this.clockOutWasPlaying) {
+        if (playing) this.djMidi.sendStart();
+        else this.djMidi.sendStop();
+        this.clockOutWasPlaying = playing;
+      }
+    });
 
     // Refresh tap buffer window: discard stale taps on tick
     effect(() => {

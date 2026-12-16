@@ -118,8 +118,9 @@ L > 1 week of focused work).
    ships in the transport and the performer.
 3. **No Ableton Link or Link-style phase grid.** The transport follows an
    external MIDI clock with a status readout (`MidiClockSyncService`), and the
-   DJ booth has a listen mode with a beat phase meter. MIDI clock out from the
-   transport and Link remain open.
+   DJ booth has a listen mode with a beat phase meter. MIDI clock out now ships
+   from the transport (`DjMidiService`), with a visible IN/OUT sync pill and
+   transport start/stop messages; network Ableton Link remains open.
 4. ~~**Count-in is global, not per-record-mode** (audio vs MIDI).~~ **Closed
    2026-12-15** — count-in has separate audio/play and MIDI recording rows. REC
    uses the count-in for the armed or selected destination track type. Both bar
@@ -135,8 +136,10 @@ L > 1 week of focused work).
   **Shipped 2026-12-15** — the transport meter map panel edits the whole map.
 - ~~**S** — Note-repeat control on the transport that arms the existing
   `performer` arpeggiator-lite path for the focused track.~~ **Shipped.**
-- **S** — Link/clock status pill fed by the DJ MIDI service, so sync state is visible
-  instead of a hidden setting.
+- ~~**S** — Link/clock status pill fed by the DJ MIDI service, so sync state is visible
+  instead of a hidden setting.~~ **Shipped (verified 2026-12-16)** — the main
+  transport row shows an IN/OUT sync pill, and the Controls panel has a CLOCK OUT
+  toggle that follows the studio tempo and sends start/stop.
 
 ## 3. Arrangement view
 
@@ -517,8 +520,11 @@ is more than FL Mobile's step editor). The gap is content, not engine.
   2026-12-16)** — `addInstrumentLayer` / `updateInstrumentLayer` /
   `removeInstrumentLayer` (undoable, max 4), live and offline scheduling, sample
   preloading for layered presets, and the Sound Matrix Layers strip.
-- **M** — Ship 3 genre packs (trap/afrobeats/lo-fi) as JSON + audio, with a
-  "load pack" action; this is content work, not engine work.
+- ~~**M** — Ship 3 genre packs (trap/afrobeats/lo-fi) as JSON + audio, with a
+  "load pack" action; this is content work, not engine work.~~ **Shipped
+  (verified 2026-12-16)** — Trap Essentials, Lo-Fi Chill Study and the new
+  Afrobeats Essentials pack are in the curated catalog; the Sound Matrix has an
+  Afrobeats genre chip.
 - ~~**S** — Global patch search across all instruments and sample tags.~~
   **Shipped (verified 2026-12-15)** — `allPresets` spans every instrument preset.
 - ~~**S** — Sample folder watch with relink on project load (reuse `SampleStreamer` source URL).~~
@@ -999,8 +1005,9 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 ### P2 — depth and differentiation
 15. ~~Generator tools in the piano roll~~ **Humanize, Strum, Arp (2026-11-03), Note Repeat and Randomise (2026-12-15) ship** (§5).
 16. DAWproject export (§19).
-17. Ableton Link / clock in (§19).
-18. Genre sound packs (§10).
+17. ~~Ableton Link / clock in (§19)~~ — clock in and transport clock out ship;
+    network Ableton Link remains open.
+18. ~~Genre sound packs (§10)~~ — trap, lo-fi and Afrobeats packs ship.
 19. ~~Insert presets + GR meters (§9).~~ **Shipped 2026-12-15** — factory and user per-insert presets, Add Effect factory sounds and live compressor/mastering-chain GR meters.
 20. ~~Capture-to-arrangement from session view (§4).~~ **Shipped 2026-11-03** — the scene action appends its pattern clips to the song end as one undoable edit.
 

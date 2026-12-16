@@ -243,6 +243,18 @@
     </button>
   </div>
 
+  <!-- Visible sync state: clock out to hardware or clock in from a sequencer. -->
+  <span
+    *ngIf="syncStatusLabel()"
+    class="ctb-sync-pill"
+    role="status"
+    aria-live="polite"
+    [attr.title]="syncStatusLabel()"
+  >
+    <span class="material-symbols-outlined" aria-hidden="true">sync</span>
+    <span>{{ syncStatusLabel() }}</span>
+  </span>
+
   <!-- Stage 2.0 — Live position readout (Bar : Beat : Sixteenth) + time signature -->
   <div
     class="ctb-group ctb-position"
@@ -586,6 +598,33 @@
           <span>EXT CLOCK</span>
         </button>
         <span class="ctb-ext-status" aria-live="polite">{{ midiClock.statusLabel() }}</span>
+      </div>
+
+      <div
+        class="ctb-group ctb-ext-clock"
+        role="group"
+        aria-label="MIDI clock out"
+      >
+        <button
+          type="button"
+          class="ctb-ext-btn"
+          [class.ctb-ext-on]="djMidi.clockEnabled()"
+          (click)="toggleClockOut()"
+          [attr.aria-pressed]="djMidi.clockEnabled()"
+          [attr.aria-label]="
+            'Send MIDI clock out — ' +
+            (djMidi.clockEnabled()
+              ? djMidi.clockBpm() + ' BPM'
+              : 'off')
+          "
+          title="Send MIDI clock to hardware or another DAW"
+        >
+          <span class="material-symbols-outlined">schedule_send</span>
+          <span>CLOCK OUT</span>
+        </button>
+        <span class="ctb-ext-status" aria-live="polite">{{
+          djMidi.clockEnabled() ? djMidi.clockBpm() + ' BPM' : 'OFF'
+        }}</span>
       </div>
 
       <div class="ctb-group ctb-note-repeat" role="group" aria-label="Note repeat">

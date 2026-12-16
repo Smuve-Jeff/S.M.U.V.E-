@@ -290,7 +290,7 @@ export class DjMidiService {
     this.midiOutputs.set(this.midiOutputNames());
 
     // Send MIDI Start (0xFA)
-    this.sendMidiMessage(0xfa);
+    this.sendStart();
 
     // Calculate clock interval: 60000 / (BPM * 24) ms per tick
     this.updateClockInterval();
@@ -304,6 +304,16 @@ export class DjMidiService {
       this.clockInterval = null;
     }
     // Send MIDI Stop (0xFC)
+    this.sendStop();
+  }
+
+  /** Send MIDI Start without changing the clock-out toggle. */
+  sendStart(): void {
+    this.sendMidiMessage(0xfa);
+  }
+
+  /** Send MIDI Stop without changing the clock-out toggle. */
+  sendStop(): void {
     this.sendMidiMessage(0xfc);
   }
 

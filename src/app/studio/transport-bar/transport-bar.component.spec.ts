@@ -16,6 +16,7 @@ import { ProjectService } from "../../services/project.service";
 import { HapticService } from "../../services/haptic.service";
 import { HistoryService } from "../../services/history.service";
 import { StudioMidiLearnService } from "../studio-midi-learn.service";
+import { DjMidiService } from "../../services/dj-midi.service";
 import { createMockHapticService } from "../../testing/mocks/hardware.mock";
 
 describe("TransportBarComponent", () => {
@@ -223,6 +224,19 @@ describe("TransportBarComponent", () => {
     show: jest.fn(),
   };
 
+  const mockDjMidi = {
+    clockEnabled: signal(false),
+    clockBpm: signal(120),
+    midiOutputs: signal<string[]>([]),
+    setClockBpm: jest.fn((bpm: number) => mockDjMidi.clockBpm.set(bpm)),
+    startClock: jest.fn(() => {
+      if (mockDjMidi.midiOutputs().length) mockDjMidi.clockEnabled.set(true);
+    }),
+    stopClock: jest.fn(() => mockDjMidi.clockEnabled.set(false)),
+    sendStart: jest.fn(),
+    sendStop: jest.fn(),
+  };
+
   const mockHistory = {
     canUndo: signal(false),
     canRedo: signal(false),
@@ -263,6 +277,7 @@ describe("TransportBarComponent", () => {
         { provide: ProjectService, useValue: { currentProject: () => null } },
         { provide: HapticService, useValue: createMockHapticService() },
         { provide: HistoryService, useValue: mockHistory },
+        { provide: DjMidiService, useValue: mockDjMidi },
         // The transport instantiates the learn service so persisted bindings
         // stay live; the panel itself is closed here, so a stub is enough.
         {
@@ -291,6 +306,9 @@ describe("TransportBarComponent", () => {
     mockRecordingStatus.recordingDetail.set("");
     mockRecordingStatus.recordingCount.set(0);
     mockAudioSession.recordDestinations.set([]);
+    mockDjMidi.clockEnabled.set(false);
+    mockDjMidi.clockBpm.set(120);
+    mockDjMidi.midiOutputs.set([]);
     punchSignals.clear();
     jest.clearAllMocks();
 
@@ -826,6 +844,37 @@ describe("TransportBarComponent", () => {
       fixture.detectChanges();
 
       expect(shell.classList.contains("is-playing")).toBe(true);
+    });
+  });
+
+  describe("MIDI clock out", () => {
+    it("starts and stops clock out at the current tempo", () => {
+      mockDjMidi.midiOutputs.set(["USB MIDI"]);
+
+      component.toggleClockOut();
+
+      expect(mockDjMidi.setClockBpm).toHaveBeenCalledWith(120);
+      expect(mockDjMidi.startClock).toHaveBeenCalled();
+      expect(mockDjMidi.clockEnabled()).toBe(true);
+      expect(component.syncStatusLabel()).toContain("OUT 120 BPM");
+
+      component.toggleClockOut();
+
+      expect(mockDjMidi.stopClock).toHaveBeenCalled();
+      expect(component.syncStatusLabel()).toBe("");
+    });
+
+    it("sends transport start and stop to the clock-out device", () => {
+      mockDjMidi.midiOutputs.set(["USB MIDI"]);
+      component.toggleClockOut();
+
+      playbackState.set("playing");
+      TestBed.flushEffects();
+      expect(mockDjMidi.sendStart).toHaveBeenCalled();
+
+      playbackState.set("stopped");
+      TestBed.flushEffects();
+      expect(mockDjMidi.sendStop).toHaveBeenCalled();
     });
   });
 

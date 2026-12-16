@@ -1993,6 +1993,28 @@
   color: #f7f3ea;
 }
 
+.ctb-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--ctb-accent, #2ba09c) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ctb-accent, #2ba09c) 12%, transparent);
+  color: var(--ctb-ink, #f8fafc);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.ctb-sync-pill .material-symbols-outlined {
+  font-size: 15px;
+  color: var(--ctb-accent, #2ba09c);
+}
+
 .ctb-ext-status {
   font-size: 11px;
   letter-spacing: 0.06em;
