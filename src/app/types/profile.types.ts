@@ -192,6 +192,8 @@ export interface SmartSheetMemory {
    *  `chord:…`) — drives the combined Recently Used row. Merged by max across
    *  devices instead of being picked, so both devices' history survives. */
   recent?: Record<string, number>;
+  /** First-visit Studio surface coach marks the artist has dismissed. */
+  surfaceTips?: Record<string, number>;
 }
 
 export interface SyncDetails {

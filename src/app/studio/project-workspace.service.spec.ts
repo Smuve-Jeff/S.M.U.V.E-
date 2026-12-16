@@ -203,7 +203,7 @@ describe("ProjectWorkspaceService", () => {
     }>();
     cloudTimeline = signal<any[]>([]);
     cloudConflictMap = signal<Record<string, any>>({});
-    cloudResolveConflict = jest.fn().mockResolvedValue(undefined);
+    cloudResolveConflict = jest.fn().mockResolvedValue(true);
     backingArchiveFile = jest.fn().mockReturnValue(null);
     tempoSet = jest.fn();
     monitorMono = signal(false);
@@ -1920,6 +1920,98 @@ describe("ProjectWorkspaceService", () => {
       }),
     );
     expect(service.syncStatusFor(projectId)?.state).toBe('synced');
+  });
+
+  it("accepts the cloud conflict without queueing a second push", async () => {
+    authUser.set({ id: 'user_1', role: 'Artist' });
+    const projectId = service.metadata()!.id;
+    const remote = makeBundle();
+    cloudConflictMap.set({
+      [projectId]: {
+        projectId,
+        localVersion: 2,
+        remoteVersion: 4,
+        remoteDeviceId: 'remote_phone',
+        remoteDeviceName: 'Remote Phone',
+        remoteSnapshot: {
+          projectId,
+          deviceId: 'remote_phone',
+          deviceName: 'Remote Phone',
+          version: 4,
+          timestamp: 10,
+          data: remote,
+          title: 'Remote Set',
+          byteSize: 10,
+        },
+        detectedAt: 20,
+      },
+    });
+
+    await expect(service.acceptCloudConflictVersion()).resolves.toBe(true);
+
+    expect(cloudResolveConflict).toHaveBeenCalledWith(projectId, 'theirs');
+    expect(cloudQueuePush).not.toHaveBeenCalled();
+    expect(service.syncStatusFor(projectId)?.state).toBe('synced');
+  });
+
+  it("keeps the cloud conflict when the remote import fails", async () => {
+    const projectId = service.metadata()!.id;
+    cloudConflictMap.set({
+      [projectId]: {
+        projectId,
+        localVersion: 2,
+        remoteVersion: 4,
+        remoteDeviceId: 'remote_phone',
+        remoteDeviceName: 'Remote Phone',
+        remoteSnapshot: {
+          projectId,
+          deviceId: 'remote_phone',
+          deviceName: 'Remote Phone',
+          version: 4,
+          timestamp: 10,
+          data: { metadata: {}, tracks: [] },
+          title: 'Remote Set',
+          byteSize: 10,
+        },
+        detectedAt: 20,
+      },
+    });
+
+    await expect(service.acceptCloudConflictVersion()).resolves.toBe(false);
+
+    expect(cloudResolveConflict).not.toHaveBeenCalled();
+    expect(cloudConflictMap()[projectId]).toBeTruthy();
+  });
+
+  it("keeps the cloud conflict when resolving the remote version fails", async () => {
+    const projectId = service.metadata()!.id;
+    const remote = makeBundle();
+    cloudConflictMap.set({
+      [projectId]: {
+        projectId,
+        localVersion: 2,
+        remoteVersion: 4,
+        remoteDeviceId: 'remote_phone',
+        remoteDeviceName: 'Remote Phone',
+        remoteSnapshot: {
+          projectId,
+          deviceId: 'remote_phone',
+          deviceName: 'Remote Phone',
+          version: 4,
+          timestamp: 10,
+          data: remote,
+          title: 'Remote Set',
+          byteSize: 10,
+        },
+        detectedAt: 20,
+      },
+    });
+    cloudResolveConflict.mockResolvedValueOnce(false);
+
+    await expect(service.acceptCloudConflictVersion()).resolves.toBe(false);
+
+    expect(cloudResolveConflict).toHaveBeenCalledWith(projectId, 'theirs');
+    expect(cloudConflictMap()[projectId]).toBeTruthy();
   });
 
   it("keeps an oversized set marked too-large through an autosave", async () => {

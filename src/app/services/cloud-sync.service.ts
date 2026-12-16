@@ -500,9 +500,9 @@ export class CloudSyncService {
     projectId: string,
     strategy: ConflictStrategy,
     payloadOverride?: unknown
-  ): Promise<void> {
+  ): Promise<boolean> {
     const conflict = this.conflictMap()[projectId];
-    if (!conflict) return;
+    if (!conflict) return false;
 
     let resolvedPayload: unknown;
     let targetVersion: number;
@@ -527,26 +527,39 @@ export class CloudSyncService {
         break;
     }
 
-    // Clear conflict first so the subsequent push isn't blocked by it.
+    try {
+      // Stage the local manifest so push() increments from a non-stale
+      // baseline (otherwise it re-detects the conflict and re-adds it).
+      await this.persistManifest(projectId, {
+        projectId,
+        version: Math.max(targetVersion - 1, 0),
+        lastModified: Date.now(),
+        authorDeviceId: this.deviceId(),
+        deviceName: this.deviceName(),
+        title: conflict.remoteSnapshot.title,
+        byteSize: this.byteSize(resolvedPayload),
+      });
+
+      const status = await this.push(
+        projectId,
+        conflict.remoteSnapshot.title,
+        resolvedPayload,
+      );
+      if (status !== 'success') {
+        this.restoreConflict(projectId, conflict);
+        return false;
+      }
+    } catch (error) {
+      this.logger.error('CloudSync: conflict resolution failed', error);
+      this.restoreConflict(projectId, conflict);
+      return false;
+    }
+
     this.conflictMap.update((m) => {
       const copy = { ...m };
       delete copy[projectId];
       return copy;
     });
-
-    // Stage the local manifest so push() increments from a non-stale
-    // baseline (otherwise it re-detects the conflict and re-adds it).
-    await this.persistManifest(projectId, {
-      projectId,
-      version: Math.max(targetVersion - 1, 0),
-      lastModified: Date.now(),
-      authorDeviceId: this.deviceId(),
-      deviceName: this.deviceName(),
-      title: conflict.remoteSnapshot.title,
-      byteSize: this.byteSize(resolvedPayload),
-    });
-
-    await this.push(projectId, conflict.remoteSnapshot.title, resolvedPayload);
 
     this.appendTimeline({
       id: this.timelineId(),
@@ -557,6 +570,14 @@ export class CloudSyncService {
       at: Date.now(),
       note: `Resolved (${strategy})`,
     });
+    return true;
+  }
+
+  /** Keep the original conflict visible if resolution did not reach the cloud. */
+  private restoreConflict(projectId: string, conflict: ConflictRecord): void {
+    this.conflictMap.update((map) =>
+      map[projectId] ? map : { ...map, [projectId]: conflict },
+    );
   }
 
   ngOnDestroy(): void {

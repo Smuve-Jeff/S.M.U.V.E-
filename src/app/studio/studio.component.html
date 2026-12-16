@@ -1288,6 +1288,14 @@
         (returnToWizard)="returnToBeginnerWizard()"
       ></app-beginner-step-hint>
 
+      <app-surface-coach
+        *ngIf="surfaceCoachTip() as tip"
+        [label]="tip.label"
+        [icon]="tip.icon"
+        [tip]="tip.tip"
+        (dismiss)="dismissSurfaceCoach()"
+      ></app-surface-coach>
+
       <!-- Arrangement / Beginner Wizard (toggled by mode) -->
       <ng-container *ngSwitchCase="'arrangement'">
         <div

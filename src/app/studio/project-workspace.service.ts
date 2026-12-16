@@ -1858,7 +1858,10 @@ export class ProjectWorkspaceService {
     return bundle;
   }
 
-  async importProjectBundle(bundle: ProjectBundle): Promise<boolean> {
+  async importProjectBundle(
+    bundle: ProjectBundle,
+    options: { queueCloudSync?: boolean } = {},
+  ): Promise<boolean> {
     try {
       this.validateBundle(bundle);
       const integrity = inspectProjectAudioIntegrity(bundle);
@@ -1900,7 +1903,9 @@ export class ProjectWorkspaceService {
         savedAt: stored.savedAt,
       });
       this.restoreFromSnapshot(bundle);
-      await this.tryQueueCloudSync(bundle);
+      if (options.queueCloudSync !== false) {
+        await this.tryQueueCloudSync(bundle);
+      }
       this.markPersistenceClean(bundle, "import", stored.savedAt);
       await this.pruneRedundantRecoveryRecords();
       this.persistenceError.set('');
@@ -1926,7 +1931,39 @@ export class ProjectWorkspaceService {
     const bundle = this.withSharedGuide(
       this.toCloudSafeBundle(this.createSnapshot()),
     );
-    await this.cloudSync.resolveConflict(projectId, "mine", bundle);
+    const resolved = await this.cloudSync.resolveConflict(
+      projectId,
+      "mine",
+      bundle,
+    );
+    if (!resolved) return false;
+    await this.recordSyncStatus(
+      projectId,
+      "synced",
+      "Cloud version confirmed.",
+      undefined,
+      Date.now(),
+    );
+    return true;
+  }
+
+  /**
+   * Accept the competing cloud version for the open set. The local import runs
+   * first without queueing a second cloud push; the resolver then uploads the
+   * remote snapshot once. If either step fails, the conflict stays visible.
+   */
+  async acceptCloudConflictVersion(): Promise<boolean> {
+    const projectId = this.metadata()?.id;
+    if (!projectId) return false;
+    const conflict = this.cloudSync.conflictMap?.()[projectId];
+    const data = conflict?.remoteSnapshot?.data as ProjectBundle | undefined;
+    if (!conflict || !data?.metadata?.id) return false;
+    const imported = await this.importProjectBundle(data, {
+      queueCloudSync: false,
+    });
+    if (!imported) return false;
+    const resolved = await this.cloudSync.resolveConflict(projectId, "theirs");
+    if (!resolved) return false;
     await this.recordSyncStatus(
       projectId,
       "synced",

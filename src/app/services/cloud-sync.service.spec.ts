@@ -194,6 +194,27 @@ describe('CloudSyncService (D1)', () => {
     expect(sut.localManifests()['p5'].version).toBe(9);
   });
 
+  it('keeps the conflict visible when resolveConflict cannot reach the cloud', async () => {
+    await sut.push('p9', 'T', { base: 'mine' });
+    (cloud as any).latestByProject.set('p9', {
+      projectId: 'p9',
+      deviceId: 'dev_other',
+      version: 6,
+      data: { base: 'theirs' },
+      timestamp: Date.now(),
+      title: 'T',
+      byteSize: 14,
+    });
+    await sut.push('p9', 'T', { base: 'mine' });
+    expect(sut.conflictCount()).toBe(1);
+
+    sut.simulatedNetworkOnline.set(false);
+    await expect(sut.resolveConflict('p9', 'theirs')).resolves.toBe(false);
+
+    expect(sut.conflictCount()).toBe(1);
+    expect(sut.conflictMap()['p9'].remoteVersion).toBe(6);
+  });
+
   it('resolveConflict (merge) deep-merges payloads and bumps to max+1', async () => {
     await sut.push('p6', 'T', { a: 1, shared: 'mine' });
     (cloud as any).latestByProject.set('p6', {

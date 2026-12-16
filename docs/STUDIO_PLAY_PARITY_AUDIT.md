@@ -88,8 +88,7 @@ L > 1 week of focused work).
 - ~~**S** — Template launch: 4 genre templates that build tracks + instruments +
   a 4-bar pattern, reusing `SmartCreationSheet.loadStarter` and `MusicManagerService.addTrack`.~~
   **Shipped (verified 2026-12-15)** — four `genreStarters` with generated recipes.
-- **S** — Contextual coach marks on first visit per surface, stored in the same
-  local memory key the creation sheet already uses.
+- ~~**S** — Contextual coach marks on first visit per surface, stored in the same local memory key the creation sheet already uses.~~ **Closed (verified 2026-12-16)** — Pro Mode shows a compact first-visit tip on each surface (`app-surface-coach`); dismissing it saves the surface in `smuve_smart_sheet_memory` under `surfaceTips`, and the creation sheet preserves and merges that field.
 - **S** — Surface-level "what changed" badge after updates (FL/Cubasis both do this
   and it measurably reduces one-star "it broke" reviews).
 

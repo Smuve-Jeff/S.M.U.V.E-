@@ -43,6 +43,7 @@ import { LoggingService } from "../services/logging.service";
 import { CloudSyncService } from "../services/cloud-sync.service";
 import { HistoryService } from "../services/history.service";
 import { guideLessonById } from "./studio-guide/studio-guide-deep-link";
+import { readSurfaceCoachSeen } from "./shared/surface-coach/surface-coach.util";
 import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 
@@ -150,6 +151,7 @@ describe("StudioComponent", () => {
     loadProject: jest.fn().mockResolvedValue(null),
     deleteLocalProject: jest.fn().mockResolvedValue(true),
     keepLocalCloudVersion: jest.fn().mockResolvedValue(false),
+    acceptCloudConflictVersion: jest.fn().mockResolvedValue(false),
     importProjectBundle: jest.fn().mockResolvedValue(true),
     genres: [],
     moods: [],
@@ -492,7 +494,7 @@ describe("StudioComponent", () => {
     };
     const mockCloud = {
       conflictMap: signal({ proj_a: conflict }),
-      resolveConflict: jest.fn().mockResolvedValue(undefined),
+      resolveConflict: jest.fn().mockResolvedValue(true),
     };
     const injector = (component as any).injector;
     const originalGet = injector.get.bind(injector);
@@ -516,21 +518,25 @@ describe("StudioComponent", () => {
         "Kept this device's version",
       );
       mockDialog.confirm.mockResolvedValueOnce(true);
+      mockProjectWorkspace.acceptCloudConflictVersion.mockResolvedValueOnce(true);
       await component.useCloudConflictVersion();
       expect(mockDialog.confirm).toHaveBeenCalledWith(
         expect.objectContaining({ title: "Use cloud version?" }),
       );
-      expect(mockCloud.resolveConflict).toHaveBeenCalledWith(
-        "proj_a",
-        "theirs",
-      );
-      expect(mockProjectWorkspace.importProjectBundle).toHaveBeenCalledWith(
-        remoteData,
-      );
+      expect(mockProjectWorkspace.acceptCloudConflictVersion).toHaveBeenCalled();
+      expect(mockCloud.resolveConflict).not.toHaveBeenCalled();
       expect(mockSnackbar.success).toHaveBeenCalledWith(
         "Using cloud version v4 from Remote Phone",
       );
       expect(replaceSpy).toHaveBeenCalled();
+
+      mockDialog.confirm.mockResolvedValueOnce(true);
+      mockProjectWorkspace.acceptCloudConflictVersion.mockResolvedValueOnce(false);
+      await component.useCloudConflictVersion();
+      expect(mockSnackbar.error).toHaveBeenCalledWith(
+        "The cloud version could not be opened. The conflict is still open.",
+      );
+      expect(component.currentCloudConflict()).toBe(conflict);
     } finally {
       replaceSpy.mockRestore();
     }
@@ -2022,6 +2028,53 @@ describe("StudioComponent", () => {
   });
 
   // ── Desktop rail — grouped workflow stages ──
+  describe("surface coach marks", () => {
+    it("shows a first-visit tip once per surface and stores the dismissal in the creation-sheet memory", () => {
+      localStorage.setItem(
+        "smuve_smart_sheet_memory",
+        JSON.stringify({ recent: { "starter:trap": 7 }, updatedAt: 7 }),
+      );
+      uiServiceMock.beginnerMode.set(false);
+      component.setActiveView("arrangement");
+
+      expect(component.surfaceCoachTip()).toEqual(
+        expect.objectContaining({ view: "arrangement", label: "Arrangement" }),
+      );
+
+      component.dismissSurfaceCoach();
+
+      expect(component.surfaceCoachTip()).toBeNull();
+      expect(readSurfaceCoachSeen()).toEqual(
+        expect.objectContaining({ arrangement: expect.any(Number) }),
+      );
+      expect(
+        JSON.parse(localStorage.getItem("smuve_smart_sheet_memory") || "{}"),
+      ).toEqual(
+        expect.objectContaining({
+          recent: { "starter:trap": 7 },
+          surfaceTips: expect.objectContaining({
+            arrangement: expect.any(Number),
+          }),
+        }),
+      );
+
+      component.setActiveView("mixer");
+      expect(component.surfaceCoachTip()).toEqual(
+        expect.objectContaining({ view: "mixer" }),
+      );
+
+      component.surfaceCoachSeen.set(readSurfaceCoachSeen());
+      component.setActiveView("arrangement");
+      expect(component.surfaceCoachTip()).toBeNull();
+    });
+
+    it("hides the surface tip in Beginner Mode", () => {
+      uiServiceMock.beginnerMode.set(true);
+      component.setActiveView("mixer");
+      expect(component.surfaceCoachTip()).toBeNull();
+    });
+  });
+
   describe("rail groups", () => {
     it("covers every visible studio view exactly once", () => {
       const groupedIds = component

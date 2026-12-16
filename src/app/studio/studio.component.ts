@@ -129,6 +129,11 @@ import { AudioRecorderViewComponent } from "./audio-recorder-view/audio-recorder
 import { SampleLibraryComponent } from "./sample-library/sample-library.component";
 import { BeginnerWizardComponent } from "./beginner-wizard/beginner-wizard.component";
 import { BeginnerStepHintComponent } from "./beginner-wizard/beginner-step-hint.component";
+import { SurfaceCoachComponent } from "./shared/surface-coach/surface-coach.component";
+import {
+  readSurfaceCoachSeen,
+  writeSurfaceCoachSeen,
+} from "./shared/surface-coach/surface-coach.util";
 import { WorkProtectionService } from "./work-protection.service";
 import { ChordEditorComponent } from "./chord-editor/chord-editor.component";
 import { MidiInputWidgetComponent } from "./midi-input-widget/midi-input-widget.component";
@@ -159,8 +164,31 @@ import {
   STUDIO_SURFACE_GROUPS,
   STUDIO_SURFACES,
   isStudioSurfaceId,
+  studioSurface,
   type StudioSurfaceId,
 } from "./studio-surfaces";
+
+/** Short first-visit guidance for the surfaces artists open most. */
+const SURFACE_COACH_TIPS: Partial<Record<StudioSurfaceId, string>> = {
+  "quick-session":
+    "Start a take or loop here. Tap CREATE for genre starters, vocal presets and chord moods.",
+  arrangement:
+    "Put clips on tracks and drag to move them. Use the toolbar to switch Select, Trim, Slice and X-Fade tools.",
+  "drum-machine":
+    "Tap steps to build a beat. Long-press a step to set its velocity.",
+  "piano-roll":
+    "Draw notes on the grid. Select notes to use Strum, Arp, Humanize and Repeat.",
+  mixer:
+    "Balance tracks here. Open a channel strip to set inserts, sends and routing.",
+  session:
+    "Launch clips from rows and scenes. Follow actions can move to the next scene for you.",
+  "audio-recorder":
+    "Arm the input, set count-in and record a take. The take lands on the arrangement.",
+  export:
+    "Pick the format and delivery target. Export jobs show progress and can be shared when done.",
+  mastering:
+    "Set a delivery target, then compare with the reference. Export from here when the master is ready.",
+};
 
 /**
  * The classic shell renders the same surface ids the shared catalogue declares,
@@ -332,6 +360,7 @@ const SELF_HOSTING_VIEWS = new Set<string>([
     SampleLibraryComponent,
     BeginnerWizardComponent,
     BeginnerStepHintComponent,
+    SurfaceCoachComponent,
     ChordEditorComponent,
     MidiInputWidgetComponent,
     SamplerComponent,
@@ -1287,6 +1316,38 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   showBeginnerStepHint = computed(
     () => this.isBeginnerMode() && this.activeView() !== "arrangement",
   );
+
+  /** Surfaces whose first-visit coach mark this artist has dismissed. */
+  surfaceCoachSeen = signal<Record<string, number>>(readSurfaceCoachSeen());
+
+  /**
+   * First-visit tip for the active surface. Beginner Mode already carries its
+   * own step strip, so Pro Mode is where the per-surface coach mark appears.
+   */
+  surfaceCoachTip = computed(() => {
+    const view = this.activeView();
+    if (this.isBeginnerMode()) return null;
+    if (this.surfaceCoachSeen()[view]) return null;
+    const surface = studioSurface(view);
+    if (!surface) return null;
+    return {
+      view,
+      label: surface.label,
+      icon: surface.icon,
+      tip:
+        SURFACE_COACH_TIPS[view] ??
+        surface.description ??
+        "Explore this surface to shape your song.",
+    };
+  });
+
+  dismissSurfaceCoach(): void {
+    const view = this.activeView();
+    const next = { ...this.surfaceCoachSeen(), [view]: Date.now() };
+    this.surfaceCoachSeen.set(next);
+    writeSurfaceCoachSeen(next);
+    this.haptic.light();
+  }
 
   openArrangementGate() {
     this.haptic.light();
@@ -4197,7 +4258,13 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     try {
       const resolved = await this.projectWorkspace.keepLocalCloudVersion();
       if (!resolved) {
-        this.snackbarService.info("That cloud conflict is already resolved.");
+        if (this.currentCloudConflict()) {
+          this.snackbarService.error(
+            "Could not resolve the cloud conflict. Try again.",
+          );
+        } else {
+          this.snackbarService.info("That cloud conflict is already resolved.");
+        }
         return;
       }
       this.snackbarService.success("Kept this device's version");
@@ -4238,19 +4305,22 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     if (!confirmed) return;
     this.cloudConflictBusy.set(true);
     try {
-      let restored = false;
+      let accepted = false;
+      let attempted = false;
       const replaced = await this.replaceOpenProject({
         action: "cloud_conflict",
         alreadyConfirmed: true,
         replace: async () => {
-          await this.cloudSync.resolveConflict(projectId, "theirs");
-          restored = await this.projectWorkspace.importProjectBundle(data);
-          return restored;
+          attempted = true;
+          accepted = await this.projectWorkspace.acceptCloudConflictVersion();
+          return true;
         },
       });
-      if (!replaced) return;
-      if (!restored) {
-        this.snackbarService.error("The cloud version could not be opened.");
+      if (!replaced || !attempted) return;
+      if (!accepted) {
+        this.snackbarService.error(
+          "The cloud version could not be opened. The conflict is still open.",
+        );
         return;
       }
       this.snackbarService.success(

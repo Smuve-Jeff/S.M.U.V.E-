@@ -332,9 +332,11 @@ export class SmartCreationSheetComponent implements OnDestroy {
     const newest = accountIsNewer ? account : local;
     // Per-item stamps are merged by max rather than picked: a device that used a
     // pack yesterday and one that used a preset today both feed the Recent row.
+    const surfaceTips = this.mergeRecent(local.surfaceTips, account.surfaceTips);
     return {
       ...newest,
       recent: this.mergeRecent(local.recent, account.recent),
+      ...(Object.keys(surfaceTips).length ? { surfaceTips } : {}),
     };
   }
 
