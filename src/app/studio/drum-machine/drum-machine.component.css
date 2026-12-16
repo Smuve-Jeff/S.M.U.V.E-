@@ -2218,7 +2218,10 @@ which parameter the step graph edits and needs a real thumb target. */
   }
 }
 
-/* ---- per-pad choke group (selected pad) ---- */
+/* ---- per-pad choke group and polyphony (selected pad) ---- */
+.dm-voice-cap-panel {
+  margin-top: 10px;
+}
 .dm-choke-panel {
   display: flex;
   flex-direction: column;

@@ -321,6 +321,10 @@ interface LiveVoice {
   stopAt: number;
   /** Silence this voice early, click-free (budget steal). */
   cut: () => void;
+  /** Optional per-pad key; voices with the same key share a local cap. */
+  key?: string;
+  /** Per-key cap (drum pad polyphony); 0 or missing means no local cap. */
+  maxVoices?: number;
 }
 
 /**
@@ -4040,11 +4044,60 @@ export class AudioEngineService {
    */
   private admitLiveVoice(voice: LiveVoice): void {
     const voices = this.pruneLiveVoices(this.ctx.currentTime);
+    // A drum pad can cap its own voices below the device ceiling. Steal the
+    // oldest voice of that pad first, so a fast roll keeps the newest hits.
+    if (voice.key && Number(voice.maxVoices) > 0) {
+      const cap = Math.floor(Number(voice.maxVoices));
+      let sameKey = voices.filter((candidate) => candidate.key === voice.key);
+      while (sameKey.length >= cap) {
+        let oldest = sameKey[0];
+        for (const candidate of sameKey) {
+          if (candidate.start < oldest.start) oldest = candidate;
+        }
+        oldest.cut();
+        voices.splice(voices.indexOf(oldest), 1);
+        sameKey = sameKey.filter((candidate) => candidate !== oldest);
+      }
+    }
     const budget = this.voiceBudget ?? DEFAULT_LIVE_VOICE_BUDGET;
     while (voices.length >= budget) {
       this.stealOldestVoice(voices);
     }
     voices.push(voice);
+  }
+
+  /**
+   * Per-pad sampler voices. Sample one-shots do not use the synth voice
+   * registry, so they keep their own small registry keyed by pad. The cap
+   * steals the oldest hit of that pad, not the oldest voice in the project.
+   */
+  private cappedVoices = new Map<
+    string,
+    Array<{ start: number; stopAt: number; cut: () => void }>
+  >();
+
+  private registerCappedVoice(
+    key: string | null | undefined,
+    maxVoices: number | undefined,
+    start: number,
+    stopAt: number,
+    cut: () => void,
+  ): void {
+    if (!key || !Number.isFinite(Number(maxVoices)) || Number(maxVoices) < 1) return;
+    const cap = Math.floor(Number(maxVoices));
+    let voices = this.cappedVoices.get(key);
+    if (!voices) {
+      voices = [];
+      this.cappedVoices.set(key, voices);
+    }
+    const now = this.ctx.currentTime;
+    for (let i = voices.length - 1; i >= 0; i--) {
+      if (voices[i].stopAt <= now) voices.splice(i, 1);
+    }
+    while (voices.length >= cap) {
+      voices.shift()?.cut();
+    }
+    voices.push({ start, stopAt, cut });
   }
 
   /**
@@ -4480,6 +4533,8 @@ export class AudioEngineService {
       stopAt,
       cut: () =>
         this.cutVoice(ctx, vca, [osc, subOsc, lfoOsc, vibratoOsc], stopAt),
+      key: typeof p.voiceKey === 'string' ? p.voiceKey : undefined,
+      maxVoices: Number(p.maxVoices) > 0 ? Number(p.maxVoices) : undefined,
     });
 
     return stopAt;
@@ -4724,6 +4779,8 @@ export class AudioEngineService {
     control: VoiceControlPoint[] = [],
     fadeCurve: ClipFadeCurve = 'linear',
     chokeGroup: string | number | null = null,
+    voiceKey: string | null = null,
+    maxVoices: number = 0,
   ) {
     const isStreamer =
       bufferOrStreamer instanceof SampleStreamer ||
@@ -4925,7 +4982,7 @@ export class AudioEngineService {
       source.stop(time + safeDuration + 0.01);
       // One-shots are stoppable too: a hat choked by the next hit fades out
       // where it is instead of playing its full tail.
-      this.registerChoke(chokeGroup, () => {
+      const cut = () => {
         const now = this.ctx.currentTime;
         gain.gain.cancelScheduledValues?.(now);
         this.targetParam(gain.gain, 0.0001, now, 0.005);
@@ -4934,7 +4991,15 @@ export class AudioEngineService {
         } catch {
           // The source already ended on its schedule.
         }
-      });
+      };
+      this.registerChoke(chokeGroup, cut);
+      this.registerCappedVoice(
+        voiceKey,
+        maxVoices,
+        time,
+        time + safeDuration + 0.01,
+        cut,
+      );
       return;
     }
 

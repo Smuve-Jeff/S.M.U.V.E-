@@ -1811,6 +1811,50 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
     this.haptic.light();
   }
 
+  readonly voiceCapOptions = [0, 1, 2, 4, 8] as const;
+
+  /** Effective per-pad voice cap; 0 means the device budget only. */
+  padVoiceCap(pad: DrumPad): number {
+    const value = Number(pad.params?.maxVoices);
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  }
+
+  /** Set a pad's own polyphony cap and stamp it onto its existing steps. */
+  setPadVoiceCap(padId: string, cap: number): void {
+    const pad = this.pads().find((p) => p.id === padId);
+    if (!pad) return;
+    const safe = this.voiceCapOptions.includes(cap as any) ? cap : 0;
+    const voiceKey = safe > 0 ? `pad:${padId}` : undefined;
+    this.pads.update((ps) =>
+      ps.map((p) =>
+        p.id === padId
+          ? {
+              ...p,
+              params: {
+                ...p.params,
+                maxVoices: safe > 0 ? safe : undefined,
+                voiceKey,
+              },
+            }
+          : p,
+      ),
+    );
+    const track = this.getDrumTrack();
+    if (track) {
+      const updates = track.notes.filter((n) => n.midi === pad.midi);
+      for (const note of updates) {
+        this.musicManager.updateNote(track.id, note.id, {
+          params: {
+            ...(note.params ?? {}),
+            maxVoices: safe > 0 ? safe : undefined,
+            voiceKey,
+          },
+        });
+      }
+    }
+    this.haptic.light();
+  }
+
   readonly chokeGroupOptions = [
     { value: 0, label: "OFF", title: "No choke — let this pad's tail overlap others" },
     { value: 1, label: "G1", title: "Choke group 1 — pads in this group cut each other off" },
@@ -1927,6 +1971,8 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
       (pad.sampleRefId
         ? this.musicManager.stemAudioCache?.get(pad.sampleRefId)
         : undefined);
+    const voiceKey = `pad:${pad.id}`;
+    const maxVoices = this.padVoiceCap(pad);
     if (sampleBuffer) {
       this.audioEngine.triggerSampler(
         track.id,
@@ -1947,6 +1993,8 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
         [],
         "linear",
         this.padChokeGroup(pad),
+        voiceKey,
+        maxVoices,
       );
     } else if (this.instruments.isSamplePreset(track.instrumentId)) {
       const playSample = () => {
@@ -1957,6 +2005,8 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
           pad.params.pan, sample.buffer.duration / sample.rate, sample.rate,
           0, 0, 0, 0, 48000, 2, false, 0, [], "linear",
           this.padChokeGroup(pad),
+          voiceKey,
+          maxVoices,
         );
         return true;
       };
@@ -1976,7 +2026,12 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
         pad.params.pan,
         0,
         0,
-        { ...pad.params, chokeGroup: this.padChokeGroup(pad) },
+        {
+          ...pad.params,
+          chokeGroup: this.padChokeGroup(pad),
+          voiceKey,
+          maxVoices,
+        },
       );
     }
   }

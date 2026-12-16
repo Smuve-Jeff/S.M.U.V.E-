@@ -6241,6 +6241,8 @@ export class MusicManagerService {
               }
               const ccStart = ccCurve[0];
               const noteChokeGroup = (n as any).params?.chokeGroup;
+              const noteVoiceKey = (n as any).params?.voiceKey;
+              const noteMaxVoices = Number((n as any).params?.maxVoices);
               const baseVoiceParams = ccCurve.length
                 ? { ...synthParams, midiCc: ccCurve }
                 : synthParams;
@@ -6248,10 +6250,20 @@ export class MusicManagerService {
               // this hit sounds (open/closed hats on a kit). Kept out of the
               // object entirely when there is no group, so an un-choked drum
               // note still passes the track patch through untouched.
-              const voiceParams =
-                noteChokeGroup !== undefined
-                  ? { ...baseVoiceParams, chokeGroup: noteChokeGroup }
-                  : baseVoiceParams;
+              const voiceExtras = {
+                ...(noteChokeGroup !== undefined
+                  ? { chokeGroup: noteChokeGroup }
+                  : {}),
+                ...(typeof noteVoiceKey === 'string' && noteVoiceKey
+                  ? { voiceKey: noteVoiceKey }
+                  : {}),
+                ...(Number.isFinite(noteMaxVoices) && noteMaxVoices > 0
+                  ? { maxVoices: noteMaxVoices }
+                  : {}),
+              };
+              const voiceParams = Object.keys(voiceExtras).length
+                ? { ...(baseVoiceParams ?? {}), ...voiceExtras }
+                : baseVoiceParams;
               const ccPan = ccStart?.pan ?? notePan;
 
               // Imported drum/percussion one-shots are attached to the pad
@@ -6314,9 +6326,11 @@ export class MusicManagerService {
                       sample.oneShot ? 0 : Math.min(sample.release, sampleDuration),
                       0, 0, 48000, 2, true, 0, ccCurve,
                     ];
-                    if (noteParams?.chokeGroup !== undefined) {
-                      args.push(noteParams.chokeGroup);
-                    }
+                    args.push(
+                      noteParams?.chokeGroup ?? null,
+                      noteParams?.voiceKey ?? null,
+                      noteParams?.maxVoices ?? 0,
+                    );
                     (this.engine.triggerSampler as any)(...args);
                   }
                   return;

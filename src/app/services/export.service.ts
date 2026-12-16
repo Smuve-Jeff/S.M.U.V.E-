@@ -373,6 +373,8 @@ export class ExportService {
     const bitDepth = options.bitDepth ?? 24;
     const sampleRate = options.sampleRate ?? 44100;
     const projectName = (this.musicManager.projectName || 'Elite_Session').replace(/[^\w.-]/g, '_');
+    const bpm = Math.round(Math.max(20, Math.min(300, this.engine.tempo())));
+    const stemPrefix = `${projectName}_${bpm}BPM`;
     const tracks = this.musicManager
       .tracks()
       .filter((track) => !track.muted && track.type !== 'bus');
@@ -380,10 +382,10 @@ export class ExportService {
     const usedNames = new Set<string>();
     const uniqueName = (raw: string): string => {
       const base = raw.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'Track';
-      let name = `${projectName}_${base}.wav`;
+      let name = `${stemPrefix}_${base}.wav`;
       let suffix = 2;
       while (usedNames.has(name.toLowerCase())) {
-        name = `${projectName}_${base}_${suffix++}.wav`;
+        name = `${stemPrefix}_${base}_${suffix++}.wav`;
       }
       usedNames.add(name.toLowerCase());
       return name;
@@ -416,7 +418,7 @@ export class ExportService {
 
     this.logger.info(`Exported ${entries.length} stems (master + ${tracks.length} tracks)`);
     const zip = buildZip(entries);
-    this.downloadBlob(zip, `${projectName}_stems_${Date.now()}.zip`);
+    this.downloadBlob(zip, `${stemPrefix}_stems_${Date.now()}.zip`);
     return zip;
   }
 

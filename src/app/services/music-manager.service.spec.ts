@@ -1332,6 +1332,7 @@ describe('MusicManagerService pattern slots (channel rack / performance grid)', 
     service.playStep(16, 3, 0.25);
     expect((engineMock as any).triggerSampler).toHaveBeenCalledWith(
       'track-1', buffer, 3, 0.7, 0, 0.55, 2, 0, 0.05, 0, 0, 48000, 2, true, 0, [],
+      null, null, 0,
     );
     expect(engineMock.triggerAttack).not.toHaveBeenCalled();
   });

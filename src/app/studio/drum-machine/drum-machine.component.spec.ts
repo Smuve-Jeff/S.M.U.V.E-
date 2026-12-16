@@ -204,6 +204,7 @@ describe("DrumMachineComponent", () => {
     expect(mockAudioEngine.triggerSampler).toHaveBeenLastCalledWith(
       MusicManagerService.DRUM_TRACK_ID, buffer, 0, 1, expect.any(Number), 0.4, 1,
       0, 0, 0, 0, 48000, 2, false, 0, [], "linear", undefined,
+      "pad:pad-36", 0,
     );
   });
 
@@ -728,7 +729,7 @@ describe("DrumMachineComponent", () => {
 
     const lastChoke = () => {
       const args = (mockAudioEngine.triggerSampler as jest.Mock).mock.calls;
-      return args[args.length - 1]?.at(-1);
+      return args[args.length - 1]?.at(-3);
     };
 
     component.triggerPad(kick);
@@ -866,7 +867,7 @@ describe("DrumMachineComponent 808 slides, tune, kits and styles", () => {
     pads.forEach((pad) => (pad.sampleBuffer = buffer));
     const lastChoke = () => {
       const args = (mockAudioEngine.triggerSampler as jest.Mock).mock.calls;
-      return args[args.length - 1]?.at(-1);
+      return args[args.length - 1]?.at(-3);
     };
     const updatedKick = component.pads().find((pad) => pad.id === kick.id)!;
     const updatedSnare = component.pads().find((pad) => pad.id === snare.id)!;
@@ -884,6 +885,34 @@ describe("DrumMachineComponent 808 slides, tune, kits and styles", () => {
     expect(notes.find((n: any) => n.midi === 36 && n.step === 0).params.chokeGroup).toBeUndefined();
     component.triggerPad(component.pads().find((pad) => pad.id === kick.id)!);
     expect(lastChoke()).toBeUndefined();
+  });
+
+  it("caps pad polyphony and stamps existing steps", () => {
+    const kick = component.pads().find((pad) => pad.midi === 36)!;
+    component.toggleStep(kick.id, 0);
+    component.setPadVoiceCap(kick.id, 2);
+    expect(component.padVoiceCap(component.pads().find((pad) => pad.id === kick.id)!)).toBe(2);
+
+    const buffer = { duration: 1, sampleRate: 48000 } as AudioBuffer;
+    component.pads().forEach((pad) => (pad.sampleBuffer = buffer));
+    const updatedKick = component.pads().find((pad) => pad.id === kick.id)!;
+    component.triggerPad(updatedKick);
+    const args = (mockAudioEngine.triggerSampler as jest.Mock).mock.calls.at(-1)!;
+    expect(args.at(-2)).toBe(`pad:${kick.id}`);
+    expect(args.at(-1)).toBe(2);
+
+    const note = mockMusicManager.tracks()[0].notes.find(
+      (n: any) => n.midi === 36 && n.step === 0,
+    );
+    expect(note.params.maxVoices).toBe(2);
+    expect(note.params.voiceKey).toBe(`pad:${kick.id}`);
+
+    component.setPadVoiceCap(kick.id, 0);
+    expect(component.padVoiceCap(component.pads().find((pad) => pad.id === kick.id)!)).toBe(0);
+    expect(note.params.maxVoices).toBeUndefined();
+    expect(note.params.voiceKey).toBeUndefined();
+    component.triggerPad(component.pads().find((pad) => pad.id === kick.id)!);
+    expect((mockAudioEngine.triggerSampler as jest.Mock).mock.calls.at(-1)!.at(-1)).toBe(0);
   });
 
   it("toggles an 808 slide from the step sheet and clears the bend when off", () => {

@@ -1073,7 +1073,7 @@ describe("ExportService", () => {
     expect(zip.size).toBeGreaterThan(0);
     expect(download).toHaveBeenCalledWith(
       zip,
-      expect.stringMatching(/_stems_\d+\.zip$/),
+      expect.stringMatching(/_124BPM_stems_\d+\.zip$/),
     );
   });
 

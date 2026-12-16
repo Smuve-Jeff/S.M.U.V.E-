@@ -446,6 +446,38 @@
         </p>
       </section>
 
+      <!-- Per-pad polyphony: a fast roll keeps the newest hits instead of
+           stacking every tail into the device voice budget. -->
+      <section class="dm-choke-panel dm-voice-cap-panel" aria-label="Pad polyphony">
+        <div class="dm-choke-head">
+          <span class="dm-choke-title">Polyphony</span>
+          <span class="dm-choke-readout">
+            {{ padVoiceCap(pad) === 0 ? 'DEVICE' : padVoiceCap(pad) + ' VOICES' }}
+          </span>
+        </div>
+        <div
+          class="dm-choke-options"
+          role="group"
+          [attr.aria-label]="'Voice cap for ' + pad.name"
+        >
+          <button
+            *ngFor="let cap of voiceCapOptions"
+            type="button"
+            class="dm-choke-option"
+            [class.is-active]="padVoiceCap(pad) === cap"
+            [attr.aria-pressed]="padVoiceCap(pad) === cap"
+            [attr.aria-label]="cap === 0 ? 'No voice cap for ' + pad.name : 'Limit ' + pad.name + ' to ' + cap + ' voices'"
+            [title]="cap === 0 ? 'Use the device voice budget only' : 'Keep the newest ' + cap + ' voices of this pad'"
+            (click)="setPadVoiceCap(pad.id, cap)"
+          >
+            {{ cap === 0 ? 'OFF' : cap }}
+          </button>
+        </div>
+        <p class="dm-choke-hint">
+          OFF uses the device budget. A cap steals this pad's oldest hit first.
+        </p>
+      </section>
+
       <!-- One-shot import/export: the pad keeps its kit identity, while the
            imported PCM becomes what live playback and bounces actually use. -->
       <section class="dm-sample-panel" aria-label="One-shot sample for selected pad">

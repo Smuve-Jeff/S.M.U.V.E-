@@ -361,7 +361,7 @@ is more than FL Mobile's step editor). The gap is content, not engine.
   the shared `importSampleForPad` path (32 MB / 30 s limits, sample metadata,
   project descriptor and undo-free pad update). The one-shot panel shows the drop
   hint.
-- No per-pad polyphony voice cap; choke groups cover the common cut-off behavior, while the device voice budget is global.
+- ~~No per-pad polyphony voice cap; choke groups cover the common cut-off behavior, while the device voice budget is global.~~ **Closed (verified 2026-12-16)** — the pad inspector has OFF / 1 / 2 / 4 / 8 voice caps. The cap is stored on the pad and its steps, and the engine steals that pad's oldest hit before the global device budget. Sampler and synth pads both obey it.
 
 **Improvements**
 - ~~**S** — Kit browser with preview + "load into project".~~ **Shipped
@@ -768,8 +768,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    delivery preset picker and a Social Cutdowns rack that applies 9:16 cuts.
 
 **Improvements**
-- ~~**L** — Stem export.~~ **Shipped** — see gap 1 above. BPM is not appended to the
-  filename yet; that is a one-line follow-up when the tempo map lands (§2).
+- ~~**L** — Stem export.~~ **Shipped** — see gap 1 above. Stem files and the ZIP
+  now carry the project BPM (for example `_124BPM_`), so a receiving engineer
+  can see the tempo without opening the session.
 - ~~**M** — 16/24-bit choice.~~ **Shipped.**
 - ~~**M** — Sample-rate choice (44.1/48 kHz).~~ **Shipped.**
 - ~~**M** — FLAC encoder and a bitrate choice for MP3.~~ **Shipped

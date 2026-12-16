@@ -743,6 +743,34 @@ describe('AudioEngineService', () => {
     expect(source.start).toHaveBeenCalledWith(2);
   });
 
+  it('caps sampler voices per pad key and steals the oldest hit', () => {
+    const buffer = { duration: 10 } as AudioBuffer;
+    service.triggerSampler(
+      1, buffer, 0, 0.8, 0, 10, 1, 0, 0, 0, 0, 48000, 2, false, 0, [],
+      'linear', null, 'pad:36', 1,
+    );
+    const first = mockAudioContext.createBufferSource.mock.results.at(-1)?.value;
+    service.triggerSampler(
+      1, buffer, 0, 0.8, 0, 10, 1, 0, 0, 0, 0, 48000, 2, false, 0, [],
+      'linear', null, 'pad:36', 1,
+    );
+    expect(first.stop).toHaveBeenLastCalledWith(0.01);
+  });
+
+  it('caps synth voices per pad key below the device budget', () => {
+    service.playSynth(0, 440, 4, 0.8, 0, {
+      type: 'sine',
+      voiceKey: 'pad:36',
+      maxVoices: 1,
+    });
+    service.playSynth(0, 440, 4, 0.8, 0, {
+      type: 'sine',
+      voiceKey: 'pad:36',
+      maxVoices: 1,
+    });
+    expect(service.activeVoiceCount()).toBe(1);
+  });
+
   it('seeks buffered clips into the source and fade, then stops them with transport', () => {
     const buffer = { duration: 10 } as AudioBuffer;
     service.triggerSampler(1, buffer, 2, 0.8, 0, 4, 1, 4, 0, 3, 4, 48000, 2, true, 2);
