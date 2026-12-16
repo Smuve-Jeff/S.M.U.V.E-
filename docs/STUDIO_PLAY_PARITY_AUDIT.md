@@ -787,9 +787,12 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   top of MockCloudServer"). Every "synced" state in the UI is simulated. On a real
   device, a user who switches phones loses their projects — the exact complaint that
   defines Music Maker JAM's one-star reviews.
-- No multi-device conflict UX beyond the resolver modal. Restoring a saved
-  version from the project screen now ships in the Versions panel and the My Sets
-  version strip.
+- ~~No multi-device conflict UX beyond the resolver modal.~~ **Closed
+  (verified 2026-12-16)** — Studio shows an inline conflict banner with
+  **Use cloud**, **Keep this device** and a Cloud Vault link; the service pushes
+  a cloud-safe local snapshot when this device wins, and the existing resolver
+  still handles merge. Restoring a saved version from the project screen ships
+  in the Versions panel and the My Sets version strip.
 - No collaboration/invite model (BandLab's core loop).
 
 **Improvements**

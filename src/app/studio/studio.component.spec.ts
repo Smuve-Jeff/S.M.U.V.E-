@@ -149,6 +149,8 @@ describe("StudioComponent", () => {
     listLocalVersions: jest.fn().mockResolvedValue([]),
     loadProject: jest.fn().mockResolvedValue(null),
     deleteLocalProject: jest.fn().mockResolvedValue(true),
+    keepLocalCloudVersion: jest.fn().mockResolvedValue(false),
+    importProjectBundle: jest.fn().mockResolvedValue(true),
     genres: [],
     moods: [],
     keys: [],
@@ -457,6 +459,80 @@ describe("StudioComponent", () => {
     } finally {
       restoreSpy.mockRestore();
       delete (mockSnackbar as any).show;
+    }
+  });
+
+  it("offers inline cloud conflict choices and restores the cloud version on request", async () => {
+    mockProjectWorkspace.metadata.set({
+      id: "proj_a",
+      name: "Set",
+      updatedAt: 100,
+    });
+    const remoteData = {
+      metadata: { id: "proj_a", name: "Remote Set" },
+      tracks: [],
+    };
+    const conflict = {
+      projectId: "proj_a",
+      localVersion: 2,
+      remoteVersion: 4,
+      remoteDeviceId: "dev_phone",
+      remoteDeviceName: "Remote Phone",
+      remoteSnapshot: {
+        projectId: "proj_a",
+        deviceId: "dev_phone",
+        deviceName: "Remote Phone",
+        version: 4,
+        timestamp: 200,
+        data: remoteData,
+        title: "Remote Set",
+        byteSize: 10,
+      },
+      detectedAt: 1,
+    };
+    const mockCloud = {
+      conflictMap: signal({ proj_a: conflict }),
+      resolveConflict: jest.fn().mockResolvedValue(undefined),
+    };
+    const injector = (component as any).injector;
+    const originalGet = injector.get.bind(injector);
+    jest
+      .spyOn(injector, "get")
+      .mockImplementation((token: any, ...rest: any[]) =>
+        token === CloudSyncService ? mockCloud : originalGet(token, ...rest),
+      );
+    const replaceSpy = jest
+      .spyOn(component as any, "replaceOpenProject")
+      .mockImplementation(async (options: any) => {
+        const replaced = await options.replace();
+        return replaced !== false;
+      });
+    try {
+      expect(component.currentCloudConflict()).toBe(conflict);
+      mockProjectWorkspace.keepLocalCloudVersion.mockResolvedValueOnce(true);
+      await component.keepLocalCloudConflictVersion();
+      expect(mockProjectWorkspace.keepLocalCloudVersion).toHaveBeenCalled();
+      expect(mockSnackbar.success).toHaveBeenCalledWith(
+        "Kept this device's version",
+      );
+      mockDialog.confirm.mockResolvedValueOnce(true);
+      await component.useCloudConflictVersion();
+      expect(mockDialog.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Use cloud version?" }),
+      );
+      expect(mockCloud.resolveConflict).toHaveBeenCalledWith(
+        "proj_a",
+        "theirs",
+      );
+      expect(mockProjectWorkspace.importProjectBundle).toHaveBeenCalledWith(
+        remoteData,
+      );
+      expect(mockSnackbar.success).toHaveBeenCalledWith(
+        "Using cloud version v4 from Remote Phone",
+      );
+      expect(replaceSpy).toHaveBeenCalled();
+    } finally {
+      replaceSpy.mockRestore();
     }
   });
 

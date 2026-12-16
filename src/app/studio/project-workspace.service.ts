@@ -1913,6 +1913,30 @@ export class ProjectWorkspaceService {
     }
   }
 
+  /**
+   * Resolve the current project's cloud conflict in favor of this device.
+   * Pushes a cloud-safe snapshot of the open session so another device's
+   * competing edit cannot overwrite the work on screen.
+   */
+  async keepLocalCloudVersion(): Promise<boolean> {
+    const projectId = this.metadata()?.id;
+    if (!projectId) return false;
+    const conflicts = this.cloudSync.conflictMap?.();
+    if (!conflicts?.[projectId]) return false;
+    const bundle = this.withSharedGuide(
+      this.toCloudSafeBundle(this.createSnapshot()),
+    );
+    await this.cloudSync.resolveConflict(projectId, "mine", bundle);
+    await this.recordSyncStatus(
+      projectId,
+      "synced",
+      "Cloud version confirmed.",
+      undefined,
+      Date.now(),
+    );
+    return true;
+  }
+
   /** Re-run the audio-reference check against the project currently open. */
   inspectCurrentAudioIntegrity(): ProjectAudioIntegrityReport {
     const report = inspectProjectAudioIntegrity(this.createStoredSnapshot());

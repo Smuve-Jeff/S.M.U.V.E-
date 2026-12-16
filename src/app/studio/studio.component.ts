@@ -797,6 +797,8 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   showAudioRepair = signal(false);
   /** Expanded cloud-size explanation for the current set. */
   showSyncDetails = signal(false);
+  /** True while an inline cloud-conflict choice is being resolved. */
+  cloudConflictBusy = signal(false);
   localSets = signal<LocalProjectSummary[]>([]);
   setsBusy = signal(false);
   setsError = signal('');
@@ -946,6 +948,17 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       return null;
     }
   }
+
+  /** Pending multi-device conflict for the set open in Studio, if any. */
+  readonly currentCloudConflict = computed(() => {
+    const projectId = this.projectWorkspace.metadata()?.id;
+    if (!projectId) return null;
+    try {
+      return this.cloudSync.conflictMap()[projectId] ?? null;
+    } catch {
+      return null;
+    }
+  });
 
   toggleBezierEditor(laneId?: string): void {
     this.haptic.light();
@@ -4175,6 +4188,89 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     } catch (error) {
       this.logger.warn("Studio: cloud resume check failed", error);
     }
+  }
+
+  /** Resolve this project's cloud conflict without leaving Studio. */
+  async keepLocalCloudConflictVersion(): Promise<void> {
+    if (this.cloudConflictBusy()) return;
+    this.cloudConflictBusy.set(true);
+    try {
+      const resolved = await this.projectWorkspace.keepLocalCloudVersion();
+      if (!resolved) {
+        this.snackbarService.info("That cloud conflict is already resolved.");
+        return;
+      }
+      this.snackbarService.success("Kept this device's version");
+      this.studioTelemetry.trackEvent(
+        "cloud_conflict_resolved",
+        { strategy: "mine" },
+        true,
+      );
+    } catch (error) {
+      this.logger.warn("Studio: local conflict resolution failed", error);
+      this.snackbarService.error("Could not resolve the cloud conflict. Try again.");
+    } finally {
+      this.cloudConflictBusy.set(false);
+    }
+  }
+
+  /** Replace the open session with the competing cloud version. */
+  async useCloudConflictVersion(): Promise<void> {
+    if (this.cloudConflictBusy()) return;
+    const conflict = this.currentCloudConflict();
+    const projectId = conflict?.projectId;
+    const snapshot = conflict?.remoteSnapshot;
+    const data = snapshot?.data as ProjectBundle | undefined;
+    if (!projectId || !snapshot || !data?.metadata?.id) {
+      this.snackbarService.error("That cloud version has no restorable project data.");
+      return;
+    }
+    const device = this.versionDeviceLabel(snapshot);
+    const confirmed = await this.dialog.confirm({
+      title: "Use cloud version?",
+      message:
+        `Replace this device's copy with v${snapshot.version} from ${device}? ` +
+        "Your current version stays in Version History.",
+      confirmLabel: "Use cloud version",
+      cancelLabel: "Keep current",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    this.cloudConflictBusy.set(true);
+    try {
+      let restored = false;
+      const replaced = await this.replaceOpenProject({
+        action: "cloud_conflict",
+        alreadyConfirmed: true,
+        replace: async () => {
+          await this.cloudSync.resolveConflict(projectId, "theirs");
+          restored = await this.projectWorkspace.importProjectBundle(data);
+          return restored;
+        },
+      });
+      if (!replaced) return;
+      if (!restored) {
+        this.snackbarService.error("The cloud version could not be opened.");
+        return;
+      }
+      this.snackbarService.success(
+        `Using cloud version v${snapshot.version} from ${device}`,
+      );
+      this.studioTelemetry.trackEvent(
+        "cloud_conflict_resolved",
+        { strategy: "theirs" },
+        true,
+      );
+    } catch (error) {
+      this.logger.warn("Studio: cloud conflict resolution failed", error);
+      this.snackbarService.error("Could not open the cloud version. Try again.");
+    } finally {
+      this.cloudConflictBusy.set(false);
+    }
+  }
+
+  openCloudConflictVault(): void {
+    void this.router.navigate(["/cloud"]);
   }
 
   async restoreVersion(snapshot: RemoteSnapshot): Promise<void> {

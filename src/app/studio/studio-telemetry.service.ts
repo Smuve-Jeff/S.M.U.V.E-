@@ -31,6 +31,7 @@ export type StudioTelemetryEventName =
   | "midi_imported"
   | "dawproject_imported"
   | "cloud_version_restored"
+  | "cloud_conflict_resolved"
   | "comp_takes_exported"
   | "comp_assembly_exported"
   | "ai_mix_panel_opened"

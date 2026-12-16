@@ -51,6 +51,38 @@
     <button type="button" (click)="exportProject()">Export backup</button>
   </div>
 
+  <div
+    *ngIf="currentCloudConflict() as conflict"
+    class="studio-save-warning studio-conflict-banner"
+    role="alert"
+  >
+    <span class="material-symbols-outlined" aria-hidden="true">cloud_sync</span>
+    <span class="studio-conflict-copy">
+      <strong>Cloud conflict</strong>
+      v{{ conflict.remoteVersion }} from {{ conflict.remoteDeviceName }} is
+      newer than v{{ conflict.localVersion }} on this device.
+    </span>
+    <div class="studio-conflict-actions">
+      <button
+        type="button"
+        (click)="useCloudConflictVersion()"
+        [disabled]="cloudConflictBusy()"
+      >
+        Use cloud v{{ conflict.remoteVersion }}
+      </button>
+      <button
+        type="button"
+        (click)="keepLocalCloudConflictVersion()"
+        [disabled]="cloudConflictBusy()"
+      >
+        Keep this device
+      </button>
+      <button type="button" (click)="openCloudConflictVault()">
+        Cloud Vault
+      </button>
+    </div>
+  </div>
+
   <app-audio-repair
     [open]="showAudioRepair()"
     (closed)="showAudioRepair.set(false)"

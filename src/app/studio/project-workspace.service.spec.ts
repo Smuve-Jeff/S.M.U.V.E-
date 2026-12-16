@@ -49,6 +49,8 @@ describe("ProjectWorkspaceService", () => {
     uploadId?: string;
   }>;
   let cloudTimeline: ReturnType<typeof signal<any[]>>;
+  let cloudConflictMap: ReturnType<typeof signal<Record<string, any>>>;
+  let cloudResolveConflict: jest.Mock;
   let backingArchiveFile: jest.Mock;
   let tempoSet: jest.Mock;
   let monitorMono: ReturnType<typeof signal<boolean>>;
@@ -200,6 +202,8 @@ describe("ProjectWorkspaceService", () => {
       uploadId?: string;
     }>();
     cloudTimeline = signal<any[]>([]);
+    cloudConflictMap = signal<Record<string, any>>({});
+    cloudResolveConflict = jest.fn().mockResolvedValue(undefined);
     backingArchiveFile = jest.fn().mockReturnValue(null);
     tempoSet = jest.fn();
     monitorMono = signal(false);
@@ -432,6 +436,9 @@ describe("ProjectWorkspaceService", () => {
             queuePush: (...args: unknown[]) => cloudQueuePush(...args),
             pushSucceeded$: cloudPushSucceeded,
             timeline: cloudTimeline,
+            conflictMap: cloudConflictMap,
+            resolveConflict: (...args: unknown[]) =>
+              cloudResolveConflict(...args),
             payloadBytes: (payload: unknown) =>
               JSON.stringify(payload ?? null).length,
           },
@@ -1879,6 +1886,42 @@ describe("ProjectWorkspaceService", () => {
     );
   });
 
+  it("keeps this device's version when resolving a cloud conflict", async () => {
+    const projectId = service.metadata()!.id;
+    cloudConflictMap.set({
+      [projectId]: {
+        projectId,
+        localVersion: 2,
+        remoteVersion: 4,
+        remoteDeviceId: 'remote_phone',
+        remoteDeviceName: 'Remote Phone',
+        remoteSnapshot: {
+          projectId,
+          deviceId: 'remote_phone',
+          deviceName: 'Remote Phone',
+          version: 4,
+          timestamp: 10,
+          data: { metadata: { id: projectId } },
+          title: 'Remote Set',
+          byteSize: 10,
+        },
+        detectedAt: 20,
+      },
+    });
+
+    await expect(service.keepLocalCloudVersion()).resolves.toBe(true);
+
+    expect(cloudResolveConflict).toHaveBeenCalledWith(
+      projectId,
+      'mine',
+      expect.objectContaining({
+        metadata: expect.objectContaining({ id: projectId }),
+        tracks: expect.any(Array),
+      }),
+    );
+    expect(service.syncStatusFor(projectId)?.state).toBe('synced');
+  });
+
   it("keeps an oversized set marked too-large through an autosave", async () => {
     const projectId = service.metadata()!.id;
     const size = {
@@ -2019,6 +2062,9 @@ describe("ProjectWorkspaceService", () => {
             queuePush: (...args: unknown[]) => cloudQueuePush(...args),
             pushSucceeded$: cloudPushSucceeded,
             timeline: cloudTimeline,
+            conflictMap: cloudConflictMap,
+            resolveConflict: (...args: unknown[]) =>
+              cloudResolveConflict(...args),
             payloadBytes: (payload: unknown) =>
               JSON.stringify(payload ?? null).length,
           },
@@ -2126,6 +2172,9 @@ describe("ProjectWorkspaceService", () => {
             queuePush: (...args: unknown[]) => cloudQueuePush(...args),
             pushSucceeded$: cloudPushSucceeded,
             timeline: cloudTimeline,
+            conflictMap: cloudConflictMap,
+            resolveConflict: (...args: unknown[]) =>
+              cloudResolveConflict(...args),
             payloadBytes: (payload: unknown) =>
               JSON.stringify(payload ?? null).length,
           },
