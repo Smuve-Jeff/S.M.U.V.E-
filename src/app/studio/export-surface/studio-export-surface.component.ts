@@ -1022,11 +1022,12 @@ export class StudioExportSurfaceComponent {
     blob?: Blob,
     fileName?: string,
     canShare = false,
+    lastProgress: number | null = this.progress(),
   ): void {
     this.updateActiveJob({
       status,
       message,
-      progress: status === "done" ? 100 : this.progress(),
+      progress: status === "done" ? 100 : lastProgress,
       finishedAt: Date.now(),
       blob,
       fileName,
@@ -1080,6 +1081,7 @@ export class StudioExportSurfaceComponent {
     fileName?: string,
     canShare = false,
   ) {
+    const lastProgress = this.progress();
     this.busy.set(false);
     this.progress.set(null);
     this.eta.set(null);
@@ -1094,6 +1096,7 @@ export class StudioExportSurfaceComponent {
       blob,
       fileName,
       canShare,
+      lastProgress,
     );
   }
 

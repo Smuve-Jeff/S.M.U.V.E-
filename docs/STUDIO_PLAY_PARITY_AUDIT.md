@@ -676,7 +676,8 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 **Ships** (`automation/`, `automation.service.ts`)
 - Per-lane automation with bezier curves, WebGL curve editor, presets, commit,
   record-arm from the piano roll, automation points on session clips, lane toggle
-  from the arrangement, and a tempo automation lane with step/ramp points.
+  from the arrangement, a tempo automation lane with step/ramp points, and an
+  Automated only filter in the parameter lane picker.
 
 **Baseline**
 - Cubasis: automation on every mixer/instrument parameter, tempo and signature tracks.
@@ -692,7 +693,10 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 **Improvements**
 - **S** — Expose per-band mastering internals to the same lane model.
 - **M** — Touch/latch write with adjustable smoothing.
-- **S** — "Show automated params" filter in the lane picker.
+- ~~**S** — "Show automated params" filter in the lane picker.~~ **Closed
+  (verified 2026-12-16)** — the Automation Curves toolbar has an Automated only
+  toggle that limits the parameter picker to params that already have lanes for
+  the active target.
 
 ## 17. Export, bounce and share
 
@@ -783,8 +787,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   top of MockCloudServer"). Every "synced" state in the UI is simulated. On a real
   device, a user who switches phones loses their projects — the exact complaint that
   defines Music Maker JAM's one-star reviews.
-- No multi-device conflict UX beyond the resolver modal; no "restore this version"
-  from the project screen (only from the sync panel).
+- No multi-device conflict UX beyond the resolver modal. Restoring a saved
+  version from the project screen now ships in the Versions panel and the My Sets
+  version strip.
 - No collaboration/invite model (BandLab's core loop).
 
 **Improvements**

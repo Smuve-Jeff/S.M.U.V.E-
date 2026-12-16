@@ -87,19 +87,36 @@ const SAMPLES_PER_BAR = 16;
             (change)="setAddParameter($event)"
             aria-label="Parameter to automate"
           >
-            <option *ngFor="let parameter of parametersForTarget()" [value]="parameter">
+            <option
+              *ngIf="pickerParameters().length === 0"
+              value=""
+              disabled
+            >
+              No automated params yet
+            </option>
+            <option *ngFor="let parameter of pickerParameters()" [value]="parameter">
               {{ parameterLabel(parameter) }}
             </option>
           </select>
           <button
             type="button"
             class="automation-add-btn"
-            [disabled]="!activeTargetId()"
+            [disabled]="!activeTargetId() || pickerParameters().length === 0"
             (click)="addLane()"
           >
             + Lane
           </button>
         </label>
+        <button
+          type="button"
+          class="automation-filter-btn"
+          [class.active]="onlyAutomated()"
+          [attr.aria-pressed]="onlyAutomated()"
+          (click)="toggleOnlyAutomated()"
+          title="Show only parameters that already have an automation lane"
+        >
+          Automated only
+        </button>
       </header>
 
       <p class="automation-empty" *ngIf="laneViews().length === 0">
@@ -260,7 +277,18 @@ const SAMPLES_PER_BAR = 16;
         color: inherit;
         cursor: pointer;
       }
-      .automation-lane-toggle.active {
+      .automation-filter-btn {
+        font-size: 10px;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--espresso-line, rgba(120, 110, 95, 0.35));
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      .automation-lane-toggle.active,
+      .automation-filter-btn.active {
         border-color: var(--teal-500, #14b8a6);
         color: var(--teal-500, #14b8a6);
       }
@@ -395,6 +423,8 @@ export class AutomationCurveEditorComponent implements OnDestroy {
     'cc_11',
   ];
   readonly addParameter = signal('volume');
+  /** Limit the lane picker to parameters that already have a lane. */
+  readonly onlyAutomated = signal(false);
   readonly selectedLaneId = signal<string | null>(null);
   /** Manual target override; null follows the arrangement's selected track. */
   readonly selectedTargetId = signal<string | null>(null);
@@ -485,6 +515,15 @@ export class AutomationCurveEditorComponent implements OnDestroy {
           ? ['volume', 'pan']
           : [...this.parameters, ...this.fxParameters()],
   );
+  readonly automatedParameters = computed(
+    () => new Set(this.lanes().map((lane) => lane.target.parameter)),
+  );
+  readonly pickerParameters = computed(() => {
+    const parameters = this.parametersForTarget();
+    return this.onlyAutomated()
+      ? parameters.filter((parameter) => this.automatedParameters().has(parameter))
+      : parameters;
+  });
   readonly trackLabel = computed(() => {
     const track = this.tracks().find((candidate) => candidate.id === this.trackId());
     return track ? `TRACK · ${track.name}` : 'Selected track';
@@ -646,15 +685,25 @@ export class AutomationCurveEditorComponent implements OnDestroy {
     const value = (event.target as HTMLSelectElement).value;
     this.selectedTargetId.set(value && value !== this.trackId() ? value : null);
     this.selectedLaneId.set(null);
-    if (!this.parametersForTarget().includes(this.addParameter())) {
-      this.addParameter.set(this.parametersForTarget()[0]);
+    const available = this.pickerParameters();
+    if (!available.includes(this.addParameter())) {
+      this.addParameter.set(available[0] ?? this.addParameter());
+    }
+  }
+
+  toggleOnlyAutomated(): void {
+    this.onlyAutomated.update((value) => !value);
+    const available = this.pickerParameters();
+    if (available.length > 0 && !available.includes(this.addParameter())) {
+      this.addParameter.set(available[0]);
     }
   }
 
   addLane(): void {
     const targetId = this.activeTargetId();
     if (!targetId) return;
-    const parameters = this.parametersForTarget();
+    const parameters = this.pickerParameters();
+    if (parameters.length === 0) return;
     const parameter = parameters.includes(this.addParameter())
       ? this.addParameter()
       : parameters[0];

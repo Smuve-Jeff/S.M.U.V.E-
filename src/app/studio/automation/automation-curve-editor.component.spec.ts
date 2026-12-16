@@ -71,6 +71,32 @@ describe('AutomationCurveEditorComponent', () => {
     expect(component.lanes().length).toBe(2);
   });
 
+  it('filters the lane picker to automated parameters', () => {
+    fixture.componentRef.setInput('trackId', 't1');
+    automation.addLane('t1', 'volume');
+
+    expect(component.pickerParameters()).toContain('pan');
+
+    component.toggleOnlyAutomated();
+    expect(component.onlyAutomated()).toBe(true);
+    expect(component.pickerParameters()).toEqual(['volume']);
+
+    component.toggleOnlyAutomated();
+    expect(component.pickerParameters()).toContain('pan');
+  });
+
+  it('does not add a lane when the automated filter has no matches', () => {
+    fixture.componentRef.setInput('trackId', 't1');
+    automation.addLane('t1', 'volume');
+    component.toggleOnlyAutomated();
+
+    fixture.componentRef.setInput('trackId', 't2');
+    expect(component.pickerParameters()).toEqual([]);
+    const before = automation.lanes().length;
+    component.addLane();
+    expect(automation.lanes().length).toBe(before);
+  });
+
   it('offers bus tracks as automation targets', () => {
     fixture.componentRef.setInput('trackId', 't1');
     fixture.componentRef.setInput('tracks', [

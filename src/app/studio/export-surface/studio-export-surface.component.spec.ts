@@ -810,12 +810,14 @@ describe("StudioExportSurfaceComponent", () => {
 
     it("marks a cancelled render in the job sheet", async () => {
       exportService.renderProjectOffline.mockImplementation(
-        (options: any) =>
-          new Promise((_resolve, reject) => {
+        (options: any) => {
+          options.onProgress?.(37);
+          return new Promise((_resolve, reject) => {
             options.signal.addEventListener("abort", () =>
               reject(new DOMException("Export cancelled.", "AbortError")),
             );
-          }),
+          });
+        },
       );
 
       const pending = component.exportMixdown();
@@ -823,7 +825,7 @@ describe("StudioExportSurfaceComponent", () => {
       await pending;
 
       expect(component.exportJobs()[0]).toEqual(
-        expect.objectContaining({ status: "cancelled" }),
+        expect.objectContaining({ status: "cancelled", progress: 37 }),
       );
     });
 
