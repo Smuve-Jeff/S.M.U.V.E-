@@ -279,7 +279,7 @@
         class="arv-punch-arm"
         [class.is-armed]="punchArmed()"
         (click)="armPunchFromRecorder()"
-      >{{ punchArmed() ? 'ARMED' : 'ARM PUNCH' }}</button>
+      >{{ punchArmed() ? 'ARMED' : 'ARM TRANSPORT' }}</button>
       <button
         type="button"
         class="arv-punch-clear"
@@ -287,8 +287,8 @@
       >CLEAR</button>
     </div>
     <p class="arv-punch-hint">
-      Drag the handles. Recording starts at IN and stops at OUT. ARM turns on
-      punch mode.
+      Drag the handles. ARM TRANSPORT arms the transport punch. Use the
+      transport REC to record bars IN–OUT.
     </p>
   </section>
 

@@ -262,7 +262,9 @@ describe("AudioRecorderViewComponent", () => {
     expect(mockSmartRecording.setRecordingMode).toHaveBeenCalledWith("punch");
     expect(mockSmartRecording.armPunch).toHaveBeenCalled();
     expect(punchArmed()).toBe(true);
-    expect(mockSnackbar.info).toHaveBeenCalledWith("Punch armed · bars 3–8");
+    expect(mockSnackbar.info).toHaveBeenCalledWith(
+      "Transport punch armed · bars 3–8",
+    );
   });
 
   it("keeps the punch out bar after the in bar", () => {
@@ -301,6 +303,26 @@ describe("AudioRecorderViewComponent", () => {
     expect(mockSnackbar.success).toHaveBeenCalledWith(
       "Latency measured · 24 ms compensation active",
     );
+  });
+
+  it("clears a stale loopback result when the quick estimate runs", async () => {
+    mockLatency.lastLoopback.set({
+      roundTripMs: 24,
+      confidence: "high",
+      clicks: [{ roundTripMs: 24, quality: "good" }],
+    });
+    mockLatency.calibrateAndApply.mockResolvedValue({
+      recommendedCompensationMs: 12,
+    });
+
+    component.openLatencyWizard();
+    expect(component.latencyWizardResult()?.roundTripMs).toBe(24);
+
+    await component.runLatencyEstimate();
+
+    expect(component.latencyWizardResult()).toBeNull();
+    expect(component.latencyWizardEstimateMs()).toBe(12);
+    expect(component.latencyWizardStep()).toBe(3);
   });
 
   it("shows the loopback error in the wizard instead of closing it", async () => {

@@ -358,14 +358,40 @@
     <div class="midi-mapping-editor studio-module-scroll performer-midi-editor">
       <div class="midi-mapping-editor-head">
         <span class="midi-mapping-title">Performer CC Mappings</span>
-        <button
-          type="button"
-          class="midi-mapping-clear-all studio-ghost-button performer-midi-clear-button"
-          (click)="clearAllPerformerMappings()"
-        >
-          Clear All
-        </button>
+        <div class="performer-midi-file-actions" role="group" aria-label="Performer CC map file">
+          <button
+            type="button"
+            class="performer-midi-file-action"
+            (click)="exportPerformerMidiMap()"
+          >
+            Export
+          </button>
+          <button
+            type="button"
+            class="performer-midi-file-action"
+            (click)="performerMidiMapFile.click()"
+          >
+            Import
+          </button>
+          <input
+            #performerMidiMapFile
+            type="file"
+            accept="application/json,.json"
+            class="performer-midi-file"
+            (change)="onPerformerMidiMapFileSelected($event)"
+          />
+          <button
+            type="button"
+            class="midi-mapping-clear-all studio-ghost-button performer-midi-clear-button"
+            (click)="clearAllPerformerMappings()"
+          >
+            Clear All
+          </button>
+        </div>
       </div>
+      @if (midiMapMessage()) {
+        <p class="performer-midi-file-status" role="status">{{ midiMapMessage() }}</p>
+      }
       @if (midiService.performerCCMap().length === 0) {
         <div class="midi-mapping-empty">
           <p>

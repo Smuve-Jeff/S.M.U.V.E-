@@ -422,6 +422,39 @@ describe("PerformerComponent", () => {
     expect(fxMacros.release).toHaveBeenCalled(); // release ⇒ reset parity path
   });
 
+  it("exports and imports performer CC mappings as JSON", () => {
+    const midi = component.midiService as any;
+    midi.performerCCMap.set([
+      { target: "volume", channel: 0, controller: 7 },
+    ]);
+
+    expect(component.performerMidiMapExportPayload()).toEqual({
+      version: 1,
+      performerCC: [{ target: "volume", channel: 0, controller: 7 }],
+    });
+
+    const imported = component.importPerformerMidiMapJson(
+      JSON.stringify({
+        version: 1,
+        performerCC: [
+          { target: "pan", channel: 1, controller: 10 },
+          { target: "pan", channel: 2, controller: 11 },
+          { target: "bad", channel: "x", controller: 5 },
+        ],
+      }),
+    );
+
+    expect(imported).toBe(true);
+    expect(midi.performerCCMap()).toEqual([
+      { target: "pan", channel: 2, controller: 11 },
+    ]);
+    expect(midi.savePerformerCCMappings).toHaveBeenCalled();
+    expect(component.midiMapMessage()).toContain("Loaded 1 CC mapping");
+
+    expect(component.importPerformerMidiMapJson("not json")).toBe(false);
+    expect(component.midiMapMessage()).toContain("not valid JSON");
+  });
+
   it("device toggling delegates to DjMidiService (gating, not cosmetic)", () => {
     const midi = component.midiService as any;
     midi.isDeviceEnabled = jest.fn(() => false);

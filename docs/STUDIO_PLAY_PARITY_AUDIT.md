@@ -653,10 +653,10 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 **Ships** (`performance-mode/`, `performer/`, `sound-pad/`, `sound-pad-grid/`)
 - 4×4/8×8 pad grids with velocity from touch position, long-press reassign,
   MIDI learn per pad, persistent pad MIDI map with JSON import/export/reset,
-  keyboard view with pitch bend/mod wheel/velocity, smart chords, chord latch
-  with sustain handling, scene launch, arpeggiator/note repeat, scale lock,
-  Performance Mode pad note-repeat with 1/4, 1/8 and 1/16 rates, live engine
-  routing, visualiser.
+  performer CC mappings with JSON import/export, keyboard view with pitch
+  bend/mod wheel/velocity, smart chords, chord latch with sustain handling,
+  scene launch, arpeggiator/note repeat, scale lock, Performance Mode pad
+  note-repeat with 1/4, 1/8 and 1/16 rates, live engine routing, visualiser.
 
 **Baseline**
 - Cubasis: on-screen keyboard, chord and drum pads, note repeat.
@@ -666,14 +666,17 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 - None open from this audit; all audited performance gaps are closed.
 
 **Improvements**
-- **S** — JSON MIDI-map import/export shared across the remaining performance surfaces.
+- ~~**S** — JSON MIDI-map import/export shared across the remaining performance
+  surfaces.~~ **Closed (verified 2026-12-16)** — the Performer CC mapping editor
+  now exports and imports `smuve-performer-cc-map.json`; the Performance Mode
+  pad map already had the same JSON flow.
 
 ## 16. Automation
 
 **Ships** (`automation/`, `automation.service.ts`)
 - Per-lane automation with bezier curves, WebGL curve editor, presets, commit,
   record-arm from the piano roll, automation points on session clips, lane toggle
-  from the arrangement.
+  from the arrangement, and a tempo automation lane with step/ramp points.
 
 **Baseline**
 - Cubasis: automation on every mixer/instrument parameter, tempo and signature tracks.
@@ -681,7 +684,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 
 **Gaps**
 - VCA fader moves, aux return trims, master volume and selected master worklet parameters now write lanes; per-band threshold, ratio, attack, release and knee lanes now write. The offline master chain schedules the selected master lanes.
-- No automation lane for tempo (same gap as §2).
+- ~~No automation lane for tempo (same gap as §2).~~ **Closed (verified
+  2026-12-16)** — the arrangement has a TEMPO AUTOMATION lane with draggable
+  points, BPM entry, step/ramp curves and playhead insertion.
 - Touch and latch write modes exist with adjustable, persisted write smoothing.
 
 **Improvements**

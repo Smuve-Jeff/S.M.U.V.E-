@@ -30,7 +30,10 @@ import { PerformanceRecordingService } from "../performance-recording.service";
 import { RecordingStatusService } from "../recording-status.service";
 import { RecordingWaveformComponent } from "../recording-waveform/recording-waveform.component";
 import { FxMacrosService } from "../../services/fx-macros.service";
-import { DjMidiService } from "../../services/dj-midi.service";
+import {
+  DjMidiService,
+  type PerformerCCMapping,
+} from "../../services/dj-midi.service";
 import { Subscription } from "rxjs";
 
 /** Coerce an unknown value (e.g. slider input) into a finite number, falling
@@ -107,6 +110,8 @@ export class PerformerComponent implements OnDestroy, OnInit {
   midiPanelOpen = signal(false);
   /** MIDI mapping editor panel visibility */
   midiMappingEditorOpen = signal(false);
+  /** Status line for CC map import/export. */
+  midiMapMessage = signal<string | null>(null);
   /** MIDI activity log panel visibility */
   midiLogOpen = signal(false);
 
@@ -583,6 +588,102 @@ export class PerformerComponent implements OnDestroy, OnInit {
   // ── MIDI mapping editor ───────────────────────────────
   toggleMappingEditor(): void {
     this.midiMappingEditorOpen.update((v) => !v);
+    if (this.midiMappingEditorOpen()) this.midiMapMessage.set(null);
+  }
+
+  performerMidiMapExportPayload(): {
+    version: number;
+    performerCC: PerformerCCMapping[];
+  } {
+    return {
+      version: 1,
+      performerCC: this.midiService.performerCCMap().map((mapping) => ({
+        ...mapping,
+      })),
+    };
+  }
+
+  exportPerformerMidiMap(): void {
+    if (typeof document === "undefined" || typeof URL === "undefined") return;
+    const blob = new Blob(
+      [JSON.stringify(this.performerMidiMapExportPayload(), null, 2)],
+      { type: "application/json" },
+    );
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "smuve-performer-cc-map.json";
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    const count = this.midiService.performerCCMap().length;
+    this.midiMapMessage.set(
+      `Exported ${count} CC mapping${count === 1 ? "" : "s"}.`,
+    );
+    this.haptic.light();
+  }
+
+  private parsePerformerMidiMap(value: unknown): PerformerCCMapping[] | null {
+    if (!value || typeof value !== "object") return null;
+    const source =
+      (value as { performerCC?: unknown; mappings?: unknown }).performerCC ??
+      (value as { mappings?: unknown }).mappings ??
+      value;
+    if (!Array.isArray(source)) return null;
+
+    const byTarget = new Map<string, PerformerCCMapping>();
+    for (const item of source) {
+      if (!item || typeof item !== "object") continue;
+      const raw = item as Record<string, unknown>;
+      const target = typeof raw.target === "string" ? raw.target.trim() : "";
+      const channel = Number(raw.channel);
+      const controller = Number(raw.controller);
+      if (!target || !Number.isFinite(channel) || !Number.isFinite(controller)) {
+        continue;
+      }
+      byTarget.set(target, {
+        target,
+        channel: Math.max(0, Math.min(15, Math.round(channel))),
+        controller: Math.max(0, Math.min(127, Math.round(controller))),
+      });
+    }
+    return byTarget.size > 0 ? [...byTarget.values()] : null;
+  }
+
+  importPerformerMidiMapJson(text: string): boolean {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      this.midiMapMessage.set("That file is not valid JSON.");
+      return false;
+    }
+    const mappings = this.parsePerformerMidiMap(parsed);
+    if (!mappings) {
+      this.midiMapMessage.set("That file has no CC mappings.");
+      return false;
+    }
+    this.midiService.performerCCMap.set(mappings);
+    this.midiService.savePerformerCCMappings();
+    this.midiMapMessage.set(
+      `Loaded ${mappings.length} CC mapping${mappings.length === 1 ? "" : "s"}.`,
+    );
+    this.haptic.light();
+    return true;
+  }
+
+  onPerformerMidiMapFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (typeof file.text !== "function") {
+      this.midiMapMessage.set("Could not read that file.");
+      return;
+    }
+    file
+      .text()
+      .then((text) => this.importPerformerMidiMapJson(text))
+      .catch(() => this.midiMapMessage.set("Could not read that file."));
   }
 
   deletePerformerMapping(target: string): void {

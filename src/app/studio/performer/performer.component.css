@@ -1865,8 +1865,48 @@
 
 .midi-mapping-editor-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
+}
+
+.performer-midi-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.performer-midi-file-action {
+  padding: 3px 8px;
+  background: transparent;
+  border: 1px solid #00e5ff;
+  border-radius: 4px;
+  color: #00e5ff;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: all 0.12s;
+}
+
+.performer-midi-file-action:hover {
+  background: #00e5ff;
+  color: #07060d;
+}
+
+.performer-midi-file {
+  display: none;
+}
+
+.performer-midi-file-status {
+  margin: 0;
+  color: #00e5ff;
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .midi-mapping-title {
@@ -2843,6 +2883,12 @@
   border-radius: 8px;
   background: var(--performer-panel);
   color: var(--performer-ink);
+}
+
+.performer-midi-editor {
+  /* Keep the editor at its content height; the shell scrolls instead of
+     squeezing the header and table into a 22px strip on phones. */
+  flex: 0 0 auto;
 }
 
 .performer-midi-editor .midi-mapping-table {

@@ -196,6 +196,8 @@ export class AudioRecorderViewComponent
     this.latencyWizardStep.set(2);
     this.latencyWizardRunning.set(true);
     this.latencyWizardError.set(null);
+    // A previous loopback result must not appear as the quick estimate.
+    this.latencyWizardResult.set(null);
     try {
       const result = await this.engineLatency.calibrateAndApply(1);
       this.latencyWizardEstimateMs.set(result.recommendedCompensationMs);
@@ -605,7 +607,7 @@ export class AudioRecorderViewComponent
     }
     this.smartRecording.armPunch();
     this.snackbar.info(
-      `Punch armed · bars ${this.punchInBar()}–${this.punchOutBar()}`,
+      `Transport punch armed · bars ${this.punchInBar()}–${this.punchOutBar()}`,
     );
   }
 
