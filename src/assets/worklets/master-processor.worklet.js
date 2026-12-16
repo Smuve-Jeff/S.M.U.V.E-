@@ -515,6 +515,9 @@ class MasterProcessor extends AudioWorkletProcessor {
     this.truePeakBlocks = 0;
     /** Report every 8 blocks (~21 ms at 48 kHz). */
     this.truePeakIntervalBlocks = 8;
+    /** Below this level a block counts as silent and skips 4× oversampling. */
+    this.truePeakSilenceFloor = 1e-6;
+    this.truePeakSilent = false;
 
     // Enable compressor and limiter by default
     this.compressorEnabled = true;
@@ -602,6 +605,17 @@ class MasterProcessor extends AudioWorkletProcessor {
     };
   }
 
+  postTruePeakReport(peak) {
+    const peakDb = peak > 1e-10 ? linToDb(peak) : -120;
+    const ceilingDb = this.limiter.ceilingDb;
+    this.port.postMessage({
+      slot: 'truePeak',
+      peakDb: Math.round(Math.max(-120, Math.min(6, peakDb)) * 100) / 100,
+      ceilingDb,
+      over: peakDb > ceilingDb + 0.005,
+    });
+  }
+
   process(inputs, outputs) {
     const input = inputs[0];
     const output = outputs[0];
@@ -612,6 +626,7 @@ class MasterProcessor extends AudioWorkletProcessor {
     const outL = output[0];
     const outR = output.length > 1 ? output[1] : output[0];
     const frameCount = outL.length;
+    let blockSilent = true;
 
     for (let i = 0; i < frameCount; i++) {
       let sL = inL[i] || 0;
@@ -642,24 +657,40 @@ class MasterProcessor extends AudioWorkletProcessor {
       // 6. Final safety clamp
       outL[i] = clamp(sL, -1, 1);
       outR[i] = clamp(sR, -1, 1);
+      if (
+        Math.abs(outL[i]) > this.truePeakSilenceFloor ||
+        Math.abs(outR[i]) > this.truePeakSilenceFloor
+      ) {
+        blockSilent = false;
+      }
+    }
 
-      // 7. Measure the true peak of the emitted master signal at 4× the
-      //    sample rate so inter-sample overs are visible to the engine UI.
+    if (blockSilent) {
+      // A silent master needs no 4× oversampling and no periodic report. If a
+      // short burst ended before the next report interval, send its final peak
+      // once, then stop reporting until audio returns.
+      if (!this.truePeakSilent) {
+        if (this.truePeakBlocks > 0) {
+          this.postTruePeakReport(this.truePeakDetector.takeMax());
+        }
+        this.truePeakDetector.reset();
+        this.truePeakBlocks = 0;
+        this.truePeakSilent = true;
+      }
+      return true;
+    }
+
+    this.truePeakSilent = false;
+    // 7. Measure the true peak of the emitted master signal at 4× the sample
+    //    rate so inter-sample overs are visible to the engine UI.
+    for (let i = 0; i < frameCount; i++) {
       this.truePeakDetector.push(outL[i], outR[i]);
     }
 
     this.truePeakBlocks++;
     if (this.truePeakBlocks >= this.truePeakIntervalBlocks) {
       this.truePeakBlocks = 0;
-      const peak = this.truePeakDetector.takeMax();
-      const peakDb = peak > 1e-10 ? linToDb(peak) : -120;
-      const ceilingDb = this.limiter.ceilingDb;
-      this.port.postMessage({
-        slot: 'truePeak',
-        peakDb: Math.round(Math.max(-120, Math.min(6, peakDb)) * 100) / 100,
-        ceilingDb,
-        over: peakDb > ceilingDb + 0.005,
-      });
+      this.postTruePeakReport(this.truePeakDetector.takeMax());
     }
 
     return true;

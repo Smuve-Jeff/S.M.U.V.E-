@@ -1597,6 +1597,61 @@ describe('master-processor worklet stereo path', () => {
     expect(report.ceilingDb).toBe(-4);
     expect(report.over).toBe(true);
   });
+
+  it('skips oversampling and true-peak messages while the master is silent', () => {
+    const processor = loadMasterProcessor();
+    processor.port.onmessage({ data: { slot: 'preset', payload: 'flat' } });
+    processor.port.postMessage.mockClear();
+    const pushSpy = jest.spyOn(processor.truePeakDetector, 'push');
+    const block = 128;
+    const zeros = new Float32Array(block);
+    const outL = new Float32Array(block);
+    const outR = new Float32Array(block);
+
+    for (let blockIndex = 0; blockIndex < 20; blockIndex++) {
+      processor.process([[zeros, zeros]], [[outL, outR]]);
+    }
+
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(
+      processor.port.postMessage.mock.calls.filter(
+        (call: any[]) => call[0]?.slot === 'truePeak',
+      ),
+    ).toHaveLength(0);
+
+    // A real signal starts oversampling again and reports on its interval.
+    const signal = new Float32Array(block);
+    for (let i = 0; i < block; i++) {
+      signal[i] = 0.2 * Math.sin((2 * Math.PI * 440 * i) / 48000);
+    }
+    for (let blockIndex = 0; blockIndex < 8; blockIndex++) {
+      processor.process([[signal, signal]], [[outL, outR]]);
+    }
+    expect(pushSpy).toHaveBeenCalled();
+    expect(
+      processor.port.postMessage.mock.calls.filter(
+        (call: any[]) => call[0]?.slot === 'truePeak',
+      ).length,
+    ).toBeGreaterThan(0);
+
+    // Let the master filter tail decay, then confirm steady silence stops both
+    // oversampling and the periodic messages.
+    for (let blockIndex = 0; blockIndex < 5; blockIndex++) {
+      processor.process([[zeros, zeros]], [[outL, outR]]);
+    }
+    expect(processor.truePeakSilent).toBe(true);
+    processor.port.postMessage.mockClear();
+    pushSpy.mockClear();
+    for (let blockIndex = 0; blockIndex < 20; blockIndex++) {
+      processor.process([[zeros, zeros]], [[outL, outR]]);
+    }
+    expect(pushSpy).not.toHaveBeenCalled();
+    expect(
+      processor.port.postMessage.mock.calls.filter(
+        (call: any[]) => call[0]?.slot === 'truePeak',
+      ),
+    ).toHaveLength(0);
+  });
 });
 
 describe('AudioEngineService.setMasteringBands (five-band master compressor)', () => {

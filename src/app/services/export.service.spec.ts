@@ -82,6 +82,91 @@ describe('ExportService (Sprint A6)', () => {
     svc = TestBed.inject(ExportService);
   });
 
+  it('schedules layered instruments with transpose, gain and key range in the offline bounce', () => {
+    const schedule = jest.fn();
+    (svc as any).engine = { scheduleOfflineNote: schedule };
+    (svc as any).instruments = {
+      isSamplePreset: () => false,
+      getPresets: () => [],
+    };
+    (svc as any).automation = { sampleCcCurve: () => [] };
+
+    const timing = {
+      bpmAtStep: () => 120,
+      timeAtStep: (step: number) => step * 0.125,
+      stepAtTime: (time: number) => time / 0.125,
+      secondsForSteps: (_start: number, steps: number) => steps * 0.125,
+      minStepSeconds: 0.125,
+    };
+    const layers = [
+      {
+        id: 'octave',
+        instrumentId: 'square-lead',
+        gain: 0.5,
+        transpose: 12,
+        lowNote: 72,
+        highNote: 72,
+        enabled: true,
+        synthParams: { type: 'square', oscillator: 'square' },
+      },
+      {
+        id: 'out-of-range',
+        instrumentId: 'square-lead',
+        gain: 0.5,
+        transpose: 12,
+        lowNote: 0,
+        highNote: 71,
+        enabled: true,
+        synthParams: { type: 'square', oscillator: 'square' },
+      },
+      {
+        id: 'sub',
+        instrumentId: 'sub-bass',
+        gain: 0.4,
+        transpose: -12,
+        lowNote: 48,
+        highNote: 60,
+        enabled: true,
+        synthParams: { type: 'sine', oscillator: 'sine' },
+      },
+      {
+        id: 'muted',
+        instrumentId: 'square-lead',
+        gain: 0.5,
+        transpose: 0,
+        lowNote: 0,
+        highNote: 127,
+        enabled: false,
+        synthParams: { type: 'square', oscillator: 'square' },
+      },
+    ];
+
+    (svc as any).scheduleTrackNotes(
+      {} as any,
+      {} as any,
+      [{ id: 'n1', midi: 60, step: 0, length: 4, velocity: 0.8 }],
+      { type: 'sawtooth', oscillator: 'sawtooth' },
+      timing,
+      0,
+      'analog-warmth',
+      false,
+      't1',
+      layers,
+    );
+
+    expect(schedule).toHaveBeenCalledTimes(3);
+    const calls = schedule.mock.calls;
+    expect(calls[0][2]).toBeCloseTo(261.63, 1);
+    expect(calls[1][2]).toBeCloseTo(523.25, 1);
+    expect(calls[2][2]).toBeCloseTo(130.81, 1);
+    expect(calls[0][4]).toBeCloseTo(0.8, 5);
+    expect(calls[1][4]).toBeCloseTo(0.4, 5);
+    expect(calls[2][4]).toBeCloseTo(0.32, 5);
+    expect(calls[0][6]).toMatchObject({ type: 'sawtooth' });
+    expect(calls[1][6]).toMatchObject({ type: 'square' });
+    expect(calls[2][6]).toMatchObject({ type: 'sine' });
+  });
+
   it('ends the interchange range on the audio clip bar under a meter map', () => {
     const originalStepAtBar = mockEngine.stepAtBar;
     const originalStepsForBars = (mockEngine as any).stepsForBars;
