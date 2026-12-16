@@ -2243,6 +2243,34 @@ describe('MusicManagerService macro FX slots (rack wiring)', () => {
     });
   });
 
+  it('writes E-H sends to the model and the live engine', () => {
+    service.tracks.set([
+      makeTrack({ sendE: 0, sendF: 0, sendG: 0, sendH: 0 }),
+    ]);
+    const engine = (service as any).engine;
+    engine.updateTrack = jest.fn();
+
+    service.updateSend('track-1', 'E', 0.4);
+    expect(service.tracks()[0].sendE).toBe(0.4);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { sendE: 0.4 });
+
+    service.updateSend('track-1', 'F', 0.5);
+    expect(service.tracks()[0].sendF).toBe(0.5);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { sendF: 0.5 });
+
+    service.updateSend('track-1', 'G', 0.6);
+    expect(service.tracks()[0].sendG).toBe(0.6);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { sendG: 0.6 });
+
+    service.updateSend('track-1', 'H', 0.7);
+    expect(service.tracks()[0].sendH).toBe(0.7);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { sendH: 0.7 });
+
+    service.setChannelSend('track-1', 'sendH', 0.8);
+    expect(service.tracks()[0].sendH).toBe(0.8);
+    expect(engine.updateTrack).toHaveBeenCalledWith('track-1', { sendH: 0.8 });
+  });
+
   it('restores the stored level fallback when the last level lane is disabled', () => {
     const automation = TestBed.inject(AutomationService);
     service.tracks.set([makeTrack({ gain: 0.4, volume: 0.4 })]);

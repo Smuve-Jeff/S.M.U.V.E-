@@ -894,6 +894,14 @@ describe("MixerComponent", () => {
     expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'C', 0.35);
     component.updateSend('1', 'D', 20);
     expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'D', 0.2);
+    component.updateSend('1', 'E', 40);
+    expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'E', 0.4);
+    component.updateSend('1', 'F', 45);
+    expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'F', 0.45);
+    component.updateSend('1', 'G', 50);
+    expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'G', 0.5);
+    component.updateSend('1', 'H', 55);
+    expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'H', 0.55);
   });
 
   it("updates track volume", () => {

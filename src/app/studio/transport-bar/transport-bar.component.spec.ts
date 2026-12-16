@@ -17,6 +17,7 @@ import { HapticService } from "../../services/haptic.service";
 import { HistoryService } from "../../services/history.service";
 import { StudioMidiLearnService } from "../studio-midi-learn.service";
 import { DjMidiService } from "../../services/dj-midi.service";
+import { LinkPhaseService } from "../link-phase.service";
 import { createMockHapticService } from "../../testing/mocks/hardware.mock";
 
 describe("TransportBarComponent", () => {
@@ -237,6 +238,34 @@ describe("TransportBarComponent", () => {
     sendStop: jest.fn(),
   };
 
+  const mockLinkPhase = {
+    enabled: signal(false),
+    status: signal<"off" | "offline" | "waiting" | "synced">("off"),
+    peerCount: signal(0),
+    phasePercent: signal(0),
+    statusLabel: computed(() => {
+      switch (mockLinkPhase.status()) {
+        case "off":
+          return "OFF";
+        case "offline":
+          return "NO SESSION";
+        case "waiting":
+          return "WAITING";
+        case "synced":
+          return `${mockLinkPhase.peerCount()} PEERS`;
+      }
+    }),
+    enable: jest.fn(() => {
+      mockLinkPhase.enabled.set(true);
+      mockLinkPhase.status.set("waiting");
+    }),
+    disable: jest.fn(() => {
+      mockLinkPhase.enabled.set(false);
+      mockLinkPhase.status.set("off");
+    }),
+    setTempo: jest.fn(),
+  };
+
   const mockHistory = {
     canUndo: signal(false),
     canRedo: signal(false),
@@ -278,6 +307,7 @@ describe("TransportBarComponent", () => {
         { provide: HapticService, useValue: createMockHapticService() },
         { provide: HistoryService, useValue: mockHistory },
         { provide: DjMidiService, useValue: mockDjMidi },
+        { provide: LinkPhaseService, useValue: mockLinkPhase },
         // The transport instantiates the learn service so persisted bindings
         // stay live; the panel itself is closed here, so a stub is enough.
         {
@@ -309,6 +339,10 @@ describe("TransportBarComponent", () => {
     mockDjMidi.clockEnabled.set(false);
     mockDjMidi.clockBpm.set(120);
     mockDjMidi.midiOutputs.set([]);
+    mockLinkPhase.enabled.set(false);
+    mockLinkPhase.status.set("off");
+    mockLinkPhase.peerCount.set(0);
+    mockLinkPhase.phasePercent.set(0);
     punchSignals.clear();
     jest.clearAllMocks();
 
@@ -844,6 +878,29 @@ describe("TransportBarComponent", () => {
       fixture.detectChanges();
 
       expect(shell.classList.contains("is-playing")).toBe(true);
+    });
+  });
+
+  describe("Link-style phase grid", () => {
+    it("toggles the grid and shows the peer status", () => {
+      const button = fixture.nativeElement.querySelector(
+        ".ctb-link-btn",
+      ) as HTMLButtonElement;
+      expect(button).toBeTruthy();
+
+      button.click();
+      fixture.detectChanges();
+
+      expect(mockLinkPhase.setTempo).toHaveBeenCalledWith(120);
+      expect(mockLinkPhase.enable).toHaveBeenCalled();
+      expect(button.classList.contains("ctb-ext-on")).toBe(true);
+      expect(button.getAttribute("aria-label")).toContain("WAITING");
+
+      button.click();
+      fixture.detectChanges();
+
+      expect(mockLinkPhase.disable).toHaveBeenCalled();
+      expect(button.classList.contains("ctb-ext-on")).toBe(false);
     });
   });
 

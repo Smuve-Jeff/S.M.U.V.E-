@@ -645,6 +645,66 @@
               [attr.aria-label]="'Room send (D) level for ' + track.name"
             />
           </label>
+          <label class="mix-send-knob-wrap mix-send-e" title="Send E · plate reverb">
+            E
+            <span class="mix-send-db">{{ sendDb(track.sendE || 0) }}</span>
+            <input
+              type="range"
+              class="mix-send-range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="(track.sendE || 0) * 100"
+              (input)="updateSend(track.id, 'E', +$any($event.target).value); $event.stopPropagation()"
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Plate send (E) level for ' + track.name"
+            />
+          </label>
+          <label class="mix-send-knob-wrap mix-send-f" title="Send F · ping-pong delay">
+            F
+            <span class="mix-send-db">{{ sendDb(track.sendF || 0) }}</span>
+            <input
+              type="range"
+              class="mix-send-range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="(track.sendF || 0) * 100"
+              (input)="updateSend(track.id, 'F', +$any($event.target).value); $event.stopPropagation()"
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Ping-pong send (F) level for ' + track.name"
+            />
+          </label>
+          <label class="mix-send-knob-wrap mix-send-g" title="Send G · flanger">
+            G
+            <span class="mix-send-db">{{ sendDb(track.sendG || 0) }}</span>
+            <input
+              type="range"
+              class="mix-send-range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="(track.sendG || 0) * 100"
+              (input)="updateSend(track.id, 'G', +$any($event.target).value); $event.stopPropagation()"
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Flanger send (G) level for ' + track.name"
+            />
+          </label>
+          <label class="mix-send-knob-wrap mix-send-h" title="Send H · spring reverb">
+            H
+            <span class="mix-send-db">{{ sendDb(track.sendH || 0) }}</span>
+            <input
+              type="range"
+              class="mix-send-range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="(track.sendH || 0) * 100"
+              (input)="updateSend(track.id, 'H', +$any($event.target).value); $event.stopPropagation()"
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Spring send (H) level for ' + track.name"
+            />
+          </label>
         </div>
 
         <div class="mix-strip-body">
@@ -858,6 +918,78 @@
             />
             <span class="mix-sends-readout">{{
               (track.sendD ?? 0) * 100 | number: '1.0-0'
+            }}</span>
+          </div>
+          <div class="mix-sends-row">
+            <span class="mix-sends-label mix-sends-label-long" title="Send E · plate reverb">PLATE</span>
+            <input
+              type="range"
+              class="mix-sends-slider"
+              min="0"
+              max="100"
+              [ngModel]="(track.sendE ?? 0) * 100"
+              (ngModelChange)="
+                updateSend(track.id, 'E', $event); $event.stopPropagation()
+              "
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Plate send (E) level on ' + track.name"
+            />
+            <span class="mix-sends-readout">{{
+              (track.sendE ?? 0) * 100 | number: '1.0-0'
+            }}</span>
+          </div>
+          <div class="mix-sends-row">
+            <span class="mix-sends-label mix-sends-label-long" title="Send F · ping-pong delay">PING</span>
+            <input
+              type="range"
+              class="mix-sends-slider"
+              min="0"
+              max="100"
+              [ngModel]="(track.sendF ?? 0) * 100"
+              (ngModelChange)="
+                updateSend(track.id, 'F', $event); $event.stopPropagation()
+              "
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Ping-pong send (F) level on ' + track.name"
+            />
+            <span class="mix-sends-readout">{{
+              (track.sendF ?? 0) * 100 | number: '1.0-0'
+            }}</span>
+          </div>
+          <div class="mix-sends-row">
+            <span class="mix-sends-label mix-sends-label-long" title="Send G · flanger">FLANGE</span>
+            <input
+              type="range"
+              class="mix-sends-slider"
+              min="0"
+              max="100"
+              [ngModel]="(track.sendG ?? 0) * 100"
+              (ngModelChange)="
+                updateSend(track.id, 'G', $event); $event.stopPropagation()
+              "
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Flanger send (G) level on ' + track.name"
+            />
+            <span class="mix-sends-readout">{{
+              (track.sendG ?? 0) * 100 | number: '1.0-0'
+            }}</span>
+          </div>
+          <div class="mix-sends-row">
+            <span class="mix-sends-label mix-sends-label-long" title="Send H · spring reverb">SPRING</span>
+            <input
+              type="range"
+              class="mix-sends-slider"
+              min="0"
+              max="100"
+              [ngModel]="(track.sendH ?? 0) * 100"
+              (ngModelChange)="
+                updateSend(track.id, 'H', $event); $event.stopPropagation()
+              "
+              (click)="$event.stopPropagation()"
+              [attr.aria-label]="'Spring send (H) level on ' + track.name"
+            />
+            <span class="mix-sends-readout">{{
+              (track.sendH ?? 0) * 100 | number: '1.0-0'
             }}</span>
           </div>
         </div>

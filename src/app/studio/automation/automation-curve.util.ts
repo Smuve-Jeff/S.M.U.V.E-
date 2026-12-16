@@ -91,6 +91,12 @@ export function laneParameterLabel(parameter: string): string {
   if (parameter === 'reverb') return 'REVERB SEND';
   if (parameter === 'sendA') return 'SEND A';
   if (parameter === 'sendB') return 'SEND B';
+  if (parameter === 'sendC') return 'SEND C';
+  if (parameter === 'sendD') return 'SEND D';
+  if (parameter === 'sendE') return 'SEND E';
+  if (parameter === 'sendF') return 'SEND F';
+  if (parameter === 'sendG') return 'SEND G';
+  if (parameter === 'sendH') return 'SEND H';
   if (parameter === 'cutoff') return 'CHANNEL CUTOFF';
   if (parameter === 'stereoWidth') return 'STEREO WIDTH';
   if (parameter === 'vca') return 'VCA LEVEL';

@@ -309,6 +309,11 @@ export interface TrackModel extends StudioTrack {
   /** Aux C (chorus) and Aux D (room) sends; older saved tracks omit them. */
   sendC?: number;
   sendD?: number;
+  /** Aux E-H sends; older saved tracks omit them and default to 0. */
+  sendE?: number;
+  sendF?: number;
+  sendG?: number;
+  sendH?: number;
   /** Pro: Phase inversion state */
   phaseInvert?: boolean;
   /**
@@ -1179,6 +1184,10 @@ export class MusicManagerService {
       sendB: 0,
       sendC: 0,
       sendD: 0,
+      sendE: 0,
+      sendF: 0,
+      sendG: 0,
+      sendH: 0,
       color: '#af25f4',
       synthParams: preset?.synth || { type: 'sine' },
       effects: [],
@@ -2109,6 +2118,10 @@ export class MusicManagerService {
       if (this.hasActiveSendLane(trackId, 'sendB')) delete next.sendB;
       if (this.hasActiveSendLane(trackId, 'sendC')) delete next.sendC;
       if (this.hasActiveSendLane(trackId, 'sendD')) delete next.sendD;
+      if (this.hasActiveSendLane(trackId, 'sendE')) delete next.sendE;
+      if (this.hasActiveSendLane(trackId, 'sendF')) delete next.sendF;
+      if (this.hasActiveSendLane(trackId, 'sendG')) delete next.sendG;
+      if (this.hasActiveSendLane(trackId, 'sendH')) delete next.sendH;
       return next;
     };
     this.runCommand(
@@ -2853,7 +2866,19 @@ export class MusicManagerService {
    * throw on the pad is neither a silent audio-only write nor a hundred
    * separate history entries.
    */
-  setChannelSend(trackId: string, send: 'sendA' | 'sendB' | 'sendC' | 'sendD', level: number) {
+  setChannelSend(
+    trackId: string,
+    send:
+      | 'sendA'
+      | 'sendB'
+      | 'sendC'
+      | 'sendD'
+      | 'sendE'
+      | 'sendF'
+      | 'sendG'
+      | 'sendH',
+    level: number,
+  ) {
     const t = this.tracks().find((x) => x.id === trackId);
     if (!t) return;
     const before = t[send] ?? 0;
@@ -2870,7 +2895,7 @@ export class MusicManagerService {
       }
     };
     const label =
-      `Set Send ${{ sendA: 'A', sendB: 'B', sendC: 'C', sendD: 'D' }[send]} · ` +
+      `Set Send ${{ sendA: 'A', sendB: 'B', sendC: 'C', sendD: 'D', sendE: 'E', sendF: 'F', sendG: 'G', sendH: 'H' }[send]} · ` +
       t.name;
     this.runMerge(
       `send:${send}:${trackId}`,
@@ -2962,7 +2987,15 @@ export class MusicManagerService {
   /** True when an enabled lane owns this track's aux send. `reverb` maps to send A. */
   private hasActiveSendLane(
     id: string,
-    send: 'sendA' | 'sendB' | 'sendC' | 'sendD',
+    send:
+      | 'sendA'
+      | 'sendB'
+      | 'sendC'
+      | 'sendD'
+      | 'sendE'
+      | 'sendF'
+      | 'sendG'
+      | 'sendH',
   ): boolean {
     if (this.hasActiveLane(id, send)) return true;
     return send === 'sendA' && this.hasActiveLane(id, 'reverb');
@@ -3010,6 +3043,18 @@ export class MusicManagerService {
       case 'sendD':
         this.engine.updateTrack(trackId, { sendD: t.sendD ?? 0 });
         break;
+      case 'sendE':
+        this.engine.updateTrack(trackId, { sendE: t.sendE ?? 0 });
+        break;
+      case 'sendF':
+        this.engine.updateTrack(trackId, { sendF: t.sendF ?? 0 });
+        break;
+      case 'sendG':
+        this.engine.updateTrack(trackId, { sendG: t.sendG ?? 0 });
+        break;
+      case 'sendH':
+        this.engine.updateTrack(trackId, { sendH: t.sendH ?? 0 });
+        break;
     }
   }
 
@@ -3052,11 +3097,19 @@ export class MusicManagerService {
     this.automation.captureWrite(id, 'stereoWidth', width);
   }
 
-  updateSend(id: string, send: 'A' | 'B' | 'C' | 'D', value: number) {
+  updateSend(id: string, send: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H', value: number) {
     const t = this.tracks().find((x) => x.id === id);
     if (!t) return;
-    const parameter =
-      send === 'A' ? 'sendA' : send === 'B' ? 'sendB' : send === 'C' ? 'sendC' : 'sendD';
+    const parameter = ({
+      A: 'sendA',
+      B: 'sendB',
+      C: 'sendC',
+      D: 'sendD',
+      E: 'sendE',
+      F: 'sendF',
+      G: 'sendG',
+      H: 'sendH',
+    } as const)[send];
     const oldSend = t[parameter] ?? 0;
     const newSend = Math.max(0, Math.min(1, value));
     const patchTrack = (level: number) =>
@@ -5753,6 +5806,10 @@ export class MusicManagerService {
       sendB: 0,
       sendC: 0,
       sendD: 0,
+      sendE: 0,
+      sendF: 0,
+      sendG: 0,
+      sendH: 0,
       color: '#af25f4',
       synthParams: preset?.synth || { type: 'sine' },
       effects: [],
@@ -5945,6 +6002,10 @@ export class MusicManagerService {
       sendB: 0,
       sendC: 0,
       sendD: 0,
+      sendE: 0,
+      sendF: 0,
+      sendG: 0,
+      sendH: 0,
       color: opts.color || '#E11D48',
       synthParams: { type: 'sine' },
       effects: [],

@@ -627,6 +627,43 @@
         }}</span>
       </div>
 
+      <div
+        class="ctb-group ctb-ext-clock ctb-link-grid"
+        role="group"
+        aria-label="Link-style phase grid"
+      >
+        <button
+          type="button"
+          class="ctb-ext-btn ctb-link-btn"
+          [class.ctb-ext-on]="linkPhase.enabled()"
+          (click)="toggleLinkPhase()"
+          [attr.aria-pressed]="linkPhase.enabled()"
+          [attr.aria-label]="
+            'Link-style phase grid — ' + linkPhase.statusLabel()
+          "
+          title="Sync phase with other devices in this studio session (Link-style, not Ableton Link)"
+        >
+          <span class="material-symbols-outlined">hub</span>
+          <span>LINK</span>
+        </button>
+        <span class="ctb-ext-status" aria-live="polite">{{
+          linkPhase.statusLabel()
+        }}</span>
+        <span
+          class="ctb-link-meter"
+          role="meter"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          [attr.aria-valuenow]="linkPhase.phasePercent()"
+          [attr.aria-label]="'Link-style phase ' + linkPhase.phasePercent() + '%'"
+        >
+          <span
+            class="ctb-link-meter-fill"
+            [style.width.%]="linkPhase.phasePercent()"
+          ></span>
+        </span>
+      </div>
+
       <div class="ctb-group ctb-note-repeat" role="group" aria-label="Note repeat">
         <button
           type="button"

@@ -167,6 +167,24 @@ export class SocialNetworkingService {
   getSocket(): Socket | undefined {
     return this.socket;
   }
+
+  /** Link-style phase-grid packets from studio peers. */
+  private readonly studioLinkPhaseHandlers = new Set<
+    (payload: Record<string, unknown>) => void
+  >();
+
+  /** Subscribe to Link-style phase packets. Returns an unsubscribe function. */
+  onStudioLinkPhase(
+    handler: (payload: Record<string, unknown>) => void,
+  ): () => void {
+    this.studioLinkPhaseHandlers.add(handler);
+    return () => this.studioLinkPhaseHandlers.delete(handler);
+  }
+
+  /** Send one Link-style phase packet to the current studio party. */
+  emitStudioLinkPhase(payload: Record<string, unknown>): void {
+    this.socket?.emit("studio_link_phase", payload);
+  }
   /** Extra presence metadata contributed by services (live-stream identity). */
   private presenceExtras: (() => Record<string, unknown>) | null = null;
   /** Last status update emitted while offline; flushed on the next connect. */
@@ -1106,6 +1124,10 @@ export class SocialNetworkingService {
 
     this.socket.on('party_message', (data: any) => {
       this.roomMessages.update((msgs) => [...msgs, data]);
+    });
+
+    this.socket.on('studio_link_phase', (payload: Record<string, unknown>) => {
+      for (const handler of [...this.studioLinkPhaseHandlers]) handler(payload);
     });
 
     this.socket.on('party_launch_game', (data: any) => {

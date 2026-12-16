@@ -417,6 +417,12 @@ export class AutomationCurveEditorComponent implements OnDestroy {
     'stereoWidth',
     'sendA',
     'sendB',
+    'sendC',
+    'sendD',
+    'sendE',
+    'sendF',
+    'sendG',
+    'sendH',
     'cutoff',
     'reverb',
     'cc_1',
@@ -452,6 +458,12 @@ export class AutomationCurveEditorComponent implements OnDestroy {
   readonly auxReturns = [
     { id: 'aux:reverb', name: 'Reverb Return' },
     { id: 'aux:echo', name: 'Echo Return' },
+    { id: 'aux:chorus', name: 'Chorus Return' },
+    { id: 'aux:room', name: 'Room Return' },
+    { id: 'aux:plate', name: 'Plate Return' },
+    { id: 'aux:pingpong', name: 'Ping-Pong Return' },
+    { id: 'aux:flanger', name: 'Flanger Return' },
+    { id: 'aux:spring', name: 'Spring Return' },
   ];
   readonly masterParameters = [
     'volume',

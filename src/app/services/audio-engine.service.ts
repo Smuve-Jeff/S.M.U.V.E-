@@ -878,6 +878,12 @@ export class AudioEngineService {
   /** Send C (chorus) and Send D (room reverb) returns. */
   public readonly sendCReturn = this.ctx.createGain();
   public readonly sendDReturn = this.ctx.createGain();
+  /** Send E (plate reverb) and Send F (ping-pong delay) returns. */
+  public readonly sendEReturn = this.ctx.createGain();
+  public readonly sendFReturn = this.ctx.createGain();
+  /** Send G (flanger) and Send H (spring reverb) returns. */
+  public readonly sendGReturn = this.ctx.createGain();
+  public readonly sendHReturn = this.ctx.createGain();
 
   /** Send B's processor (tempo-synced echo) and its wet return trim. */
   private readonly echoDelay = this.ctx.createDelay(2);
@@ -894,6 +900,28 @@ export class AudioEngineService {
   private readonly auxDRoomConvolver = this.ctx.createConvolver();
   public readonly auxDRoomWet = this.ctx.createGain();
 
+  /** Send E's bright plate reverb and wet trim. */
+  private readonly auxEPlateConvolver = this.ctx.createConvolver();
+  public readonly auxEPlateWet = this.ctx.createGain();
+  /** Send F's tempo-synced ping-pong delay: two alternating stereo taps. */
+  private readonly auxFPingPongSplitter = this.ctx.createChannelSplitter(2);
+  private readonly auxFPingPongMerger = this.ctx.createChannelMerger(2);
+  private readonly auxFPingPongDelayL = this.ctx.createDelay(2);
+  private readonly auxFPingPongDelayR = this.ctx.createDelay(2);
+  private readonly auxFPingPongDamp = this.ctx.createBiquadFilter();
+  private readonly auxFPingPongFeedbackL = this.ctx.createGain();
+  private readonly auxFPingPongFeedbackR = this.ctx.createGain();
+  public readonly auxFPingPongWet = this.ctx.createGain();
+  /** Send G's short modulated delay (flanger) and wet trim. */
+  private readonly auxGFlangerDelay = this.ctx.createDelay(0.05);
+  private readonly auxGFlangerLfo = this.ctx.createOscillator();
+  private readonly auxGFlangerDepth = this.ctx.createGain();
+  private readonly auxGFlangerFeedback = this.ctx.createGain();
+  public readonly auxGFlangerWet = this.ctx.createGain();
+  /** Send H's spring reverb and wet trim. */
+  private readonly auxHSpringConvolver = this.ctx.createConvolver();
+  public readonly auxHSpringWet = this.ctx.createGain();
+
   // ── Pro: DAW Routing & Bus Logic ────────────────────────────
   public auxBuses = new Map<
     string,
@@ -902,12 +930,25 @@ export class AudioEngineService {
   private trackSendAGains = new Map<string, GainNode>();
   private trackSendCGains = new Map<string, GainNode>();
   private trackSendDGains = new Map<string, GainNode>();
+  private trackSendEGains = new Map<string, GainNode>();
+  private trackSendFGains = new Map<string, GainNode>();
+  private trackSendGGains = new Map<string, GainNode>();
+  private trackSendHGains = new Map<string, GainNode>();
   /** Dead-end analyser per track id, feeding the Channel Rack's level meters. */
   private trackAnalysers = new Map<string, AnalyserNode>();
   /** Per-strip send taps, used to include wet returns in A/B matching. */
   private trackSendAnalysers = new Map<
     string,
-    { a: AnalyserNode; b: AnalyserNode; c: AnalyserNode; d: AnalyserNode }
+    {
+      a: AnalyserNode;
+      b: AnalyserNode;
+      c: AnalyserNode;
+      d: AnalyserNode;
+      e: AnalyserNode;
+      f: AnalyserNode;
+      g: AnalyserNode;
+      h: AnalyserNode;
+    }
   >();
   /** Temporary isolated wet-return chains used only during strip A/B calibration. */
   private trackIsolatedReturns = new Map<
@@ -1295,6 +1336,62 @@ export class AudioEngineService {
     this.auxDRoomConvolver.connect(this.auxDRoomWet);
     this.auxDRoomWet.connect(this.masterGain);
 
+    // ── Aux E = plate reverb, Aux F = ping-pong delay ──
+    this.auxEPlateConvolver.buffer = this.createReverbImpulse(1.4, 4.0);
+    this.auxEPlateWet.gain.value = 0.35;
+    this.sendEReturn.connect(this.auxEPlateConvolver);
+    this.auxEPlateConvolver.connect(this.auxEPlateWet);
+    this.auxEPlateWet.connect(this.masterGain);
+
+    this.auxFPingPongDelayL.delayTime.value = 0.28;
+    this.auxFPingPongDelayR.delayTime.value = 0.28;
+    this.auxFPingPongDamp.type = 'lowpass';
+    this.auxFPingPongDamp.frequency.value = 2800;
+    this.auxFPingPongFeedbackL.gain.value = 0.32;
+    this.auxFPingPongFeedbackR.gain.value = 0.32;
+    this.auxFPingPongWet.gain.value = 0.4;
+    // Split the send into L/R, delay each side, then cross-feed the taps so
+    // the repeats alternate across the stereo field instead of collapsing to
+    // one mono delay line.
+    this.sendFReturn.connect(this.auxFPingPongSplitter);
+    this.auxFPingPongSplitter.connect(this.auxFPingPongDelayL, 0);
+    this.auxFPingPongSplitter.connect(this.auxFPingPongDelayR, 1);
+    this.auxFPingPongDelayL.connect(this.auxFPingPongMerger, 0, 0);
+    this.auxFPingPongDelayR.connect(this.auxFPingPongMerger, 0, 1);
+    this.auxFPingPongDelayL.connect(this.auxFPingPongFeedbackL);
+    this.auxFPingPongFeedbackL.connect(this.auxFPingPongDelayR);
+    this.auxFPingPongDelayR.connect(this.auxFPingPongFeedbackR);
+    this.auxFPingPongFeedbackR.connect(this.auxFPingPongDelayL);
+    this.auxFPingPongMerger.connect(this.auxFPingPongDamp);
+    this.auxFPingPongDamp.connect(this.auxFPingPongWet);
+    this.auxFPingPongWet.connect(this.masterGain);
+
+    // ── Aux G = flanger, Aux H = spring reverb ──
+    this.auxGFlangerDelay.delayTime.value = 0.004;
+    this.auxGFlangerDepth.gain.value = 0.002;
+    this.auxGFlangerLfo.type = 'sine';
+    this.auxGFlangerLfo.frequency.value = 0.25;
+    this.auxGFlangerFeedback.gain.value = 0.45;
+    this.auxGFlangerWet.gain.value = 0.45;
+    this.auxGFlangerLfo.connect(this.auxGFlangerDepth);
+    this.auxGFlangerDepth.connect(this.auxGFlangerDelay.delayTime);
+    try {
+      this.auxGFlangerLfo.start();
+    } catch {
+      /* already started or unavailable in a minimal host */
+    }
+    this.sendGReturn.connect(this.auxGFlangerDelay);
+    this.auxGFlangerDelay.connect(this.auxGFlangerWet);
+    this.auxGFlangerDelay.connect(this.auxGFlangerFeedback);
+    this.auxGFlangerFeedback.connect(this.auxGFlangerDelay);
+    this.auxGFlangerWet.connect(this.masterGain);
+
+    this.auxHSpringConvolver.buffer = this.createReverbImpulse(0.8, 2.0);
+    this.auxHSpringWet.gain.value = 0.3;
+    this.sendHReturn.connect(this.auxHSpringConvolver);
+    this.auxHSpringConvolver.connect(this.auxHSpringWet);
+    this.auxHSpringWet.connect(this.masterGain);
+
     // Keep the echo on a dotted eighth so the repeats stay musical at any
     // tempo; every tempo write in the app goes through this signal.
     effect(() => {
@@ -1308,6 +1405,16 @@ export class AudioEngineService {
       const seconds = Math.max(0.02, Math.min(2, (60 / bpm) * 0.75));
       try {
         this.echoDelay.delayTime.setTargetAtTime(
+          seconds,
+          this.ctx.currentTime,
+          0.05
+        );
+        this.auxFPingPongDelayL.delayTime.setTargetAtTime(
+          seconds,
+          this.ctx.currentTime,
+          0.05
+        );
+        this.auxFPingPongDelayR.delayTime.setTargetAtTime(
           seconds,
           this.ctx.currentTime,
           0.05
@@ -5198,6 +5305,30 @@ export class AudioEngineService {
             gain: Math.max(0, this.auxDRoomWet?.gain.value ?? 0),
           });
         }
+        if (sends.e) {
+          parts.push({
+            analyser: sends.e,
+            gain: Math.max(0, this.auxEPlateWet?.gain.value ?? 0),
+          });
+        }
+        if (sends.f) {
+          parts.push({
+            analyser: sends.f,
+            gain: Math.max(0, this.auxFPingPongWet?.gain.value ?? 0),
+          });
+        }
+        if (sends.g) {
+          parts.push({
+            analyser: sends.g,
+            gain: Math.max(0, this.auxGFlangerWet?.gain.value ?? 0),
+          });
+        }
+        if (sends.h) {
+          parts.push({
+            analyser: sends.h,
+            gain: Math.max(0, this.auxHSpringWet?.gain.value ?? 0),
+          });
+        }
       }
     }
 
@@ -5410,6 +5541,10 @@ export class AudioEngineService {
     this.trackSendBGains.delete(id);
     this.trackSendCGains.delete(id);
     this.trackSendDGains.delete(id);
+    this.trackSendEGains.delete(id);
+    this.trackSendFGains.delete(id);
+    this.trackSendGGains.delete(id);
+    this.trackSendHGains.delete(id);
     this.trackOutputs.delete(id);
     this.trackOutputDestinations.delete(id);
     this.trackBusRoutes.delete(id);
@@ -5537,11 +5672,52 @@ export class AudioEngineService {
       sendDMeter.fftSize = 256;
       sD.connect(sendDMeter);
       this.trackSendDGains.set(id, sD);
+
+      const sE = this.ctx.createGain();
+      sE.gain.value = 0;
+      abTrim.connect(sE);
+      sE.connect(this.sendEReturn);
+      const sendEMeter = this.ctx.createAnalyser();
+      sendEMeter.fftSize = 256;
+      sE.connect(sendEMeter);
+      this.trackSendEGains.set(id, sE);
+
+      const sF = this.ctx.createGain();
+      sF.gain.value = 0;
+      abTrim.connect(sF);
+      sF.connect(this.sendFReturn);
+      const sendFMeter = this.ctx.createAnalyser();
+      sendFMeter.fftSize = 256;
+      sF.connect(sendFMeter);
+      this.trackSendFGains.set(id, sF);
+
+      const sG = this.ctx.createGain();
+      sG.gain.value = 0;
+      abTrim.connect(sG);
+      sG.connect(this.sendGReturn);
+      const sendGMeter = this.ctx.createAnalyser();
+      sendGMeter.fftSize = 256;
+      sG.connect(sendGMeter);
+      this.trackSendGGains.set(id, sG);
+
+      const sH = this.ctx.createGain();
+      sH.gain.value = 0;
+      abTrim.connect(sH);
+      sH.connect(this.sendHReturn);
+      const sendHMeter = this.ctx.createAnalyser();
+      sendHMeter.fftSize = 256;
+      sH.connect(sendHMeter);
+      this.trackSendHGains.set(id, sH);
+
       this.trackSendAnalysers.set(id, {
         a: sendAMeter,
         b: sendBMeter,
         c: sendCMeter,
         d: sendDMeter,
+        e: sendEMeter,
+        f: sendFMeter,
+        g: sendGMeter,
+        h: sendHMeter,
       });
     }
     return this.trackPhaseNodes.get(id)!;
@@ -6088,6 +6264,22 @@ export class AudioEngineService {
       this.trackSendDGains
         .get(idStr)
         ?.gain.setTargetAtTime(patch.sendD, this.ctx.currentTime, 0.05);
+    if (patch.sendE !== undefined)
+      this.trackSendEGains
+        .get(idStr)
+        ?.gain.setTargetAtTime(patch.sendE, this.ctx.currentTime, 0.05);
+    if (patch.sendF !== undefined)
+      this.trackSendFGains
+        .get(idStr)
+        ?.gain.setTargetAtTime(patch.sendF, this.ctx.currentTime, 0.05);
+    if (patch.sendG !== undefined)
+      this.trackSendGGains
+        .get(idStr)
+        ?.gain.setTargetAtTime(patch.sendG, this.ctx.currentTime, 0.05);
+    if (patch.sendH !== undefined)
+      this.trackSendHGains
+        .get(idStr)
+        ?.gain.setTargetAtTime(patch.sendH, this.ctx.currentTime, 0.05);
 
     this.tracksMap.set(idStr, {
       ...(this.tracksMap.get(idStr) || {}),
@@ -6210,6 +6402,27 @@ export class AudioEngineService {
       impulse: AudioBuffer | null;
       wet: number;
     };
+    plate: {
+      impulse: AudioBuffer | null;
+      wet: number;
+    };
+    pingPong: {
+      delaySeconds: number;
+      feedback: number;
+      dampingHz: number;
+      wet: number;
+    };
+    flanger: {
+      delaySeconds: number;
+      depthSeconds: number;
+      rateHz: number;
+      feedback: number;
+      wet: number;
+    };
+    spring: {
+      impulse: AudioBuffer | null;
+      wet: number;
+    };
   } {
     return {
       impulse: this.reverbConvolver.buffer,
@@ -6229,6 +6442,27 @@ export class AudioEngineService {
       room: {
         impulse: this.auxDRoomConvolver.buffer,
         wet: this.auxDRoomWet.gain.value,
+      },
+      plate: {
+        impulse: this.auxEPlateConvolver.buffer,
+        wet: this.auxEPlateWet.gain.value,
+      },
+      pingPong: {
+        delaySeconds: this.auxFPingPongDelayL.delayTime.value,
+        feedback: this.auxFPingPongFeedbackL.gain.value,
+        dampingHz: this.auxFPingPongDamp.frequency.value,
+        wet: this.auxFPingPongWet.gain.value,
+      },
+      flanger: {
+        delaySeconds: this.auxGFlangerDelay.delayTime.value,
+        depthSeconds: this.auxGFlangerDepth.gain.value,
+        rateHz: this.auxGFlangerLfo.frequency.value,
+        feedback: this.auxGFlangerFeedback.gain.value,
+        wet: this.auxGFlangerWet.gain.value,
+      },
+      spring: {
+        impulse: this.auxHSpringConvolver.buffer,
+        wet: this.auxHSpringWet.gain.value,
       },
     };
   }
@@ -7510,7 +7744,7 @@ if (deviceId) {
   }
 
   /**
-   * Adjust a single track's aux-send level (A or B) with the same drift-safe
+   * Adjust a single track's aux-send level (A-H) with the same drift-safe
    * exponential ramp the existing updateTrack() path uses. No-op if the
    * track has not yet been initialized into the send map.
    *
@@ -7518,14 +7752,22 @@ if (deviceId) {
    * (TrackModel.sendA/sendB → updateTrack → setTargetAtTime) remain unchanged;
    * this is a fast narrow entry point for live aux-send nudging from the mixer.
    */
-  setSendLevel(trackId: string, sendId: 'A' | 'B' | 'C' | 'D', level: number): void {
-    if (sendId !== 'A' && sendId !== 'B' && sendId !== 'C' && sendId !== 'D') return;
+  setSendLevel(
+    trackId: string,
+    sendId: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H',
+    level: number
+  ): void {
+    if (!['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].includes(sendId)) return;
     const safe = Math.max(0, Math.min(1.5, level));
     const maps = {
       A: this.trackSendAGains,
       B: this.trackSendBGains,
       C: this.trackSendCGains,
       D: this.trackSendDGains,
+      E: this.trackSendEGains,
+      F: this.trackSendFGains,
+      G: this.trackSendGGains,
+      H: this.trackSendHGains,
     } as const;
     const node = maps[sendId].get(String(trackId));
     if (!node) return;

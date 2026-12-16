@@ -21,6 +21,10 @@ function makeBareEngine() {
   (svc as any).trackSendBGains = new Map();
   (svc as any).trackSendCGains = new Map();
   (svc as any).trackSendDGains = new Map();
+  (svc as any).trackSendEGains = new Map();
+  (svc as any).trackSendFGains = new Map();
+  (svc as any).trackSendGGains = new Map();
+  (svc as any).trackSendHGains = new Map();
   (svc as any).ctx = { currentTime: 1.234, sampleRate: 44100 };
   // Sprint B1 Phase 3 — audition + master-bus signal stubs
   (svc as any).auditionPlaying = signal(false);
@@ -114,6 +118,10 @@ describe('AudioEngineService.setSendLevel', () => {
     gain((svc as any).trackSendBGains, 't1');
     gain((svc as any).trackSendCGains, 't1');
     gain((svc as any).trackSendDGains, 't1');
+    gain((svc as any).trackSendEGains, 't1');
+    gain((svc as any).trackSendFGains, 't1');
+    gain((svc as any).trackSendGGains, 't1');
+    gain((svc as any).trackSendHGains, 't1');
     gain((svc as any).trackSendAGains, 't2');
   });
 
@@ -174,6 +182,28 @@ describe('AudioEngineService.setSendLevel', () => {
     ).not.toHaveBeenCalled();
   });
 
+  it('clamps and routes sends E-H to their own maps', () => {
+    (svc as any).setSendLevel('t1', 'E', 0.25);
+    (svc as any).setSendLevel('t1', 'F', 0.35);
+    (svc as any).setSendLevel('t1', 'G', 0.45);
+    (svc as any).setSendLevel('t1', 'H', 99);
+    expect(
+      (svc as any).trackSendEGains.get('t1').gain.setTargetAtTime
+    ).toHaveBeenCalledWith(0.25, 1.234, 0.05);
+    expect(
+      (svc as any).trackSendFGains.get('t1').gain.setTargetAtTime
+    ).toHaveBeenCalledWith(0.35, 1.234, 0.05);
+    expect(
+      (svc as any).trackSendGGains.get('t1').gain.setTargetAtTime
+    ).toHaveBeenCalledWith(0.45, 1.234, 0.05);
+    expect(
+      (svc as any).trackSendHGains.get('t1').gain.setTargetAtTime
+    ).toHaveBeenCalledWith(1.5, 1.234, 0.05);
+    expect(
+      (svc as any).trackSendAGains.get('t1').gain.setTargetAtTime
+    ).not.toHaveBeenCalled();
+  });
+
   it('invalid sendId returns without mutating any send map', () => {
     (svc as any).setSendLevel('t1', 'Z' as any, 0.5);
     for (const map of [
@@ -181,6 +211,10 @@ describe('AudioEngineService.setSendLevel', () => {
       (svc as any).trackSendBGains,
       (svc as any).trackSendCGains,
       (svc as any).trackSendDGains,
+      (svc as any).trackSendEGains,
+      (svc as any).trackSendFGains,
+      (svc as any).trackSendGGains,
+      (svc as any).trackSendHGains,
     ]) {
       expect(map.get('t1').gain.setTargetAtTime).not.toHaveBeenCalled();
     }

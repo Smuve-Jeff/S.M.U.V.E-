@@ -31,6 +31,7 @@ import {
 import { TempoMapService, clampTempoBpm } from "../tempo-map.service";
 import { MeterMapService, METER_OPTIONS } from "../meter-map.service";
 import { MidiClockSyncService } from "../midi-clock-sync.service";
+import { LinkPhaseService } from "../link-phase.service";
 import { DjMidiService } from "../../services/dj-midi.service";
 import {
   CLICK_OUTPUTS,
@@ -363,6 +364,8 @@ export class TransportBarComponent implements OnDestroy {
   readonly midiClock = inject(MidiClockSyncService);
   /** MIDI clock-out: send the studio tempo to hardware and other DAWs. */
   readonly djMidi = inject(DjMidiService);
+  /** Link-style phase grid over the studio collaboration socket. */
+  readonly linkPhase = inject(LinkPhaseService);
   /** Playing or recording both roll the transport and external clock gear. */
   private readonly clockRolling = computed(
     () => this.isPlaying() || this.isRecording(),
@@ -377,6 +380,9 @@ export class TransportBarComponent implements OnDestroy {
     }
     if (this.midiClock.enabled()) {
       parts.push(`IN ${this.midiClock.statusLabel()}`);
+    }
+    if (this.linkPhase.enabled()) {
+      parts.push(`LINK ${this.linkPhase.statusLabel()}`);
     }
     return parts.join(" · ");
   });
@@ -466,6 +472,22 @@ export class TransportBarComponent implements OnDestroy {
     this.clockOutWasRolling = playing;
     if (playing) this.djMidi.sendStart();
     this.snack.success(`MIDI clock out on · ${this.effectiveTempo()} BPM`);
+  }
+
+  toggleLinkPhase(): void {
+    this.haptic.light();
+    if (this.linkPhase.enabled()) {
+      this.linkPhase.disable();
+      this.snack.info("Link-style grid off");
+      return;
+    }
+    this.linkPhase.setTempo(this.effectiveTempo());
+    this.linkPhase.enable();
+    if (this.linkPhase.status() === "offline") {
+      this.snack.info("Link-style grid needs a live studio session");
+      return;
+    }
+    this.snack.info("Link-style grid on — waiting for session peers");
   }
 
   async toggleMidiClock(): Promise<void> {

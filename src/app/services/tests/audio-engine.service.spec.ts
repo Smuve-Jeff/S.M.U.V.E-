@@ -440,30 +440,50 @@ describe('AudioEngineService', () => {
     );
   });
 
-  it('taps all four aux sends from the per-strip A/B trim', () => {
+  it('taps all eight aux sends from the per-strip A/B trim', () => {
     service.getTrackOutput('t1');
     const trim = (service as any).trackAbMatchGains.get('t1');
     const sendA = (service as any).trackSendAGains.get('t1');
     const sendB = (service as any).trackSendBGains.get('t1');
     const sendC = (service as any).trackSendCGains.get('t1');
     const sendD = (service as any).trackSendDGains.get('t1');
+    const sendE = (service as any).trackSendEGains.get('t1');
+    const sendF = (service as any).trackSendFGains.get('t1');
+    const sendG = (service as any).trackSendGGains.get('t1');
+    const sendH = (service as any).trackSendHGains.get('t1');
 
     expect(trim.connect).toHaveBeenCalledWith(sendA);
     expect(trim.connect).toHaveBeenCalledWith(sendB);
     expect(trim.connect).toHaveBeenCalledWith(sendC);
     expect(trim.connect).toHaveBeenCalledWith(sendD);
+    expect(trim.connect).toHaveBeenCalledWith(sendE);
+    expect(trim.connect).toHaveBeenCalledWith(sendF);
+    expect(trim.connect).toHaveBeenCalledWith(sendG);
+    expect(trim.connect).toHaveBeenCalledWith(sendH);
     expect(sendA.gain.value).toBe(0);
     expect(sendB.gain.value).toBe(0);
     expect(sendC.gain.value).toBe(0);
     expect(sendD.gain.value).toBe(0);
+    expect(sendE.gain.value).toBe(0);
+    expect(sendF.gain.value).toBe(0);
+    expect(sendG.gain.value).toBe(0);
+    expect(sendH.gain.value).toBe(0);
     expect(sendC.connect).toHaveBeenCalledWith(service.sendCReturn);
     expect(sendD.connect).toHaveBeenCalledWith(service.sendDReturn);
+    expect(sendE.connect).toHaveBeenCalledWith(service.sendEReturn);
+    expect(sendF.connect).toHaveBeenCalledWith(service.sendFReturn);
+    expect(sendG.connect).toHaveBeenCalledWith(service.sendGReturn);
+    expect(sendH.connect).toHaveBeenCalledWith(service.sendHReturn);
 
     const sendMeters = (service as any).trackSendAnalysers.get('t1');
     expect(sendA.connect).toHaveBeenCalledWith(sendMeters.a);
     expect(sendB.connect).toHaveBeenCalledWith(sendMeters.b);
     expect(sendC.connect).toHaveBeenCalledWith(sendMeters.c);
     expect(sendD.connect).toHaveBeenCalledWith(sendMeters.d);
+    expect(sendE.connect).toHaveBeenCalledWith(sendMeters.e);
+    expect(sendF.connect).toHaveBeenCalledWith(sendMeters.f);
+    expect(sendG.connect).toHaveBeenCalledWith(sendMeters.g);
+    expect(sendH.connect).toHaveBeenCalledWith(sendMeters.h);
   });
 
   it('builds and tears down an isolated per-strip wet return', () => {
@@ -1092,6 +1112,30 @@ describe('AudioEngineService', () => {
     expect(snapshot.room.wet).toBeCloseTo(service.auxDRoomWet.gain.value, 5);
     expect(snapshot.room.impulse).toBe(
       (service as any).auxDRoomConvolver.buffer,
+    );
+    expect(snapshot.plate.wet).toBeCloseTo(service.auxEPlateWet.gain.value, 5);
+    expect(snapshot.plate.impulse).toBe(
+      (service as any).auxEPlateConvolver.buffer,
+    );
+    expect(snapshot.pingPong.wet).toBeCloseTo(
+      service.auxFPingPongWet.gain.value,
+      5,
+    );
+    expect(snapshot.pingPong.feedback).toBeCloseTo(
+      (service as any).auxFPingPongFeedbackL.gain.value,
+      5,
+    );
+    expect(snapshot.flanger.wet).toBeCloseTo(
+      service.auxGFlangerWet.gain.value,
+      5,
+    );
+    expect(snapshot.flanger.feedback).toBeCloseTo(
+      (service as any).auxGFlangerFeedback.gain.value,
+      5,
+    );
+    expect(snapshot.spring.wet).toBeCloseTo(service.auxHSpringWet.gain.value, 5);
+    expect(snapshot.spring.impulse).toBe(
+      (service as any).auxHSpringConvolver.buffer,
     );
   });
 

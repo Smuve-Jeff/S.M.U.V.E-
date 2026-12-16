@@ -37,7 +37,7 @@ us, or stop Play review from shipping us).
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
 | 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length, pattern transforms and long-press step velocity ship | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
-| 8 | Mixer | Behind | Group buses sum and export; sends are still fixed A/B; per-strip Peak/RMS/LUFS meter scaling ships | M |
+| 8 | Mixer | Behind | Group buses sum and export; eight aux sends A–H run live and offline; per-strip Peak/RMS/LUFS meter scaling ships | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting; factory and user insert presets, per-slot preset browser, live meters, gain-reduction readouts and 4× true-peak master detection ship | M |
 | 10 | Instruments (synth/sampler/browser) | At parity | Patch search spans all instruments; tracks now play up to four multi-timbral layers with transpose and key range | S |
 | 11 | Audio recording + vocal suite | **Ahead** | Guided latency wizard, punch-region handles, input trim, clip indicator and headphone feedback guard ship | S |
@@ -116,11 +116,14 @@ L > 1 week of focused work).
    transport: add at the playhead bar, edit, remove, clear, with undo.
 2. ~~**No note-repeat / arpeggiator in the transport.**~~ **Closed** — note-repeat
    ships in the transport and the performer.
-3. **No Ableton Link or Link-style phase grid.** The transport follows an
-   external MIDI clock with a status readout (`MidiClockSyncService`), and the
-   DJ booth has a listen mode with a beat phase meter. MIDI clock out now ships
-   from the transport (`DjMidiService`), with a visible IN/OUT sync pill and
-   transport start/stop messages; network Ableton Link remains open.
+3. ~~**No Ableton Link or Link-style phase grid.**~~ **Partly closed (verified
+   2026-12-16)** — the transport follows an external MIDI clock with a status
+   readout (`MidiClockSyncService`), the DJ booth has a listen mode with a beat
+   phase meter, and MIDI clock out ships from the transport (`DjMidiService`)
+   with a visible IN/OUT sync pill and transport start/stop messages. A
+   Link-style network phase grid now ships over the studio collaboration socket
+   (`LinkPhaseService`); true Ableton Link protocol interoperability remains
+   open.
 4. ~~**Count-in is global, not per-record-mode** (audio vs MIDI).~~ **Closed
    2026-12-15** — count-in has separate audio/play and MIDI recording rows. REC
    uses the count-in for the armed or selected destination track type. Both bar
@@ -404,10 +407,11 @@ is more than FL Mobile's step editor). The gap is content, not engine.
    `ExportService` handles `track.busId`.
 2. ~~**Sends are fixed A/B.** Cubasis exposes eight global send buses with their own
    FX; we have two hard-wired destinations.~~ **Closed (verified 2026-12-16)** —
-   every track now has four aux sends: A reverb, B tempo-synced echo, C chorus and
-   D room reverb. The mixer strips, Sends view, inspector, MIDI learn, live engine
-   and offline bounce all carry C/D. Eight fully configurable send buses remain a
-   later extension; the fixed two-destination limit is gone.
+   every track now has eight aux sends: A reverb, B tempo-synced echo, C chorus,
+   D room reverb, E plate reverb, F ping-pong delay, G flanger and H spring
+   reverb. The mixer strips, Sends view, automation targets, live engine and
+   offline bounce all carry A–H. Per-bus effect-type selection remains a later
+   extension; the fixed two-destination limit is gone.
 3. ~~**No insert count per channel in the mixer UI.**~~ **Shipped 3 Nov 2026** —
    every strip shows its macro + live insert count, per-strip, global and
    momentary A/B bypass with measured per-strip and global level matching
@@ -433,8 +437,9 @@ is more than FL Mobile's step editor). The gap is content, not engine.
   **Shipped** — the Mixer routes tracks to group buses and the engine/export sum
   them.
 - ~~**M** — Expand sends to N aux buses with a send matrix.~~ **Partly closed
-  (verified 2026-12-16)** — four fixed destinations (A-D) run live and offline;
-  a configurable N-bus matrix remains open.
+  (verified 2026-12-16)** — eight destinations (A–H) run live and offline, with
+  automation lanes for each send and return. A fully configurable N-bus matrix
+  (user-defined bus count and effect type per bus) remains open.
 - ~~**M** — Meter scaling selector (peak/RMS/LUFS) per strip.~~ **Shipped
   2026-12-15** with a per-strip mode button and shared BS.1770 loudness math.
 - ~~**S** — Insert slots on the strip that open `EffectsRackUiComponent` in a sheet.~~
@@ -883,8 +888,13 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    Launchkey gets nothing — FL and Cubasis both work.
 2. **No USB/class-compliant audio input** (Audio Evolution and n-Track both support it;
    our recording path is the device microphone/WebRTC input).
-3. **No Ableton Link** for the studio transport; external MIDI clock input ships
-   (`MidiClockSyncService`, transport/session/DJ listen mode and beat phase).
+3. ~~**No Ableton Link** for the studio transport; external MIDI clock input ships
+   (`MidiClockSyncService`, transport/session/DJ listen mode and beat phase).~~
+   **Partly closed (verified 2026-12-16)** — a Link-style network phase grid ships
+   over the studio collaboration socket: peers exchange bar phase, the transport
+   shows peer count and a phase meter, and tempo follows the shared grid. It is
+   not the Ableton Link protocol (no discovery or audio clock), so true Ableton
+   Link interoperability remains open.
 4. **No AAF interchange**; DAWproject export/import ships (Cubasis ships DAWproject
    since 3.7.5).
 
@@ -896,7 +906,8 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   `AudioRecord` bridge feeding `RecordingCaptureBuffer`.
 - ~~**M** — Link/clock sync service consumed by transport and session view.~~
   **Clock-in shipped 2026-12-15** — transport, Session View and DJ booth follow
-  external MIDI clock; network Ableton Link remains open.
+  external MIDI clock; the Link-style network phase grid ships, while true
+  Ableton Link protocol interoperability remains open.
 - ~~**M** — DAWproject export (then import), which buys interchange with Cubasis,
   Bitwig, Studio One and Reaper without inventing a format.~~ **Shipped
   (verified 2026-12-15)** — export and import both ship.
@@ -1007,8 +1018,9 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 ### P2 — depth and differentiation
 15. ~~Generator tools in the piano roll~~ **Humanize, Strum, Arp (2026-11-03), Note Repeat and Randomise (2026-12-15) ship** (§5).
 16. DAWproject export (§19).
-17. ~~Ableton Link / clock in (§19)~~ — clock in and transport clock out ship;
-    network Ableton Link remains open.
+17. ~~Ableton Link / clock in (§19)~~ — clock in, transport clock out and the
+    Link-style network phase grid ship; true Ableton Link protocol
+    interoperability remains open.
 18. ~~Genre sound packs (§10)~~ — trap, lo-fi and Afrobeats packs ship.
 19. ~~Insert presets + GR meters (§9).~~ **Shipped 2026-12-15** — factory and user per-insert presets, Add Effect factory sounds and live compressor/mastering-chain GR meters.
 20. ~~Capture-to-arrangement from session view (§4).~~ **Shipped 2026-11-03** — the scene action appends its pattern clips to the song end as one undoable edit.

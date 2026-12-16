@@ -388,6 +388,7 @@ const RATE_LIMITS: Record<string, { windowMs: number; max: number }> = {
   stage_room_clock: { windowMs: 10_000, max: 20 },
   stage_voice_signal: { windowMs: 10_000, max: 200 },
   send_party_message: { windowMs: 5_000, max: 10 },
+  studio_link_phase: { windowMs: 1_000, max: 10 },
   typing: { windowMs: 1_000, max: 3 },
   voice_signal: { windowMs: 1_000, max: 15 },
   challenge_player: { windowMs: 10_000, max: 5 },
@@ -3248,6 +3249,45 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
           fromUserName: getSenderMeta(userId).artistName || userId,
           message,
           timestamp: Date.now(),
+        });
+      },
+    );
+
+    // Link-style studio phase grid. This is not Ableton Link; it is a small
+    // shared phase packet over the studio party room. Only party members may
+    // send, and the sender never receives its own packet back.
+    socket.on(
+      "studio_link_phase",
+      (
+        data: {
+          partyKey?: string;
+          bpm?: number;
+          quantum?: number;
+          phase?: number;
+          sentAt?: number;
+        } = {},
+      ) => {
+        const partyKey = data.partyKey;
+        const bpm = Number(data.bpm);
+        const quantum = Number(data.quantum);
+        const phase = Number(data.phase);
+        const sentAt = Number(data.sentAt);
+        if (!validSocketId(partyKey)) return;
+        if (!Number.isFinite(bpm) || bpm < 20 || bpm > 300) return;
+        if (!Number.isFinite(quantum) || quantum < 1 || quantum > 16) return;
+        if (!Number.isFinite(phase) || !Number.isFinite(sentAt)) return;
+        const party = parties.get(partyKey);
+        if (!party || !party.members.some((member) => member.userId === userId)) {
+          return;
+        }
+        if (isRateLimited(userId, "studio_link_phase")) return;
+        socket.to(getPartyRoom(partyKey)).emit("studio_link_phase", {
+          partyKey,
+          bpm,
+          quantum,
+          phase,
+          sentAt,
+          fromUserId: userId,
         });
       },
     );
