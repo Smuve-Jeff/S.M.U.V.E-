@@ -37,6 +37,17 @@ import {
 } from "../../services/collaboration.service";
 import { MusicManagerService } from "../../services/music-manager.service";
 import { saveJson, saveString } from '../../services/guarded-storage';
+import {
+  albumPlacements as computeAlbumPlacements,
+  albumTotalDuration,
+  buildCueSheet,
+  clampAlbumGap,
+  decodeAlbumFiles,
+  formatAlbumDuration,
+  renderAlbumBuffer,
+  type AlbumPlacement,
+  type AlbumTrack,
+} from './album-sequencing.util';
 
 type ExportFeedback = { tone: "ok" | "error"; text: string };
 
@@ -177,6 +188,115 @@ export class StudioExportSurfaceComponent {
    */
   readonly presets = signal<ExportPreset[]>(loadExportPresets());
   readonly presetName = signal("");
+
+  /** Album sequencing: ordered decoded masters joined into one WAV + CUE. */
+  readonly albumTracks = signal<AlbumTrack[]>([]);
+  readonly albumGapSec = signal(2);
+  readonly albumBusy = signal(false);
+  readonly albumError = signal("");
+  readonly albumTrackPlacements = computed(() =>
+    computeAlbumPlacements(this.albumTracks(), this.albumGapSec()),
+  );
+  readonly albumDuration = computed(() =>
+    albumTotalDuration(this.albumTracks(), this.albumGapSec()),
+  );
+  readonly albumDurationLabel = computed(() =>
+    formatAlbumDuration(this.albumDuration()),
+  );
+  readonly albumTime = formatAlbumDuration;
+  readonly albumTrackId = (_: number, track: AlbumPlacement) => track.id;
+
+  async addAlbumFiles(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement | null;
+    const files = Array.from(input?.files ?? []);
+    if (input) input.value = "";
+    if (files.length === 0 || this.albumBusy()) return;
+    this.albumBusy.set(true);
+    this.albumError.set("");
+    try {
+      const added = await decodeAlbumFiles(files);
+      this.albumTracks.update((tracks) => [...tracks, ...added]);
+      this.feedback.set({
+        tone: "ok",
+        text: `Added ${added.length} album track${added.length === 1 ? "" : "s"}`,
+      });
+    } catch (error) {
+      this.albumError.set(
+        error instanceof Error ? error.message : "Could not decode album tracks",
+      );
+    } finally {
+      this.albumBusy.set(false);
+    }
+  }
+
+  setAlbumGap(event: Event): void {
+    this.albumGapSec.set(clampAlbumGap(Number((event.target as HTMLInputElement).value)));
+  }
+
+  moveAlbumTrack(index: number, direction: -1 | 1): void {
+    this.albumTracks.update((tracks) => {
+      const target = index + direction;
+      if (target < 0 || target >= tracks.length) return tracks;
+      const next = [...tracks];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
+
+  removeAlbumTrack(id: string): void {
+    this.albumTracks.update((tracks) => tracks.filter((track) => track.id !== id));
+  }
+
+  clearAlbum(): void {
+    this.albumTracks.set([]);
+    this.albumError.set("");
+  }
+
+  private albumCueText(): string {
+    const albumFileName = `${this.projectBase()}_album.wav`;
+    return buildCueSheet(
+      albumFileName,
+      this.albumTracks(),
+      this.albumGapSec(),
+      this.projectWorkspace.metadata()?.name || "Album",
+    );
+  }
+
+  exportAlbumCue(): void {
+    if (this.albumTracks().length === 0) return;
+    const fileName = `${this.projectBase()}_album.cue`;
+    this.exportService.downloadBlob(
+      new Blob([this.albumCueText()], { type: "text/plain;charset=utf-8" }),
+      fileName,
+    );
+    this.feedback.set({ tone: "ok", text: `Cue sheet downloaded · ${fileName}` });
+  }
+
+  async exportAlbumWav(): Promise<void> {
+    if (this.albumTracks().length === 0 || this.albumBusy()) return;
+    this.albumBusy.set(true);
+    this.albumError.set("");
+    try {
+      const buffer = await renderAlbumBuffer(
+        this.albumTracks(),
+        this.albumGapSec(),
+        this.sampleRate(),
+      );
+      const wav = await this.exportService.audioBufferToWav(buffer, 16);
+      const fileName = `${this.projectBase()}_album.wav`;
+      this.exportService.downloadBlob(
+        new Blob([wav], { type: "audio/wav" }),
+        fileName,
+      );
+      this.feedback.set({ tone: "ok", text: `Album WAV downloaded · ${fileName}` });
+    } catch (error) {
+      this.albumError.set(
+        error instanceof Error ? error.message : "Album export failed",
+      );
+    } finally {
+      this.albumBusy.set(false);
+    }
+  }
 
   readonly format = signal(EXPORT_FORMATS[1].id);
   readonly sampleRate = signal<44100 | 48000>(44100);

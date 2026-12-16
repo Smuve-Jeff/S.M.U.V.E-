@@ -212,6 +212,108 @@
     </button>
   </div>
 
+  <!-- Album sequencing: ordered masters, gaps, continuous WAV and CUE sheet. -->
+  <section class="export-album" aria-label="Album sequencing">
+    <div class="export-album-head">
+      <div class="export-album-heading">
+        <span class="export-album-kicker">ALBUM SEQUENCER</span>
+        <h3>Join masters into one album</h3>
+      </div>
+      <label class="export-album-add">
+        <input
+          type="file"
+          accept="audio/*"
+          multiple
+          (change)="addAlbumFiles($event)"
+          [disabled]="albumBusy()"
+          aria-label="Add album tracks"
+        />
+        <span class="material-symbols-outlined" aria-hidden="true">library_add</span>
+        <span>Add tracks</span>
+      </label>
+    </div>
+
+    <div class="export-album-gap">
+      <label for="album-gap">Gap between tracks (s)</label>
+      <input
+        id="album-gap"
+        type="number"
+        min="0"
+        max="30"
+        step="0.5"
+        [value]="albumGapSec()"
+        (input)="setAlbumGap($event)"
+        [disabled]="albumBusy()"
+      />
+      <span class="export-album-total">
+        {{ albumTrackPlacements().length }} tracks · {{ albumDurationLabel() }}
+      </span>
+    </div>
+
+    <p class="export-album-hint" *ngIf="albumTrackPlacements().length === 0">
+      Add WAV, MP3, M4A or FLAC masters. The album WAV joins them in order with
+      the chosen gap.
+    </p>
+
+    <ol class="export-album-list" *ngIf="albumTrackPlacements().length > 0">
+      <li *ngFor="let track of albumTrackPlacements(); let i = index; trackBy: albumTrackId">
+        <span class="export-album-index">{{ track.index }}</span>
+        <span class="export-album-name" [title]="track.fileName">{{ track.title }}</span>
+        <span class="export-album-time">
+          {{ albumTime(track.startSec) }} · {{ albumTime(track.durationSec) }}
+        </span>
+        <div class="export-album-tools">
+          <button
+            type="button"
+            (click)="moveAlbumTrack(i, -1)"
+            [disabled]="i === 0 || albumBusy()"
+            aria-label="Move track up"
+          >
+            ↑
+          </button>
+          <button
+            type="button"
+            (click)="moveAlbumTrack(i, 1)"
+            [disabled]="i === albumTrackPlacements().length - 1 || albumBusy()"
+            aria-label="Move track down"
+          >
+            ↓
+          </button>
+          <button
+            type="button"
+            class="export-album-remove"
+            (click)="removeAlbumTrack(track.id)"
+            [disabled]="albumBusy()"
+            aria-label="Remove track"
+          >
+            ×
+          </button>
+        </div>
+      </li>
+    </ol>
+
+    <p class="export-feedback error" *ngIf="albumError()" role="alert">
+      {{ albumError() }}
+    </p>
+
+    <div class="export-album-actions" *ngIf="albumTrackPlacements().length > 0">
+      <button
+        type="button"
+        class="primary"
+        (click)="exportAlbumWav()"
+        [disabled]="albumBusy()"
+      >
+        {{ albumBusy() ? 'Rendering album…' : 'Export Album WAV' }}
+      </button>
+      <button type="button" (click)="exportAlbumCue()" [disabled]="albumBusy()">
+        Export CUE Sheet
+      </button>
+      <button type="button" (click)="clearAlbum()" [disabled]="albumBusy()">
+        Clear
+      </button>
+    </div>
+  </section>
+
   <div class="export-progress" *ngIf="busy()" role="status" aria-live="polite">
     <div class="export-progress-head">
       <span>{{ status() }}</span>

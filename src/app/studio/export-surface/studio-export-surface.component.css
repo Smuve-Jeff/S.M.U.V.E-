@@ -131,6 +131,250 @@
   cursor: default;
 }
 
+/* ── Album sequencer ─────────────────────────────────────── */
+
+.export-album {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
+  border-radius: 12px;
+  background: var(--espresso-soft, rgba(180, 200, 255, 0.04));
+}
+
+.export-album-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.export-album-heading {
+  min-width: 0;
+}
+
+.export-album-kicker {
+  display: block;
+  font-family: var(--font-mono, monospace);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--teal-300, #a5f8ff);
+}
+
+.export-album-heading h3 {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--espresso-text, #f1f5ff);
+}
+
+.export-album-add {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--teal-500, #00e5ff) 46%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal-500, #00e5ff) 14%, transparent);
+  color: var(--teal-300, #a5f8ff);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.export-album-add input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.export-album-add:focus-within {
+  outline: 2px solid var(--teal-500, #00e5ff);
+  outline-offset: 2px;
+}
+
+.export-album-add .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.export-album-gap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--espresso-muted, #94a3c8);
+}
+
+.export-album-gap input {
+  width: 72px;
+  min-height: 38px;
+  padding: 0 8px;
+  border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
+  border-radius: 8px;
+  background: var(--espresso-soft, rgba(180, 200, 255, 0.06));
+  color: var(--espresso-text, #f1f5ff);
+  font: inherit;
+}
+
+.export-album-total {
+  margin-left: auto;
+  color: var(--espresso-text, #f1f5ff);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.export-album-hint {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--espresso-muted, #94a3c8);
+}
+
+.export-album-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.export-album-list li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 7px 8px;
+  border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
+  border-radius: 9px;
+  background: var(--espresso-soft, rgba(180, 200, 255, 0.06));
+}
+
+.export-album-index {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--teal-500, #00e5ff) 18%, transparent);
+  color: var(--teal-300, #a5f8ff);
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 900;
+}
+
+.export-album-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--espresso-text, #f1f5ff);
+}
+
+.export-album-time {
+  grid-column: 2;
+  font-family: var(--font-mono, monospace);
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  color: var(--espresso-muted, #94a3c8);
+}
+
+.export-album-tools {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  display: flex;
+  gap: 4px;
+}
+
+.export-album-tools button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--espresso-text, #f1f5ff);
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.export-album-tools button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.export-album-tools .export-album-remove {
+  color: #fca5a5;
+}
+
+.export-album-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.export-album-actions button {
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--espresso-line, rgba(180, 200, 255, 0.16));
+  border-radius: 10px;
+  background: var(--espresso-soft, rgba(180, 200, 255, 0.06));
+  color: var(--espresso-text, #f1f5ff);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.export-album-actions button.primary {
+  background: color-mix(in srgb, var(--teal-500, #00e5ff) 20%, transparent);
+  border-color: color-mix(in srgb, var(--teal-500, #00e5ff) 42%, transparent);
+  color: var(--teal-300, #a5f8ff);
+}
+
+.export-album-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.export-album-actions button:focus-visible,
+.export-album-tools button:focus-visible,
+.export-album-gap input:focus-visible {
+  outline: 2px solid var(--teal-500, #00e5ff);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .export-album-add,
+  .export-album-actions button {
+    min-height: 44px;
+  }
+
+  .export-album-tools button {
+    width: 42px;
+    height: 42px;
+  }
+}
+
 /* ── Progress ────────────────────────────────────────────── */
 
 .export-progress {

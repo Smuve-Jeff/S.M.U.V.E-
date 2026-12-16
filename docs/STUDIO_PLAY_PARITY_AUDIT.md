@@ -196,7 +196,9 @@ L > 1 week of focused work).
 - ~~**M** — Crossfade tool: when two audio clips touch, draw the overlap and apply an
   equal-power fade on both edges.~~ **Shipped 2026-11-03** — selected clips use a
   full-overlap action, and the X-Fade tool lets the artist drag a shorter
-  equal-power crossfade inside the overlap.
+  equal-power crossfade inside the overlap. **Touching-clip drag added
+  2026-12-16** — dragging the X-Fade tool left from a touching pair pulls the
+  later clip into the earlier one and writes the equal-power fade in one gesture.
 - ~~**S** — Range selection + ripple delete / insert-time on the selected range.~~
   **Shipped 2026-12-15** — ripple delete and insert-time both use the selected
   clip span.
@@ -681,7 +683,7 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 4. ~~**No 24-bit master**~~ **Closed 2026-10-23.** The transport's export menu now
    carries "Export WAV (24-bit)", the stem set writes 24-bit WAVs, and lossless
    FLAC master export ships through `flac-encoder.util.ts` (§17).
-5. **No album sequencing / DDP** — acceptable for a phone app; Cubasis doesn't either.
+5. ~~**No album sequencing / DDP**~~ **Album sequencing ships (2026-12-16)** — the Export surface has an Album Sequencer that orders picked audio masters, sets the gap between tracks, renders one continuous WAV and writes a matching CUE sheet. DDP remains a niche format for a phone app.
 
 **Improvements**
 - ~~**M** — Reference lane: import a track, loudness-match it.~~ **Shipped.**
@@ -1119,7 +1121,7 @@ warning only).
 | Release signing (§20) | Needs the owner's upload keystore; generating and committing one would be a security incident |
 | Android MIDI bridge (§19) | Needs a Capacitor plugin plus a physical controller to verify; there is no device in this environment, and claiming MIDI works untested is worse than documenting the gap |
 | Background playback (§20) | Needs a foreground service/media session wired to the WebView audio context; cannot be exercised without a device |
-| Tempo map, freeze, buses, FLAC, DAWproject, Link | Larger, independent features; each needs its own design and test pass rather than a rushed batch. The X-Fade tool draws inside an existing overlap, but pulling two touching clips into an overlap as one gesture is still open |
+| Tempo map, freeze, buses, FLAC, DAWproject, Link, DDP | Larger, independent features; each needs its own design and test pass rather than a rushed batch. The X-Fade tool now pulls touching clips into an overlap as one gesture |
 
 ## Verification appendix
 

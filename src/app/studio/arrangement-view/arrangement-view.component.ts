@@ -167,6 +167,8 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     crossfadeLeftId?: string;
     crossfadeRightId?: string;
     crossfadeOverlap?: number;
+    crossfadeInitialOverlap?: number;
+    crossfadeRightStart?: number;
     crossfadeBarAtDown?: number;
     crossfadeFade?: number;
   } | null = null;
@@ -950,7 +952,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       const pair = this.findCrossfadePair(trackId, clip.id);
       if (!pair) {
         this.snackbar.info(
-          "X-Fade needs two overlapping audio clips on the same track",
+          "X-Fade needs two touching or overlapping audio clips on the same track",
         );
         return;
       }
@@ -972,11 +974,13 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
         crossfadeLeftId: pair.left.clip.id,
         crossfadeRightId: pair.right.clip.id,
         crossfadeOverlap: pair.overlap,
+        crossfadeInitialOverlap: pair.overlap,
+        crossfadeRightStart: pair.right.clip.start,
         crossfadeBarAtDown: barX,
-        crossfadeFade: this.clampCrossfadeBars(
-          barX - pair.right.clip.start,
-          pair.overlap,
-        ),
+        crossfadeFade:
+          pair.overlap > 0
+            ? this.clampCrossfadeBars(barX - pair.right.clip.start, pair.overlap)
+            : 0,
       };
       return;
     }
@@ -1042,6 +1046,27 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
         ? this.findClipOwner(gesture.crossfadeRightId)
         : null;
       if (!left || !right) return;
+      if ((gesture.crossfadeInitialOverlap ?? 0) <= 0.001) {
+        // Touching clips: drag left from the join to pull the later clip into
+        // the earlier one. The overlap is the crossfade length.
+        const limit = Math.min(left.clip.length, right.clip.length);
+        const pulled = Math.max(0, -snapped);
+        const overlap =
+          pulled <= 0 ? 0 : this.clampCrossfadeBars(pulled, limit);
+        if (Math.abs(overlap - (gesture.crossfadeFade ?? 0)) < 0.001) return;
+        const rightStart = Math.max(
+          0,
+          (gesture.crossfadeRightStart ?? right.clip.start) - overlap,
+        );
+        this.musicManager.updateClip(right.track.id, right.clip.id, {
+          start: rightStart,
+        });
+        this.writeCrossfade(left, right, overlap);
+        gesture.crossfadeFade = overlap;
+        gesture.changed = true;
+        this.markDirty();
+        return;
+      }
       const pointerBar = (gesture.crossfadeBarAtDown ?? 0) + snapped;
       const fade = this.clampCrossfadeBars(
         pointerBar - right.clip.start,
@@ -1115,7 +1140,11 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   onGridPointerUp(e: PointerEvent): void {
     const gesture = this.activeClipGesture;
     if (gesture?.pointerId !== e.pointerId) return;
-    if (gesture.mode === 'crossfade' && gesture.changed) {
+    if (
+      gesture.mode === 'crossfade' &&
+      gesture.changed &&
+      (gesture.crossfadeFade ?? 0) > 0
+    ) {
       const left = gesture.crossfadeLeftId
         ? this.findClipOwner(gesture.crossfadeLeftId)
         : null;
@@ -1140,7 +1169,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
     if (this.editMode() === 'crossfade') {
       this.snackbar.info(
-        "Drag across two overlapping audio clips on this track to draw a crossfade",
+        "Drag across two touching or overlapping audio clips on this track to draw a crossfade",
       );
       return;
     }
@@ -1907,11 +1936,12 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * The best overlapping audio partner for `clipId` on one track.
+   * The best overlapping or touching audio partner for `clipId` on one track.
    *
    * The earlier clip is `left` and the later one is `right`; `overlap` is the
-   * shared bar range. The X-Fade tool and the toolbar action both use this so
-   * one tap and one drag cannot disagree about which pair is being edited.
+   * shared bar range, zero when the clips touch. The X-Fade tool and the toolbar
+   * action both use this so one tap and one drag cannot disagree about which
+   * pair is being edited.
    */
   private findCrossfadePair(trackId: string, clipId: string): {
     left: { track: TrackModel; clip: StudioClip };
@@ -1934,11 +1964,11 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       const overlap =
         Math.min(left.start + left.length, right.start + right.length) -
         right.start;
-      if (overlap <= 0 || (best && best.overlap >= overlap)) continue;
+      if (overlap < -0.001 || (best && best.overlap >= overlap)) continue;
       best = {
         left: { track, clip: left },
         right: { track, clip: right },
-        overlap,
+        overlap: Math.max(0, overlap),
       };
     }
     return best;

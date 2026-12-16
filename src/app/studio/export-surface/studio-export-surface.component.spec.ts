@@ -57,7 +57,16 @@ describe("StudioExportSurfaceComponent", () => {
     exportAndShare: jest.fn(),
     shareBlob: jest.fn(),
     analyzeBuffer: jest.fn(),
+    audioBufferToWav: jest.fn().mockResolvedValue(new ArrayBuffer(8)),
   };
+
+  const readBlobText = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -900,6 +909,87 @@ describe("StudioExportSurfaceComponent", () => {
         tone: "ok",
         text: "Mixdown downloaded and share link copied",
       });
+    });
+  });
+
+  describe("album sequencing", () => {
+    const albumTrack = (id: string, title: string, durationSec: number) => ({
+      id,
+      title,
+      fileName: `${title}.wav`,
+      durationSec,
+      buffer: { duration: durationSec } as any,
+    });
+
+    it("orders tracks, sets gaps, and downloads a matching CUE sheet", async () => {
+      component.albumTracks.set([
+        albumTrack("a", "Intro", 180),
+        albumTrack("b", "Single", 240),
+      ]);
+      expect(component.albumTrackPlacements().map((track) => track.startSec)).toEqual([
+        0, 182,
+      ]);
+
+      component.moveAlbumTrack(1, -1);
+      expect(component.albumTrackPlacements().map((track) => track.title)).toEqual([
+        "Single",
+        "Intro",
+      ]);
+
+      component.moveAlbumTrack(0, 1);
+      component.exportAlbumCue();
+
+      expect(exportService.downloadBlob).toHaveBeenCalledWith(
+        expect.any(Blob),
+        "Demo_Set_album.cue",
+      );
+      const cueBlob = exportService.downloadBlob.mock.calls.at(-1)![0] as Blob;
+      const cue = await readBlobText(cueBlob);
+      expect(cue).toContain('FILE "Demo_Set_album.wav" WAVE');
+      expect(cue).toContain('  TRACK 01 AUDIO');
+      expect(cue).toContain('    INDEX 01 00:00:00');
+      expect(cue).toContain('  TRACK 02 AUDIO');
+    });
+
+    it("exports one continuous album WAV", async () => {
+      const original = (globalThis as any).OfflineAudioContext;
+      (globalThis as any).OfflineAudioContext = jest.fn().mockImplementation(() => ({
+        destination: {},
+        createBufferSource: jest.fn(() => ({
+          buffer: null,
+          connect: jest.fn(),
+          start: jest.fn(),
+        })),
+        startRendering: jest.fn().mockResolvedValue({ duration: 422 }),
+      }));
+      try {
+        component.albumTracks.set([
+          albumTrack("a", "Intro", 180),
+          albumTrack("b", "Single", 240),
+        ]);
+
+        await component.exportAlbumWav();
+
+        expect(exportService.audioBufferToWav).toHaveBeenCalled();
+        expect(exportService.downloadBlob).toHaveBeenCalledWith(
+          expect.any(Blob),
+          "Demo_Set_album.wav",
+        );
+        expect(component.feedback()?.tone).toBe("ok");
+      } finally {
+        (globalThis as any).OfflineAudioContext = original;
+      }
+    });
+
+    it("removes a track and clears the album", () => {
+      component.albumTracks.set([
+        albumTrack("a", "Intro", 180),
+        albumTrack("b", "Single", 240),
+      ]);
+      component.removeAlbumTrack("a");
+      expect(component.albumTracks().map((track) => track.id)).toEqual(["b"]);
+      component.clearAlbum();
+      expect(component.albumTracks()).toEqual([]);
     });
   });
 });
