@@ -21,9 +21,9 @@ import {
   TrackModel,
 } from "../../services/music-manager.service";
 import { AudioSessionService } from "../audio-session.service";
+import { AudioImportService } from "../audio-import.service";
 import {
   dropBarFromWorldX,
-  droppedAudioName,
   isSupportedAudioFile,
 } from "./audio-drop.util";
 import { HistoryService } from "../../services/history.service";
@@ -105,6 +105,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   public readonly musicManager = inject(MusicManagerService);
   public readonly vcaBuses = inject(VcaBusService);
   public readonly audioSession = inject(AudioSessionService);
+  private readonly audioImport = inject(AudioImportService);
   public readonly history = inject(HistoryService);
   private readonly haptic = inject(HapticService);
   private readonly studioFocus = inject(StudioFocusService);
@@ -695,26 +696,10 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     event.preventDefault();
 
     const bar = this.dropBarFor(event);
-    let added = 0;
-    for (const file of files) {
-      try {
-        const buffer = await this.decodeDroppedFile(file);
-        if (!buffer) continue;
-        this.musicManager.addAudioTrack({
-          id: "audio_" + Date.now() + "_" + added,
-          name: droppedAudioName(file.name),
-          color: "#0E7C7B",
-          buffer,
-          offset: bar,
-        });
-        added++;
-      } catch (error) {
-        this.logger.warn(
-          "Arrangement: dropped audio could not be decoded",
-          error,
-        );
-      }
-    }
+    const added = await this.audioImport.addDroppedFilesToArrangement(
+      files,
+      bar,
+    );
 
     if (added === 0) {
       this.snackbar.error("That file could not be read as audio.");
@@ -738,17 +723,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       rect,
     );
     return dropBarFromWorldX(world.x, this.barWidth());
-  }
-
-  private async decodeDroppedFile(file: File): Promise<AudioBuffer | null> {
-    const ctx = this.musicManager.engine?.ctx;
-    if (!ctx?.decodeAudioData) return null;
-    const bytes = await file.arrayBuffer();
-    return await new Promise<AudioBuffer>((resolve, reject) => {
-      // The callback form is the one every WebView ships; the promise form is
-      // newer and not guaranteed on Android System WebView.
-      ctx.decodeAudioData(bytes, resolve, reject);
-    });
   }
 
   /** Handle pointer down on the WebGL grid */

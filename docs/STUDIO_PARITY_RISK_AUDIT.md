@@ -111,7 +111,7 @@ decoded buffer through `resampleToRate(ctx, buffer, ctx.sampleRate)` before it
 enters the cache. Unit tests pin 44.1→48 kHz and 48→44.1 kHz. The existing
 `AudioEngineLatencyService` sample-rate warning remains diagnostic.
 
-## 2. Memory & sample streaming — **PARTIAL** (long uncompressed imports stream; compressed and other paths still decode)
+## 2. Memory & sample streaming — **PARTIAL** (long uncompressed imports and arrangement drops stream; compressed and other paths still decode)
 
 `decodeAudioData` appears in 20+ places (`file-loader.service.ts:64/81/133`,
 `library.service.ts:59`, `audio-import.service.ts:770`,
@@ -178,10 +178,24 @@ the whole take into an `AudioBuffer` first. Auditioning a long comp pass no
 longer duplicates its PCM in the heap; the decoded path remains only as a
 fallback for hosts without media-element routing.
 
+**Shipped 19 Dec 2026 — Arrangement drops share the streaming import path.**
+Dropping audio onto the Arrangement timeline now routes through
+`AudioImportService.addDroppedFilesToArrangement()` (called by
+`ArrangementViewComponent.onAudioDrop()`), which extracts the picker's
+`prepareImportedAudio()` path instead of decoding every dropped file with
+`decodeAudioData` in the component. A long uncompressed WAV dropped on the
+timeline keeps its `SampleStreamer` and stamps `clipStreamer`,
+`clipOriginSeconds`, `clipLengthSeconds`, `clipSampleRate` and `clipChannels`,
+so it streams like an imported clip. `audio-import.service.spec.ts` asserts a
+12 s mono WAV drop adds a streamed clip with no full `decodeToAudioBuffer`
+call; the component spec asserts the drop handler delegates to the service.
+
 **Still open:** compressed containers (MP3/OGG/FLAC/AIFF/M4A) and the other
 `decodeAudioData` call sites (short one-shots, library previews, recorder
-analysis/export and several editor imports) still decode whole files. The new readout makes their heap cost visible; moving those paths
-onto the streamer is the remaining work.
+analysis/export and editor imports that need full PCM such as comp rendering,
+stem separation and mastering) still decode whole files. The new readout makes
+their heap cost visible; moving those paths onto the streamer is the remaining
+work.
 
 ## 3. Battery / thermal — **PARTIAL**
 
@@ -275,7 +289,7 @@ non-zero guard.
 Covered by real work: `enhanced-touch-gesture.service.ts`,
 `studio/shared/platform-ux.css`, `tests/e2e/studio-touch-gestures.spec.ts`, the
 touch-oriented sound-pad grids, and the shipped 5-step onboarding tour (Master
-Plan C3).**Closed for the named fine-motor controls (2 Nov 2026):** short piano-roll notes keep a centre move zone inside the 20px touch resize band; velocity bars accept the nearest bar within a finger-sized radius; arrangement trim/fade buttons get 44px coarse-pointer boxes; transport loop chips are 44px and waveform loop handles use a 22px touch radius. Remaining: on-device verification of the mixer's fine-fader mode on a 5" screen. These were CSS/`pointer`-level fixes, not architecture.
+Plan C3).**Closed for the named fine-motor controls (2 Nov 2026):** short piano-roll notes keep a centre move zone inside the 20px touch resize band; velocity bars accept the nearest bar within a finger-sized radius; arrangement trim/fade buttons get 44px coarse-pointer boxes; transport loop chips are 44px and waveform loop handles use a 22px touch radius. **Fine-fader mode closed in code (19 Dec 2026):** the Mixer header now has an explicit `Fine` toggle (`aria-pressed`, active style, 44px target in phone portrait and landscape) and it drives `fineFaderMode`; every track strip and the master strip bind `.fine-mode` for the toggle or slow-drag/Shift precision, the fader cap gets the existing violet indicator, and the master fader gained the same precision state and feedback. Unit tests cover toggle state, visible strip/master classes, fast drags using the 1/600 ratio in explicit Fine mode, and slow-drag master feedback; a headless browser phone pass at 390×844, 360×640, 844×390 and 320×568 showed the Fine button inside the viewport, 44px high, with no header or document horizontal overflow. Remaining: physical on-device verification of the mixer's fine-fader mode on a 5" screen. These were CSS/`pointer`-level fixes, not architecture.
 
 ## 7. Instrument / plugin sound quality — **PARTIAL**
 
@@ -323,7 +337,7 @@ new commercial pack.
 | P1 | ~~Cap the "extra AudioContext" count / pass `latencyHint` at the six non-engine call sites~~ **shipped (§9e)** | 1, 3 | — | Every auxiliary graph states its latency intent; decode work shares one context; call/separation graphs are released |
 | P1 | ~~Sample streaming for long imports (bounded preview + windowed playback)~~ **shipped (§2)**: `SampleStreamer` resident window + clip-streamer admission & playback coupling | 2 | — | Multi-stem projects on low-RAM devices |
 | P1 | ~~Device calibration run persisted into the profile (latency baseline per model/API level)~~ **shipped (§5)**: durable per-device baseline + compensation pre-fill | 5 | — | Accurate record compensation without guesswork |
-| P2 | Piano-roll / arrangement / mixer touch ergonomics pass | 6 | 2–3 d | Visible polish; table stakes vs the leaders |
+| P2 | Piano-roll / arrangement / mixer touch ergonomics pass — **mixer fine-fader toggle + strip/master feedback shipped 19 Dec 2026 (§6)** | 6 | 2–3 d | Visible polish; table stakes vs the leaders |
 | P2 | Granular / convolution / wavetable kernels to WASM with SIMD | 7 | 3–5 d | Quality + CPU on the heaviest instruments |
 | P2 | ~~`LICENSE` + third-party notices + AD_ID decision~~ **shipped (§8)** | 8 | — | Play Data Safety + legal hygiene |
 | P3 | ~~Thermal-proxy tiering from the rolling benchmark window~~ **shipped (§3)** | 1, 3 | — | Sustained-session stability |

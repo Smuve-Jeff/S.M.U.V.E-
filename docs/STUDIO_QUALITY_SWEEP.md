@@ -263,8 +263,12 @@ numbers are noisy in a CI browser — **no specific speedup is claimed**.
   bounded window: clip admission persists `clipStreamer`, arrangement playback
   schedules it (`setPlayhead`) through `AudioEngineService.triggerSampler`
   (`getResidentBuffer`/`advancePlayhead`), and export reads the streamer too
-  (§7.5). Compressed containers (MP3/OGG/FLAC/AIFF/M4A) still take the full-decode
-  path because byte-offset window decoding is not safe for them.
+  (§7.5). Arrangement drops now reuse the same import preparation
+  (`AudioImportService.addDroppedFilesToArrangement()`, 19 Dec 2026), so a long
+  uncompressed WAV dropped on the timeline keeps its `SampleStreamer` instead
+  of full-decoding in the component. Compressed containers
+  (MP3/OGG/FLAC/AIFF/M4A) still take the full-decode path because byte-offset
+  window decoding is not safe for them.
 
 ### 7.4 Cloud version history
 
@@ -316,6 +320,8 @@ touch and Chrome desktop.
 
 - **Fader precision mode**: mid-drag value jump removed — drags are delta-based
   from the pointer-down location instead of re-deriving from a rescaling track.
+  An explicit header `Fine` toggle plus slow-drag/Shift precision now drives a
+  visible `.fine-mode` indicator on track and master faders (19 Dec 2026).
 - **Pan**: drag now starts from the pan set on pointer-down (previously read a
   stale `track.pan`, so the first move snapped the pan back).
   `onPanClick` still recomputes the same value from the same `clientX`, so it is

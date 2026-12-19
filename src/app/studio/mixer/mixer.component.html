@@ -97,6 +97,18 @@
       Rough Balance
     </button>
     <button
+      type="button"
+      class="mix-fine-toggle"
+      [class.active]="fineFaderMode()"
+      [attr.aria-pressed]="fineFaderMode()"
+      aria-label="Fine fader mode — precision drag for touch"
+      title="Fine fader mode: drag 3× slower for precise levels"
+      (click)="toggleFineFaderMode()"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">straighten</span>
+      <span>Fine</span>
+    </button>
+    <button
       *ngIf="showAdvanced()"
       type="button"
       class="mix-global-ab"
@@ -435,6 +447,7 @@
         class="mix-strip"
         [class.mix-strip-selected]="isSelected(track.id)"
         [class.mix-strip-sidechain]="hasSidechain(track.id)"
+        [class.fine-mode]="fineFaderMode() || fineFaderIndicator() === track.id"
         [style.--track-color]="track.color || '#0E7C7B'"
         role="listitem"
         (click)="selectTrack(track.id)"
@@ -849,6 +862,7 @@
       <!-- Master strip -->
       <div
         class="mix-strip mix-strip-master"
+        [class.fine-mode]="fineFaderMode() || fineFaderIndicator() === masterFaderEntryId"
         role="listitem"
         [attr.aria-label]="'Master output strip'"
       >

@@ -902,8 +902,17 @@ export class MixerComponent implements OnInit, OnDestroy {
   }
 
   // ---- Fader interactions (precision mobile) ----
-  private faderFineMode = false;
+  /** Explicit precision mode for touch, toggled from the header Fine button. */
+  readonly fineFaderMode = signal(false);
+  /** Fader showing fine-mode feedback: a track id or the master entry id. */
+  readonly fineFaderIndicator = signal<string | null>(null);
   private faderPrevGain: Record<string, number> = {};
+
+  toggleFineFaderMode(): void {
+    this.fineFaderMode.update((on) => !on);
+    this.fineFaderIndicator.set(null);
+    this.haptic.light();
+  }
 
   /** Key used when the master fader is the one being typed. */
   readonly masterFaderEntryId = "__master_fader__";
@@ -929,7 +938,8 @@ export class MixerComponent implements OnInit, OnDestroy {
     this.faderPrevGain[trackId] = value;
     let lastY = event.clientY;
     let lastTime = Date.now();
-    this.faderFineMode = false;
+    this.fineFaderIndicator.set(null);
+    let fineActive = false;
 
     const onMove = (moveEvent: PointerEvent) => {
       const now = Date.now();
@@ -943,14 +953,20 @@ export class MixerComponent implements OnInit, OnDestroy {
       lastY = moveEvent.clientY;
       lastTime = now;
 
-      // Precision mode: slow drags get finer control
-      const isFine = velocity < 0.3 || moveEvent.shiftKey;
+      // Precision mode: explicit Fine toggle, slow drags or Shift.
+      const isFine = this.fineFaderMode() || velocity < 0.3 || moveEvent.shiftKey;
       const ratio = isFine ? 1 / 600 : 1 / 200;
-      if (isFine && !this.faderFineMode) {
-        this.faderFineMode = true;
-        this.haptic.preset("detent");
-      } else if (!isFine && this.faderFineMode) {
-        this.faderFineMode = false;
+      if (isFine) {
+        if (!fineActive) {
+          fineActive = true;
+          if (!this.fineFaderMode()) this.haptic.preset("detent");
+        }
+        if (this.fineFaderIndicator() !== trackId) {
+          this.fineFaderIndicator.set(trackId);
+        }
+      } else if (fineActive) {
+        fineActive = false;
+        this.fineFaderIndicator.set(null);
       }
 
       value = Math.max(0, Math.min(1.5, value + dy * ratio));
@@ -960,7 +976,8 @@ export class MixerComponent implements OnInit, OnDestroy {
       this.checkFaderHaptics(trackId, value);
     };
     const onUp = () => {
-      this.faderFineMode = false;
+      fineActive = false;
+      this.fineFaderIndicator.set(null);
       // Snap to unity (1.0) if close
       const current = this.gainPercent(trackId) / 100;
       if (Math.abs(current - 1.0) < 0.03) {
@@ -1101,6 +1118,8 @@ export class MixerComponent implements OnInit, OnDestroy {
 
     let lastY = event.clientY;
     let lastTime = Date.now();
+    this.fineFaderIndicator.set(null);
+    let fineActive = false;
 
     const onMove = (moveEvent: PointerEvent) => {
       const now = Date.now();
@@ -1112,12 +1131,26 @@ export class MixerComponent implements OnInit, OnDestroy {
       lastY = moveEvent.clientY;
       lastTime = now;
 
-      const isFine = velocity < 0.3 || moveEvent.shiftKey;
+      const isFine = this.fineFaderMode() || velocity < 0.3 || moveEvent.shiftKey;
       const scale = isFine ? 0.3 : 1.0;
+      if (isFine) {
+        if (!fineActive) {
+          fineActive = true;
+          if (!this.fineFaderMode()) this.haptic.preset("detent");
+        }
+        if (this.fineFaderIndicator() !== this.masterFaderEntryId) {
+          this.fineFaderIndicator.set(this.masterFaderEntryId);
+        }
+      } else if (fineActive) {
+        fineActive = false;
+        this.fineFaderIndicator.set(null);
+      }
       value = Math.max(0, Math.min(100, value + dy * scale));
       this.audioSession.updateMasterVolume(value);
     };
     const onUp = () => {
+      fineActive = false;
+      this.fineFaderIndicator.set(null);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };

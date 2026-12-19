@@ -12,6 +12,7 @@ describe("AudioImportService (stretch engine)", () => {
   let addAudioTrackMock: jest.Mock;
   let addTrackMock: jest.Mock;
   let replaceTrackNotesMock: jest.Mock;
+  let decodeToAudioBufferMock: jest.Mock;
   let snackbarMock: {
     warning: jest.Mock;
     error: jest.Mock;
@@ -105,7 +106,13 @@ describe("AudioImportService (stretch engine)", () => {
     TestBed.configureTestingModule({
       providers: [
         AudioImportService,
-        { provide: FileLoaderService, useValue: { pickLocalFiles: jest.fn() } },
+        {
+          provide: FileLoaderService,
+          useValue: {
+            pickLocalFiles: jest.fn(),
+            decodeToAudioBuffer: (decodeToAudioBufferMock = jest.fn()),
+          },
+        },
         { provide: AudioEngineService, useValue: audioEngineMock },
         {
           provide: MusicManagerService,
@@ -194,6 +201,27 @@ describe("AudioImportService (stretch engine)", () => {
     const seconds = await (service as any).estimateDurationFromFile(file);
 
     expect(seconds).toBe(1);
+  });
+
+  it("adds a long dropped WAV as a streamed clip without decoding the whole file", async () => {
+    const file = makeWavFile("long-drop.wav", 12, 8_000, 1);
+    addAudioTrackMock.mockClear();
+    decodeToAudioBufferMock.mockClear();
+
+    const added = await service.addDroppedFilesToArrangement([file], 3);
+
+    expect(added).toBe(1);
+    expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
+    expect(addAudioTrackMock).toHaveBeenCalledTimes(1);
+    const call = addAudioTrackMock.mock.calls[0][0];
+    expect(call.name).toBe("long-drop");
+    expect(call.offset).toBe(3);
+    expect(call.buffer).toBeTruthy();
+    expect(call.clipStreamer).toBeTruthy();
+    expect(call.clipOriginSeconds).toBe(0);
+    expect(call.clipLengthSeconds).toBeCloseTo(12, 2);
+    expect(call.clipSampleRate).toBe(8_000);
+    expect(call.clipChannels).toBe(1);
   });
 
   it("should time-stretch a buffer by 2x (slower)", () => {

@@ -761,7 +761,88 @@ describe("MixerComponent", () => {
       const afterSlow = mockMusicManager.updateVolume.mock.calls.at(-1)![1];
       expect(afterSlow).toBeCloseTo(1.2 + 2 / 600, 4);
       expect(afterSlow).toBeGreaterThan(afterFast);
+      expect(component.fineFaderIndicator()).toBe('1');
+      fixture.detectChanges();
+      expect(
+        fixture.nativeElement
+          .querySelector('.mix-strip')
+          .classList.contains('fine-mode'),
+      ).toBe(true);
       window.dispatchEvent(new Event('pointerup'));
+      expect(component.fineFaderIndicator()).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('toggles explicit fine fader mode with visible strip and master feedback', () => {
+    const button = fixture.nativeElement.querySelector(
+      '.mix-fine-toggle',
+    ) as HTMLButtonElement;
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+
+    button.click();
+    fixture.detectChanges();
+    expect(component.fineFaderMode()).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.classList.contains('active')).toBe(true);
+    const strips = Array.from(
+      fixture.nativeElement.querySelectorAll('.mix-strip') as NodeListOf<HTMLElement>,
+    );
+    expect(strips.length).toBe(3);
+    expect(strips.every((strip) => strip.classList.contains('fine-mode'))).toBe(true);
+
+    button.click();
+    fixture.detectChanges();
+    expect(component.fineFaderMode()).toBe(false);
+    expect(
+      fixture.nativeElement.querySelectorAll('.mix-strip.fine-mode').length,
+    ).toBe(0);
+  });
+
+  it('uses fine precision for fast drags when explicit fine mode is on', () => {
+    let now = 1_000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      component.toggleFineFaderMode();
+      component.startFaderDrag({ clientY: 300 } as PointerEvent, '1');
+      now += 100;
+      // 40px in 100ms is a fast flick, but explicit Fine mode still uses 1/600.
+      window.dispatchEvent(
+        new MouseEvent('pointermove', { clientY: 260, bubbles: true }),
+      );
+      expect(mockMusicManager.updateVolume.mock.calls.at(-1)![1]).toBeCloseTo(
+        1 + 40 / 600,
+        4,
+      );
+      expect(component.fineFaderIndicator()).toBe('1');
+      window.dispatchEvent(new Event('pointerup'));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('shows fine-mode feedback on the master fader during a slow drag', () => {
+    let now = 1_000;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      component.onMasterFaderPointerDown({
+        clientY: 100,
+        stopPropagation: jest.fn(),
+      } as unknown as PointerEvent);
+      now += 100;
+      window.dispatchEvent(
+        new MouseEvent('pointermove', { clientY: 98, bubbles: true }),
+      );
+      fixture.detectChanges();
+      expect(component.fineFaderIndicator()).toBe(component.masterFaderEntryId);
+      const master: HTMLElement = fixture.nativeElement.querySelector(
+        '.mix-strip-master',
+      );
+      expect(master.classList.contains('fine-mode')).toBe(true);
+      window.dispatchEvent(new Event('pointerup'));
+      fixture.detectChanges();
+      expect(master.classList.contains('fine-mode')).toBe(false);
     } finally {
       clock.mockRestore();
     }

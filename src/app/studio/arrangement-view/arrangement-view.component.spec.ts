@@ -8,6 +8,7 @@ import {
   StemCacheStore,
 } from "../stem-cache.service";
 import { AudioSessionService } from "../audio-session.service";
+import { AudioImportService } from "../audio-import.service";
 import { AudioEngineService } from "../../services/audio-engine.service";
 import { signal } from "@angular/core";
 import { CommonModule } from "@angular/common";
@@ -32,6 +33,9 @@ describe("ArrangementViewComponent", () => {
 
   const mockDialog = {
     confirm: jest.fn().mockResolvedValue(true),
+  };
+  const mockAudioImport = {
+    addDroppedFilesToArrangement: jest.fn().mockResolvedValue(1),
   };
 
   const tempoMarkers = signal([
@@ -221,6 +225,7 @@ describe("ArrangementViewComponent", () => {
         StemCacheService,
         { provide: StemCacheStore, useClass: IndexedDbStemCacheStore },
         { provide: AudioSessionService, useValue: mockAudioSession },
+        { provide: AudioImportService, useValue: mockAudioImport },
         { provide: TempoMapService, useValue: mockTempoMap },
         { provide: MeterMapService, useValue: mockMeterMap },
         { provide: RecordingStatusService, useValue: mockRecordingStatus },
@@ -2583,6 +2588,24 @@ describe("ArrangementViewComponent", () => {
     component.toggleGroup("group-1");
     fixture.detectChanges();
     expect(headers()).toHaveLength(3);
+  });
+
+  it("routes dropped audio through the shared streaming import path", async () => {
+    mockAudioImport.addDroppedFilesToArrangement.mockClear();
+    const file = new File(["RIFF"], "long-drop.wav", { type: "audio/wav" });
+    const event = {
+      preventDefault: jest.fn(),
+      dataTransfer: { files: [file] },
+    } as unknown as DragEvent;
+
+    await component.onAudioDrop(event);
+
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(mockAudioImport.addDroppedFilesToArrangement).toHaveBeenCalledWith(
+      [file],
+      0,
+    );
+    expect(mockSnackbar.success).toHaveBeenCalledWith("Audio added at bar 1");
   });
 
   it("indents each nested row by its depth without narrowing the controls row", () => {

@@ -134,7 +134,8 @@
 
 .mix-global-ab,
 .mix-global-sip,
-.mix-beginner-toggle {
+.mix-beginner-toggle,
+.mix-fine-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -153,7 +154,8 @@
 }
 .mix-global-ab .material-symbols-outlined,
 .mix-global-sip .material-symbols-outlined,
-.mix-beginner-toggle .material-symbols-outlined {
+.mix-beginner-toggle .material-symbols-outlined,
+.mix-fine-toggle .material-symbols-outlined {
   font-size: 15px;
 }
 .mix-global-ab:hover:not(:disabled),
@@ -161,7 +163,9 @@
 .mix-global-sip:hover:not(:disabled),
 .mix-global-sip:focus-visible,
 .mix-beginner-toggle:hover,
-.mix-beginner-toggle:focus-visible {
+.mix-beginner-toggle:focus-visible,
+.mix-fine-toggle:hover,
+.mix-fine-toggle:focus-visible {
   border-color: var(--teal-500);
   color: var(--teal-500);
 }
@@ -171,10 +175,11 @@
   color: var(--amber-600, #8a5208);
 }
 .mix-global-sip.active,
-.mix-beginner-toggle.active {
-  border-color: var(--teal-500);
-  background: rgba(20, 120, 110, 0.12);
-  color: var(--teal-500);
+.mix-beginner-toggle.active,
+.mix-fine-toggle.active {
+  border-color: var(--neon-violet, #8b5cf6);
+  background: rgba(139, 92, 246, 0.14);
+  color: var(--neon-violet, #8b5cf6);
 }
 .mix-global-ab:disabled {
   opacity: 0.45;
@@ -270,7 +275,8 @@
   .mix-global-ab,
   .mix-global-hold,
   .mix-global-match,
-  .mix-global-sip {
+  .mix-global-sip,
+  .mix-fine-toggle {
     min-height: 44px;
   }
 }
@@ -1883,7 +1889,8 @@
   .mix-segmented { order: 3; width: 100%; }
   .mix-segmented button { flex: 1 1 0; min-height: 44px; }
   .mix-ai-chip,
-  .mix-beginner-toggle { min-height: 44px; }
+  .mix-beginner-toggle,
+  .mix-fine-toggle { min-height: 44px; }
   .mix-phase-bar { margin-inline: 6px; padding: 10px; }
   .mix-vca-rack { margin-inline: 6px; }
   .mix-vca-row { grid-template-columns: minmax(3.5rem, 1fr) minmax(3rem, 2fr) 2.2rem 1.8rem 2.5rem 2.5rem 2.5rem; gap: 0.3rem; }
@@ -1894,6 +1901,7 @@
 
 @media (max-width: 932px) and (orientation: landscape) {
   .mix-header { padding-block: 6px; }
+  .mix-fine-toggle { min-height: 44px; }
   .mix-phase-bar { padding-block: 7px; }
   .mix-mobile-summary { display: none; }
 }
