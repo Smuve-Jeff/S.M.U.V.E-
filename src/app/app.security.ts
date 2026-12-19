@@ -4,6 +4,9 @@ export interface SmuveEnv {
   API_URL?: string;
   AUTH_API_URL?: string;
   SOCKET_URL?: string;
+  /** Sentry-compatible DSN for external crash reporting (optional). */
+  SENTRY_DSN?: string;
+  SENTRY_ENVIRONMENT?: string;
 }
 
 interface CapacitorRuntimeGlobal {
@@ -82,6 +85,8 @@ export function buildSecurityConfig(
   return {
     auth_salt: env.AUTH_SALT || "SMUVE_SALT_V4_SECURE_HASH",
     session_timeout: env.SESSION_TIMEOUT || 3600000,
+    sentry_dsn: env.SENTRY_DSN?.trim() || undefined,
+    sentry_environment: env.SENTRY_ENVIRONMENT?.trim() || undefined,
     api_url,
     auth_api_url,
     socket_url,

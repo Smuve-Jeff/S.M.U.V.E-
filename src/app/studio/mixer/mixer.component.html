@@ -1,9 +1,11 @@
 <div
   class="mix-shell studio-workspace-surface"
   data-studio-module="mixer"
-  [class.mix-view-strips]="mixerView() === 'strips'"
-  [class.mix-view-sends]="mixerView() === 'sends'"
-  [class.mix-view-routing]="mixerView() === 'routing'"
+  [class.mix-beginner]="beginnerMode()"
+  [class.mix-advanced-open]="showAdvanced()"
+  [class.mix-view-strips]="displayView() === 'strips'"
+  [class.mix-view-sends]="displayView() === 'sends'"
+  [class.mix-view-routing]="displayView() === 'routing'"
   [class.mix-tools-open]="phoneToolsOpen()"
 >
   <header class="mix-header" role="banner">
@@ -18,27 +20,29 @@
     <div class="mix-segmented" role="group" aria-label="Console view">
       <button
         type="button"
-        [class.active]="mixerView() === 'strips'"
+        [class.active]="displayView() === 'strips'"
         (click)="setMixerView('strips')"
-        [attr.aria-pressed]="mixerView() === 'strips'"
+        [attr.aria-pressed]="displayView() === 'strips'"
         title="Strips — level, pan, mute/solo and AUX sends"
       >
         Strips
       </button>
       <button
+        *ngIf="showAdvanced()"
         type="button"
-        [class.active]="mixerView() === 'sends'"
+        [class.active]="displayView() === 'sends'"
         (click)="setMixerView('sends')"
-        [attr.aria-pressed]="mixerView() === 'sends'"
+        [attr.aria-pressed]="displayView() === 'sends'"
         title="Sends — full AUX A/B faders (0-100 %) with dB readouts"
       >
         Sends
       </button>
       <button
+        *ngIf="showAdvanced()"
         type="button"
-        [class.active]="mixerView() === 'routing'"
+        [class.active]="displayView() === 'routing'"
         (click)="setMixerView('routing')"
-        [attr.aria-pressed]="mixerView() === 'routing'"
+        [attr.aria-pressed]="displayView() === 'routing'"
         [title]="
           'Routing — sidechain feeds (' +
           sidechainCount() +
@@ -49,7 +53,7 @@
       </button>
     </div>
 
-    <label class="mix-pan-law" title="Pan law — centre attenuation">
+    <label *ngIf="showAdvanced()" class="mix-pan-law" title="Pan law — centre attenuation">
       <span>Pan law</span>
       <select
         [ngModel]="panLaw()"
@@ -63,6 +67,7 @@
     </label>
 
     <button
+      *ngIf="showAdvanced()"
       type="button"
       class="mix-global-sip"
       [class.active]="soloInPlace()"
@@ -92,6 +97,7 @@
       Rough Balance
     </button>
     <button
+      *ngIf="showAdvanced()"
       type="button"
       class="mix-global-ab"
       [class.active]="musicManager.isGlobalInsertsBypassed()"
@@ -117,6 +123,7 @@
       <span>Global A/B</span>
     </button>
     <button
+      *ngIf="showAdvanced()"
       type="button"
       class="mix-global-hold"
       [class.active]="musicManager.momentaryGlobalInsertsBypassed()"
@@ -143,6 +150,7 @@
       <span>Hold A/B</span>
     </button>
     <button
+      *ngIf="showAdvanced()"
       type="button"
       class="mix-global-match"
       [class.active]="musicManager.abLevelMatchEnabled()"
@@ -175,6 +183,26 @@
       </span>
     </button>
     <button
+      *ngIf="beginnerMode()"
+      type="button"
+      class="mix-beginner-toggle"
+      [class.active]="advancedOpen()"
+      (click)="toggleAdvanced()"
+      [attr.aria-expanded]="advancedOpen()"
+      aria-controls="mix-secondary-tools"
+      [attr.aria-label]="
+        advancedOpen()
+          ? 'Hide advanced console controls'
+          : 'Show advanced console controls'
+      "
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">
+        {{ advancedOpen() ? 'expand_less' : 'tune' }}
+      </span>
+      <span>{{ advancedOpen() ? 'Simple view' : 'Advanced' }}</span>
+    </button>
+    <button
+      *ngIf="showAdvanced()"
       type="button"
       class="mix-phone-tools"
       [class.active]="phoneToolsOpen()"
@@ -191,7 +219,7 @@
   <!-- Per-bus aux effect selection, visible in the Sends console view. -->
   <section
     class="mix-aux-rack glass-v42"
-    *ngIf="mixerView() === 'sends'"
+    *ngIf="displayView() === 'sends'"
     aria-label="Aux bus effect types"
   >
     <header class="mix-aux-header">
@@ -230,6 +258,7 @@
 
   <!-- Pro: Master Phase Correlation meter -->
   <section
+    *ngIf="showAdvanced()"
     class="mix-phase-bar mix-secondary glass-v42"
     id="mix-secondary-tools"
     aria-label="Master stereo phase correlation"
@@ -286,7 +315,7 @@
        bus exists. Each bus is a row with name, fader (0..1.5), mute, count, delete. -->
   <section
     class="mix-vca-rack mix-secondary"
-    *ngIf="vcaBuses && vcaBuses.buses().length > 0"
+    *ngIf="showAdvanced() && vcaBuses && vcaBuses.buses().length > 0"
     aria-label="VCA bus rack"
   >
     <header class="mix-vca-header">
@@ -344,7 +373,7 @@
        their own fader, pan, inserts and meter; members feed them post-fader. -->
   <section
     class="mix-bus-rack mix-secondary"
-    *ngIf="mixerView() === 'routing' || busTracks().length > 0"
+    *ngIf="showAdvanced() && (displayView() === 'routing' || busTracks().length > 0)"
     aria-label="Audio group buses and routing"
   >
     <header class="mix-bus-header">
@@ -432,7 +461,7 @@
         </div>
 
         <!-- Pro: Sidechain routing chip -->
-        <div class="mix-sidechain-chip-wrap" (click)="$event.stopPropagation()">
+        <div *ngIf="showAdvanced()" class="mix-sidechain-chip-wrap" (click)="$event.stopPropagation()">
           <button
             type="button"
             class="mix-sidechain-chip"
@@ -497,6 +526,7 @@
             <span class="mix-inserts-count">{{ insertCount(track) }}</span>
           </button>
           <button
+            *ngIf="showAdvanced()"
             type="button"
             class="mix-insert-ab"
             [class.active]="isTrackInsertsBypassed(track)"
@@ -526,6 +556,7 @@
             <span>A/B</span>
           </button>
           <button
+            *ngIf="showAdvanced()"
             type="button"
             class="mix-insert-match"
             [class.active]="musicManager.isTrackAbLevelMatchEnabled(track.id)"
@@ -599,6 +630,7 @@
           ></div>
         </div>
         <button
+          *ngIf="showAdvanced()"
           type="button"
           class="mix-meter-mode"
           [attr.data-mode]="meterMode(track.id)"
@@ -610,6 +642,7 @@
         </button>
 
         <div
+          *ngIf="showAdvanced()"
           class="mix-mono"
           [attr.data-state]="trackMonoState(track.id)"
           [attr.title]="trackMonoTitle(track)"
@@ -623,7 +656,7 @@
 
         <!-- ――― AUX Sends — A reverb, B echo, C chorus, D room,
              0-150 % faders ――― -->
-        <div class="mix-strip-sends">
+        <div *ngIf="showAdvanced()" class="mix-strip-sends">
           <span class="mix-sends-label">AUX</span>
           <label
             *ngFor="let bus of auxBusIds()"
@@ -711,6 +744,7 @@
 
         <div class="mix-msr">
           <button
+            *ngIf="showAdvanced()"
             type="button"
             class="mix-msr-btn mix-phase-btn"
             [class.on]="track.phaseInvert"
@@ -744,6 +778,7 @@
             S
           </button>
           <button
+            *ngIf="showAdvanced()"
             type="button"
             class="mix-msr-btn"
             [class.on]="track.soloSafe"
@@ -784,7 +819,7 @@
           </button>
         </div>
 
-        <div class="mix-sends">
+        <div *ngIf="showAdvanced()" class="mix-sends">
           <div class="mix-sends-row" *ngFor="let bus of auxBusIds()">
             <span
               class="mix-sends-label"
@@ -1007,7 +1042,7 @@
       <div class="mix-mobile-msr" role="group" [attr.aria-label]="'Controls for ' + selected.name">
         <button type="button" [class.active]="selected.muted" (click)="toggleMute(selected.id)" [attr.aria-pressed]="selected.muted">M</button>
         <button type="button" [class.active]="selected.soloed" (click)="toggleSolo(selected.id)" [attr.aria-pressed]="selected.soloed">S</button>
-        <button type="button" [class.active]="selected.soloSafe" (click)="toggleSoloSafe(selected.id)" [attr.aria-pressed]="!!selected.soloSafe" aria-label="Solo-safe — stays audible when another channel is soloed">SS</button>
+        <button *ngIf="showAdvanced()" type="button" [class.active]="selected.soloSafe" (click)="toggleSoloSafe(selected.id)" [attr.aria-pressed]="!!selected.soloSafe" aria-label="Solo-safe — stays audible when another channel is soloed">SS</button>
         <button type="button" [class.active]="isArmed(selected.id)" [class.rec-capture]="isReceivingTake(selected.id)" (click)="toggleArmTrack(selected.id)" [attr.aria-pressed]="isArmed(selected.id)" [attr.title]="isReceivingTake(selected.id) ? 'Recording this take now' : 'Arm for recording'">R</button>
       </div>
     </div>

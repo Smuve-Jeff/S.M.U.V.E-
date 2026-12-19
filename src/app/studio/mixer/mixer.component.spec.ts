@@ -11,6 +11,7 @@ import { FormsModule } from "@angular/forms";
 import { KnobComponent } from "../shared/knob/knob.component";
 import { SidechainRoutingService } from "../sidechain-routing.service";
 import { AutomationService } from "../automation.service";
+import { UIService } from "../../services/ui.service";
 import {
   DEFAULT_AUX_BUS_COUNT,
   DEFAULT_AUX_BUS_EFFECTS,
@@ -29,6 +30,7 @@ describe("MixerComponent", () => {
   };
 
   const mockPanLaw = signal<0 | -3 | -4.5>(-3);
+  const beginnerMode = signal(false);
 
   const masterMutedSignal = signal(false);
   const mockAudioSession = {
@@ -182,6 +184,7 @@ describe("MixerComponent", () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     mockPanLaw.set(-3);
+    beginnerMode.set(false);
     mockMusicManager.soloInPlace.set(true);
     globalInsertsBypassed.set(false);
     momentaryGlobalInsertsBypassed.set(false);
@@ -202,6 +205,7 @@ describe("MixerComponent", () => {
         { provide: InteractionDialogService, useValue: mockDialog },
         { provide: AudioEngineService, useValue: mockAudioSession.engine },
         { provide: AutomationService, useValue: mockAutomation },
+        { provide: UIService, useValue: { beginnerMode } },
         SidechainRoutingService,
       ],
     }).compileComponents();
@@ -1106,6 +1110,46 @@ describe("MixerComponent", () => {
     component.toggleSidechain("1", null);
     fixture.detectChanges();
     expect(component.sidechainCount()).toBe(0);
+  });
+
+  it('progressively discloses advanced console controls in beginner mode', () => {
+    beginnerMode.set(true);
+    fixture.detectChanges();
+    const shell: HTMLElement =
+      fixture.nativeElement.querySelector(".mix-shell");
+    expect(shell.classList.contains("mix-beginner")).toBe(true);
+    expect(
+      fixture.nativeElement.querySelectorAll(".mix-segmented button").length,
+    ).toBe(1);
+    expect(fixture.nativeElement.querySelector(".mix-pan-law")).toBeNull();
+    expect(fixture.nativeElement.querySelector(".mix-strip-sends")).toBeNull();
+    const toggle = fixture.nativeElement.querySelector(
+      ".mix-beginner-toggle",
+    ) as HTMLButtonElement;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(shell.classList.contains("mix-advanced-open")).toBe(true);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      fixture.nativeElement.querySelectorAll(".mix-segmented button").length,
+    ).toBe(3);
+    expect(fixture.nativeElement.querySelector(".mix-pan-law")).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(".mix-strip-sends"),
+    ).not.toBeNull();
+  });
+
+  it('keeps every advanced control visible in pro mode', () => {
+    expect(
+      fixture.nativeElement.querySelectorAll(".mix-segmented button").length,
+    ).toBe(3);
+    expect(fixture.nativeElement.querySelector(".mix-pan-law")).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(".mix-strip-sends"),
+    ).not.toBeNull();
+    expect(fixture.nativeElement.querySelector(".mix-beginner-toggle")).toBeNull();
   });
 
   it('selects the mixer pan law', () => {

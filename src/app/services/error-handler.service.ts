@@ -2,6 +2,7 @@ import { LoggingService } from './logging.service';
 import { DestroyRef, ErrorHandler, Injectable, Injector, inject } from '@angular/core';
 import { NotificationService } from './notification.service';
 import { StudioTelemetryService } from '../studio/studio-telemetry.service';
+import { CrashReportingService } from './crash-reporting.service';
 
 /** How long one identical anomaly stays suppressed before it may toast again. */
 const ANOMALY_REPEAT_WINDOW_MS = 10_000;
@@ -57,6 +58,11 @@ export class GlobalErrorHandler implements ErrorHandler {
   /** Lazy lookup avoids a cycle if telemetry ever needs the error handler. */
   private get telemetry(): StudioTelemetryService {
     return this.injector.get(StudioTelemetryService);
+  }
+
+  /** Lazy lookup keeps the crash reporter out of the handler's constructor. */
+  private get crashReporter(): CrashReportingService {
+    return this.injector.get(CrashReportingService);
   }
 
   private readonly onWindowError = (event: ErrorEvent): void => {
@@ -151,6 +157,14 @@ export class GlobalErrorHandler implements ErrorHandler {
       );
     } catch (reportError) {
       this.logger.warn('Could not record crash telemetry:', reportError);
+    }
+    try {
+      this.crashReporter.report(error, source, {
+        name,
+        message: message.slice(0, 500),
+      });
+    } catch (reportError) {
+      this.logger.warn('Could not send external crash report:', reportError);
     }
   }
 

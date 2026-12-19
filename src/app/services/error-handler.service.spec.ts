@@ -5,6 +5,7 @@ import { GlobalErrorHandler } from './error-handler.service';
 import { LoggingService } from './logging.service';
 import { NotificationService } from './notification.service';
 import { StudioTelemetryService } from '../studio/studio-telemetry.service';
+import { CrashReportingService } from './crash-reporting.service';
 
 describe('GlobalErrorHandler', () => {
   let service: GlobalErrorHandler;
@@ -59,6 +60,21 @@ describe('GlobalErrorHandler', () => {
         message: 'audio graph crashed',
       }),
       false
+    );
+  });
+
+  it('forwards uncaught failures to the external crash reporter', () => {
+    const reporter = TestBed.inject(CrashReportingService);
+    const report = jest
+      .spyOn(reporter, 'report')
+      .mockImplementation(() => false);
+
+    service.handleError(new Error('audio graph crashed'));
+
+    expect(report).toHaveBeenCalledWith(
+      expect.any(Error),
+      'angular',
+      expect.objectContaining({ name: 'Error', message: 'audio graph crashed' })
     );
   });
 

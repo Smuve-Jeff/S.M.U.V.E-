@@ -26,6 +26,7 @@ import { AiService } from "../../services/ai.service";
 import { Clip } from "../instrument.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { InteractionDialogService } from "../../services/interaction-dialog.service";
+import { UIService } from "../../services/ui.service";
 import { RecordingStatusService } from "../recording-status.service";
 import { StudioVisualSchedulerService } from "../shared/studio-visual-scheduler.service";
 import { StudioMeterComponent } from "../shared/studio-meter/studio-meter.component";
@@ -97,6 +98,7 @@ export class MixerComponent implements OnInit, OnDestroy {
   private readonly visualScheduler = inject(StudioVisualSchedulerService);
   private readonly dialog = inject(InteractionDialogService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly ui = inject(UIService, { optional: true });
 
   @Input() activeClip: Clip | null = null;
 
@@ -138,6 +140,25 @@ export class MixerComponent implements OnInit, OnDestroy {
   mixerView = signal<"strips" | "sends" | "routing">("strips");
   /** Phone-only: phase meter and VCA rack (restored on demand). */
   phoneToolsOpen = signal(false);
+
+  /**
+   * Beginner mode progressively discloses the dense console controls: the
+   * strip fader, pan, mute, solo and record arm stay visible, while sends,
+   * phase, inserts A/B, VCAs, group buses and routing sit behind Advanced.
+   */
+  readonly beginnerMode = computed(() => this.ui?.beginnerMode() ?? false);
+  readonly advancedOpen = signal(false);
+  readonly showAdvanced = computed(
+    () => !this.beginnerMode() || this.advancedOpen(),
+  );
+  readonly displayView = computed(() =>
+    this.showAdvanced() ? this.mixerView() : "strips",
+  );
+
+  toggleAdvanced(): void {
+    this.advancedOpen.update((value) => !value);
+    this.haptic.light();
+  }
 
   /** Active aux buses (A-P) and the bus-count selector shown in Sends. */
   readonly auxBusIds = computed<readonly AuxBusId[]>(() => {

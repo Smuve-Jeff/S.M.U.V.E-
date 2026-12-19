@@ -133,7 +133,8 @@
 }
 
 .mix-global-ab,
-.mix-global-sip {
+.mix-global-sip,
+.mix-beginner-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -151,13 +152,16 @@
   -webkit-tap-highlight-color: transparent;
 }
 .mix-global-ab .material-symbols-outlined,
-.mix-global-sip .material-symbols-outlined {
+.mix-global-sip .material-symbols-outlined,
+.mix-beginner-toggle .material-symbols-outlined {
   font-size: 15px;
 }
 .mix-global-ab:hover:not(:disabled),
 .mix-global-ab:focus-visible,
 .mix-global-sip:hover:not(:disabled),
-.mix-global-sip:focus-visible {
+.mix-global-sip:focus-visible,
+.mix-beginner-toggle:hover,
+.mix-beginner-toggle:focus-visible {
   border-color: var(--teal-500);
   color: var(--teal-500);
 }
@@ -166,7 +170,8 @@
   background: rgba(196, 122, 19, 0.14);
   color: var(--amber-600, #8a5208);
 }
-.mix-global-sip.active {
+.mix-global-sip.active,
+.mix-beginner-toggle.active {
   border-color: var(--teal-500);
   background: rgba(20, 120, 110, 0.12);
   color: var(--teal-500);
@@ -1877,7 +1882,8 @@
   .mix-header-title { gap: 7px; }
   .mix-segmented { order: 3; width: 100%; }
   .mix-segmented button { flex: 1 1 0; min-height: 44px; }
-  .mix-ai-chip { min-height: 44px; }
+  .mix-ai-chip,
+  .mix-beginner-toggle { min-height: 44px; }
   .mix-phase-bar { margin-inline: 6px; padding: 10px; }
   .mix-vca-rack { margin-inline: 6px; }
   .mix-vca-row { grid-template-columns: minmax(3.5rem, 1fr) minmax(3rem, 2fr) 2.2rem 1.8rem 2.5rem 2.5rem 2.5rem; gap: 0.3rem; }

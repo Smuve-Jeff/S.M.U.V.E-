@@ -81,8 +81,16 @@ L > 1 week of focused work).
   **Closed (verified 2026-12-15)** — `studio-guide/` ships task lessons (first
   loop, full song, whole-app) with steps, controls and auto-check completion,
   alongside the shortcuts sheet.
-- Beginner mode is a toggle, not a progressive disclosure of advanced controls;
-  the same dense panels remain mounted.
+- ~~Beginner mode is a toggle, not a progressive disclosure of advanced controls;
+  the same dense panels remain mounted.~~ **Closed (verified 2026-12-19)** — in
+  Beginner Mode the Mixer now shows only the core strip controls (fader, pan,
+  mute, solo, record arm, basic meter) and keeps Advanced behind a per-visit
+  **Advanced** toggle in the console header. Advanced reveals the Sends and
+  Routing views, pan law, Solo in Place, global/hold A/B, level matching, phase
+  bar, VCA rack, group buses, AUX sends and sidechain chip; Pro Mode still shows
+  every control immediately. Evidence: `mixer.component.ts` (`showAdvanced`,
+  `displayView`, `toggleAdvanced`), `mixer.component.html`, tests in
+  `mixer.component.spec.ts`.
 
 **Improvements**
 - ~~**S** — Template launch: 4 genre templates that build tracks + instruments +
@@ -983,8 +991,12 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    2026-12-16)** — `GlobalErrorHandler` now records uncaught Angular errors, window
    errors and unhandled rejections as `studio_error` in Studio telemetry, with
    repeat throttling and teardown-noise exclusion. The crash-free metric now
-   reflects real uncaught failures. An external crash service (Sentry/Crashlytics)
-   and native ANR reporting remain open.
+   reflects real uncaught failures. **External reporting added 2026-12-19** —
+   `CrashReportingService` posts uncaught JS/WebView errors as a Sentry envelope
+   when `SENTRY_DSN` is configured in the runtime env (`window.env.SENTRY_DSN` or
+   `APP_SECURITY_CONFIG.sentry_dsn`), with `SENTRY_ENVIRONMENT` optional and no
+   SDK added to the bundle; `GlobalErrorHandler` forwards each throttled crash.
+   Native Android ANR reporting remains open as a platform follow-up.
 6. **Bundle budget already exceeded** (1.97 MB initial vs 1.75 MB budget) — Play
    doesn't care, but cold start on a low-end phone does.
 
@@ -1000,7 +1012,10 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   reads `SMUVE_RELEASE_*` values, `android/version.properties` drives the build
   number and name, and `scripts/bump-android-version.mjs` bumps them. AD_ID is
   removed.
-- **S** — Crash reporting (Sentry/Crashlytics) in the release build.
+- ~~**S** — Crash reporting (Sentry/Crashlytics) in the release build.~~
+  **Written 2026-12-19** — set `SENTRY_DSN` for the Sentry-compatible envelope
+  client (`CrashReportingService`); native ANR capture still needs the Android
+  crash handler.
 
 ## 21. Cross-cutting: performance and visual layer
 
@@ -1212,4 +1227,10 @@ sed -n '1,40p' android/app/build.gradle
 
 # background playback tears down
 rg -n "finalizeForBackground|pagehide|freeze" src/app/studio/audio-session.service.ts
+
+# beginner mode progressively discloses Mixer advanced controls
+rg -n "showAdvanced|displayView|mix-beginner-toggle" src/app/studio/mixer
+
+# external crash reporting wiring
+rg -n "SENTRY_DSN|CrashReportingService|sentry_dsn" src/app/app.security.ts src/app/services
 ```
