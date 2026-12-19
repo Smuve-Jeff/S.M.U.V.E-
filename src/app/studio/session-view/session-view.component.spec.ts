@@ -7,6 +7,7 @@ import { MusicManagerService } from "../../services/music-manager.service";
 import { HapticService } from "../../services/haptic.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { MidiClockSyncService } from "../midi-clock-sync.service";
+import { LinkPhaseService } from "../link-phase.service";
 
 /**
  * Session View is a projection now: every scene and clip in the grid has to
@@ -317,6 +318,26 @@ describe("SessionViewComponent", () => {
     }),
   };
 
+  const linkWaiters: Array<{
+    bars: number;
+    run: () => void;
+    cancel: () => void;
+  }> = [];
+  const mockLinkPhase = {
+    enabled: signal(false),
+    status: signal<"off" | "offline" | "waiting" | "synced">("off"),
+    quantum: signal(4),
+    bpm: signal(120),
+    waitForBar: jest.fn((bars: number, run: () => void, cancel: () => void) => {
+      const waiter = { bars, run, cancel };
+      linkWaiters.push(waiter);
+      return () => {
+        const index = linkWaiters.indexOf(waiter);
+        if (index >= 0) linkWaiters.splice(index, 1);
+      };
+    }),
+  };
+
   const mockMusicManager = {
     tracks,
     launchQuantize,
@@ -489,6 +510,7 @@ describe("SessionViewComponent", () => {
         },
         { provide: MusicManagerService, useValue: mockMusicManager },
         { provide: MidiClockSyncService, useValue: mockMidiClock },
+        { provide: LinkPhaseService, useValue: mockLinkPhase },
         { provide: HapticService, useValue: { light: jest.fn(), medium: jest.fn() } },
         {
           provide: SnackbarService,
@@ -506,6 +528,10 @@ describe("SessionViewComponent", () => {
     mockMidiClock.enabled.set(false);
     mockMidiClock.status.set("off");
     mockMidiClock.waitForBar.mockClear();
+    linkWaiters.length = 0;
+    mockLinkPhase.enabled.set(false);
+    mockLinkPhase.status.set("off");
+    mockLinkPhase.waitForBar.mockClear();
 
     fixture = TestBed.createComponent(SessionViewComponent);
     component = fixture.componentInstance;
@@ -686,6 +712,52 @@ describe("SessionViewComponent", () => {
     expect(component.isSceneQueued(scene)).toBe(true);
 
     clockWaiters.shift()!.cancel();
+    expect(component.isSceneQueued(scene)).toBe(false);
+    expect(launchSceneColumn).not.toHaveBeenCalled();
+  });
+
+  it("queues scene and clip launches on the Link-style phase grid", () => {
+    isPlaying.set(true);
+    mockLinkPhase.enabled.set(true);
+    mockLinkPhase.status.set("synced");
+    component.setLaunchQuantize("1bar");
+    const scene = component.scenes()[1];
+
+    component.launchScene(scene);
+    expect(launchSceneColumn).not.toHaveBeenCalled();
+    expect(component.isSceneQueued(scene)).toBe(true);
+    expect(mockLinkPhase.waitForBar).toHaveBeenCalledWith(
+      1,
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(component.nextLaunchBoundaryLabel()).toContain("Link grid");
+    expect(component.linkGridLocked()).toBe(true);
+
+    linkWaiters.shift()!.run();
+    expect(launchSceneColumn).toHaveBeenCalledWith(1);
+    expect(component.isSceneQueued(scene)).toBe(false);
+
+    const clip = component
+      .clips()
+      .find((candidate) => candidate.slotId === "slot-b")!;
+    component.triggerClip(clip);
+    expect(launchClipPattern).not.toHaveBeenCalled();
+    expect(component.isCellQueued(clip)).toBe(true);
+    linkWaiters.shift()!.run();
+    expect(launchClipPattern).toHaveBeenCalledWith("t1", "slot-b");
+  });
+
+  it("clears a queued launch when the Link grid turns off", () => {
+    isPlaying.set(true);
+    mockLinkPhase.enabled.set(true);
+    mockLinkPhase.status.set("synced");
+    component.setLaunchQuantize("2bar");
+    const scene = component.scenes()[1];
+
+    component.launchScene(scene);
+    expect(component.isSceneQueued(scene)).toBe(true);
+    linkWaiters.shift()!.cancel();
     expect(component.isSceneQueued(scene)).toBe(false);
     expect(launchSceneColumn).not.toHaveBeenCalled();
   });

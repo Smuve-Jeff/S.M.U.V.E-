@@ -19,6 +19,7 @@ import { HapticService } from "../../services/haptic.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { StudioBottomSheetComponent } from "../shared/studio-bottom-sheet/studio-bottom-sheet.component";
 import { MidiClockSyncService } from "../midi-clock-sync.service";
+import { LinkPhaseService } from "../link-phase.service";
 
 /** A scene column, projected from the pattern slots every channel owns. */
 export interface SessionSceneView {
@@ -97,6 +98,7 @@ export class SessionViewComponent implements OnDestroy {
   private readonly haptic = inject(HapticService);
   private readonly snackbar = inject(SnackbarService);
   private readonly midiClock = inject(MidiClockSyncService, { optional: true });
+  private readonly linkPhase = inject(LinkPhaseService, { optional: true });
 
   readonly transportPlaying = this.audioSession.isPlaying;
   readonly isRecording = this.audioSession.isRecording;
@@ -133,11 +135,18 @@ export class SessionViewComponent implements OnDestroy {
   private quantizeTimer: ReturnType<typeof setTimeout> | null = null;
   private cellQuantizeTimer: ReturnType<typeof setTimeout> | null = null;
   private clockWaitOff: (() => void) | null = null;
+  private linkWaitOff: (() => void) | null = null;
 
   /** True while launches should wait for incoming MIDI clock pulses. */
   readonly externalClockLocked = computed(() => {
     const clock = this.midiClock;
     return !!clock && clock.enabled() && clock.status() === "locked";
+  });
+
+  /** True while the shared Link-style grid has at least one synced peer. */
+  readonly linkGridLocked = computed(() => {
+    const link = this.linkPhase;
+    return !!link && link.enabled() && link.status() === "synced";
   });
 
   nextLaunchBoundaryLabel = computed(() => {
@@ -147,6 +156,9 @@ export class SessionViewComponent implements OnDestroy {
     }
     if (this.externalClockLocked()) {
       return `Next ${bars === 1 ? "bar" : `${bars} bars`} · external clock`;
+    }
+    if (this.linkGridLocked()) {
+      return `Next ${bars === 1 ? "bar" : `${bars} bars`} · Link grid`;
     }
     const seconds = this.nextBarDelay(bars);
     return `Next ${bars === 1 ? "bar" : `${bars} bars`} · ${seconds.toFixed(1)}s`;
@@ -420,6 +432,7 @@ export class SessionViewComponent implements OnDestroy {
     }
     this.clearCellQuantizeTimer();
     this.clearClockWait();
+    this.clearLinkWait();
     this.queuedCellKey.set(null);
     const bars = this.barsForQuantize(this.launchQuantize());
     if (this.waitForExternalClock(bars, () =>
@@ -434,6 +447,21 @@ export class SessionViewComponent implements OnDestroy {
       this.queuedSceneIndex.set(scene.index);
       this.snackbar.info(
         `Scene “${scene.name}” queued — waits for ${bars === 1 ? "next bar" : `next ${bars} bars`} of external clock`,
+      );
+      return;
+    }
+    if (this.waitForLinkGrid(bars, () =>
+      this.commitSceneLaunch(scene),
+      () => {
+        this.linkWaitOff = null;
+        this.queuedSceneIndex.set(null);
+        this.snackbar.info(`Link grid stopped — scene “${scene.name}” queue cancelled`);
+      },
+    )) {
+      this.clearQuantizeTimer();
+      this.queuedSceneIndex.set(scene.index);
+      this.snackbar.info(
+        `Scene “${scene.name}” queued — waits for ${bars === 1 ? "next bar" : `next ${bars} bars`} of Link grid`,
       );
       return;
     }
@@ -490,6 +518,7 @@ export class SessionViewComponent implements OnDestroy {
     if (clip.isPlaying && clip.launchMode === "toggle") {
       this.clearCellQuantizeTimer();
       this.clearClockWait();
+      this.clearLinkWait();
       this.queuedCellKey.set(null);
       this.musicManager.stopClipPattern(clip.trackId, clip.slotId);
       this.snackbar.info(`${clip.name} stopped`);
@@ -500,6 +529,7 @@ export class SessionViewComponent implements OnDestroy {
     const bars = this.barsForQuantize(effective);
     this.clearCellQuantizeTimer();
     this.clearClockWait();
+    this.clearLinkWait();
     if (this.waitForExternalClock(bars, () =>
       this.commitClipLaunch(clip),
       () => {
@@ -513,6 +543,22 @@ export class SessionViewComponent implements OnDestroy {
       this.queuedCellKey.set(this.cellQuantKey(clip));
       this.snackbar.info(
         `${clip.name} queued — waits for ${bars === 1 ? "next bar" : `next ${bars} bars`} of external clock`,
+      );
+      return;
+    }
+    if (this.waitForLinkGrid(bars, () =>
+      this.commitClipLaunch(clip),
+      () => {
+        this.linkWaitOff = null;
+        this.queuedCellKey.set(null);
+        this.snackbar.info(`Link grid stopped — ${clip.name} queue cancelled`);
+      },
+    )) {
+      this.clearQuantizeTimer();
+      this.queuedSceneIndex.set(null);
+      this.queuedCellKey.set(this.cellQuantKey(clip));
+      this.snackbar.info(
+        `${clip.name} queued — waits for ${bars === 1 ? "next bar" : `next ${bars} bars`} of Link grid`,
       );
       return;
     }
@@ -910,6 +956,38 @@ export class SessionViewComponent implements OnDestroy {
     this.clockWaitOff = null;
   }
 
+  private clearLinkWait(): void {
+    this.linkWaitOff?.();
+    this.linkWaitOff = null;
+  }
+
+  /** Register a phase waiter when the shared Link-style grid drives launches. */
+  private waitForLinkGrid(
+    bars: number,
+    run: () => void,
+    cancel: () => void,
+  ): boolean {
+    const link = this.linkPhase;
+    if (
+      bars <= 0 ||
+      !this.audioSession.isPlaying() ||
+      !link ||
+      !this.linkGridLocked()
+    ) {
+      return false;
+    }
+    this.clearLinkWait();
+    this.linkWaitOff = link.waitForBar(
+      bars,
+      () => {
+        this.linkWaitOff = null;
+        run();
+      },
+      cancel,
+    );
+    return true;
+  }
+
   /** Register a clock-phase waiter when external sync drives this launch. */
   private waitForExternalClock(
     bars: number,
@@ -941,6 +1019,7 @@ export class SessionViewComponent implements OnDestroy {
     this.clearQuantizeTimer();
     this.clearCellQuantizeTimer();
     this.clearClockWait();
+    this.clearLinkWait();
   }
 
   trackByScene = (_index: number, scene: SessionSceneView) => scene.id;

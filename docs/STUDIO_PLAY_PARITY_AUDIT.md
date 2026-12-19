@@ -42,7 +42,7 @@ us, or stop Play review from shipping us).
 | 10 | Instruments (synth/sampler/browser) | At parity | Patch search spans all instruments; tracks now play up to four multi-timbral layers with transpose and key range | S |
 | 11 | Audio recording + vocal suite | **Ahead** | Guided latency wizard, punch-region handles, input trim, clip indicator and headphone feedback guard ship | S |
 | 12 | Comping (take lane / vocal comp) | **Ahead** | Arrangement strips expose take lanes on every track; comps flatten to a normal audio clip and the score is an inline banner | S |
-| 13 | DJ deck | **Ahead** | No record-a-set export; external MIDI-clock input and a persistent BPM/key deck library ship, no Ableton Link | S |
+| 13 | DJ deck | **Ahead** | No record-a-set export; external MIDI-clock input, Link-style session phase grid and a persistent BPM/key deck library ship; true Ableton Link protocol remains open | S |
 | 14 | Mastering suite | Ahead | Reference A/B with loudness matching, spectral delta, one-tap delivery-target conform, idempotent presets and FLAC export ship | M |
 | 15 | Performance mode / pads / performer | At parity | All audited gaps closed: pad MIDI map, note repeat, scale lock and chord latch ship | S |
 | 16 | Automation | At parity | Aux returns, master volume and selected compressor/limiter/filter/tone parameters are lane targets; per-band threshold, ratio, attack, release and knee lanes are exposed and editable on each Mastering Suite band card | S |
@@ -122,8 +122,9 @@ L > 1 week of focused work).
    phase meter, and MIDI clock out ships from the transport (`DjMidiService`)
    with a visible IN/OUT sync pill and transport start/stop messages. A
    Link-style network phase grid now ships over the studio collaboration socket
-   (`LinkPhaseService`); true Ableton Link protocol interoperability remains
-   open.
+   (`LinkPhaseService`); the Session View and DJ booth now consume it for launch
+   sync and beat phase (verified 2026-12-19). True Ableton Link protocol
+   interoperability remains open.
 4. ~~**Count-in is global, not per-record-mode** (audio vs MIDI).~~ **Closed
    2026-12-15** — count-in has separate audio/play and MIDI recording rows. REC
    uses the count-in for the armed or selected destination track type. Both bar
@@ -236,7 +237,10 @@ L > 1 week of focused work).
   next 1/2/4-bar boundary of a locked external MIDI clock through
   `MidiClockSyncService.waitForBar`; the header shows EXT CLOCK while locked,
   hardware START resets the bar phase, and clock stop or source loss cancels a
-  queued launch with a message. Ableton Link remains open (§19).
+  queued launch with a message. When the shared Link-style phase grid is
+  synced, scene and clip launches wait for its next whole-bar boundary too
+  (`LinkPhaseService.waitForBar`, verified 2026-12-19) and the header shows
+  LINK GRID. True Ableton Link protocol remains open (§19).
 - ~~Scenes cannot be exported as a performance arrangement ("capture as
   arrangement").~~ **Closed (verified 2026-12-15)** — the scene actions sheet
   includes Capture to Song, which appends the scene's channels to the arrangement
@@ -628,8 +632,12 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 **Verdict: ahead** — no Android DAW ships a deck this complete.
 
 **Gaps**
-- No Ableton Link beat phase; external clock input follows hardware MIDI clock
-  only (`MidiClockSyncService`), not network Link peers.
+- ~~No Ableton Link beat phase; external clock input follows hardware MIDI clock
+  only (`MidiClockSyncService`), not network Link peers.~~ **Closed (verified
+  2026-12-19)** — the booth has a LINK GRID strip with toggle, peer status,
+  phase meter and beat count driven by `LinkPhaseService`; it follows the shared
+  session phase grid and peer tempo. True Ableton Link protocol remains open
+  (§19).
 - ~~No library analysis persistence (BPM/key) across sessions in a visible form.~~
   **Closed 2026-12-15** — loading a record runs `analyzeDeckTrack` (onset-envelope
   BPM + Goertzel chroma key), saves the audio blob in IndexedDB and BPM/key in
@@ -639,7 +647,8 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 **Improvements**
 - ~~**S** — Clock input (listen) mode with a phase meter.~~ **Shipped 2026-12-15** —
   the booth has a CLOCK IN button, live status, beat phase meter and 4/4 beat
-  count driven by `MidiClockSyncService`. Link-compatible phase remains open.
+  count driven by `MidiClockSyncService`. A second LINK GRID strip now shows
+  the Link-style session phase and peer status (2026-12-19).
 - ~~**S** — Persist analysed BPM/key per track and show it in the deck library.~~
   **Shipped 2026-12-15** — persistent Deck Library with analysis and reloadable audio.
 
@@ -892,9 +901,10 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    (`MidiClockSyncService`, transport/session/DJ listen mode and beat phase).~~
    **Partly closed (verified 2026-12-16)** — a Link-style network phase grid ships
    over the studio collaboration socket: peers exchange bar phase, the transport
-   shows peer count and a phase meter, and tempo follows the shared grid. It is
-   not the Ableton Link protocol (no discovery or audio clock), so true Ableton
-   Link interoperability remains open.
+   shows peer count and a phase meter, and tempo follows the shared grid. The
+   DJ booth shows the same phase and the Session View queues launches on it
+   (2026-12-19). It is not the Ableton Link protocol (no discovery or audio
+   clock), so true Ableton Link interoperability remains open.
 4. **No AAF interchange**; DAWproject export/import ships (Cubasis ships DAWproject
    since 3.7.5).
 

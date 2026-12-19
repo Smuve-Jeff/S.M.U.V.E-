@@ -193,6 +193,50 @@ describe("LinkPhaseService", () => {
     expect(service.status()).toBe("waiting");
   });
 
+  it("resolves a bar waiter on the next grid boundary", () => {
+    const perfNow = performance.now as unknown as jest.Mock;
+    service.enable();
+    const run = jest.fn();
+    const cancel = jest.fn();
+
+    // 120 BPM, 4-beat bar: phase 0 at t=0 → next boundary is 2000 ms.
+    service.waitForBar(1, run, cancel);
+    perfNow.mockReturnValue(1999);
+    jest.advanceTimersByTime(100);
+    expect(run).not.toHaveBeenCalled();
+
+    perfNow.mockReturnValue(2001);
+    jest.advanceTimersByTime(100);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
+  it("cancels pending bar waiters when disabled", () => {
+    service.enable();
+    const run = jest.fn();
+    const cancel = jest.fn();
+
+    service.waitForBar(1, run, cancel);
+    service.disable();
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(3_000);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("follows a local engine tempo edit while the grid is on", () => {
+    service.enable();
+    TestBed.flushEffects();
+    social.emitStudioLinkPhase.mockClear();
+
+    engineTempo.set(132);
+    TestBed.flushEffects();
+
+    expect(service.bpm()).toBe(132);
+    expect(social.emitStudioLinkPhase).toHaveBeenCalled();
+    expect(social.emitStudioLinkPhase.mock.calls.at(-1)?.[0].bpm).toBe(132);
+  });
+
   it("clears timers and listeners on disable", () => {
     service.enable();
     expect(remoteHandler).not.toBeNull();

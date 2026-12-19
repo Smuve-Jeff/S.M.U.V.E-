@@ -922,7 +922,7 @@ export class CollaborationService {
       _projectState?.id ?? this.projects.currentProject()?.id ?? null;
     this.logger.system('INITIALIZING COLLABORATION SESSION: ' + sessionId);
     try {
-      this.social.createParty(partyKey);
+      this.social.createParty("studio", partyKey);
     } catch (err) {
       this.logger.warn('createParty failed', err);
     }

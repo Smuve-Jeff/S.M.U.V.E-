@@ -334,6 +334,16 @@ describe('SocialNetworkingService', () => {
     expect(service.liveNow().map((u) => u.userId)).toEqual(['keep-1']);
   });
 
+  it('creates a named studio party under the session party key', () => {
+    service.createParty('studio', 'studio_abc123');
+
+    expect(mockSocket.emit).toHaveBeenCalledWith('create_party', {
+      partyId: 'studio_abc123',
+      gameId: 'studio',
+    });
+    expect(service.currentPartyId()).toBe('studio_abc123');
+  });
+
   it('emits studio session events through the socket', () => {
     service.sendStudioSessionEvent('sess-1', { type: 'PROJECT_SYNC', v: 1 });
 

@@ -40,6 +40,17 @@
         EXT CLOCK
       </span>
 
+      <span
+        *ngIf="linkGridLocked()"
+        class="sv-clock-status sv-link-status"
+        role="status"
+        aria-live="polite"
+        title="Launches follow the shared Link-style session phase grid"
+      >
+        <span class="material-symbols-outlined" aria-hidden="true">hub</span>
+        LINK GRID
+      </span>
+
       <button type="button" class="sv-btn" (click)="openLaunchSettings()">
         <span class="material-symbols-outlined" aria-hidden="true">timer</span>
         {{ launchQuantize() === "none" ? "LAUNCH" : launchQuantize() }}

@@ -2,6 +2,7 @@ import {
   Injectable,
   OnDestroy,
   computed,
+  effect,
   inject,
   signal,
 } from "@angular/core";
@@ -147,6 +148,29 @@ export class LinkPhaseService implements OnDestroy {
   private offsetMs = 0;
   /** Last time each peer was heard, so stale peers leave the count. */
   private readonly peers = new Map<string, number>();
+  /** Launch waiters resolved when the shared grid crosses a bar boundary. */
+  private readonly barWaiters = new Set<{
+    targetBeats: number;
+    bars: number;
+    run: () => void;
+    cancel: () => void;
+  }>();
+
+  constructor() {
+    // Follow local tempo edits (typed BPM, nudges, presets, undo) while the
+    // grid is on. Remote tempo changes set bpm and engine together, so this
+    // only fires for a local change and never echoes a remote follow back.
+    effect(() => {
+      const engineBpm = clampLinkBpm(this.engine.tempo());
+      if (!this.enabled()) return;
+      if (Math.abs(this.bpm() - engineBpm) <= 0.05) return;
+      this.bpm.set(engineBpm);
+      this.offsetMs = 0;
+      this.rebaseBarWaiters();
+      this.tickPhase();
+      this.sendPhase();
+    });
+  }
 
   ngOnDestroy(): void {
     this.disable();
@@ -164,6 +188,7 @@ export class LinkPhaseService implements OnDestroy {
 
   /** Stop the grid and release every listener and timer. */
   disable(): void {
+    this.cancelBarWaiters();
     this.stopTimers();
     this.detach?.();
     this.detach = null;
@@ -182,6 +207,7 @@ export class LinkPhaseService implements OnDestroy {
     this.bpm.set(next);
     this.engine.setTempo(next);
     this.offsetMs = 0;
+    this.rebaseBarWaiters();
     this.tickPhase();
   }
 
@@ -192,6 +218,63 @@ export class LinkPhaseService implements OnDestroy {
       this.bpm(),
       this.quantum(),
     );
+  }
+
+  /**
+   * Run a launch when the shared Link-style grid reaches the next whole-bar
+   * boundary for `bars` bars. Mirrors MidiClockSyncService.waitForBar so the
+   * Session View can queue launches against either external sync source.
+   */
+  waitForBar(bars: number, run: () => void, cancel: () => void): () => void {
+    const count = Math.max(1, Math.round(bars));
+    const waiter = {
+      targetBeats: this.nextBarBeat(count),
+      bars: count,
+      run,
+      cancel,
+    };
+    this.barWaiters.add(waiter);
+    return () => {
+      this.barWaiters.delete(waiter);
+    };
+  }
+
+  private beatMs(): number {
+    return 60_000 / clampLinkBpm(this.bpm());
+  }
+
+  private beatsAt(nowMs: number): number {
+    return (nowMs + this.offsetMs) / this.beatMs();
+  }
+
+  private nextBarBeat(bars: number): number {
+    const quantum = clampLinkQuantum(this.quantum());
+    const beats = this.beatsAt(performance.now());
+    const safeBeats = Number.isFinite(beats) ? beats : 0;
+    return (Math.floor(safeBeats / quantum) + bars) * quantum;
+  }
+
+  private resolveBarWaiters(): void {
+    if (this.barWaiters.size === 0) return;
+    const beats = this.beatsAt(performance.now());
+    for (const waiter of Array.from(this.barWaiters)) {
+      if (beats + 1e-6 < waiter.targetBeats) continue;
+      this.barWaiters.delete(waiter);
+      waiter.run();
+    }
+  }
+
+  private rebaseBarWaiters(): void {
+    for (const waiter of this.barWaiters) {
+      waiter.targetBeats = this.nextBarBeat(waiter.bars);
+    }
+  }
+
+  private cancelBarWaiters(): void {
+    if (this.barWaiters.size === 0) return;
+    const waiters = Array.from(this.barWaiters);
+    this.barWaiters.clear();
+    for (const waiter of waiters) waiter.cancel();
   }
 
   private bind(): void {
@@ -232,6 +315,7 @@ export class LinkPhaseService implements OnDestroy {
 
   private tickPhase(): void {
     this.phase.set(this.phaseAt(performance.now()));
+    this.resolveBarWaiters();
     const cutoff = Date.now() - 5_000;
     for (const [peerId, seenAt] of this.peers) {
       if (seenAt < cutoff) this.peers.delete(peerId);
@@ -311,6 +395,7 @@ export class LinkPhaseService implements OnDestroy {
       this.bpm.set(clampLinkBpm(bpm));
       this.engine.setTempo(clampLinkBpm(bpm));
       this.offsetMs = 0;
+      this.rebaseBarWaiters();
     }
     this.tickPhase();
   }

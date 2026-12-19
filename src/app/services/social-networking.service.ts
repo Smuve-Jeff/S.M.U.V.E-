@@ -2413,12 +2413,16 @@ export class SocialNetworkingService {
     }
   }
 
-  createParty(gameId: string) {
-    const partyId = Math.random().toString(36).substring(7);
+  createParty(gameId: string, partyId?: string) {
+    // Studio sessions need a party room whose id is their deterministic
+    // partyKey (studio_<sessionId>) so Link-style phase packets can address
+    // the same room every peer joins. Other callers keep the random id.
+    const resolvedPartyId = partyId || Math.random().toString(36).substring(7);
     this.socket?.emit('create_party', {
-      partyId,
+      partyId: resolvedPartyId,
       gameId,
     });
+    if (partyId) this.currentPartyId.set(partyId);
   }
 
   inviteToParty(toUserId: string) {

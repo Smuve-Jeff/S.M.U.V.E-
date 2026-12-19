@@ -12,6 +12,7 @@ import { UserProfileService } from "../../services/user-profile.service";
 import { initialDeckState } from "../../services/user-context.service";
 import { DjMidiService } from "../../services/dj-midi.service";
 import { MidiClockSyncService } from "../midi-clock-sync.service";
+import { LinkPhaseService } from "../link-phase.service";
 
 describe("DjDeckComponent", () => {
   let component: DjDeckComponent;
@@ -19,6 +20,7 @@ describe("DjDeckComponent", () => {
   let mockDatabaseService: { saveProject: jest.Mock };
   let mockDeckService: any;
   let mockMidiClock: any;
+  let mockLinkPhase: any;
   let mockLibrary: any;
   let mockLibraryItems: WritableSignal<any[]>;
 
@@ -57,6 +59,26 @@ describe("DjDeckComponent", () => {
         mockMidiClock.enabled.set(false);
         mockMidiClock.status.set("off");
         mockMidiClock.statusLabel.set("OFF");
+      }),
+    };
+    mockLinkPhase = {
+      enabled: signal(false),
+      status: signal("off"),
+      statusLabel: signal("OFF"),
+      phase: signal(0),
+      phasePercent: signal(0),
+      quantum: signal(4),
+      bpm: signal(120),
+      setTempo: jest.fn((bpm: number) => mockLinkPhase.bpm.set(bpm)),
+      enable: jest.fn(() => {
+        mockLinkPhase.enabled.set(true);
+        mockLinkPhase.status.set("waiting");
+        mockLinkPhase.statusLabel.set("WAITING");
+      }),
+      disable: jest.fn(() => {
+        mockLinkPhase.enabled.set(false);
+        mockLinkPhase.status.set("off");
+        mockLinkPhase.statusLabel.set("OFF");
       }),
     };
     mockExportService = {
@@ -233,6 +255,7 @@ describe("DjDeckComponent", () => {
           provide: AudioEngineService,
           useValue: {
             currentBeat: signal(0),
+            tempo: jest.fn().mockReturnValue(120),
             getContext: jest.fn().mockReturnValue({ sampleRate: 44100 }),
             getDeckWaveformData: jest.fn().mockReturnValue(new Float32Array(0)),
             getDeckLevel: jest.fn().mockReturnValue(0),
@@ -289,6 +312,7 @@ describe("DjDeckComponent", () => {
         },
         { provide: DjMidiService, useValue: { initMidi: jest.fn() } },
         { provide: MidiClockSyncService, useValue: mockMidiClock },
+        { provide: LinkPhaseService, useValue: mockLinkPhase },
       ],
     });
 
@@ -315,6 +339,20 @@ describe("DjDeckComponent", () => {
     await component.toggleClockIn();
     expect(mockMidiClock.disable).toHaveBeenCalled();
     expect(component.sessionNotice()).toMatch(/external clock off/i);
+  });
+
+  it("toggles the Link-style session phase grid from the booth", () => {
+    component.toggleLinkPhase();
+
+    expect(mockLinkPhase.setTempo).toHaveBeenCalledWith(120);
+    expect(mockLinkPhase.enable).toHaveBeenCalled();
+    expect(component.linkPhase.enabled()).toBe(true);
+    expect(component.sessionNotice()).toMatch(/link grid on/i);
+
+    component.toggleLinkPhase();
+    expect(mockLinkPhase.disable).toHaveBeenCalled();
+    expect(component.linkPhase.enabled()).toBe(false);
+    expect(component.sessionNotice()).toMatch(/link grid off/i);
   });
 
   it("exports a DJ session snapshot as JSON", async () => {

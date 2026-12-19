@@ -29,6 +29,7 @@ import { UIService } from "../../services/ui.service";
 import { UserProfileService } from "../../services/user-profile.service";
 import { RecordingStatusService } from "../recording-status.service";
 import { MidiClockSyncService } from "../midi-clock-sync.service";
+import { LinkPhaseService } from "../link-phase.service";
 import { SwipeContainerComponent } from "../shared/swipe-container/swipe-container.component";
 
 const RECORDING_TIMER_UPDATE_INTERVAL_MILLIS = 250;
@@ -160,6 +161,14 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
   private djMidiService = inject(DjMidiService);
   /** Follow an external MIDI clock on the booth, with a beat phase meter. */
   readonly midiClock = inject(MidiClockSyncService);
+  /** Shared Link-style session phase grid, visible on the booth clock strip. */
+  readonly linkPhase = inject(LinkPhaseService);
+  readonly linkBeat = computed(() =>
+    Math.min(
+      this.linkPhase.quantum(),
+      Math.floor(this.linkPhase.phase()) + 1,
+    ),
+  );
   @ViewChild("waveformA") waveformA!: ElementRef<HTMLCanvasElement>;
   @ViewChild("waveformB") waveformB!: ElementRef<HTMLCanvasElement>;
   @ViewChild("meterA") meterA!: ElementRef<HTMLCanvasElement>;
@@ -286,6 +295,22 @@ export class DjDeckComponent implements OnInit, OnDestroy, AfterViewInit {
       return;
     }
     this.sessionNotice.set("Listening for external clock — start the sequencer.");
+  }
+
+  toggleLinkPhase(): void {
+    this.haptics.impact("light");
+    if (this.linkPhase.enabled()) {
+      this.linkPhase.disable();
+      this.sessionNotice.set("Link grid off — booth back on local clock.");
+      return;
+    }
+    this.linkPhase.setTempo(this.engine.tempo());
+    this.linkPhase.enable();
+    this.sessionNotice.set(
+      this.linkPhase.status() === "offline"
+        ? "Link grid needs a live collaboration session."
+        : "Link grid on — booth follows the shared session phase.",
+    );
   }
 
   private animFrame: number | null = null;

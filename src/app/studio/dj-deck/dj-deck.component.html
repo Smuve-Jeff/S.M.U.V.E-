@@ -118,6 +118,44 @@
     </span>
   </div>
 
+  <!-- Link-style session phase grid: follows the Studio collaboration peers
+       instead of a hardware MIDI clock. -->
+  <div
+    class="booth-clock-in booth-link-grid"
+    role="group"
+    aria-label="Link-style session beat phase"
+  >
+    <button
+      type="button"
+      class="clock-in-toggle link-grid-toggle"
+      [class.is-active]="linkPhase.enabled()"
+      [attr.aria-pressed]="linkPhase.enabled()"
+      (click)="toggleLinkPhase()"
+      [attr.aria-label]="'Toggle Link-style phase grid — ' + linkPhase.statusLabel()"
+      title="Follow session peers on the shared Link-style phase grid"
+    >
+      <span class="material-symbols-outlined" aria-hidden="true">hub</span>
+      <span>LINK GRID</span>
+    </button>
+    <span class="clock-in-status" aria-live="polite">{{ linkPhase.statusLabel() }}</span>
+    <div
+      class="clock-in-phase link-grid-phase"
+      role="meter"
+      aria-label="Link-style session beat phase"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      [attr.aria-valuenow]="linkPhase.phasePercent()"
+    >
+      <span
+        class="clock-in-phase-fill link-grid-phase-fill"
+        [style.width.%]="linkPhase.phasePercent()"
+      ></span>
+    </div>
+    <span class="clock-in-beat">
+      {{ linkPhase.enabled() ? 'BEAT ' + linkBeat() + '/' + linkPhase.quantum() : 'NO LINK' }}
+    </span>
+  </div>
+
   <!-- Persisted deck library: analysed BPM/key and saved audio survive reloads. -->
   <div class="booth-library" role="group" aria-label="Deck library">
     <button
