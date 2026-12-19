@@ -219,7 +219,9 @@ export class AndroidScreenCapture {
    */
   private async prepareAudio(): Promise<void> {
     try {
-      const audioContext = new AudioContext();
+      // Broadcast audio is heard live, so state the intent next to the
+      // transport that closes this context when the capture stops.
+      const audioContext = new AudioContext({ latencyHint: 'interactive' });
       const destination = audioContext.createMediaStreamDestination();
       this.audioContext = audioContext;
       this.audioDestination = destination;

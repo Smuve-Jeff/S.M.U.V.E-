@@ -11,6 +11,12 @@ PWA, with an Android and desktop build from the same codebase.
 
 ---
 
+## License
+
+This repository is proprietary; see [LICENSE](LICENSE). Third-party package
+attribution and license texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+(regenerate with `node scripts/generate-third-party-notices.mjs`).
+
 ## Studio sample credits
 
 Some Studio presets use [FluidR3 GM](https://github.com/gleitz/midi-js-soundfonts)

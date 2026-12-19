@@ -1,6 +1,7 @@
 import { LoggingService } from './logging.service';
 import { Injectable, computed, signal, inject } from '@angular/core';
 import { AiService } from './ai.service';
+import { AuxAudioContextService } from './aux-audio-context.service';
 
 export interface LibraryItem {
   id: string;
@@ -29,6 +30,7 @@ const LIBRARY_METADATA_KEY = 'smuve-deck-library-v1';
 export class LibraryService {
   private logger = inject(LoggingService);
   private aiService = inject(AiService);
+  private auxAudio = inject(AuxAudioContextService);
   items = signal<LibraryItem[]>([]);
   /** Tracks analysed in the DJ booth, newest first, restored across sessions. */
   deckItems = computed<LibraryItem[]>(() =>
@@ -82,12 +84,11 @@ export class LibraryService {
   async putOffline(id: string, blob: Blob) {
     await this.writeOfflineBlob(id, blob);
 
-    // Auto-trigger AI Study
+    // Auto-trigger AI Study on the shared decode-only graph. Opening a fresh
+    // AudioContext here left an interactive output stream open on every save.
     try {
       const buffer = await blob.arrayBuffer();
-      const audioContext = new (
-        window.AudioContext || (window as any).webkitAudioContext
-      )();
+      const audioContext = this.auxAudio.analysisContext();
       const audioBuffer = await audioContext.decodeAudioData(buffer);
       const item = this.items().find((i) => i.id === id);
       if (item) {

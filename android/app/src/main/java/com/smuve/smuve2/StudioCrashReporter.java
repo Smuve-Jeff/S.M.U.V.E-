@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -35,8 +36,10 @@ import java.util.concurrent.TimeUnit;
  *
  * Configure the DSN at build time with the Gradle property or environment
  * variable SMUVE_SENTRY_DSN. Without it the reporter installs nothing and
- * spends no work. Failed sends are kept in a small SharedPreferences queue and
- * retried on the next app start.
+ * spends no work. Failed sends are committed synchronously to a small
+ * SharedPreferences queue and retried on the next app start. ANRs are reported
+ * while the app is visible or while one of its foreground services (playback,
+ * capture, screen share) is keeping the process alive.
  */
 public final class StudioCrashReporter {
     private static final String TAG = "StudioCrashReporter";
@@ -131,8 +134,10 @@ public final class StudioCrashReporter {
         try {
             if (appContext == null || Debug.isDebuggerConnected()) return;
             long now = SystemClock.uptimeMillis();
-            if (!isAppVisible()) {
-                // A backgrounded app may be frozen by the OS; that is not an ANR.
+            if (!isAppVisible() && !hasForegroundService()) {
+                // A frozen background app is not an ANR. A foreground service
+                // (playback, capture, screen share) must stay responsive even
+                // when the Activity is hidden.
                 lastMainThreadTick = now;
                 return;
             }
@@ -168,6 +173,39 @@ public final class StudioCrashReporter {
             return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
         } catch (Throwable ignored) {
             return true;
+        }
+    }
+
+    /**
+     * Android reports our own foreground services through getRunningServices().
+     * A playback or microphone service keeps the process alive behind a lock
+     * screen; an ANR there is real and must be reported even when no Activity
+     * is visible. Only this app's services are considered.
+     */
+    @SuppressWarnings("deprecation")
+    private static boolean hasForegroundService() {
+        try {
+            ActivityManager manager =
+                (ActivityManager) appContext.getSystemService(Context.ACTIVITY_SERVICE);
+            if (manager == null) return false;
+            ActivityManager.RunningAppProcessInfo info =
+                new ActivityManager.RunningAppProcessInfo();
+            ActivityManager.getMyMemoryState(info);
+            if (info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) {
+                return true;
+            }
+            List<ActivityManager.RunningServiceInfo> services =
+                manager.getRunningServices(Integer.MAX_VALUE);
+            if (services == null) return false;
+            int myPid = android.os.Process.myPid();
+            int myUid = android.os.Process.myUid();
+            for (ActivityManager.RunningServiceInfo service : services) {
+                if (service == null || !service.foreground) continue;
+                if (service.pid == myPid || service.uid == myUid) return true;
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -338,7 +376,14 @@ public final class StudioCrashReporter {
                     queue.remove(0);
                 }
                 queue.put(envelope);
-                prefs.edit().putString(QUEUE_KEY, queue.toString()).apply();
+                // commit() writes to disk before the crash process dies;
+                // apply() is asynchronous and can be lost with the process.
+                boolean saved = prefs.edit()
+                    .putString(QUEUE_KEY, queue.toString())
+                    .commit();
+                if (!saved) {
+                    Log.w(TAG, "Could not persist the queued crash report");
+                }
             } catch (Throwable ignored) {
                 // A full disk must not mask the original crash.
             }
@@ -349,27 +394,54 @@ public final class StudioCrashReporter {
         if (appContext == null) return;
         ParsedDsn parsed = parseDsn(resolveDsn());
         if (parsed == null) return;
-        synchronized (StudioCrashReporter.class) {
-            try {
-                SharedPreferences prefs =
-                    appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-                JSONArray queue = readQueue(prefs);
-                if (queue.length() == 0) return;
-                JSONArray remaining = new JSONArray();
-                for (int i = 0; i < queue.length(); i++) {
-                    String envelope = queue.optString(i, "");
-                    if (!envelope.isEmpty() && !sendEnvelope(parsed, envelope)) {
-                        remaining.put(envelope);
-                    }
-                }
-                if (remaining.length() == 0) {
-                    prefs.edit().remove(QUEUE_KEY).apply();
-                } else {
-                    prefs.edit().putString(QUEUE_KEY, remaining.toString()).apply();
-                }
-            } catch (Throwable error) {
-                Log.w(TAG, "Could not flush queued crash reports", error);
+        try {
+            SharedPreferences prefs =
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            JSONArray queue;
+            synchronized (StudioCrashReporter.class) {
+                queue = readQueue(prefs);
             }
+            if (queue.length() == 0) return;
+
+            // Send outside the lock so a crash on another thread can commit its
+            // report immediately instead of waiting for queued HTTP timeouts.
+            JSONArray delivered = new JSONArray();
+            for (int i = 0; i < queue.length(); i++) {
+                String envelope = queue.optString(i, "");
+                if (!envelope.isEmpty() && sendEnvelope(parsed, envelope)) {
+                    delivered.put(envelope);
+                }
+            }
+            if (delivered.length() == 0) return;
+
+            synchronized (StudioCrashReporter.class) {
+                // Re-read: a crash that happened while we were sending may
+                // have appended a new report, and it must not be overwritten.
+                JSONArray current = readQueue(prefs);
+                JSONArray remaining = new JSONArray();
+                for (int i = 0; i < current.length(); i++) {
+                    String envelope = current.optString(i, "");
+                    boolean wasDelivered = false;
+                    for (int j = 0; j < delivered.length(); j++) {
+                        if (envelope.equals(delivered.optString(j, ""))) {
+                            wasDelivered = true;
+                            delivered.remove(j);
+                            break;
+                        }
+                    }
+                    if (!wasDelivered) remaining.put(envelope);
+                }
+                boolean saved = remaining.length() == 0
+                    ? prefs.edit().remove(QUEUE_KEY).commit()
+                    : prefs.edit()
+                        .putString(QUEUE_KEY, remaining.toString())
+                        .commit();
+                if (!saved) {
+                    Log.w(TAG, "Could not update the queued crash report store");
+                }
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not flush queued crash reports", error);
         }
     }
 

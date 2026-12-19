@@ -126,7 +126,9 @@ function createDecodeContext(): BaseAudioContext | null {
   const ctor =
     (globalThis as any).AudioContext ||
     (globalThis as any).webkitAudioContext;
-  return typeof ctor === "function" ? new ctor() : null;
+  return typeof ctor === "function"
+    ? new ctor({ latencyHint: "playback" })
+    : null;
 }
 
 /** Decode picked master files in order; the caller's context is left open. */

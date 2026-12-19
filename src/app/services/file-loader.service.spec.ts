@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { of } from 'rxjs';
 import { FileLoaderService } from './file-loader.service';
 import { LocalStorageService } from './local-storage.service';
+import { AuxAudioContextService } from './aux-audio-context.service';
 
 describe('FileLoaderService sample-rate normalization', () => {
   let service: FileLoaderService;
@@ -95,5 +96,16 @@ describe('FileLoaderService sample-rate normalization', () => {
     const result = await service.loadAudio('forty-four', context(44100) as any);
 
     expect(result.sampleRate).toBe(44100);
+  });
+
+  it('uses the shared analysis context when no context is passed', async () => {
+    const aux = TestBed.inject(AuxAudioContextService);
+    const shared = context(48000);
+    const spy = jest.spyOn(aux, 'analysisContext').mockReturnValue(shared as any);
+
+    const result = await service.loadAudio('network-no-context');
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(result.sampleRate).toBe(48000);
   });
 });

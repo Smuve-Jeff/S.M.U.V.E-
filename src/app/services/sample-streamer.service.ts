@@ -56,6 +56,9 @@ export class SampleStreamer {
   } | null = null;
   private residentStartFrame = 0;
 
+  /** Playback-hinted context for the rare fallback chunk decode. */
+  private decodeContext: AudioContext | null = null;
+
   /** Cached decoded AudioBuffer — the current preview window. */
   private residentBuffer: AudioBuffer | null = null;
   private residentDuration = 0;
@@ -363,9 +366,7 @@ export class SampleStreamer {
       endFrame * this.sourceChannels * 4,
     );
 
-    const ctx = (globalThis as any).AudioContext
-      ? new (globalThis as any).AudioContext()
-      : null;
+    const ctx = this.chunkDecodeContext();
 
     if (!ctx) {
       // Fallback: return null so the caller can fail gracefully.
@@ -377,7 +378,7 @@ export class SampleStreamer {
       return null;
     }
 
-    ctx.decodeAudioData(chunkArrayBuffer).then((buffer) => {
+    void ctx.decodeAudioData(chunkArrayBuffer).then((buffer) => {
       // If this is a very short file (below the short-sample threshold), fully decode and cache the whole thing so the worklet sampler can play it without per-slice decoding.
       const totalDurationSec = buffer.duration;
       this.residentStartFrame = startFrame;
@@ -443,9 +444,28 @@ export class SampleStreamer {
     return this.getDuration();
   }
 
+  private chunkDecodeContext(): AudioContext | null {
+    if (this.decodeContext) return this.decodeContext;
+    const Ctor =
+      (globalThis as any).AudioContext ||
+      (globalThis as any).webkitAudioContext;
+    if (typeof Ctor !== 'function') return null;
+    try {
+      this.decodeContext = new Ctor({ latencyHint: 'playback' }) as AudioContext;
+      return this.decodeContext;
+    } catch {
+      return null;
+    }
+  }
+
   /** Dispose of any in-flight decoding and clear caches. Call on destroy. */
   destroy(): void {
     this.detachSource();
+    const ctx = this.decodeContext;
+    this.decodeContext = null;
+    if (ctx) {
+      void Promise.resolve(ctx.close?.()).catch(() => undefined);
+    }
   }
 }
 

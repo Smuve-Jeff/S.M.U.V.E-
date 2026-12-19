@@ -85,6 +85,18 @@ of opening one per call, and the two graphs that stayed open for the life of the
 app (the call analyser and the separation worklet context) are closed when their
 work ends.
 
+**Closed (verified 2026-12-19) — remaining unhinted or unclosed auxiliary
+contexts.** The six-site fix above missed more decode/playback helpers.
+`LibraryService.putOffline()` opened a fresh interactive `AudioContext` for
+every saved deck track and never closed it; it now decodes on the shared
+`AuxAudioContextService.analysisContext()`. `FileLoaderService`'s fallback
+decoder uses the same shared context, `SampleStreamer` keeps one
+playback-hinted chunk-decode context and closes it in `destroy()`, album
+sequencing asks for `playback` on its owned decode context, and Android screen
+capture states `interactive` on the context it closes when capture stops.
+Tests pin the shared analysis context in `LibraryService` and
+`FileLoaderService`.
+
 **Still open on this item:** the auxiliary contexts are still *separate* from
 the engine's (`audioEngine.ctx`), so a call or a separation run still adds an
 output stream rather than reusing the one the Studio already has. Merging them
@@ -276,17 +288,20 @@ instrument content at all (`src/assets/instruments` is 8 KB of presets), so
 sound-pack SKUs are a seeded catalog (`docs/MASTER_PLAN.md` C2) and need a real
 content pipeline before they can be sold.
 
-## 8. Legal / licensing — **OPEN (cheap to close, expensive to skip)**
+## 8. Legal / licensing — **CLOSED in repository (2026-12-19)**
 
-There is **no `LICENSE` and no `NOTICE`/`THIRD_PARTY_NOTICES` file at the
-repository root**, yet the app bundles third-party audio code
-(`@mediagrid/capacitor-native-audio`, `tone`) and ships an
-`AndroidManifest.xml` with `com.google.android.gms.permission.AD_ID`
-(advertising ID) in a paid DAW. **Fix:** an in-repo attribution file generated
-from `package.json` licenses, a decision recorded on the AD_ID permission
-(remove it outright unless an ads SDK genuinely ships — Play asks about it on
-the Data Safety form), and a provenance note for every sample bank before the
-first bank is commercially distributed.
+The repository had **no `LICENSE` and no `NOTICE`/`THIRD_PARTY_NOTICES` file**,
+while the app bundles third-party audio and UI code
+(`@mediagrid/capacitor-native-audio`, `tone`, Angular) and ships media samples.
+**Closed (verified 2026-12-19):** `LICENSE` records the proprietary
+all-rights-reserved decision (`package.json` now declares
+`"license": "UNLICENSED"`), and `THIRD_PARTY_NOTICES.md` lists every direct
+`package.json` dependency with its license text plus the bundled sample credits;
+`scripts/generate-third-party-notices.mjs` regenerates the file. The unused
+`com.google.android.gms.permission.AD_ID` permission was already removed in the
+2026-12-16 packaging pass (see `STUDIO_PLAY_PARITY_AUDIT` §20), so the manifest
+matches the no-ads build. Sample-bank provenance remains a release task for any
+new commercial pack.
 
 ---
 
@@ -305,7 +320,7 @@ first bank is commercially distributed.
 | P1 | ~~Device calibration run persisted into the profile (latency baseline per model/API level)~~ **shipped (§5)**: durable per-device baseline + compensation pre-fill | 5 | — | Accurate record compensation without guesswork |
 | P2 | Piano-roll / arrangement / mixer touch ergonomics pass | 6 | 2–3 d | Visible polish; table stakes vs the leaders |
 | P2 | Granular / convolution / wavetable kernels to WASM with SIMD | 7 | 3–5 d | Quality + CPU on the heaviest instruments |
-| P2 | `LICENSE` + third-party notices + AD_ID decision | 8 | 0.5 d | Play Data Safety + legal hygiene |
+| P2 | ~~`LICENSE` + third-party notices + AD_ID decision~~ **shipped (§8)** | 8 | — | Play Data Safety + legal hygiene |
 | P3 | ~~Thermal-proxy tiering from the rolling benchmark window~~ **shipped (§3)** | 1, 3 | — | Sustained-session stability |
 | P3 | Curated sample-bank content pipeline | 7 | — | Commercial content store |
 

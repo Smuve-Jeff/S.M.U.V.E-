@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { LocalStorageService } from './local-storage.service';
+import { AuxAudioContextService } from './aux-audio-context.service';
 
 export interface SampleLayer {
   url: string;
@@ -29,24 +30,15 @@ import { resampleToRate } from '../studio/audio-resample.util';
 export class FileLoaderService {
   private http = inject(HttpClient);
   private localStorage = inject(LocalStorageService);
+  private auxAudio = inject(AuxAudioContextService);
 
-  private audioContext: AudioContext | null = null;
   private bufferCache: Map<string, AudioBuffer> = new Map();
 
   private ensureContext(context?: BaseAudioContext | null): BaseAudioContext {
     if (context) return context;
-    if (this.audioContext) return this.audioContext;
-    if (typeof window === 'undefined') {
-      throw new Error('AudioContext unavailable in this environment');
-    }
-    const Ctor =
-      (window as any).AudioContext || (window as any).webkitAudioContext;
-    if (!Ctor) {
-      throw new Error('AudioContext constructor not found');
-    }
-    const audioContext = new Ctor() as AudioContext;
-    this.audioContext = audioContext;
-    return audioContext;
+    // Decode-only work shares the playback-hinted analysis graph; this service
+    // never plays the buffer it returns.
+    return this.auxAudio.analysisContext();
   }
 
   async loadAudio(

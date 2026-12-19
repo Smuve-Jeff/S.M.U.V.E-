@@ -998,8 +998,10 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    SDK added to the bundle; `GlobalErrorHandler` forwards each throttled crash.
    **Native crash/ANR added 2026-12-19** — `StudioCrashReporter` installs from
    `MainActivity.onCreate` before the WebView starts, posts uncaught Java
-   exceptions and main-thread ANRs as Sentry envelopes, queues failed sends in
-   `SharedPreferences` for retry, and stays off without `SMUVE_SENTRY_DSN`.
+   exceptions and main-thread ANRs as Sentry envelopes, commits failed sends
+   synchronously to a `SharedPreferences` queue for retry, also watches ANRs
+   while a foreground service (playback/capture/screen share) keeps the process
+   alive behind a hidden Activity, and stays off without `SMUVE_SENTRY_DSN`.
    `android/app/build.gradle` exposes `SMUVE_SENTRY_DSN` and
    `SMUVE_SENTRY_ENVIRONMENT` as string resources. The Android build and a
    physical-device crash/ANR run were not available in this VM; the JS client
