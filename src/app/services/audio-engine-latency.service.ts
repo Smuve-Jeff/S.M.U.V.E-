@@ -54,6 +54,8 @@ export interface LoopbackOptions {
  * without reproducing logic from services it shouldn't reach into.
  */
 
+export type ThermalState = 'nominal' | 'throttled';
+
 export interface LatencySnapshot {
   sampleRateHz: number;
   baseLatencySec: number;
@@ -69,6 +71,8 @@ export interface LatencySnapshot {
   /** Chromium-only JS heap counters; null when the host does not expose them. */
   jsHeapUsedBytes: number | null;
   jsHeapLimitBytes: number | null;
+  /** Sustained benchmark degradation proxy for thermal throttling. */
+  thermalState?: ThermalState;
 }
 
 export interface BenchmarkResult {
@@ -87,6 +91,33 @@ export interface ProfileSummary {
   snapshot: LatencySnapshot;
   recentBenchmarks: BenchmarkResult[];
   recommendations: string[];
+}
+
+/**
+ * True when the latest benchmark window shows a sustained speed drop.
+ *
+ * Web has no thermal API, so the rolling render benchmark is the honest
+ * proxy: compare the earlier half of the last four runs with the later half.
+ * A single noisy sample is not enough; both later runs must average at most
+ * 65% of the earlier baseline before the engine drops to the low-power tier.
+ */
+export function hasSustainedThermalDegradation(
+  samples: readonly BenchmarkResult[],
+): boolean {
+  const window = samples.slice(-4);
+  if (window.length < 3) return false;
+  const split = window.length === 3 ? 1 : 2;
+  const earlier = window.slice(0, split);
+  const later = window.slice(split);
+  const valid = (sample: BenchmarkResult) =>
+    Number.isFinite(sample.speedRatio) && sample.speedRatio > 0;
+  if (!earlier.every(valid) || !later.every(valid)) return false;
+  const average = (list: readonly BenchmarkResult[]) =>
+    list.reduce((sum, sample) => sum + sample.speedRatio, 0) / list.length;
+  const baseline = average(earlier);
+  const current = average(later);
+  if (baseline <= 0) return false;
+  return current <= baseline * 0.65;
 }
 
 export interface LatencyCalibrationResult {
@@ -345,10 +376,12 @@ export class AudioEngineLatencyService {
    */
   private injector = inject(Injector);
 
-  /** Latest live snapshot derived from the engine surface. */
-  readonly snapshot = signal<LatencySnapshot>(this.captureSnapshot());
+  /** Latched low-power tier from sustained render-speed degradation. */
+  readonly thermalState = signal<ThermalState>('nominal');
   /** Last up-to-10 offline render benchmarks. */
   readonly recentBenchmarks = signal<BenchmarkResult[]>([]);
+  /** Latest live snapshot derived from the engine surface. */
+  readonly snapshot = signal<LatencySnapshot>(this.captureSnapshot());
   /** Most recent per-device calibration run. */
   readonly lastCalibration = signal<LatencyCalibrationResult | null>(null);
   /** Most recent true output→input round-trip measurement. */
@@ -476,6 +509,7 @@ export class AudioEngineLatencyService {
       contextState: ctx?.state ?? 'suspended',
       jsHeapUsedBytes: heap?.usedBytes ?? null,
       jsHeapLimitBytes: heap?.limitBytes ?? null,
+      thermalState: this.thermalState(),
     };
   }
 
@@ -553,6 +587,28 @@ export class AudioEngineLatencyService {
       if (next.length > 10) next.shift();
       return next;
     });
+    this.evaluateThermalProxy();
+  }
+
+  /**
+   * Drop a tier once when the rolling benchmark window proves sustained
+   * degradation. The signal stays latched for the session so the engine does
+   * not flap between tiers while the device is warm.
+   */
+  private evaluateThermalProxy(): void {
+    if (this.thermalState() !== 'nominal') return;
+    if (!hasSustainedThermalDegradation(this.recentBenchmarks())) return;
+    this.thermalState.set('throttled');
+    const engine = this.engine as unknown as {
+      updateAdaptivePerformance?: (load: number) => void;
+    };
+    if (typeof engine?.updateAdaptivePerformance === 'function') {
+      engine.updateAdaptivePerformance(100);
+    }
+    this.snapshot.set(this.captureSnapshot());
+    this.logger.warn(
+      'Thermal proxy: sustained render speed drop — low-power tier engaged',
+    );
   }
 
   /**
@@ -1056,6 +1112,11 @@ export class AudioEngineLatencyService {
     if (this.appliedCompensationMs() > 0) {
       recommendations.push(
         `Record compensation is active at ${this.appliedCompensationMs()} ms for this device.`
+      );
+    }
+    if (this.thermalState() === 'throttled') {
+      recommendations.push(
+        `Sustained render speed drop detected — low-power tier is active to protect this session from thermal stutter.`
       );
     }
     return {

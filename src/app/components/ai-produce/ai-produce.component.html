@@ -509,6 +509,13 @@
         <span class="meta-label">CPU Tier</span>
         <span class="meta-value">{{ snap.performanceTier }}</span>
       </div>
+      <div>
+        <span class="meta-label">Thermal Proxy</span>
+        <span class="meta-value"
+          [class.is-tight]="snap.thermalState === 'throttled'">
+          {{ snap.thermalState === 'throttled' ? 'Throttled' : 'Nominal' }}
+        </span>
+      </div>
       <ng-container *ngIf="memoryReadout() as mem">
         <div>
           <span class="meta-label">JS Heap</span>

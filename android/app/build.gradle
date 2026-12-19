@@ -10,6 +10,8 @@ def releaseStoreFile = project.findProperty('SMUVE_RELEASE_STORE_FILE') ?: Syste
 def releaseStorePassword = project.findProperty('SMUVE_RELEASE_STORE_PASSWORD') ?: System.getenv('SMUVE_RELEASE_STORE_PASSWORD')
 def releaseKeyAlias = project.findProperty('SMUVE_RELEASE_KEY_ALIAS') ?: System.getenv('SMUVE_RELEASE_KEY_ALIAS')
 def releaseKeyPassword = project.findProperty('SMUVE_RELEASE_KEY_PASSWORD') ?: System.getenv('SMUVE_RELEASE_KEY_PASSWORD')
+def sentryDsn = project.findProperty('SMUVE_SENTRY_DSN') ?: System.getenv('SMUVE_SENTRY_DSN') ?: ''
+def sentryEnvironment = project.findProperty('SMUVE_SENTRY_ENVIRONMENT') ?: System.getenv('SMUVE_SENTRY_ENVIRONMENT') ?: ''
 
 android {
     namespace = "com.smuve.smuve2"
@@ -20,6 +22,10 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode (versionProps.getProperty('VERSION_CODE') ?: '1').toInteger()
         versionName versionProps.getProperty('VERSION_NAME') ?: '1.0'
+        // Native crash/ANR reports use the same Sentry-compatible DSN as the
+        // WebView client when these values are provided at build time.
+        resValue "string", "sentry_dsn", sentryDsn
+        resValue "string", "sentry_environment", sentryEnvironment
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

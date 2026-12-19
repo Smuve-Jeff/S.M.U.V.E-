@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   AudioEngineLatencyService,
+  hasSustainedThermalDegradation,
   readDeviceIdentity,
   resolveDeviceIdentity,
 } from './audio-engine-latency.service';
@@ -24,6 +25,7 @@ class StubEngine {
   nativeSampleRate = 48000;
   masterWorkletActive = () => false;
   performanceTier = () => 'ultra' as const;
+  updateAdaptivePerformance = jest.fn();
 }
 
 class StubLogger {
@@ -34,15 +36,17 @@ class StubLogger {
 
 describe('AudioEngineLatencyService · Sprint C1', () => {
   let sut: AudioEngineLatencyService;
+  let engine: StubEngine;
 
   beforeEach(() => {
     // Device baselines live in localStorage; keep one test's persisted
     // record from leaking into the next test's construction.
     localStorage.clear();
+    engine = new StubEngine();
     TestBed.configureTestingModule({
       providers: [
         AudioEngineLatencyService,
-        { provide: AudioEngineService, useValue: new StubEngine() },
+        { provide: AudioEngineService, useValue: engine },
         { provide: LoggingService, useValue: new StubLogger() },
       ],
     });
@@ -142,6 +146,61 @@ describe('AudioEngineLatencyService · Sprint C1', () => {
       await sut.runOfflineBenchmark(0.5);
     }
     expect(sut.recentBenchmarks().length).toBeLessThanOrEqual(10);
+  });
+
+  it('detects sustained thermal degradation and ignores a single noisy run', () => {
+    const sample = (speedRatio: number) => ({
+      durationSec: 1,
+      offlineRenderMs: 1000 / Math.max(0.01, speedRatio),
+      speedRatio,
+      capturedAt: 1,
+    });
+    expect(hasSustainedThermalDegradation([])).toBe(false);
+    expect(hasSustainedThermalDegradation([sample(2), sample(0.5)])).toBe(false);
+    expect(
+      hasSustainedThermalDegradation([sample(2), sample(1.8), sample(1.9), sample(1.5)]),
+    ).toBe(false);
+    expect(
+      hasSustainedThermalDegradation([sample(2), sample(1.9), sample(0.8), sample(0.7)]),
+    ).toBe(true);
+    expect(
+      hasSustainedThermalDegradation([sample(2), sample(0.8), sample(0.7)]),
+    ).toBe(true);
+  });
+
+  it('drops to the low-power tier when rolling benchmarks show sustained throttling', () => {
+    const sample = (speedRatio: number) => ({
+      durationSec: 1,
+      offlineRenderMs: 1000 / Math.max(0.01, speedRatio),
+      speedRatio,
+      capturedAt: Date.now(),
+    });
+    for (const ratio of [2, 1.9, 0.8, 0.7]) {
+      (sut as any).appendBenchmark(sample(ratio));
+    }
+
+    expect(sut.thermalState()).toBe('throttled');
+    expect(engine.updateAdaptivePerformance).toHaveBeenCalledWith(100);
+    expect(sut.captureSnapshot().thermalState).toBe('throttled');
+    expect(sut.buildSummary().recommendations.join(' ')).toMatch(/thermal stutter/i);
+    // The downgrade is latched for this session, not re-applied on every run.
+    (sut as any).appendBenchmark(sample(0.6));
+    expect(engine.updateAdaptivePerformance).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the full tier for steady or improving benchmark windows', () => {
+    const sample = (speedRatio: number) => ({
+      durationSec: 1,
+      offlineRenderMs: 1000 / Math.max(0.01, speedRatio),
+      speedRatio,
+      capturedAt: Date.now(),
+    });
+    for (const ratio of [1, 1.1, 1.2, 1.3]) {
+      (sut as any).appendBenchmark(sample(ratio));
+    }
+
+    expect(sut.thermalState()).toBe('nominal');
+    expect(engine.updateAdaptivePerformance).not.toHaveBeenCalled();
   });
 
   it('getEngineMetrics is a plain-object compatible read', () => {

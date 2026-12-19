@@ -63,7 +63,11 @@ export class FileLoaderService {
     // Disk Cache check
     const cached = await this.localStorage.getItem('audio_cache', url);
     if (cached && cached.data) {
-      const buffer = await ctx.decodeAudioData(cached.data.slice(0));
+      const buffer = await resampleToRate(
+        ctx,
+        await ctx.decodeAudioData(cached.data.slice(0)),
+        ctx.sampleRate,
+      );
       this.bufferCache.set(url, buffer);
       return buffer;
     }
@@ -80,7 +84,11 @@ export class FileLoaderService {
       timestamp: Date.now(),
     });
 
-    const buffer = await ctx.decodeAudioData(arrayBuffer);
+    const buffer = await resampleToRate(
+      ctx,
+      await ctx.decodeAudioData(arrayBuffer),
+      ctx.sampleRate,
+    );
     this.bufferCache.set(url, buffer);
     return buffer;
   }

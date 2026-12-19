@@ -996,7 +996,14 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    when `SENTRY_DSN` is configured in the runtime env (`window.env.SENTRY_DSN` or
    `APP_SECURITY_CONFIG.sentry_dsn`), with `SENTRY_ENVIRONMENT` optional and no
    SDK added to the bundle; `GlobalErrorHandler` forwards each throttled crash.
-   Native Android ANR reporting remains open as a platform follow-up.
+   **Native crash/ANR added 2026-12-19** — `StudioCrashReporter` installs from
+   `MainActivity.onCreate` before the WebView starts, posts uncaught Java
+   exceptions and main-thread ANRs as Sentry envelopes, queues failed sends in
+   `SharedPreferences` for retry, and stays off without `SMUVE_SENTRY_DSN`.
+   `android/app/build.gradle` exposes `SMUVE_SENTRY_DSN` and
+   `SMUVE_SENTRY_ENVIRONMENT` as string resources. The Android build and a
+   physical-device crash/ANR run were not available in this VM; the JS client
+   and native reporter share the same envelope endpoint and DSN setting.
 6. **Bundle budget already exceeded** (1.97 MB initial vs 1.75 MB budget) — Play
    doesn't care, but cold start on a low-end phone does.
 
@@ -1013,9 +1020,9 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   number and name, and `scripts/bump-android-version.mjs` bumps them. AD_ID is
   removed.
 - ~~**S** — Crash reporting (Sentry/Crashlytics) in the release build.~~
-  **Written 2026-12-19** — set `SENTRY_DSN` for the Sentry-compatible envelope
-  client (`CrashReportingService`); native ANR capture still needs the Android
-  crash handler.
+  **Closed in code 2026-12-19** — set `SENTRY_DSN` for the WebView envelope
+  client (`CrashReportingService`) and `SMUVE_SENTRY_DSN` for the native Java
+  crash/ANR reporter (`StudioCrashReporter`).
 
 ## 21. Cross-cutting: performance and visual layer
 

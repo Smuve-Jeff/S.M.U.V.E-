@@ -91,11 +91,13 @@ output stream rather than reusing the one the Studio already has. Merging them
 is the larger fix — it means routing co-write preview and input monitoring
 through the engine graph, which is a design change, not a `latencyHint`.
 
-**Open — mid-range micro-optimisation.** `sampleRate` is never normalised: a
-44.1 kHz device runs the 48 kHz-tuned DSP without resampling. Reuse the existing
-`AudioEngineLatencyService` sample-rate warning
-(`audio-engine-latency.service.ts:317`) as the trigger for a one-time
-`OfflineAudioContext` resample of imported stems.
+**Closed (verified 2026-12-19) — sample-rate normalisation.** Decoded imports
+(`FileLoaderService.decodeToAudioBuffer`, edited re-decodes and fallback paths
+in `AudioImportService`) already resampled to the graph rate. The remaining
+cached/network sample path (`FileLoaderService.loadAudio`) now also passes the
+decoded buffer through `resampleToRate(ctx, buffer, ctx.sampleRate)` before it
+enters the cache. Unit tests pin 44.1→48 kHz and 48→44.1 kHz. The existing
+`AudioEngineLatencyService` sample-rate warning remains diagnostic.
 
 ## 2. Memory & sample streaming — **PARTIAL** (long imports stream; other paths still decode)
 
@@ -176,13 +178,15 @@ drops its scopes to 30 fps on mobile/low-power
 (`dj-deck.component.ts:385`, `:437`), `UIService.isLowPower`
 (`ui.service.ts:86`) drives the `perf-mode-active` body class, and the Studio
 has a `studio-ultra` / `studio-perf` shell split (`studio.component.ts:979`).
-**Open:** the low-power switch was manual only (user had to find Settings) —
-now auto-seeded from the detected device class (§9). Still open: no thermal
-signal. Web has no thermal API, so the honest proxy is *sustained* benchmark
-degradation — `runOfflineBenchmark()` already exists
-(`audio-engine-latency.service.ts:156`) and its rolling window
-(`recentBenchmarks`) can be compared first-vs-last to detect throttling and
-drop a tier.
+**Closed (verified 2026-12-19) — thermal proxy tiering.** `AudioEngineLatencyService`
+compares the earlier and later halves of the last four `runOfflineBenchmark()`
+runs. When both later runs average at most 65% of the baseline, it sets
+`thermalState = 'throttled'`, latches the state for the session and calls
+`updateAdaptivePerformance(100)` so the engine drops to the low-power tier; the
+Studio's existing tier guard turns Stage FX off with its explanation, and the
+Engine Metrics card shows **Thermal Proxy · Throttled** with a recommendation.
+A single noisy benchmark does not trigger it. Unit tests pin the pure detector,
+the downgrade call, the latch and the nominal/improving case.
 
 ## 4. Background recording / long-running tasks — **PARTIAL** (playback shipped, capture open)
 
@@ -302,7 +306,7 @@ first bank is commercially distributed.
 | P2 | Piano-roll / arrangement / mixer touch ergonomics pass | 6 | 2–3 d | Visible polish; table stakes vs the leaders |
 | P2 | Granular / convolution / wavetable kernels to WASM with SIMD | 7 | 3–5 d | Quality + CPU on the heaviest instruments |
 | P2 | `LICENSE` + third-party notices + AD_ID decision | 8 | 0.5 d | Play Data Safety + legal hygiene |
-| P3 | Thermal-proxy tiering from the rolling benchmark window | 1, 3 | 1 d | Sustained-session stability |
+| P3 | ~~Thermal-proxy tiering from the rolling benchmark window~~ **shipped (§3)** | 1, 3 | — | Sustained-session stability |
 | P3 | Curated sample-bank content pipeline | 7 | — | Commercial content store |
 
 ## Measurement plan (what to run, and what "good" is)
