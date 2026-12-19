@@ -171,29 +171,43 @@ numbers are noisy in a CI browser — **no specific speedup is claimed**.
   analyser per track; a real correlation meter needs a stereo analysis tap.
 - **Offline export cap**: 10 minutes per render; longer arrangements throw a
   guidance error instead of producing a truncated file.
-- **WAV is 16-bit PCM**; MP3/AAC/Opus depend on WebCodecs support and fall back
-  to WAV when unavailable.
-- **Persistence is local-first** (IndexedDB/localStorage) with an optional cloud
-  queue; there is no server-side merge/version history yet.
-- **Audio-clip export requires buffers in memory**; a missing buffer aborts the
-  export with the track name rather than exporting silence.
+- **WAV export supports 16-bit and 24-bit PCM** (`wav-16`/`wav-24`, plus
+  32-bit float in the encoder); MP3/AAC/Opus depend on WebCodecs support and
+  fall back to WAV when unavailable.
+- **Persistence is local-first** (IndexedDB/localStorage) with optional cloud
+  sync through `HttpCloudServer` and `/api/cloud` routes for server-side version
+  history, snapshots and conflict records; cloud transport is active only when
+  a server is deployed and configured.
+- **Audio-clip export requires a decoded buffer or a `SampleStreamer` clip**;
+  a missing source aborts the export with the track name rather than exporting
+  silence.
 - Layout verification covers phone canvas and desktop landscape; tablet
   breakpoints are not exhaustively e2e-tested.
 - Pre-existing jsdom canvas "not implemented" console noise in
   `waveform-renderer.component.spec.ts` (tests pass).
 
-## 6. Backlog mapped to the blueprint (not yet implemented)
+## 6. Backlog mapped to the blueprint (status)
 
-1. Cloud project version history + conflict-free sync (BandLab parity).
-2. MIDI file import and audio time-stretch (FL Studio Mobile parity).
-3. Automation curve drawing/editing UI on the arrangement.
-4. Project templates and media-pool management.
+1. ~~Cloud project version history + conflict-free sync (BandLab parity)~~ —
+   **shipped in code**: authenticated `HttpCloudServer` + `/api/cloud` routes for
+   push, resumable uploads, snapshots and version history; `MockCloudServer`
+   remains a test double. A release needs a deployed server and storage.
+2. ~~MIDI file import and audio time-stretch (FL Studio Mobile parity)~~ —
+   **shipped**: `midi-reader.util.ts` + `midi-import.service.ts`, and WSOLA
+   stretch with **Match BPM** in `AudioImportService.matchSelectedToProjectTempo`.
+3. ~~Automation curve drawing/editing UI on the arrangement~~ — **shipped**:
+   `automation/automation-curve-editor.component.ts` (add/move/delete keyframes,
+   interpolation, bezier editor hand-off).
+4. ~~Project templates and media-pool management~~ — **shipped**: user templates
+   save/apply/delete via `ProjectTemplateService` in Smart Creation; recorded
+   takes and imports live in the Sample Library (no separate pool manager).
 5. Tablet-specific layout pass with e2e coverage.
 6. Subscription-free export promise explicitly surfaced in-app (n-Track lesson).
-7. ~~Sample streaming for long imports (bounded preview + windowed playback)~~ —
+7. ~~Sample streaming for long uncompressed imports (bounded preview + windowed playback)~~ —
    **shipped**: `SampleStreamer` bounded resident window wired from
-   `AudioImportService` through arrangement clip admission (`clipStreamer`) and
-   `AudioEngineService.triggerSampler` playback (see §7.4 and §12).
+   `AudioImportService` through arrangement clip admission (`clipStreamer`),
+   `AudioEngineService.triggerSampler` playback and `ExportService` (see §7.4,
+   §7.5 and §12).
 
 ---
 
@@ -245,31 +259,37 @@ numbers are noisy in a CI browser — **no specific speedup is claimed**.
   wiring is done (`src/app/studio/audio-import.service.ts`): long imports probe
   the file to attach the real sample rate / channel count, the resident window is
   surfaced through `ImportedAudio.sampleStreamer`, and `addToProject` can add a
-  track from the preview window. The playback consumption path is still a
-  one-shot `AudioBuffer` per clip, so the memory win on playback is not yet
-  realized end-to-end — that is the next step (§12).
+  track from the preview window. The playback path now consumes the same
+  bounded window: clip admission persists `clipStreamer`, arrangement playback
+  schedules it (`setPlayhead`) through `AudioEngineService.triggerSampler`
+  (`getResidentBuffer`/`advancePlayhead`), and export reads the streamer too
+  (§7.5). Compressed containers (MP3/OGG/FLAC/AIFF/M4A) still take the full-decode
+  path because byte-offset window decoding is not safe for them.
 
 ### 7.4 Cloud version history
 
 - Every manual save now stores a versioned snapshot through `CloudSyncService`;
   the history panel also has an explicit **Save a new cloud version** button.
-- `MockCloudServer` history is durable (IndexedDB via `LocalStorageService`),
-  labelled with the device name, and bounded (20 versions/device, 120 global)
-  so storage cannot grow without limit.
+- `HttpCloudServer` stores snapshots through authenticated `/api/cloud` routes:
+  small payloads inline in Postgres, larger payloads in object storage, with
+  version history, push conflicts and resumable multipart uploads. Test builds
+  can still use `MockCloudServer` (durable bounded IndexedDB history).
 - The Studio **Version History** panel lists versions (title, version, device,
   timestamp) and restores them; a restore re-imports the bundle locally and
   pushes a new version so other devices converge instead of diverging.
-- The shipping cloud transport is still the in-app mock backend by design; the
-  push/pull contract is the swap point for a real hosted service.
+- `app.config.ts` provides `HttpCloudServer` as `CLOUD_SERVER`; a release needs
+  the API deployed with database and object-storage credentials.
 
-### 7.5 Sample streaming — playback coupling (next)
+### 7.5 Sample streaming — playback coupling (shipped)
 
-- The import path already admits long imports through `SampleStreamer`; what is
-  left is to make the arrangement playback path draw its audio clip from the
-  streamer's resident window instead of from one full decoded buffer, keeping the
-  playhead synchronized to clip playback so the preview window refills as the
-  clip plays. Until that is done, the memory win is confined to import/admission
-  rather than to playback of a multi-stem arrangement.
+- The arrangement playback path now draws streamed clips from the
+  `SampleStreamer` resident window instead of one full decoded buffer:
+  `MusicManagerService` persists `clipStreamer`, sets its playhead each tick
+  and passes it to `AudioEngineService.triggerSampler`, which resolves resident
+  windows through `getResidentBuffer()`/`advancePlayhead()`. `ExportService`
+  reads the same `clipStreamer`, so the memory win applies to playback and
+  export of multi-stem arrangements (uncompressed long imports; compressed
+  containers still decode fully — see `STUDIO_PARITY_RISK_AUDIT.md` §2).
 
 **Evidence for the follow-up features:** 926 unit tests / 65 suites, e2e
 29/29 (automation add + delete, MIDI file-chooser import, version save/list,

@@ -42,7 +42,7 @@ adoption or store shipment).
 | 11 | Session View | **Ahead** | `session-view/` — clip launcher, scene CRUD, per-cell launch quantize, follow actions | No Android baseline ships an Ableton-style clip launcher (Note is iOS-only) |
 | 12 | Channel Rack | At parity | `channel-rack/` — patterns, scene columns, polymeter, LFO, meters, pattern slots | FL's rack is the origin of the pattern model and remains deeper |
 | 13 | Score View | **Ahead** | `score-view/` — editable notation, rests, velocity shading, MusicXML import/export | None of the four ship notation |
-| 14 | Mixer | At parity | `mixer/` — VCA buses, sends A/B, sidechain routing, phase, width, buses, master strip | Cubasis: unlimited tracks, 8 inserts + 8 sends. Ours is 6/12/24 tracks by device tier (`studio-device-profile.service.ts`) |
+| 14 | Mixer | At parity | `mixer/` — VCA buses, sends A/B, sidechain routing, phase, width, buses, master strip | Cubasis: unlimited tracks, 8 inserts + 8 sends. Ours also allows unlimited tracks on every device tier (`maxTracks: Infinity`); active voices and macro effects are tiered (32/8 high, 16/4 mid, 8/2 low) |
 | 15 | Effects Rack | At parity | `effects-rack-ui/` — dynamic FX, per-track inserts, WASM plugin chain, sidechain, real per-insert meters, plugin-parameter knobs and automation, factory/user presets for macro and WASM inserts | No third-party VST/AU; Cubasis has 8 insert slots per channel |
 | 16 | DJ Booth | **Ahead** | `dj-deck/` — two decks, stems, hot cues, loops, 7 FX, crossfader curves, MIDI mapping | Standalone DJ apps are deeper, but no DAW baseline has this beside arrangement |
 | 17 | Mastering | **Ahead** | `mastering-suite/` — LUFS targets, true peak, delivery targets, reference A/B, spectral view, AI assist | Cubasis Master Strip is the closest; no baseline offers platform delivery targets |
@@ -54,7 +54,7 @@ adoption or store shipment).
 | 23 | Plugin Store | Ahead in architecture, **Behind in catalog** | `plugin-store/` — sandboxed WASM DSP, JS fallback, community `.smuveplugin` export/import | Mobile DAWs host no third-party plugins at all; our catalog is small |
 | 24 | Performer | **Ahead** | `performer/` — live layout, X/Y pad, arpeggiator, scene launcher, performance recording, FX macros | No baseline combines a live performance surface with the DAW document |
 
-**Tally: 10 Ahead, 9 At parity, 4 Behind, 2 Blocking at the platform level.**
+**Tally: 8 Ahead, 10 At parity, 5 Behind, 1 mixed (plugin store).**
 
 ---
 
@@ -69,16 +69,20 @@ a live DJ booth, WASM plugin hosting and an AI band in one document. FL is
 deeper in the piano roll and sampler; Cubasis is deeper in routing and track
 count; BandLab is deeper in cloud, samples and generative AI. None is broader.
 
-**For collaboration and hardware-centric workflows: not yet.** Four gaps were
-real and should not be papered over; the CC-lane one is now closed:
+**For collaboration and hardware-centric workflows: mostly closed in code.**
+The CC-lane, cloud-client and Android MIDI gaps have shipped; the sample
+catalog remains the main gap:
 
-1. **Cloud sync is a mock.** `cloud-sync.service.ts` injects `MockCloudServer`
-   and pushes to `/mock-cloud/push`. BandLab's real cross-device projects and
-   community collab are categorically ahead until this is a real backend.
-2. **Android has no hardware MIDI.** The only path is
-   `navigator.requestMIDIAccess` (`live-engine.service.ts`,
-   `dj-midi.service.ts`), which Android WebView does not implement. Cubasis
-   supports class-compliant USB MIDI; we need a native Capacitor bridge.
+1. **Cloud sync now uses a real client (closed in code 2026-12-19).**
+   `app.config.ts` provides `HttpCloudServer`, which calls authenticated
+   `/api/cloud` endpoints for push, resumable uploads, snapshots and version
+   history (`src/routes/cloud.routes.ts`). A release still needs a deployed API
+   origin and storage credentials; `MockCloudServer` remains as a test double.
+   BandLab is still ahead on community and distribution.
+2. **Android hardware MIDI now has a native bridge (closed in code 2026-12-19).**
+   `StudioNativePlugin` uses `android.media.midi.MidiManager` for USB/BLE MIDI,
+   consumed by `NativeMidiService` when Web MIDI is unavailable. A physical
+   controller test was not available in this VM.
 3. **CC lanes were silent — fixed 2 Nov 2026.** The piano roll edits, learns,
    labels and displays CC/pitch-bend lanes (`piano-roll.component.html:501`).
    The engine now samples those lanes into a controller curve per note, and the
@@ -128,11 +132,11 @@ architecture issue.
 
 | Area | They have | We have | Consequence |
 | --- | --- | --- | --- |
-| Cloud / collab | Real projects, sync, community, distribution (BandLab) | Local-first; `MockCloudServer`; peer/socket co-write layer depends on a server | A lost phone loses the project; no cross-device workflow |
-| Hardware MIDI | USB MIDI, MIDI clock, Ableton Link (Cubasis) | Web MIDI only (desktop browsers); Android WebView lacks it | Keyboard/pad owners cannot use their gear on Android |
+| Cloud / collab | Real projects, sync, community, distribution (BandLab) | Local-first; authenticated `HttpCloudServer` + `/api/cloud` routes; peer/socket co-write layer needs a deployed server | Cloud works once a server is deployed; BandLab still leads on community and distribution |
+| Hardware MIDI | USB MIDI, MIDI clock, Ableton Link (Cubasis) | Web MIDI + native Android `MidiManager` bridge (USB/BLE); MIDI clock in/out; true Ableton Link not implemented | Physical controller verification pending; Cubasis still has Ableton Link |
 | Sample ecosystem | 250K–2M sounds, packs, marketplace (BandLab/FL) | Curated presets + user imports | Beatmakers bounce |
 | Sampling depth | Slicing, time-stretch, auto-chop, per-step graphs (Koala/FL) | Zones, round-robin, ADSR, loop crossfade, equal/transient slicing, pitch-shift and tempo-match | Per-step graphs and a deeper chop editor remain |
-| Track count / routing | Unlimited tracks, 8 inserts + 8 sends (Cubasis) | 6/12/24 by device tier; VCA + A/B sends | Large sessions hit a ceiling |
+| Track count / routing | Unlimited tracks, 8 inserts + 8 sends (Cubasis) | Unlimited tracks on every device tier; tiered voices/effects; VCA + A/B sends + aux buses | Large sessions depend on device CPU, not an artificial track ceiling |
 | MIDI expression | 960 PPQ, full CC, MPE (Cubasis/FL) | 16th grid, CC lanes wired, channel/poly aftertouch input, per-note pressure authoring | MPE member-channel bend/pressure voice routing added |
 | Generative AI | SongStarter, Audio-to-MIDI, Voice Changer (BandLab) | Prompt beats, AI mix, AI band, stem split | Fewer one-tap generative tools |
 | Native plugin economy | None on mobile — but huge desktop ecosystems | WASM sandbox with a small catalog | Open architecture, thin content |
@@ -141,23 +145,23 @@ architecture issue.
 
 ## 5. Cross-cutting systems
 
-### Transport and tempo — **Ahead, with two omissions**
+### Transport and tempo — **Ahead**
 
 Ships play/stop/record, tap tempo, tempo map with markers
-(`transport-bar.component.html:189`), meter selection 2/4–12/8 (per the 31 Oct
-sweep), count-in, punch-in, metronome volume, loop region, master volume,
-undo/redo, output routing. Ahead of FL/BandLab on tempo maps; Cubasis still
-leads on Ableton Link, MIDI clock input and transport note-repeat. There is an
-arpeggiator in Performer (`live-engine.service.ts:48`) and `arpeggiateTrack`,
-but no transport-level note-repeat.
+(`transport-bar.component.html:189`), meter selection and automation 2/4–12/8,
+count-in, punch-in, metronome volume, loop region, master volume, undo/redo,
+output routing, external MIDI clock input and transport note-repeat. Ahead of
+FL/BandLab on tempo/meter maps; true Ableton Link protocol interoperability
+remains open.
 
 ### Engine, latency and memory — **Ahead, with one tuning gap**
 
 Worklet DSP for synth, sampler, master bus, effects, sidechain, recording,
 pitch correction, stem separation and plugin chain; WASM + JS fallback;
-adaptive device tiers (6/12/24 tracks, 8/16/32 voices); bounded capture. Open:
-sample-rate normalisation (44.1 kHz devices run 48 kHz-tuned DSP without
-resampling) and auxiliary AudioContexts remain separate from the engine graph.
+adaptive device tiers (unlimited authoring tracks; 32/16/8 voices and 8/4/2
+active effects); bounded capture; sample-rate normalisation now resamples cached
+and imported audio to the graph rate. Open: auxiliary AudioContexts remain
+separate from the engine graph.
 
 ### Automation — **At parity**
 
@@ -174,26 +178,34 @@ smoothing are persisted. Plugin parameter curves are applied during offline
 export with `OfflineAudioContext` suspend points, so a bounce follows the same
 FX automation as playback. Selected master compressor, limiter, filter and tone lanes are also scheduled onto the offline master chain.
 
-### Project integrity — **Ahead locally, Blocking in the cloud**
+### Project integrity — **Ahead locally; cloud client now real**
 
 Durable IndexedDB commits (`transaction.oncomplete`), autosave guarded against
 races, recovery records, bundle validation, version history, dirty-exit
 protection. This is stronger than BandLab's commonly reported "lost progress"
-complaints. But the cloud half is mock, so the advantage stops at one device.
+complaints. The cloud client is now real too: `HttpCloudServer` uses
+authenticated `/api/cloud` routes for push, resumable uploads, snapshots and
+version history, so the advantage no longer stops at one device once a server
+is deployed and configured.
 
-### Hardware — **Behind on Android**
+### Hardware — **At parity on Android MIDI; USB audio still open**
 
 Microphone/interface enumeration, input gain, meters, MIDI learn, gamepad
-transport mapping, sustain/half-pedal. Web MIDI works in desktop browsers only;
-Cubasis supports class-compliant USB MIDI on Android. This is the single
-biggest platform-level adoption blocker for "pro" users.
+transport mapping, sustain/half-pedal. Web MIDI works in desktop browsers, and
+Android now uses a native `android.media.midi.MidiManager` bridge
+(`StudioNativePlugin` → `NativeMidiService`) for USB/BLE controllers with
+hot-plug. Physical controller verification remains pending; USB/class-compliant
+audio capture is still a gap.
 
-### Store and packaging — **Blocking before paid launch**
+### Store and packaging — **At parity in code; release setup pending**
 
-`storefront.service.ts` injects `MockPlayBillingClient`; purchases resolve after
-1.2 s. Studio playback has no foreground service (only radio uses the
-MediaSession/foreground path), so backgrounding can stop a session. Fine for a
-free preview; not fine for a paid Play release.
+`storefront.service.ts` injects `NativePlayBillingClient` by default;
+`PlayBillingPlugin` (Billing 7.1.1) implements purchase, restore and
+acknowledge, with `MockPlayBillingClient` kept as an injectable test client.
+Studio playback and capture use foreground services (`.StudioPlaybackService`
+and `.StudioCaptureService`), so backgrounding keeps a session alive while the
+native service is active. Release still needs Play Console product IDs, a
+signed build and server-side receipt validation.
 
 ---
 
@@ -213,9 +225,9 @@ contrary to the earlier backlog wording.
 | Item | Why | Effort |
 | --- | --- | --- |
 | ~~Wire CC/pitch-bend lanes into playback and export~~ **Shipped 2 Nov 2026** — sampled per note into the shared voice builder; live and export agree | Silent lanes were a correctness defect, not a missing feature | M |
-| Real cloud sync/auth behind `CloudSyncService` | Replaces the mock; unlocks cross-device and collab claims | L |
-| Native Android MIDI bridge (USB/BLE + clock) | Unblocks keyboard/pad users; closes Cubasis's biggest win | M |
-| Real Play Billing before selling SKUs | Mock purchases cannot ship | M |
+| ~~Real cloud sync/auth behind `CloudSyncService`~~ **Closed in code 19 Dec 2026** — authenticated `HttpCloudServer` + `/api/cloud` routes; deploy server with DB/storage credentials | Replaces the mock; unlocks cross-device and collab claims | L |
+| ~~Native Android MIDI bridge (USB/BLE + clock)~~ **Closed in code 19 Dec 2026** — `StudioNativePlugin` `MidiManager` bridge + `NativeMidiService`; physical controller test pending | Unblocks keyboard/pad users; closes Cubasis's biggest win | M |
+| ~~Real Play Billing before selling SKUs~~ **Closed in code 19 Dec 2026** — `NativePlayBillingClient` + `PlayBillingPlugin` (Billing 7.1.1); Play Console setup pending | Mock purchases cannot ship | M |
 
 ### P1 — pro credibility
 
@@ -226,15 +238,15 @@ contrary to the earlier backlog wording.
 | MPE per-note expression | Full MPE per-channel note voices, bend range and pressure routing are wired; deeper modulation-matrix editing remains | M |
 | ~~Overlap crossfades~~ **Shipped 3 Nov 2026** — selected overlapping audio clips get a persisted equal-power fade-out/fade-in, rendered the same way live and offline. ~~Tempo lane~~ **Shipped 3 Nov 2026** — click-to-add points, drag/keyboard retiming, inline BPM, and a step/ramp envelope. ~~Time-signature automation~~ **Shipped 3 Nov 2026** — persisted meter points with drag/keyboard retiming, inline signatures, engine-level beat/bar accents, and a variable bar clock that retimes clip starts, lengths, fades and offline export at each marker (ripple delete now ships) | Cubasis/FL timeline depth | M |
 | Transport note-repeat | **Shipped 2 Nov 2026** — toggle + rate cycling in the transport drives the live retrigger | S |
-| Sample-rate normalisation for imports | 44.1 kHz devices currently run 48 kHz-tuned DSP | S |
+| ~~Sample-rate normalisation for imports~~ **Closed 19 Dec 2026** — cached and imported audio resamples to the graph rate | 44.1 kHz devices ran 48 kHz-tuned DSP | S |
 
 ### P2 — differentiation
 
 | Item | Why | Effort |
 | --- | --- | --- |
 | Sample/pack marketplace (licensed + community) | Only way to answer 250K–2M sounds | L |
-| Ableton Link / MIDI clock input | Sync with hardware and other apps | M |
-| Record-a-set export from the DJ booth | Turns the booth into a performance tool | S |
+| ~~Ableton Link / MIDI clock input~~ — MIDI clock input and Link-style phase grid ship; true Ableton Link protocol remains open | Sync with hardware and other apps | M |
+| ~~Record-a-set export from the DJ booth~~ — live-set capture/download shipped | Turns the booth into a performance tool | S |
 | ~~Audio-to-MIDI (monophonic)~~ **Shipped 2 Nov 2026** — recorder takes and any selected import, capped at a 30 s phrase; voice-changer AI remains | BandLab's most-used generative tools | M |
 | User-authored project templates | **Shipped 2 Nov 2026** — save/apply/delete beside the fixed starters | S |
 | ~~Live memory estimate in Engine Metrics~~ **Shipped 2 Nov 2026** — used/limit JS heap plus the recorder's resident PCM window, with spilled PCM called out separately | Surfaces the streaming model honestly | S |
@@ -251,9 +263,9 @@ contrary to the earlier backlog wording.
   ```bash
   rg -n "sampleCcCurve|midiCc|VoiceControlPoint" src/app/services/audio-engine.service.ts src/app/services/music-manager.service.ts src/app/services/export.service.ts src/app/studio/automation.service.ts
   rg -n "slice|chop|transient" src/app/studio/sampler              # slicing + auto-chop
-  rg -n "MockCloud|mock-cloud" src/app/services                    # mock sync
-  rg -n "MockPlayBillingClient" src/app/services                   # mock billing
-  rg -n "requestMIDIAccess" src/app                                # Web MIDI only
+  rg -n "provide: CLOUD_SERVER|HttpCloudServer" src/app/app.config.ts src/app/services/http-cloud-server.ts   # real cloud client
+  rg -n "PlayBillingPlugin|billing:7.1.1" src/app/services/play-billing.client.ts android/app/build.gradle       # native billing
+  rg -n "MidiManager|requestMIDIAccess" src/app/services/hardware.service.ts android/app/src/main/java/com/smuve/smuve2/StudioNativePlugin.java  # MIDI paths
   ```
 - 50 Studio spec files exist; this audit does not re-run the whole suite. It is a
   code/feature audit, not a listening test, a pixel review, or a physical-Android
@@ -265,5 +277,6 @@ contrary to the earlier backlog wording.
 
 **Bottom line:** the Studio is the broadest mobile production environment in this
 comparison and is ahead on workflow integration, notation, comping, mastering,
-export and performance. It is not yet "more powerful for everyone" until real
-cloud, Android MIDI and the sample/sampling depth are closed.
+export and performance. Cloud, Android MIDI, billing and background services
+now ship in code; the remaining gaps are sample-catalog depth and release/device
+verification of the server, Play Console and physical hardware paths.

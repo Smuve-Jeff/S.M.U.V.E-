@@ -390,14 +390,14 @@ opposite of an onboarding screen's job.
 | Session (clip launcher) | Scene tabs scroll horizontally; launch targets ≥ 44 (0 under 44) | Scene grid + follow actions | Good; scenes can now be captured to the song end (BandLab/Ableton Note) |
 | Piano Roll | Grid below fold; key rail hidden; toolbar scrolls away | Grid fills; 44/44 controls under 44px | FL Mobile keeps keys + velocity; note repeat/arp only via AI panel, not a tool |
 | Drum Machine | Style card before grid (grid at y=1053); 149/186 controls < 44 | Grid visible; 132 controls < 24px | Strong per-step depth (probability, ratchet, polymeter); groove chips scroll but no affordance |
-| Mixer | ~300px header before strips; strips clipped pre-fix; 6-char names | Empty console area with 3 tracks; faders clipped pre-fix | No group/bus faders or N sends (FL/Cubasis); phase panel is not a per-strip tool |
+| Mixer | ~300px header before strips; strips clipped pre-fix; 6-char names | Empty console area with 3 tracks; faders clipped pre-fix | Aux sends A/B and configurable 1–16 aux buses ship; true group-bus faders remain open (FL/Cubasis); phase panel is not a per-strip tool |
 | Channel Rack | 121/121 controls < 44; 150px empty well | 121/121 < 44; 87 < 24 | No meters, no reorder drag on touch verified |
 | Effects Rack | Clean; 0 under 44 | 4/16 under 44 | Insert presets + live GR meters shipped 2026-12-15 |
 | Vocal Suite | 5/25 under 44; deep comp stack | Layout fits | Strong; comping is ahead of FL Mobile/Cubasis Android |
-| Audio Recorder | 3/5 under 44 but reachable; monitor/gate/device switch | Same | Add latency calibration wizard (parity P1) |
+| Audio Recorder | 3/5 under 44 but reachable; monitor/gate/device switch | Same | Guided latency calibration wizard ships (parity P1) |
 | Sampler | 5/6 controls < 44 (zones) | Fits | Zone editor is fine-motor heavy on a phone |
 | Synthesizer | 2/19 under 44; knobs are pointer-captured | 10/28 < 44 | Knob precision on 5" is still the weak point (risk audit §6) |
-| Score | Read-only: 0 interactive elements measured | Same | Cubasis edits notation; ours is display-only (no note entry, no print/export) |
+| Score | Read-only at sweep time: 0 interactive elements measured | Same | Closed in the Professional-DAW pass below: in-place note editing, transpose, length, velocity, delete, MusicXML import/export |
 | Sound Browser | 235/263 controls < 44; 78 text nodes < 9.5px | 19/32 < 44; hover-revealed play button covered by a `pointer: coarse` override | Fine; card density is the issue |
 | Sample Library | 1/100 under 44; scrolls | 53/100 < 44 | Good |
 | Sound Pad | 0/17 under 44 | 0/17 | Good — pads are the model for the rest |
@@ -405,7 +405,7 @@ opposite of an onboarding screen's job.
 | Performance | 0/10 under 44 | 0/10 | Good |
 | AI Produce | 1/10 under 44 | Fits | Strong differentiation |
 | Plugins | 1/32 under 44 | 32/32 < 44 | Good; live GR meters on compressor and mastering inserts |
-| Mastering | Overlapping labels; delivery cards clipped pre-fix; 2/25 under 44 | 12/25 < 44 | Preset idempotence + spectral delta vs reference still open |
+| Mastering | Overlapping labels; delivery cards clipped pre-fix; 2/25 under 44 | 12/25 < 44 | Preset idempotence and spectral delta vs reference closed 2026-12-15 |
 | DJ Booth | Controls below fold; 44/106 < 44; ambiguous load; 0 vs 128 BPM | Same layout, more room | No competitor ships a DJ deck inside the DAW — protect it, but make it operable on a phone |
 | Chord Editor | 7/24 under 44 | Same | Fine |
 
@@ -427,24 +427,23 @@ opposite of an onboarding screen's job.
 
 **Open logic defects:**
 
-1. **Autosave can latch off for the rest of the session.** `autoSaveEnabled`
-   starts `true` and is only ever set `false` — in the "project too large"
-   branch (`project-workspace.service.ts:287`) and after deleting the open set
-   (`:589`). `startFreshProject()` resets ~15 signals but not this flag, so after
-   deleting a set the new session never autosaves until reload. (Delete path:
-   set flag → `startFreshProject` → no re-enable.)
-2. **No page-hide flush for the project bundle.** The recorder and audio session
-   listen for `pagehide`/`freeze`; `ProjectWorkspaceService` does not. With a
-   30s autosave interval and an Android WebView that can be killed from the
-   background, up to 30 seconds of edits can vanish with no warning. Add a
-   `visibilitychange`/`pagehide` save (or a synchronous recovery snapshot) and
-   re-arm autosave in `startFreshProject()`.
+1. ~~**Autosave can latch off for the rest of the session.**~~ **Closed in the
+   Professional-DAW pass below** — `startFreshProject()` re-enables autosave
+   (`project-workspace.service.ts:1321`) and marks a new session dirty when it
+   has work.
+2. ~~**No page-hide flush for the project bundle.**~~ **Closed in the
+   Professional-DAW pass below** — `ProjectWorkspaceService` persists a recovery
+   snapshot on `pagehide` and `visibilitychange: hidden`
+   (`project-workspace.service.ts:3133-3138`).
 3. **No latency calibration in the recording flow.** The latency service and
    per-device baseline exist, but the recorder offers no "calibrate" affordance;
    the parity audit already flags discoverability.
-4. **USB audio input and Android MIDI do not exist.** `hardware.service.ts`
-   returns early when `navigator.requestMIDIAccess` is missing (Android WebView
-   never exposes it), so a Launchkey is silent; no native bridge ships.
+4. **USB audio input does not exist; Android MIDI now ships natively.**
+   `hardware.service.ts` still uses `navigator.requestMIDIAccess` where available,
+   but on Android `NativeMidiService` / `HardwareService.initNativeMidi` use the
+   `android.media.midi.MidiManager` bridge in `StudioNativePlugin` (USB + BLE,
+   hot-plug). Physical controller verification is still pending. USB/class-compliant
+   audio capture remains open.
 
 ---
 
@@ -484,17 +483,17 @@ export (WAV 16/24-bit, MP3, M4A, Opus, MIDI), cloud *architecture*.
 
 | Gap | Field baseline | Ours |
 | --- | --- | --- |
-| Tempo / time-signature map | FL Mobile, Cubasis | Tempo map done (`TempoMapService`, transport panel, worklet + fallback scheduler); time signature still fixed 4/4 |
+| Tempo / time-signature map | FL Mobile, Cubasis | Done: tempo map (`TempoMapService`, transport panel, worklet + fallback scheduler) and meter selection/automation 2/4–12/8 (`AudioEngineService.timeSignature`, transport meter lane) |
 | FLAC export | FL Mobile, n-Track, Audio Evolution | Done: `flac-encoder.util` writes a real FLAC stream (verbatim subframes, so lossless but not entropy-compressed) and is now an export format. Validated against a libFLAC decoder: bit-exact over mono/stereo, 44.1/48 kHz and short final blocks. |
-| Group/bus faders, N sends | Cubasis, n-Track | VCA rack + per-track A/B sends exist; true audio group buses (one fader summing many tracks) still missing |
+| Group/bus faders, N sends | Cubasis, n-Track | VCA rack, per-track A/B sends and configurable 1–16 aux buses route live and offline; true audio group buses (one fader summing many tracks) still missing |
 | Track freeze / bounce-in-place | FL Mobile, Cubasis | Done: Channel Rack freeze key renders the track offline, swaps its pattern for one audio clip and keeps a backup; the rendered clip carries `1/gain` so the still-live fader is not applied twice. Thaw restores notes, clips and pattern slot as one undo step. |
-| Notation editing | Cubasis | Read-only score view |
-| Android MIDI bridge | FL Mobile, Cubasis, Audio Evolution | Web MIDI only → no-op in WebView |
+| Notation editing | Cubasis | Done in the Professional-DAW pass below: in-place note edit, transpose, length, velocity and delete through `MusicManagerService.updateNote()`/`removeNotes()`, plus MusicXML import/export |
+| Android MIDI bridge | FL Mobile, Cubasis, Audio Evolution | Done: `StudioNativePlugin` `MidiManager` bridge (USB/BLE, hot-plug) wired through `NativeMidiService`; physical controller test pending |
 | USB audio input | Audio Evolution, n-Track | Device mic/WebRTC input |
 | Ableton Link / MIDI clock in | Cubasis, Koala | MIDI clock **in** done (`MidiClockSyncService`: tempo follow + F8/FA/FB/FC transport); Link itself not implemented |
-| Background playback | Cubasis, n-Track | Session finalizes when backgrounded |
-| Real cloud sync | BandLab, n-Track | `MockCloudServer` (IndexedDB only) |
-| Play Billing | All commercial apps | Mock shim, no store receipt |
+| Background playback | Cubasis, n-Track | Done in code: `.StudioPlaybackService` media-playback FGS + `NativePlaybackService`; `finalizeForBackground` keeps playing while `nativePlayback.active()`. Lock-screen device test pending |
+| Real cloud sync | BandLab, n-Track | Done in code: authenticated `HttpCloudServer` calls `/api/cloud` routes; `MockCloudServer` is test-only. Needs a deployed server |
+| Play Billing | All commercial apps | Done in code: `NativePlayBillingClient` + `PlayBillingPlugin` (Billing 7.1.1) for purchase/restore/acknowledge; Play Console/signed build pending |
 | DAWproject interchange | Cubasis 3.7+ | Done: `.dawproject` export (`dawproject-export.ts`, authored against the published `Project.xsd`) with notes, audio, level/pan/mute/solo. Device state, plugin inserts and automation curves are not mapped. |
 
 ---
@@ -503,8 +502,9 @@ export (WAV 16/24-bit, MP3, M4A, Opus, MIDI), cloud *architecture*.
 
 **P0 — data safety**
 
-1. Re-enable autosave in `startFreshProject()` and add a page-hide/visibility
-   flush for the project bundle.
+1. ~~Re-enable autosave in `startFreshProject()` and add a page-hide/visibility
+   flush for the project bundle.~~ **Closed in the Professional-DAW pass below**
+   (`project-workspace.service.ts:1321`, `:3133`).
 2. Add a regression test that a control below the fold becomes visible after one
    touch swipe in Mixer, Drum Machine and Piano Roll (the clipping bug shipped
    through a green 3,409-test suite because no test scrolled).
@@ -556,8 +556,10 @@ export (WAV 16/24-bit, MP3, M4A, Opus, MIDI), cloud *architecture*.
     screen.~~ Done in the previous pass; this pass adds the fader's own response
     controls (CURVE cycle + HAMSTER) under the fascia, which had been
     Settings-only.
-11. Beginner wizard: reserve space for the sticky CTA so step copy is never
-    covered.
+11. ~~Beginner wizard: reserve space for the sticky CTA so step copy is never
+    covered.~~ **Fixed** — on phones `.wizard-footer` is in flow
+    (`position: static`); in the docked panel where it is sticky, `.wizard-cards`
+    reserves the bar height with `padding-bottom: 65px` (`beginner-wizard.component.css`).
 12. ~~Piano Roll toolbar de-duplication (grid-size row vs "Straight 1/16 Note"
     dropdown; `Q Sel`/`Q All` overflow).~~ Done: the quantize list only offers
     "Match grid · <snap>" plus the presets that add something (swing, triplets,
@@ -608,9 +610,11 @@ export (WAV 16/24-bit, MP3, M4A, Opus, MIDI), cloud *architecture*.
   another route.
 - Still open from this list: nothing from the phone-usability backlog.
 
-**P3 — competitive gaps** (from §7): tempo map, FLAC, bus faders, freeze,
-notation editing, Android MIDI/USB audio, Link/clock-in, background playback,
-real cloud sync, Play Billing, DAWproject.
+**P3 — remaining competitive gaps** (from §7): USB audio input, true audio
+group buses, true Ableton Link; tempo map/meter automation, FLAC, freeze,
+notation editing, Android MIDI bridge, background playback, real cloud client,
+Play Billing and DAWproject now ship in code (release/device verification
+pending where noted).
 
 ---
 

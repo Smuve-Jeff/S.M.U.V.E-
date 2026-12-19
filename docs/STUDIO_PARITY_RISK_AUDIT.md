@@ -111,7 +111,7 @@ decoded buffer through `resampleToRate(ctx, buffer, ctx.sampleRate)` before it
 enters the cache. Unit tests pin 44.1→48 kHz and 48→44.1 kHz. The existing
 `AudioEngineLatencyService` sample-rate warning remains diagnostic.
 
-## 2. Memory & sample streaming — **PARTIAL** (long imports stream; other paths still decode)
+## 2. Memory & sample streaming — **PARTIAL** (long uncompressed imports stream; compressed and other paths still decode)
 
 `decodeAudioData` appears in 20+ places (`file-loader.service.ts:64/81/133`,
 `library.service.ts:59`, `audio-import.service.ts:770`,
@@ -155,7 +155,7 @@ comp lane reads a level instead of decoding or re-scanning the performance.
    `src/app/studio/audio-import.service.ts` +
    `src/app/services/music-manager.service.ts` +
    `src/app/services/audio-engine.service.ts`):** a bounded preview buffer is
-   resident for long imports (>10 s), playback windows are served from the stored
+   resident for long uncompressed imports (>10 s), playback windows are served from the stored
    file via `AudioBufferSourceNode` slices, and the worklet sampler is kept for
    short one-shots only. Import-side and playback-side wiring are both connected:
    the import path probes the file to attach the real sample rate / channel count,
@@ -178,9 +178,9 @@ the whole take into an `AudioBuffer` first. Auditioning a long comp pass no
 longer duplicates its PCM in the heap; the decoded path remains only as a
 fallback for hosts without media-element routing.
 
-**Still open:** the other `decodeAudioData` call sites (short one-shots, library
-previews, recorder analysis/export and several editor imports) still decode
-whole files. The new readout makes their heap cost visible; moving those paths
+**Still open:** compressed containers (MP3/OGG/FLAC/AIFF/M4A) and the other
+`decodeAudioData` call sites (short one-shots, library previews, recorder
+analysis/export and several editor imports) still decode whole files. The new readout makes their heap cost visible; moving those paths
 onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
@@ -200,14 +200,17 @@ Engine Metrics card shows **Thermal Proxy · Throttled** with a recommendation.
 A single noisy benchmark does not trigger it. Unit tests pin the pure detector,
 the downgrade call, the latch and the nominal/improving case.
 
-## 4. Background recording / long-running tasks — **PARTIAL** (playback shipped, capture open)
+## 4. Background recording / long-running tasks — **COVERED in code** (playback and capture ship; physical-device verification pending)
 
 **Already shipped:** background *playback* is real, not a WebView trick.
 `radio-background-audio.service.ts:29-96` binds
 `@mediagrid/capacitor-native-audio`, and `AndroidManifest.xml` declares the
 `MediaSessionService` with `android:foregroundServiceType="mediaPlayback"`, the
 matching `FOREGROUND_SERVICE_MEDIA_PLAYBACK` permission, `WAKE_LOCK` and
-`POST_NOTIFICATIONS`.
+`POST_NOTIFICATIONS`. Studio transport playback uses the same native model:
+`.StudioPlaybackService` is started/stopped by `NativePlaybackService`, and
+`AudioSessionService.finalizeForBackground` keeps playback alive while
+`nativePlayback.active()`.
 
 **Shipped — the take no longer dies with the process.** The session already
 answered `visibilitychange` by stopping the transport (`AudioSessionService`
@@ -223,16 +226,18 @@ finalize a live session through the same path; a capture that outlived the
 transport is caught too; and the in-flight save is exposed so a caller can await
 durability.
 
-**Still open — capture cannot *continue* in the background.** The manifest
-declares `RECORD_AUDIO` but **no `FOREGROUND_SERVICE_MICROPHONE` permission and
-no service with `foregroundServiceType="microphone"`**, which is what Android 14
-requires for a microphone foreground service. `StudioRecordingEngineService` is
-pure Web Audio + `MediaStream` with no native keep-alive, so backgrounding ends
-the pass (safely, now) instead of continuing it. **Fix:** a mic foreground
-service (native plugin, or the `@capacitor/local-notifications` + FGS pairing
-scoped in `docs/CAPACITOR_PLUGIN_AUDIT.md:42`), the
-`FOREGROUND_SERVICE_MICROPHONE` permission and a `microphone` FGS declaration.
-That is native work this repository cannot verify without an Android build.
+**Closed in code (verified 2026-12-19) — capture *continues* in the background
+on Android.** `AndroidManifest.xml` declares `FOREGROUND_SERVICE_MICROPHONE`,
+`FOREGROUND_SERVICE`, `RECORD_AUDIO` and `.StudioCaptureService` with
+`foregroundServiceType="microphone"`. `StudioNativePlugin.startCapture()`
+checks `RECORD_AUDIO` and starts that foreground service;
+`NativeCaptureService` tracks it; `AudioSessionService` starts it when a
+microphone pass is armed (`toggleRecord`), and `finalizeForBackground` leaves
+recording running while `nativeCapture.active()`. The microphone stream is still
+owned by Chromium in the WebView; the foreground service supplies the Android
+process guarantee and notification. The native service and a physical
+locked-screen recording pass were not built or tested in this VM (no
+Java/Android SDK).
 
 ## 5. Audio I/O permissions & device compatibility — **COVERED**
 
@@ -312,7 +317,7 @@ new commercial pack.
 | P0 | ~~Move the live plugin chain (track + master inserts) from `ScriptProcessor` to an AudioWorklet hosting the existing kernels~~ **shipped (§9f)** | 1 | — | No main-thread DSP left in the engine; input→output jitter on Android |
 | P0 | ~~Bound / page the recording capture buffer before it OOMs a 3 GB phone~~ **shipped (§9)** | 2 | — | Long takes no longer crash the WebView |
 | P1 | ~~Stream the WAV encode from the collected chunks (removes the stop-time join)~~ **shipped (§9b)** | 2 | — | Stop-time peak is the take, not 2× it |
-| P0 | Microphone foreground service so capture *continues* while backgrounded (permission + `microphone` FGS type + native plugin) | 4 | 1–2 d | Recording parity with FL Mobile / Cubasis |
+| P0 | ~~Microphone foreground service so capture *continues* while backgrounded (permission + `microphone` FGS type + native plugin)~~ **shipped in code (§4)**: `.StudioCaptureService` + `FOREGROUND_SERVICE_MICROPHONE`, started by `NativeCaptureService`; device run not available in this VM | 4 | — | Recording parity with FL Mobile / Cubasis |
 | P1 | ~~Backgrounding silently destroyed a live take~~ **shipped (§9c)**: durable finalize on hidden/freeze/pagehide; the engine's stop promise is no longer dropped | 4 | — | The captured audio survives backgrounding |
 | P1 | **Shipped in this pass:** device-class detection driving the adaptive engine tier (§9) | 1, 3 | — | Low-end devices stop booting the full budget |
 | P1 | ~~Cap the "extra AudioContext" count / pass `latencyHint` at the six non-engine call sites~~ **shipped (§9e)** | 1, 3 | — | Every auxiliary graph states its latency intent; decode work shares one context; call/separation graphs are released |
@@ -452,8 +457,9 @@ half of the low-power item:
 - Deterministic classification from `hardwareConcurrency`, `deviceMemory`,
   mobile WebView, AudioWorklet availability, WebAssembly + SIMD validation
   (standard `wasm-feature-detect` probe), Data Saver and reduced-motion.
-- Per-tier budgets (`high` 32 voices / 8 effects / 24 tracks → `low` 8 / 2 / 6)
-  that consumers can opt into.
+- Per-tier budgets (`high` 32 voices / 8 effects, `mid` 16 / 4, `low` 8 / 2;
+  `maxTracks` is `Infinity` on every tier, with the guard still honoring a finite
+  value if a profile supplies one) that consumers can opt into.
 - It is the missing caller of `AudioEngineService.updateAdaptivePerformance()`:
   a ground-floor device now boots at the `performance` tier, which the Studio
   already handles (`studio.component.ts:1375` disables Stage FX and explains
@@ -475,8 +481,20 @@ there instead: `StudioDeviceProfileService.applyToEngine()` pushes
 the oldest one whenever the ceiling is full; and `setVoiceBudget()` sheds
 voices immediately when a re-classification lowers the ceiling. The offline
 bounce passes no voice handle, so an export is never throttled by the
-interactive ceiling. **Still open on this item:** `maxActiveEffects` and
-`maxTracks` have no enforcer yet.
+interactive ceiling.
+
+**Effect and track budgets — closed in code (verified 2026-12-19).**
+`MusicManagerService` computes `effectLimit` from
+`deviceProfile.budget().maxActiveEffects` and enforces it through `canAddEffect`:
+adding or enabling macro effects, adding or enabling plugin inserts, restoring a
+bypassed insert and the plugin-chain update paths all refuse once the active
+count reaches the limit and show the limit message. `EffectsRackUiComponent`
+checks the same `canAddEffect` budget and message before adding or enabling.
+`trackLimit` reads the profile's `maxTracks` and guards `canAddTrack`, `addTrack`
+and `duplicateTrack`; every shipped tier is unlimited, so the track guard only
+bites when a finite profile limit is supplied. The native code and these paths
+were verified in source; a low-tier Android device run was not available in
+this VM.
 
 ### 9e. Auxiliary audio-graph policy (`AuxAudioContextService`)
 

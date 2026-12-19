@@ -42,14 +42,14 @@ us, or stop Play review from shipping us).
 | 10 | Instruments (synth/sampler/browser) | At parity | Patch search spans all instruments; tracks now play up to four multi-timbral layers with transpose and key range | S |
 | 11 | Audio recording + vocal suite | **Ahead** | Guided latency wizard, punch-region handles, input trim, clip indicator and headphone feedback guard ship | S |
 | 12 | Comping (take lane / vocal comp) | **Ahead** | Arrangement strips expose take lanes on every track; comps flatten to a normal audio clip and the score is an inline banner | S |
-| 13 | DJ deck | **Ahead** | No record-a-set export; external MIDI-clock input, Link-style session phase grid and a persistent BPM/key deck library ship; true Ableton Link protocol remains open | S |
+| 13 | DJ deck | **Ahead** | Live-set recording/download, external MIDI-clock input, Link-style session phase grid and a persistent BPM/key deck library ship; true Ableton Link protocol remains open | S |
 | 14 | Mastering suite | Ahead | Reference A/B with loudness matching, spectral delta, one-tap delivery-target conform, idempotent presets and FLAC export ship | M |
 | 15 | Performance mode / pads / performer | At parity | All audited gaps closed: pad MIDI map, note repeat, scale lock and chord latch ship | S |
 | 16 | Automation | At parity | Aux returns, master volume and selected compressor/limiter/filter/tone parameters are lane targets; per-band threshold, ratio, attack, release and knee lanes are exposed and editable on each Mastering Suite band card | S |
 | 17 | Export / bounce / share | Behind | Stems, 24-bit, 48 kHz, FLAC, selectable lossy bitrates, DAWproject export/import and an export job sheet with progress/cancel/share-when-done ship; no `.flp`/AAF interchange | **L** |
-| 18 | Project workspace / cloud | **Blocking** | Cloud sync is `MockCloudServer` in the shipping build | **L** |
-| 19 | MIDI hardware + sync | **Blocking** | Web MIDI only; Android WebView has no `requestMIDIAccess` | M |
-| 20 | Store/packaging (billing, background, signing) | **Blocking** | Billing is a shim, background playback stops, no release signing config | M |
+| 18 | Project workspace / cloud | At parity | Authenticated `HttpCloudServer` calls `/api/cloud` routes for push, resumable uploads, projects, snapshots and version history; release needs a deployed origin and storage credentials | S |
+| 19 | MIDI hardware + sync | At parity | Web MIDI plus native Android `MidiManager` bridge (`StudioNativePlugin` → `NativeMidiService`) for USB/BLE; true Ableton Link remains open | M |
+| 20 | Store/packaging (billing, background, signing) | At parity | Play Billing 7 native client is the default, background playback and microphone foreground services ship, release signing and crash reporting are wired; bundle budget remains | S |
 
 Everything below expands one row at a time: what actually ships, what the baseline
 apps do, and the concrete improvement with an effort estimate (S ≤ 1 day, M ≤ 1 week,
@@ -870,12 +870,19 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 - Cubasis/FL: cloud backup and device-to-device transfer.
 - Music Maker JAM: **local-only** projects and documented data loss — the cautionary tale.
 
-**Gap (Blocking)**
-- `CloudSyncService` injects **`MockCloudServer`**, not a network backend
-  (`services/cloud-sync.service.ts` line ~42, comment "Signal-driven orchestrator on
-  top of MockCloudServer"). Every "synced" state in the UI is simulated. On a real
-  device, a user who switches phones loses their projects — the exact complaint that
-  defines Music Maker JAM's one-star reviews.
+**Gap (closed in code; release deployment required)**
+- ~~`CloudSyncService` injects **`MockCloudServer`**, not a network backend.~~
+  **Closed in code (verified 2026-12-19)** — `app.config.ts` provides
+  `{ provide: CLOUD_SERVER, useClass: HttpCloudServer }`. `HttpCloudServer` calls
+  the authenticated `/api/cloud` endpoints mounted in `src/app.ts`:
+  `POST /push`, resumable multipart uploads (`/uploads`,
+  `/uploads/:id/parts/:n`, `/uploads/:id/complete`, abandon), `GET /projects`,
+  `/projects/:projectId/latest` and `/projects/:projectId/snapshots`.
+  `cloud.routes.ts` requires auth, scopes objects to the user, keeps small
+  manifests inline in Postgres and large payloads in object storage.
+  `MockCloudServer` remains only as a test double. A release still needs a
+  deployed API origin, database and storage configuration; no live cross-device
+  run was possible in this VM.
 - ~~No multi-device conflict UX beyond the resolver modal.~~ **Closed
   (verified 2026-12-16)** — Studio shows an inline conflict banner with
   **Use cloud**, **Keep this device** and a Cloud Vault link; the service pushes
@@ -896,16 +903,19 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   844×390 with no overflow.
 
 **Improvements**
-- **L** — Replace `MockCloudServer` with the real API (`src/routes/project.routes.ts`
-  and `src/services/project.service.ts` already exist server-side): authenticated
+- ~~**L** — Replace `MockCloudServer` with the real API: authenticated
   push/pull, ETag/version concurrency, resumable upload for large audio, and a
-  migration path for existing local projects.
+  migration path for existing local projects.~~ **Closed in code (verified
+  2026-12-19)** — `HttpCloudServer` + `/api/cloud` routes cover push/pull,
+  resumable uploads, version history and per-user object storage; deploy the
+  API with DB/storage credentials and verify two signed-in devices.
 - ~~**S** — Surface "last backed up / not backed up" in the project header, so the state
   is honest even when offline.~~ **Closed (verified 2026-12-15)** — the project
   header shows `Saved locally` plus the sync pill (`Local only`, `In cloud`,
   `Queued`, `Cloud conflict`), and its details show the last cloud save time.
 - **M** — Collaboration: share a project link with per-device push/pull and a review
-  pass (BandLab parity), gated behind the billing work in §20.
+  pass (BandLab parity); the billing client now ships (§20), but release still
+  needs Play Console products and server receipt validation.
 
 ## 19. MIDI hardware, sync and interchange
 
@@ -922,11 +932,14 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 - Audio Evolution: USB MIDI + USB audio driver, MIDI remote.
 - Koala: Ableton Link.
 
-**Gaps (Blocking)**
-1. **Android System WebView does not expose `requestMIDIAccess`.** There is no
-   Capacitor MIDI plugin in `package.json`, so on the target platform the MIDI
-   feature silently no-ops (`hardware.service.ts` returns early). A user plugging in a
-   Launchkey gets nothing — FL and Cubasis both work.
+**Gaps**
+1. ~~**Android System WebView does not expose `requestMIDIAccess`.**~~ **Closed
+   in code (verified 2026-12-19)** — `StudioNativePlugin.java` uses
+   `android.media.midi.MidiManager` for USB/BLE MIDI with device callbacks and
+   hot-plug; `NativeMidiService` and `HardwareService.initNativeMidi` use it when
+   Web MIDI is unavailable. The manifest declares the optional MIDI feature, USB
+   device attach intent filter and Bluetooth permissions. A physical controller
+   run was not available in this VM.
 2. **No USB/class-compliant audio input** (Audio Evolution and n-Track both support it;
    our recording path is the device microphone/WebRTC input).
 3. ~~**No Ableton Link** for the studio transport; external MIDI clock input ships
@@ -941,9 +954,11 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    since 3.7.5).
 
 **Improvements**
-- **M** — Capacitor MIDI bridge (`@capacitor-community/midi` or a thin Android
-  `MidiManager` plugin) that implements the same interface `hardware.service.ts`
-  already expects, including Bluetooth MIDI and hot-plug.
+- ~~**M** — Capacitor MIDI bridge that implements the same interface
+  `hardware.service.ts` already expects, including Bluetooth MIDI and hot-plug.~~
+  **Closed in code (verified 2026-12-19)** — custom `StudioNativePlugin`
+  `MidiManager` bridge is registered in `MainActivity` and consumed by
+  `NativeMidiService`; physical-device verification remains.
 - **M** — USB audio input via `@mediagrid/capacitor-native-audio` or an Android
   `AudioRecord` bridge feeding `RecordingCaptureBuffer`.
 - ~~**M** — Link/clock sync service consumed by transport and session view.~~
@@ -958,23 +973,37 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
 
 **Ships**
 - Capacitor Android project, targetSdk 36 / minSdk 24 (`android/variables.gradle`),
-  manifest with RECORD_AUDIO, media audio read, WAKE_LOCK, foreground media service
-  (radio), Bluetooth connect, notifications (`android/app/src/main/AndroidManifest.xml`).
-- `ScreenWakeLockService` during playback; studio audio **finalizes when the app is
-  backgrounded** (`audio-session.service.ts` `finalizeForBackground`).
+  manifest with RECORD_AUDIO, media audio read, WAKE_LOCK, foreground playback and
+  microphone services, Bluetooth connect and notifications
+  (`android/app/src/main/AndroidManifest.xml`).
+- `ScreenWakeLockService` during playback. Background playback is kept alive by
+  `.StudioPlaybackService` (`foregroundServiceType="mediaPlayback"` + `WAKE_LOCK`),
+  started/stopped by `NativePlaybackService` from the transport, and
+  `AudioSessionService.finalizeForBackground` keeps playback running while
+  `nativePlayback.active()`. Capture uses `.StudioCaptureService`
+  (`microphone` foreground service) the same way. In a browser/PWA without a
+  native service, backgrounding still finalizes the session safely.
 
 **Baseline**
 - Cubasis and n-Track document background playback; Audio Evolution explicitly
   requires foreground. FL Mobile's background playback is iOS-only.
 - All the commercial apps monetise through Play Billing (subscription or IAP packs).
 
-**Gaps (Blocking for a paid or subscription launch)**
-1. **Billing is a shim.** `services/play-billing.client.ts` documents itself as a
-   Sprint C2 shim; there is no Play Billing dependency in `package.json` or Gradle,
-   so no purchase can complete.
-2. **Background playback stops.** `finalizeForBackground` tears down the audio session
-   on `pagehide`/`freeze`; a user locking the screen during a mix loses playback.
-   (Defensible vs FL, but Cubasis/n-Track set the expectation.)
+**Gaps and release requirements**
+1. ~~**Billing is a shim.**~~ **Closed in code (verified 2026-12-19)** —
+   `StorefrontService` injects `NativePlayBillingClient` by default;
+   `PlayBillingPlugin.java` is registered in `MainActivity`,
+   `android/app/build.gradle` includes `com.android.billingclient:billing:7.1.1`,
+   and the plugin implements purchase, restore and acknowledge.
+   `MockPlayBillingClient` remains only as an injectable test client. Release
+   still needs Play Console product IDs, a signed build and server-side receipt
+   validation; the Android build and a Play test purchase were not possible in
+   this VM.
+2. ~~**Background playback stops.**~~ **Closed in code (verified 2026-12-19)** —
+   `.StudioPlaybackService` (media-playback foreground service + partial wake
+   lock) is started on play and stopped on stop through `NativePlaybackService`;
+   `finalizeForBackground` keeps playback alive while `nativePlayback.active()`.
+   Lock-screen playback still needs a physical Android run.
 3. ~~**No release signing config.** `android/app/build.gradle` has only a `release`
    block with `minifyEnabled false` and no `signingConfig`; versionCode/versionName
    are `1` / `"1.0"`.~~ **Closed (verified 2026-12-16)** — `build.gradle` reads
@@ -1010,12 +1039,17 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
    doesn't care, but cold start on a low-end phone does.
 
 **Improvements**
-- **M** — Real Play Billing 6+ client with a single subscription SKU, entitlement
+- ~~**M** — Real Play Billing client with a single subscription SKU, entitlement
   check on launch, restore-purchases, and server-side receipt validation against
-  `src/routes`.
-- **M** — Background playback via a foreground media service that keeps the
+  `src/routes`.~~ **Closed in code (verified 2026-12-19)** — Billing 7.1.1 native
+  client and plugin ship; release still needs Play Console setup and server
+  receipt validation.
+- ~~**M** — Background playback via a foreground media service that keeps the
   AudioContext alive (or a native audio bridge), with an explicit "playback may stop
-  in background" setting for battery-sensitive users.
+  in background" setting for battery-sensitive users.~~ **Closed in code
+  (verified 2026-12-19)** — `.StudioPlaybackService` foreground media service
+  keeps playback alive behind a locked screen; physical-device verification
+  remains.
 - ~~**S** — Release keystore + `signingConfig` + versioning script; strip AD_ID or add
   the ad SDK deliberately.~~ **Closed (verified 2026-12-16)** — release signing
   reads `SMUVE_RELEASE_*` values, `android/version.properties` drives the build
@@ -1060,10 +1094,15 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 ## Prioritized backlog
 
 ### P0 — ship blockers (a pro user or Play review stops here)
-1. Real cloud backend instead of `MockCloudServer` (§18).
-2. Android MIDI bridge so hardware controllers work (§19).
-3. Play Billing client + entitlements (§20).
-4. Release signing + version code strategy (§20).
+1. ~~Real cloud backend instead of `MockCloudServer` (§18).~~ **Closed in code
+   2026-12-19** — `HttpCloudServer` + `/api/cloud` routes; deploy the server to enable.
+2. ~~Android MIDI bridge so hardware controllers work (§19).~~ **Closed in code
+   2026-12-19** — native `MidiManager` bridge; physical-device test pending.
+3. ~~Play Billing client + entitlements (§20).~~ **Closed in code 2026-12-19**
+   — `NativePlayBillingClient` + `PlayBillingPlugin` (Billing 7.1.1); Play Console
+   setup pending.
+4. ~~Release signing + version code strategy (§20).~~ **Closed 2026-12-16** —
+   `SMUVE_RELEASE_*` signing and `android/version.properties`.
 5. ~~Remove the 64-bar ceiling.~~ **Done 2026-10-23.**
 6. ~~Stem export.~~ **Done 2026-10-23.**
 
@@ -1073,7 +1112,9 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 9. Group/bus channels and N aux sends (§8).
 10. ~~Drawn clip crossfade~~ **Equal-power crossfade shipped 2026-11-03**, including the drag-drawn X-Fade tool; ripple delete and insert-time range editing ship 2026-12-15 (§3).
 11. Latency calibration wizard (§11).
-12. Background playback (§20).
+12. ~~Background playback (§20)~~ — **closed in code 2026-12-19**:
+    `.StudioPlaybackService` foreground media service keeps playback alive;
+    physical-device lock-screen run pending.
 13. ~~Mastering preset idempotence + spectral delta vs reference (§14)~~ **Done 2026-12-15.**
 14. Track freeze / bounce-in-place (§3) — promoted from P2 because the longer
     timeline makes long MIDI projects the next CPU cliff.
@@ -1188,16 +1229,16 @@ passing; run with a 4 GB heap — the default 2 GB heap is borderline for the fu
 suite), and `npm run build` (exit 0, pre-existing 1.97 MB vs 1.75 MB bundle-budget
 warning only).
 
-### Not closed, and why it cannot be honest to close it here
+### Release verification still required (code shipped)
 
 | Gap | Blocker |
 |---|---|
-| Real cloud backend (§18) | Needs a deployed API origin + auth configuration and live storage; the repo's sync layer is wired to `MockCloudServer`, and swapping it without a reachable server and credentials would ship a worse failure (silent data loss) |
-| Play Billing (§20) | Needs Play Console products/SKUs, a signed release build and server-side receipt validation; a client-only shim that "succeeds" would be fake |
-| Release signing (§20) | Needs the owner's upload keystore; generating and committing one would be a security incident |
-| Android MIDI bridge (§19) | Needs a Capacitor plugin plus a physical controller to verify; there is no device in this environment, and claiming MIDI works untested is worse than documenting the gap |
-| Background playback (§20) | Needs a foreground service/media session wired to the WebView audio context; cannot be exercised without a device |
-| Tempo map, freeze, buses, FLAC, DAWproject, Link, DDP | Larger, independent features; each needs its own design and test pass rather than a rushed batch. The X-Fade tool now pulls touching clips into an overlap as one gesture |
+| Real cloud backend (§18) | Client and routes ship (`HttpCloudServer`, `/api/cloud`). A release still needs a deployed API origin, database and object-storage credentials, and a two-device test with real accounts |
+| Play Billing (§20) | Native Billing 7.1.1 client and plugin ship (`NativePlayBillingClient`, `PlayBillingPlugin`). Release still needs Play Console product IDs, a signed build and server-side receipt validation; no Play purchase was possible in this VM |
+| Release signing (§20) | Config ships (`SMUVE_RELEASE_*` + `android/version.properties`); the owner must supply the upload keystore and secrets at build time |
+| Android MIDI bridge (§19) | Native `MidiManager` bridge ships (`StudioNativePlugin`, `NativeMidiService`). It was not built or tested with a physical USB/BLE controller in this VM |
+| Background playback and capture (§20) | Foreground services ship (`.StudioPlaybackService`, `.StudioCaptureService`). Lock-screen playback and recording need a physical Android run |
+| True Ableton Link, `.flp`/AAF interchange, DDP | Protocol/exchange gaps remain. Tempo map, meter automation, freeze, aux buses, FLAC, DAWproject export/import and the X-Fade tool now ship |
 
 ## Verification appendix
 
@@ -1208,8 +1249,8 @@ Re-check the claims in this document with:
 rg -n "totalBars|songEndBar|extendTimeline|ensureTimelineCovers" src/app/studio/arrangement-view
 rg -n "arrangementEndBar" src/app/services/music-manager.service.ts
 
-# fixed 4/4 and single tempo
-rg -n "timeSignature" src/app/studio/transport-bar src/app/services/project.service.ts
+# tempo map and meter automation ship
+rg -n "timeSignature|beatMap|meterMap" src/app/studio/transport-bar src/app/services/audio-engine.service.ts
 
 # no note repeat / no arp insert
 rg -n "noteRepeat|note repeat" src/app
@@ -1223,19 +1264,21 @@ rg -n "onReferenceChosen|referenceDeltaDb|matchReferenceLoudness" src/app/studio
 rg -n "setMasterMakeupDb|masterMakeupDb" src/app/services/audio-engine.service.ts
 rg -n "DeliveryTarget|applyDeliveryTarget" src/app/studio/mastering-suite/mastering-suite.component.ts
 
-# cloud is mocked
-rg -n "inject\(MockCloudServer\)|MockCloudServer" src/app/services/cloud-sync.service.ts
+# cloud uses the authenticated HTTP client (MockCloudServer is a test double)
+rg -n "provide: CLOUD_SERVER|HttpCloudServer" src/app/app.config.ts src/app/services/http-cloud-server.ts
+rg -n "app.use\(\"/api/cloud\"|router\.(post|get|put|delete)" src/app.ts src/routes/cloud.routes.ts
 
-# no Android MIDI bridge
-rg -n "requestMIDIAccess" src/app/services/hardware.service.ts
-rg -n -i "midi" package.json
+# Web MIDI plus native Android MidiManager bridge
+rg -n "requestMIDIAccess|initNativeMidi" src/app/services/hardware.service.ts
+rg -n "MidiManager|startCapture|startPlayback" android/app/src/main/java/com/smuve/smuve2/StudioNativePlugin.java
+rg -n "FOREGROUND_SERVICE_MICROPHONE|StudioCaptureService|StudioPlaybackService" android/app/src/main/AndroidManifest.xml
 
-# billing is a shim, no signing config
-sed -n '1,40p' src/app/services/play-billing.client.ts
-sed -n '1,40p' android/app/build.gradle
+# native Play Billing and release signing config
+rg -n "NativePlayBillingClient|PlayBillingPlugin" src/app/services/play-billing.client.ts android/app/src/main/java/com/smuve/smuve2/MainActivity.java
+rg -n "billing:7.1.1|SMUVE_RELEASE_|version.properties" android/app/build.gradle
 
-# background playback tears down
-rg -n "finalizeForBackground|pagehide|freeze" src/app/studio/audio-session.service.ts
+# background playback/capture continue while native services are active
+rg -n "nativePlayback.active|nativeCapture.active|finalizeForBackground" src/app/studio/audio-session.service.ts
 
 # beginner mode progressively discloses Mixer advanced controls
 rg -n "showAdvanced|displayView|mix-beginner-toggle" src/app/studio/mixer
