@@ -152,6 +152,7 @@ describe("ArrangementViewComponent", () => {
     toggleMute: jest.fn(),
     toggleSolo: jest.fn(),
     takesExpanded: signal({}),
+    structure: signal([] as any[]),
     stemAudioCache: new Map<string, any>(),
     addTrack: jest.fn(),
     updateClip: jest.fn(),
@@ -209,6 +210,7 @@ describe("ArrangementViewComponent", () => {
     jest.clearAllMocks();
     tempoMarkers.set([{ id: "tempo-1", step: 16, bpm: 90 }]);
     meterMarkers.set([{ id: "meter-1", step: 0, beats: 4, unit: 4 }]);
+    mockMusicManager.structure.set([]);
     mockMusicManager.tracks.set([
       { id: "1", name: "Lead", clips: [], mute: false, solo: false },
     ]);
@@ -236,6 +238,7 @@ describe("ArrangementViewComponent", () => {
               barAtStep: engineBarAtStep,
               barPositionAtStep: engineBarPositionAtStep,
               barCountForStep: engineBarCountForStep,
+              effectiveLoopLength: signal(1024),
             },
           },
         },
@@ -480,7 +483,7 @@ describe("ArrangementViewComponent", () => {
   it("routes overview and ruler clicks to the transport and shows the clamped position", () => {
     const overview = { getBoundingClientRect: () => ({ left: 100, width: 200 }) };
     component.seekFromOverview({ currentTarget: overview, clientX: 300 } as any);
-    expect(seekToStep).toHaveBeenCalledWith(64);
+    expect(seekToStep).toHaveBeenCalledWith(1024);
     expect(mockMusicManager.currentStep()).toBe(63);
     (component as any).isGlInitialized = true;
     (component as any).glCanvas = { nativeElement: { getBoundingClientRect: () => ({}) } };
@@ -740,8 +743,17 @@ describe("ArrangementViewComponent", () => {
     );
   });
 
-  it("grows the timeline past the classic 64 bars as the song needs it", () => {
-    expect(component.totalBars()).toBe(64);
+  it("grows the timeline from the song structure and clips, not a 64-bar floor", () => {
+    const engine = component.engine as any;
+    engine.effectiveLoopLength.set(16);
+    expect(component.totalBars()).toBe(8);
+
+    mockMusicManager.structure.set([
+      { id: 'section-1', name: 'Verse', start: 0, length: 12 },
+    ]);
+    expect(component.totalBars()).toBe(12);
+    mockMusicManager.structure.set([]);
+    engine.effectiveLoopLength.set(1024);
 
     mockMusicManager.tracks.set([
       {

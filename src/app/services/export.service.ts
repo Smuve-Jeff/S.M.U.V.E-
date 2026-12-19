@@ -43,6 +43,8 @@ import {
 import { LoggingService } from './logging.service';
 import { isTrackAudibleUnderSolo } from './mix-routing.util';
 import {
+  AUX_BUS_IDS,
+  normalizeAuxBusCount,
   normalizeAuxBusEffects,
   type AuxBusEffect,
   type AuxBusId,
@@ -1410,124 +1412,35 @@ export class ExportService {
           (value) => Math.max(20, Math.min(20000, value)));
       }
 
-      // Post-fader, post-VCA aux sends. `reverb` is the lane name the editor
-      // offers for send A, so both spellings resolve to the same return.
-      const sendALane = laneFor(track.id, 'sendA', 'reverb');
-      const sendBLane = laneFor(track.id, 'sendB');
-      const sendCLane = laneFor(track.id, 'sendC');
-      const sendDLane = laneFor(track.id, 'sendD');
-      const sendELane = laneFor(track.id, 'sendE');
-      const sendFLane = laneFor(track.id, 'sendF');
-      const sendGLane = laneFor(track.id, 'sendG');
-      const sendHLane = laneFor(track.id, 'sendH');
-      const staticSendA = Math.max(0, Math.min(1, track.sendA ?? 0));
-      const staticSendB = Math.max(0, Math.min(1, track.sendB ?? 0));
-      const staticSendC = Math.max(0, Math.min(1, track.sendC ?? 0));
-      const staticSendD = Math.max(0, Math.min(1, track.sendD ?? 0));
-      const staticSendE = Math.max(0, Math.min(1, track.sendE ?? 0));
-      const staticSendF = Math.max(0, Math.min(1, track.sendF ?? 0));
-      const staticSendG = Math.max(0, Math.min(1, track.sendG ?? 0));
-      const staticSendH = Math.max(0, Math.min(1, track.sendH ?? 0));
-      if (!preChannel && audible && (sendALane || staticSendA > 0)) {
-        const bus = returnForBus('A');
-        if (bus) {
+      // Post-fader, post-VCA aux sends for every active bus. `reverb` is the
+      // lane name the editor offers for send A, so both spellings resolve to
+      // the same return. Buses I-P read their static value from auxSends.
+      if (!preChannel && audible) {
+        const activeBusCount = normalizeAuxBusCount(
+          (sendSnapshot as { busCount?: unknown } | null)?.busCount,
+        );
+        for (const auxBus of AUX_BUS_IDS.slice(0, activeBusCount)) {
+          const sendLane =
+            auxBus === 'A'
+              ? laneFor(track.id, 'sendA', 'reverb')
+              : laneFor(track.id, `send${auxBus}`);
+          const fixed = AUX_BUS_IDS.indexOf(auxBus) < 8;
+          const rawStatic = fixed
+            ? (track as any)[`send${auxBus}`]
+            : (track as any).auxSends?.[auxBus];
+          const staticSend = Math.max(
+            0,
+            Math.min(1, Number.isFinite(Number(rawStatic)) ? Number(rawStatic) : 0),
+          );
+          if (!sendLane && staticSend <= 0) continue;
+          const target = returnForBus(auxBus);
+          if (!target) continue;
           const send = offline.createGain();
-          send.gain.value = staticSendA;
+          send.gain.value = staticSend;
           sendSource.connect(send);
-          send.connect(bus);
-          if (sendALane) {
-            this.scheduleLaneCurve(send.gain, sendALane, totalSeconds,
-              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
-          }
-        }
-      }
-      if (!preChannel && audible && (sendBLane || staticSendB > 0)) {
-        const bus = returnForBus('B');
-        if (bus) {
-          const send = offline.createGain();
-          send.gain.value = staticSendB;
-          sendSource.connect(send);
-          send.connect(bus);
-          if (sendBLane) {
-            this.scheduleLaneCurve(send.gain, sendBLane, totalSeconds,
-              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
-          }
-        }
-      }
-      if (!preChannel && audible && (sendCLane || staticSendC > 0)) {
-        const bus = returnForBus('C');
-        if (bus) {
-          const send = offline.createGain();
-          send.gain.value = staticSendC;
-          sendSource.connect(send);
-          send.connect(bus);
-          if (sendCLane) {
-            this.scheduleLaneCurve(send.gain, sendCLane, totalSeconds,
-              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
-          }
-        }
-      }
-      if (!preChannel && audible && (sendDLane || staticSendD > 0)) {
-        const bus = returnForBus('D');
-        if (bus) {
-          const send = offline.createGain();
-          send.gain.value = staticSendD;
-          sendSource.connect(send);
-          send.connect(bus);
-          if (sendDLane) {
-            this.scheduleLaneCurve(send.gain, sendDLane, totalSeconds,
-              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
-          }
-        }
-      }
-      if (!preChannel && audible && (sendELane || staticSendE > 0)) {
-        const bus = returnForBus('E');
-        if (bus) {
-          const send = offline.createGain();
-          send.gain.value = staticSendE;
-          sendSource.connect(send);
-          send.connect(bus);
-          if (sendELane) {
-            this.scheduleLaneCurve(send.gain, sendELane, totalSeconds,
-              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
-          }
-        }
-      }
-      if (!preChannel && audible && (sendFLane || staticSendF > 0)) {
-        const bus = returnForBus('F');
-        if (bus) {
-          const send = offline.createGain();
-          send.gain.value = staticSendF;
-          sendSource.connect(send);
-          send.connect(bus);
-          if (sendFLane) {
-            this.scheduleLaneCurve(send.gain, sendFLane, totalSeconds,
-              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
-          }
-        }
-      }
-      if (!preChannel && audible && (sendGLane || staticSendG > 0)) {
-        const bus = returnForBus('G');
-        if (bus) {
-          const send = offline.createGain();
-          send.gain.value = staticSendG;
-          sendSource.connect(send);
-          send.connect(bus);
-          if (sendGLane) {
-            this.scheduleLaneCurve(send.gain, sendGLane, totalSeconds,
-              timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
-          }
-        }
-      }
-      if (!preChannel && audible && (sendHLane || staticSendH > 0)) {
-        const bus = returnForBus('H');
-        if (bus) {
-          const send = offline.createGain();
-          send.gain.value = staticSendH;
-          sendSource.connect(send);
-          send.connect(bus);
-          if (sendHLane) {
-            this.scheduleLaneCurve(send.gain, sendHLane, totalSeconds,
+          send.connect(target);
+          if (sendLane) {
+            this.scheduleLaneCurve(send.gain, sendLane, totalSeconds,
               timing.minStepSeconds, (value) => Math.max(0, Math.min(1, value)));
           }
         }

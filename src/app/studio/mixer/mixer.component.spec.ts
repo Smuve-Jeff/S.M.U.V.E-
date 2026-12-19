@@ -11,7 +11,10 @@ import { FormsModule } from "@angular/forms";
 import { KnobComponent } from "../shared/knob/knob.component";
 import { SidechainRoutingService } from "../sidechain-routing.service";
 import { AutomationService } from "../automation.service";
-import { DEFAULT_AUX_BUS_EFFECTS } from "../../utils/aux-bus-effects.util";
+import {
+  DEFAULT_AUX_BUS_COUNT,
+  DEFAULT_AUX_BUS_EFFECTS,
+} from "../../utils/aux-bus-effects.util";
 
 describe("MixerComponent", () => {
   let component: MixerComponent;
@@ -85,6 +88,12 @@ describe("MixerComponent", () => {
       connectSidechain,
       disconnectSidechain,
       auxBusEffects: signal({ ...DEFAULT_AUX_BUS_EFFECTS }),
+      auxBusCount: signal(DEFAULT_AUX_BUS_COUNT),
+      setAuxBusCount: jest.fn((count: number) => {
+        const safe = Math.max(1, Math.min(16, Math.round(count)));
+        mockMusicManager.engine.auxBusCount.set(safe);
+        return safe;
+      }),
       setAuxBusEffect: jest.fn((bus: string, effect: any) => {
         mockMusicManager.engine.auxBusEffects.update((map) => ({
           ...map,
@@ -911,6 +920,10 @@ describe("MixerComponent", () => {
     expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'G', 0.5);
     component.updateSend('1', 'H', 55);
     expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'H', 0.55);
+    component.updateSend('1', 'I', 25);
+    expect(mockMusicManager.updateSend).toHaveBeenLastCalledWith('1', 'I', 0.25);
+    component.updateSend('1', 'Q', 25);
+    expect(mockMusicManager.updateSend).toHaveBeenCalledTimes(8);
   });
 
   it("updates track volume", () => {
@@ -1052,6 +1065,30 @@ describe("MixerComponent", () => {
     expect(mockMusicManager.engine.setAuxBusEffect).toHaveBeenCalledTimes(1);
 
     mockMusicManager.engine.auxBusEffects.set({ ...DEFAULT_AUX_BUS_EFFECTS });
+  });
+
+  it("lets the artist choose a user-defined aux bus count up to 16", () => {
+    mockMusicManager.engine.auxBusCount.set(DEFAULT_AUX_BUS_COUNT);
+    component.setMixerView("sends");
+    fixture.detectChanges();
+    expect(component.auxBusIds()).toHaveLength(8);
+    expect(
+      fixture.nativeElement.querySelectorAll(".mix-aux-bus select").length,
+    ).toBe(8);
+
+    component.setAuxBusCount(12);
+    fixture.detectChanges();
+    expect(mockMusicManager.engine.setAuxBusCount).toHaveBeenCalledWith(12);
+    expect(component.auxBusIds()).toHaveLength(12);
+    expect(component.auxBusIds()).toContain("L");
+    expect(
+      fixture.nativeElement.querySelectorAll(".mix-aux-bus select").length,
+    ).toBe(12);
+
+    component.setAuxBusCount(16);
+    fixture.detectChanges();
+    expect(component.auxBusIds()).toHaveLength(16);
+    expect(component.auxBusCountOptions).toHaveLength(16);
   });
 
   it("does not re-emit haptics when the console view is unchanged", () => {

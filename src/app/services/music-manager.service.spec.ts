@@ -1576,7 +1576,20 @@ describe('MusicManagerService pattern slots (channel rack / performance grid)', 
     expect(capture).toHaveBeenCalledWith('track-1', 'sendD', 0.15);
     expect(service.tracks()[0].sendD).toBeCloseTo(0.15, 6);
 
+    service.updateSend('track-1', 'I', 0.65);
+    expect(capture).toHaveBeenCalledWith('track-1', 'sendI', 0.65);
+    expect(service.tracks()[0].auxSends?.I).toBeCloseTo(0.65, 6);
+
     capture.mockRestore();
+  });
+
+  it('starts with no 64-bar loop floor so the song follows its structure', () => {
+    expect(service.activeLoopBars()).toBe(0);
+    expect(service.songStructureEnd()).toBe(24);
+    service.structure.set([
+      { id: 'short', name: 'Short', start: 0, length: 6 },
+    ]);
+    expect(service.songStructureEnd()).toBe(6);
   });
 
   it('launches a captured scene by restoring its notes and steps', () => {

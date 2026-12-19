@@ -37,7 +37,7 @@ us, or stop Play review from shipping us).
 | 5 | Piano roll | At parity | Humanize, Strum, Arp, Note Repeat, Randomise, MIDI-file drop and scale lock ship | S |
 | 6 | Channel rack + step sequencer | At parity | Per-lane swing, cycle length, pattern transforms and long-press step velocity ship | S |
 | 7 | Drum machine | **Ahead** | Nothing structural; needs pattern library breadth | S |
-| 8 | Mixer | Behind | Group buses sum and export; eight aux sends A–H run live and offline; per-strip Peak/RMS/LUFS meter scaling ships | M |
+| 8 | Mixer | Behind | Group buses sum and export; user-defined 1–16 aux buses route live and offline; per-strip Peak/RMS/LUFS meter scaling ships | M |
 | 9 | Effects + plugin store | Behind | No third-party plugin hosting; factory and user insert presets, per-slot preset browser, live meters, gain-reduction readouts and 4× true-peak master detection ship | M |
 | 10 | Instruments (synth/sampler/browser) | At parity | Patch search spans all instruments; tracks now play up to four multi-timbral layers with transpose and key range | S |
 | 11 | Audio recording + vocal suite | **Ahead** | Guided latency wizard, punch-region handles, input trim, clip indicator and headphone feedback guard ship | S |
@@ -161,15 +161,16 @@ L > 1 week of focused work).
 - Audio Evolution: unlimited tracks/groups, non-destructive clip editing, crossfades.
 
 **Gaps**
-1. ~~**64-bar ceiling is hard-coded.**~~ **Closed 2026-10-23.** `totalBars` is now a
-   computed value: the timeline shows `max(64, song boundary, last clip/note + 8 bars,
-   manual extension)`, `gridWidth()` and the WebGL renderer use it, drags and draws
-   near the end grow it automatically, and a `+ 16 BARS` control extends it on demand.
-   `MusicManagerService.arrangementEndBar` also feeds song length, so a clip at bar 90
-   is reachable by the loop markers and playback runs to it. Evidence:
-   `arrangement-view.component.ts` (`totalBars`, `songEndBar`, `extendTimeline`,
-   `ensureTimelineCovers`), `music-manager.service.ts` (`arrangementEndBar`), tests in
-   both specs.
+1. ~~**64-bar ceiling is hard-coded.**~~ **Closed 2026-10-23; floor removed
+   2026-12-19.** `totalBars` is computed from `songStructureEnd`, the live song
+   boundary (`effectiveBars`), last clip/note + 8 bars and manual extension; the
+   `MIN_TIMELINE_BARS` floor is now 4 bars and `MusicManagerService.activeLoopBars`
+   defaults to 0, so an empty or short project no longer reserves 64 bars.
+   `MusicManagerService.songStructureEnd` feeds both the timeline and the engine song
+   length, and `arrangementEndBar` keeps a clip at bar 90 reachable by the loop
+   markers. Evidence: `arrangement-view.component.ts` (`totalBars`,
+   `songStructureEnd`, `songEndBar`, `extendTimeline`), `music-manager.service.ts`
+   (`songStructureEnd`, `activeLoopBars`, `arrangementEndBar`), tests in both specs.
 2. ~~**No crossfade between adjacent audio clips.**~~ **Closed 2026-11-03.** Two
    overlapping audio clips selected together now get a persisted `fadeCurve:
    "equalPower"` envelope across their shared overlap (`crossfadeSelected()`); live
@@ -194,12 +195,12 @@ L > 1 week of focused work).
    `ExportService` already apply; streamed clips stay forward with a hint.
 
 **Improvements**
-- **M** — Dynamic song length: drop the 64 constant, derive bars from
-  `songStructureEnd`, ~~virtualise the WebGL draw range by viewport~~ **Closed
-  2026-12-19** — the timeline renderer converts viewport pixel bounds to bar
-  units and culls grid, backgrounds, clips and playhead to the visible window;
-  Arrangement passes the scroll window and repaints on scroll. Dynamic song
-  length remains open. ~~The "end of song" marker~~ **Closed 2026-12-19** — the
+- ~~**M** — Dynamic song length: drop the 64 constant, derive bars from
+  `songStructureEnd`, virtualise the WebGL draw range by viewport.~~ **Closed
+  2026-12-19** — `MIN_TIMELINE_BARS` is 4, `activeLoopBars` defaults to 0 and
+  `totalBars` follows `songStructureEnd` + `arrangementEndBar` + tail; the
+  renderer culls grid, backgrounds, clips and playhead to the visible window and
+  Arrangement repaints on scroll. ~~The "end of song" marker~~ **Closed 2026-12-19** — the
   Arrangement timeline now draws an amber dashed boundary and `END · BAR n` flag
   at `songEndBar * barWidth` inside the scrolling grid, so the artist can see
   where the song ends without a separate readout.
@@ -425,7 +426,10 @@ is more than FL Mobile's step editor). The gap is content, not engine.
    effect processors (reverb, echo, chorus, room, plate, ping-pong, flanger,
    spring) from the Mixer Sends view; the live engine gates each return into the
    chosen effect, the choice persists in localStorage, and the offline bounce
-   follows the same routing.
+   follows the same routing. **Re-closed 2026-12-19** — bus count is now
+   user-defined from 1 to 16 (A–P) in the Mixer Sends view and persisted in
+   localStorage; the live engine gates returns, per-track sends, `updateSend`
+   (`auxSends` for I–P) and the offline bounce all follow the selected count.
 3. ~~**No insert count per channel in the mixer UI.**~~ **Shipped 3 Nov 2026** —
    every strip shows its macro + live insert count, per-strip, global and
    momentary A/B bypass with measured per-strip and global level matching
@@ -450,11 +454,11 @@ is more than FL Mobile's step editor). The gap is content, not engine.
   inserts in the mixer, and mix buses in `ExportService.renderProjectOffline`.~~
   **Shipped** — the Mixer routes tracks to group buses and the engine/export sum
   them.
-- ~~**M** — Expand sends to N aux buses with a send matrix.~~ **Partly closed
-  (verified 2026-12-16)** — eight destinations (A–H) run live and offline, with
-  automation lanes for each send and return. Per-bus effect-type selection is
-  closed (Mixer Sends view, live engine and offline bounce). A user-defined
-  N-bus count remains open.
+- ~~**M** — Expand sends to N aux buses with a send matrix.~~ **Closed
+  (verified 2026-12-19)** — A–P (1–16) aux buses run live and offline; the
+  Mixer Sends view chooses the bus count, engine and export route every active
+  bus, and I–P sends persist in `TrackModel.auxSends`. Per-bus effect-type
+  selection and eight effect processors are shared across all active buses.
 - ~~**M** — Meter scaling selector (peak/RMS/LUFS) per strip.~~ **Shipped
   2026-12-15** with a per-strip mode button and shared BS.1770 loudness math.
 - ~~**S** — Insert slots on the strip that open `EffectsRackUiComponent` in a sheet.~~
@@ -1101,9 +1105,10 @@ Seven items from this audit were implemented and verified in the same working tr
    manual `+ 16 BARS` control, and grows automatically when a clip is dragged or
    drawn past the end. Song length in `MusicManagerService` now includes
    `arrangementEndBar`, so playback and loop markers reach the new content.
-   - Tests: `arrangement-view.component.spec.ts` ("grows the timeline past the
-     classic 64 bars", "extends the timeline when a clip is drawn past the end"),
-     `music-manager.service.spec.ts` ("reports the last occupied bar").
+   - Tests: `arrangement-view.component.spec.ts` ("grows the timeline from the
+     song structure and clips, not a 64-bar floor", "extends the timeline when a
+     clip is drawn past the end"), `music-manager.service.spec.ts` ("reports the
+     last occupied bar", "starts with no 64-bar loop floor").
 2. **Stem export** (§17). `ExportService.exportStems()` renders master + one WAV per
    audible track, ignores solo, keeps every stem the same length/sample rate, and
    zips them; exposed as "Export Stems (.zip)" in the transport menu.

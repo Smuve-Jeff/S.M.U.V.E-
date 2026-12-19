@@ -34,8 +34,12 @@ import {
   AUX_BUS_EFFECTS,
   AUX_BUS_EFFECT_LABELS,
   AUX_BUS_IDS,
+  DEFAULT_AUX_BUS_COUNT,
   DEFAULT_AUX_BUS_EFFECTS,
+  MAX_AUX_BUS_COUNT,
+  auxBusIdsForCount,
   isAuxBusEffect,
+  isAuxBusId,
   type AuxBusEffect,
   type AuxBusId,
 } from "../../utils/aux-bus-effects.util";
@@ -135,8 +139,20 @@ export class MixerComponent implements OnInit, OnDestroy {
   /** Phone-only: phase meter and VCA rack (restored on demand). */
   phoneToolsOpen = signal(false);
 
-  /** Per-bus effect choices shown in the Sends view. */
-  readonly auxBusIds = AUX_BUS_IDS;
+  /** Active aux buses (A-P) and the bus-count selector shown in Sends. */
+  readonly auxBusIds = computed<readonly AuxBusId[]>(() => {
+    const engine = this.musicManager.engine as any;
+    const count =
+      typeof engine?.auxBusCount === "function"
+        ? engine.auxBusCount()
+        : DEFAULT_AUX_BUS_COUNT;
+    return auxBusIdsForCount(count);
+  });
+  readonly auxBusCount = computed(() => this.auxBusIds().length);
+  readonly auxBusCountOptions = Array.from(
+    { length: MAX_AUX_BUS_COUNT },
+    (_, index) => index + 1,
+  );
   readonly auxBusEffectOptions = AUX_BUS_EFFECTS;
   private localAuxBusEffects = signal<Record<AuxBusId, AuxBusEffect>>({
     ...DEFAULT_AUX_BUS_EFFECTS,
@@ -164,6 +180,56 @@ export class MixerComponent implements OnInit, OnDestroy {
     }
     this.localAuxBusEffects.update((prev) => ({ ...prev, [bus]: effect }));
     this.haptic.light();
+  }
+
+  setAuxBusCount(value: number | string): void {
+    const count = Number(value);
+    if (!Number.isFinite(count)) return;
+    const engine = this.musicManager.engine as any;
+    if (typeof engine?.setAuxBusCount === "function") {
+      engine.setAuxBusCount(count);
+    }
+    this.haptic.light();
+  }
+
+  /** Static send value for bus A-H (fixed field) or I-P (auxSends map). */
+  sendValue(track: TrackModel, bus: AuxBusId): number {
+    const fixed = AUX_BUS_IDS.indexOf(bus) < 8;
+    const raw = fixed
+      ? (track as any)[`send${bus}`]
+      : (track as any).auxSends?.[bus];
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  }
+
+  sendTintClass(bus: AuxBusId): string {
+    const index = AUX_BUS_IDS.indexOf(bus) % 8;
+    return index === 0
+      ? 'mix-send-a'
+      : `mix-send-${AUX_BUS_IDS[index].toLowerCase()}`;
+  }
+
+  sendTitle(bus: AuxBusId): string {
+    return `Send ${bus} · ${this.auxBusEffectLabel(this.auxBusEffect(bus))}`;
+  }
+
+  sendAriaLabel(bus: AuxBusId, trackName: string): string {
+    const label = this.auxBusEffectLabel(this.auxBusEffect(bus));
+    return `${label} send (${bus}) level for ${trackName}`;
+  }
+
+  sendShortLabel(bus: AuxBusId): string {
+    const labels: Record<string, string> = {
+      A: 'VERB',
+      B: 'ECHO',
+      C: 'CHOR',
+      D: 'ROOM',
+      E: 'PLATE',
+      F: 'PING',
+      G: 'FLANGE',
+      H: 'SPRING',
+    };
+    return labels[bus] ?? `AUX ${bus}`;
   }
   mobileInspectorOpen = signal(true);
 
@@ -1405,11 +1471,8 @@ export class MixerComponent implements OnInit, OnDestroy {
     return `${sign}${Math.abs(db).toFixed(1)} dB`;
   }
 
-  updateSend(
-    id: string,
-    send: "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H",
-    value: number,
-  ) {
+  updateSend(id: string, send: AuxBusId | string, value: number) {
+    if (!isAuxBusId(send)) return;
     // MusicManagerService.updateSend clamps at 1.0 (100%), moves the aux send
     // in the engine, and skips the live write while a send lane owns it.
     const normalized = Math.max(0, Math.min(1, value / 100));

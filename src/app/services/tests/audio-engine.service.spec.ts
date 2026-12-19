@@ -6,6 +6,7 @@ import type { AutomationLane } from '../../studio/automation.service';
 import { StemSeparationService } from '../stem-separation.service';
 import { StudioRecordingEngineService } from '../../studio/studio-recording-engine.service';
 import {
+  AUX_BUS_COUNT_STORAGE_KEY,
   AUX_BUS_EFFECTS_STORAGE_KEY,
   DEFAULT_AUX_BUS_EFFECTS,
 } from '../../utils/aux-bus-effects.util';
@@ -1173,6 +1174,38 @@ describe('AudioEngineService', () => {
 
     service.setAuxBusEffect('A', 'reverb');
     localStorage.removeItem(AUX_BUS_EFFECTS_STORAGE_KEY);
+  });
+
+  it('routes a user-defined number of aux buses up to 16', () => {
+    const busIGate = (service as any).auxBusGates.I.reverb;
+    expect(service.auxBusIds()).toHaveLength(8);
+    expect(service.auxBusIds()).not.toContain('I');
+    expect(busIGate.gain.value).toBe(0);
+
+    expect(service.setAuxBusCount(12)).toBe(12);
+    expect(service.auxBusIds()).toHaveLength(12);
+    expect(service.auxBusIds()).toContain('L');
+    expect(service.getSendBusSnapshot().busCount).toBe(12);
+    expect(busIGate.gain.setTargetAtTime).toHaveBeenCalledWith(
+      1,
+      mockAudioContext.currentTime,
+      0.015,
+    );
+    expect(localStorage.getItem(AUX_BUS_COUNT_STORAGE_KEY)).toBe('12');
+
+    service.ensureTrack({ id: 101, gain: 0.8, pan: 0 });
+    service.setSendLevel('101', 'I', 0.4);
+    const extraSend = (service as any).trackExtraSendGains.get('101').get('I');
+    expect(extraSend.gain.setTargetAtTime).toHaveBeenCalledWith(
+      0.4,
+      mockAudioContext.currentTime,
+      0.05,
+    );
+
+    expect(service.setAuxBusCount(99)).toBe(16);
+    expect(service.setAuxBusCount(0)).toBe(1);
+    service.setAuxBusCount(8);
+    localStorage.removeItem(AUX_BUS_COUNT_STORAGE_KEY);
   });
 
   it('drives the reverb send and channel cutoff from their automation lanes', () => {

@@ -37,6 +37,7 @@ import { OfflineBounceService } from '../studio/offline-bounce.service';
 import { AudioImportService } from '../studio/audio-import.service';
 import { buildFrozenTrack, restoreFrozenTrack } from '../studio/track-freeze.util';
 import { takePlacementFor } from '../studio/recorded-take-placement.util';
+import { isAuxBusId, type AuxBusId } from '../utils/aux-bus-effects.util';
 import { Project, StudioTrack, StudioClip, TrackType } from '../types/studio.types';
 import {
   TICKS_PER_STEP,
@@ -571,10 +572,10 @@ export class MusicManagerService {
    * Sprint A4 — reactive bridge from the arrangement's `structure` (the
    * SongSection list edited in arrangement-view) to the audio engine's
    * `songLengthSteps` signal. Recomputes on every structure change and
-   * pushes the larger of structure total / activeLoopBars so the song-stop
-   * boundary always follows the arrangement instead of staying on the
-   * default 64-step seed. Result is clamped to a minimum of 16 (1 bar) so
-   * pattern-mode fallback below never produces a 0-length song.
+   * pushes the larger of structure total / activeLoopBars / arrangement end
+   * so the song-stop boundary always follows the arrangement. Result is
+   * clamped to a minimum of 4 bars so pattern-mode fallback below never
+   * produces a 0-length song.
    */
   /**
    * Last occupied bar in the arrangement (clips and notes), rounded up.
@@ -598,12 +599,16 @@ export class MusicManagerService {
     return Math.ceil(end);
   });
 
-  private structureSongLengthEffect = effect(() => {
-    const sections = this.structure() ?? [];
-    const fromStructure = sections.reduce(
+  /** End of the SongSection structure in bars (0 when no sections exist). */
+  readonly songStructureEnd = computed(() =>
+    (this.structure() ?? []).reduce(
       (sum, s) => sum + Math.max(0, s?.length ?? 0),
       0
-    );
+    ),
+  );
+
+  private structureSongLengthEffect = effect(() => {
+    const fromStructure = this.songStructureEnd();
     // +1 bar so the final bar's tail is inside the song, not clipped by it.
     const bars = Math.max(
       4,
@@ -615,7 +620,8 @@ export class MusicManagerService {
       this.engine.stepsForBars?.(0, bars) ?? bars * 16,
     );
   });
-  activeLoopBars = signal(64);
+  /** Explicit loop/export floor. 0 means the song length follows content. */
+  activeLoopBars = signal(0);
   structure = signal<SongSection[]>([
     { id: 'intro', name: 'Intro', start: 0, length: 4 },
     { id: 'verse', name: 'Verse', start: 4, length: 8 },
@@ -2985,18 +2991,7 @@ export class MusicManagerService {
   }
 
   /** True when an enabled lane owns this track's aux send. `reverb` maps to send A. */
-  private hasActiveSendLane(
-    id: string,
-    send:
-      | 'sendA'
-      | 'sendB'
-      | 'sendC'
-      | 'sendD'
-      | 'sendE'
-      | 'sendF'
-      | 'sendG'
-      | 'sendH',
-  ): boolean {
+  private hasActiveSendLane(id: string, send: string): boolean {
     if (this.hasActiveLane(id, send)) return true;
     return send === 'sendA' && this.hasActiveLane(id, 'reverb');
   }
@@ -3055,6 +3050,16 @@ export class MusicManagerService {
       case 'sendH':
         this.engine.updateTrack(trackId, { sendH: t.sendH ?? 0 });
         break;
+      default: {
+        const match = /^send([I-P])$/.exec(parameter);
+        if (match) {
+          const bus = match[1];
+          this.engine.updateTrack(trackId, {
+            auxSends: { ...(t.auxSends ?? {}), [bus]: t.auxSends?.[bus] ?? 0 },
+          });
+        }
+        break;
+      }
     }
   }
 
@@ -3097,10 +3102,14 @@ export class MusicManagerService {
     this.automation.captureWrite(id, 'stereoWidth', width);
   }
 
-  updateSend(id: string, send: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H', value: number) {
+  updateSend(id: string, send: AuxBusId, value: number) {
+    if (!isAuxBusId(send)) return;
     const t = this.tracks().find((x) => x.id === id);
     if (!t) return;
-    const parameter = ({
+    const parameter = 'send' + send;
+    const fixedFields: Partial<
+      Record<AuxBusId, 'sendA' | 'sendB' | 'sendC' | 'sendD' | 'sendE' | 'sendF' | 'sendG' | 'sendH'>
+    > = {
       A: 'sendA',
       B: 'sendB',
       C: 'sendC',
@@ -3109,18 +3118,33 @@ export class MusicManagerService {
       F: 'sendF',
       G: 'sendG',
       H: 'sendH',
-    } as const)[send];
-    const oldSend = t[parameter] ?? 0;
+    };
+    const fixedField = fixedFields[send];
+    const oldSend = fixedField
+      ? (t[fixedField] ?? 0)
+      : Math.max(0, Math.min(1, Number(t.auxSends?.[send]) || 0));
     const newSend = Math.max(0, Math.min(1, value));
     const patchTrack = (level: number) =>
       this.tracks.update((ts) =>
-        ts.map((x) => (x.id === id ? { ...x, [parameter]: level } : x))
+        ts.map((x) => {
+          if (x.id !== id) return x;
+          if (fixedField) return { ...x, [fixedField]: level };
+          return {
+            ...x,
+            auxSends: { ...(x.auxSends ?? {}), [send]: level },
+          };
+        })
       );
     const syncEngine = (level: number) => {
       // An active send lane owns the live aux gain; the stored value is only
       // the fallback for when the lane is cleared or disabled.
-      if (!this.hasActiveSendLane(id, parameter)) {
-        this.engine.updateTrack(id, { [parameter]: level });
+      if (this.hasActiveSendLane(id, parameter)) return;
+      if (fixedField) {
+        this.engine.updateTrack(id, { [fixedField]: level });
+      } else {
+        this.engine.updateTrack(id, {
+          auxSends: { ...(t.auxSends ?? {}), [send]: level },
+        });
       }
     };
     this.runMerge(

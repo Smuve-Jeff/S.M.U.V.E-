@@ -373,8 +373,8 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   @ViewChild("playlistContent") playlistContent!: ElementRef<HTMLDivElement>;
   @ViewChild("glCanvas") glCanvas!: ElementRef<HTMLCanvasElement>;
 
-  /** Timeline floor: the classic 4-bar x 16 view, no longer a ceiling. */
-  private static readonly MIN_TIMELINE_BARS = 64;
+  /** Small floor only; the timeline grows with the song structure and clips. */
+  private static readonly MIN_TIMELINE_BARS = 4;
   /** Empty bars kept after the last event so there is always somewhere to draw. */
   private static readonly TIMELINE_TAIL_BARS = 8;
   /** Extra bars requested from the "+ 16 BARS" timeline control. */
@@ -400,10 +400,23 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   /** Pixel position of the end-of-song marker inside the scrolling timeline. */
   readonly songEndMarkerPx = computed(() => this.songEndBar() * this.barWidth());
 
+  /** End of the SongSection structure, when the manager exposes it. */
+  readonly structureEndBars = computed(() => {
+    const fromManager = this.musicManager?.songStructureEnd?.();
+    if (typeof fromManager === "number" && Number.isFinite(fromManager)) {
+      return Math.max(0, fromManager);
+    }
+    return (this.musicManager?.structure?.() ?? []).reduce(
+      (sum, section) => sum + Math.max(0, section?.length ?? 0),
+      0,
+    );
+  });
+
   /** Rendered timeline length in bars: content, plus room to keep drawing. */
   readonly totalBars = computed(() =>
     Math.max(
       ArrangementViewComponent.MIN_TIMELINE_BARS,
+      this.structureEndBars(),
       this.effectiveBars(),
       this.songEndBar() + ArrangementViewComponent.TIMELINE_TAIL_BARS,
       this.extraTimelineBars(),
@@ -448,13 +461,14 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
   // Sprint A4: Song-Mode UI surface.
   // Defensive optional-chaining so tests that stub `musicManager` without
-  // an `engine` field don't crash (defaulting to a sane 'song'/'64'-bar view).
+  // an `engine` field don't crash (defaulting to a 64-bar view there; the
+  // live engine always reports the current song length).
   readonly engine = this.musicManager?.engine;
   readonly playMode = computed(() => this.engine?.playMode?.() ?? "song");
   readonly effectiveBars = computed(() =>
     Math.max(
       1,
-      this.barCountForStep(this.engine?.effectiveLoopLength?.() ?? 64),
+      this.barCountForStep(this.engine?.effectiveLoopLength?.() ?? 1024),
     ),
   );
   readonly songEnded = computed(() => this.engine?.songEnded?.() ?? false);

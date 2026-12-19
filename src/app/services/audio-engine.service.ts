@@ -35,14 +35,30 @@ import { AutomationLaneGuardService } from './automation-lane-guard.service';
 import {
   AUX_BUS_EFFECTS,
   AUX_BUS_EFFECTS_STORAGE_KEY,
+  AUX_BUS_COUNT_STORAGE_KEY,
   AUX_BUS_IDS,
+  DEFAULT_AUX_BUS_COUNT,
   DEFAULT_AUX_BUS_EFFECTS,
+  auxBusIdsForCount,
   isAuxBusEffect,
   isAuxBusId,
+  normalizeAuxBusCount,
   normalizeAuxBusEffects,
   type AuxBusEffect,
   type AuxBusId,
 } from '../utils/aux-bus-effects.util';
+
+function readStoredAuxBusCount(): number {
+  try {
+    if (typeof localStorage === 'undefined') return DEFAULT_AUX_BUS_COUNT;
+    const raw = localStorage.getItem(AUX_BUS_COUNT_STORAGE_KEY);
+    return raw === null
+      ? DEFAULT_AUX_BUS_COUNT
+      : normalizeAuxBusCount(JSON.parse(raw));
+  } catch {
+    return DEFAULT_AUX_BUS_COUNT;
+  }
+}
 
 function readStoredAuxBusEffects(): Record<AuxBusId, AuxBusEffect> {
   try {
@@ -914,6 +930,13 @@ export class AudioEngineService {
   public readonly auxBusEffects = signal<Record<AuxBusId, AuxBusEffect>>(
     readStoredAuxBusEffects(),
   );
+  /** User-defined count of active aux buses (1-16), persisted. */
+  public readonly auxBusCount = signal<number>(readStoredAuxBusCount());
+  public readonly auxBusIds = computed(() =>
+    auxBusIdsForCount(this.auxBusCount()),
+  );
+  /** Returns for buses I-P; A-H keep their public fixed return nodes. */
+  private extraAuxReturns = new Map<string, GainNode>();
   private auxBusGates: Partial<
     Record<AuxBusId, Partial<Record<AuxBusEffect, GainNode>>>
   > = {};
@@ -967,6 +990,8 @@ export class AudioEngineService {
   private trackSendFGains = new Map<string, GainNode>();
   private trackSendGGains = new Map<string, GainNode>();
   private trackSendHGains = new Map<string, GainNode>();
+  /** Extra aux send gains for buses I-P, keyed by track id then bus id. */
+  private trackExtraSendGains = new Map<string, Map<string, GainNode>>();
   /** Dead-end analyser per track id, feeding the Channel Rack's level meters. */
   private trackAnalysers = new Map<string, AnalyserNode>();
   /** Per-strip send taps, used to include wet returns in A/B matching. */
@@ -5574,6 +5599,7 @@ export class AudioEngineService {
     this.trackSendFGains.delete(id);
     this.trackSendGGains.delete(id);
     this.trackSendHGains.delete(id);
+    this.trackExtraSendGains.delete(id);
     this.trackOutputs.delete(id);
     this.trackOutputDestinations.delete(id);
     this.trackBusRoutes.delete(id);
@@ -5748,6 +5774,21 @@ export class AudioEngineService {
         g: sendGMeter,
         h: sendHMeter,
       });
+
+      // Buses I-P reuse the effect processors through extra return gates.
+      const initialAuxSends = this.tracksMap.get(id)?.auxSends;
+      const extraSends = new Map<string, GainNode>();
+      for (const bus of AUX_BUS_IDS.slice(8)) {
+        const send = this.ctx.createGain();
+        send.gain.value = Math.max(
+          0,
+          Math.min(1.5, Number(initialAuxSends?.[bus]) || 0),
+        );
+        abTrim.connect(send);
+        send.connect(this.ensureAuxReturn(bus));
+        extraSends.set(bus, send);
+      }
+      this.trackExtraSendGains.set(id, extraSends);
     }
     return this.trackPhaseNodes.get(id)!;
   }
@@ -6309,6 +6350,13 @@ export class AudioEngineService {
       this.trackSendHGains
         .get(idStr)
         ?.gain.setTargetAtTime(patch.sendH, this.ctx.currentTime, 0.05);
+    if (patch.auxSends && typeof patch.auxSends === 'object') {
+      for (const [bus, level] of Object.entries(patch.auxSends)) {
+        if (!isAuxBusId(bus)) continue;
+        if (AUX_BUS_IDS.indexOf(bus) < 8) continue;
+        this.setSendLevel(idStr, bus, Number(level) || 0);
+      }
+    }
 
     this.tracksMap.set(idStr, {
       ...(this.tracksMap.get(idStr) || {}),
@@ -6406,9 +6454,9 @@ export class AudioEngineService {
     this.updateTrack(trackId, { [field]: value }, field === 'stereoWidth' && immediate);
   }
 
-  /** Wire each aux return to every effect input through a 0/1 gate. */
-  private wireAuxBusMatrix(): void {
-    const returns: Record<AuxBusId, GainNode> = {
+  /** Return node for any bus, creating I-P lazily on bare test instances. */
+  private ensureAuxReturn(bus: AuxBusId): GainNode {
+    const fixed: Partial<Record<AuxBusId, GainNode>> = {
       A: this.sendAReturn,
       B: this.sendBReturn,
       C: this.sendCReturn,
@@ -6418,6 +6466,60 @@ export class AudioEngineService {
       G: this.sendGReturn,
       H: this.sendHReturn,
     };
+    if (fixed[bus]) return fixed[bus]!;
+    let node = this.extraAuxReturns.get(bus);
+    if (!node) {
+      node = this.ctx.createGain();
+      this.extraAuxReturns.set(bus, node);
+    }
+    return node;
+  }
+
+  private isAuxBusActive(bus: AuxBusId): boolean {
+    return AUX_BUS_IDS.indexOf(bus) < this.auxBusCount();
+  }
+
+  /** Apply the active bus count to every routing gate. */
+  private applyAuxBusGates(): void {
+    const now = this.ctx?.currentTime ?? 0;
+    const effects = this.auxBusEffects();
+    for (const bus of AUX_BUS_IDS) {
+      const gates = this.auxBusGates[bus];
+      if (!gates) continue;
+      const active = this.isAuxBusActive(bus);
+      for (const effect of AUX_BUS_EFFECTS) {
+        const gate = gates[effect];
+        if (!gate?.gain) continue;
+        const value = active && effects[bus] === effect ? 1 : 0;
+        if (typeof gate.gain.setTargetAtTime === 'function') {
+          gate.gain.setTargetAtTime(value, now, 0.015);
+        } else {
+          gate.gain.value = value;
+        }
+      }
+    }
+  }
+
+  /** Set how many aux buses (1-16) the console and export route. */
+  setAuxBusCount(count: number): number {
+    const next = normalizeAuxBusCount(count);
+    this.auxBusCount.set(next);
+    this.applyAuxBusGates();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(
+          AUX_BUS_COUNT_STORAGE_KEY,
+          JSON.stringify(next),
+        );
+      }
+    } catch {
+      /* private mode / blocked storage — the count still applies now */
+    }
+    return next;
+  }
+
+  /** Wire each aux return to every effect input through a 0/1 gate. */
+  private wireAuxBusMatrix(): void {
     const inputs: Record<AuxBusEffect, AudioNode> = {
       reverb: this.reverbConvolver,
       echo: this.echoDelay,
@@ -6430,11 +6532,13 @@ export class AudioEngineService {
     };
     const effects = this.auxBusEffects();
     for (const bus of AUX_BUS_IDS) {
+      const returns = this.ensureAuxReturn(bus);
       const gates: Partial<Record<AuxBusEffect, GainNode>> = {};
+      const active = this.isAuxBusActive(bus);
       for (const effect of AUX_BUS_EFFECTS) {
         const gate = this.ctx.createGain();
-        gate.gain.value = effects[bus] === effect ? 1 : 0;
-        returns[bus].connect(gate);
+        gate.gain.value = active && effects[bus] === effect ? 1 : 0;
+        returns.connect(gate);
         gate.connect(inputs[effect]);
         gates[effect] = gate;
       }
@@ -6442,7 +6546,7 @@ export class AudioEngineService {
     }
   }
 
-  /** Select the effect processor fed by one aux bus (A-H). */
+  /** Select the effect processor fed by one aux bus (A-P). */
   setAuxBusEffect(bus: string, effect: string): boolean {
     if (!isAuxBusId(bus) || !isAuxBusEffect(effect)) return false;
     const current = this.auxBusEffects();
@@ -6458,7 +6562,7 @@ export class AudioEngineService {
       }
     };
     fade(gates?.[current[bus]], 0);
-    fade(gates?.[effect], 1);
+    fade(gates?.[effect], this.isAuxBusActive(bus) ? 1 : 0);
     const next = { ...current, [bus]: effect };
     this.auxBusEffects.set(next);
     try {
@@ -6521,11 +6625,13 @@ export class AudioEngineService {
       wet: number;
     };
     effects: Record<AuxBusId, AuxBusEffect>;
+    busCount: number;
   } {
     return {
       impulse: this.reverbConvolver.buffer,
       reverbWet: this.reverbWet.gain.value,
       effects: { ...this.auxBusEffects() },
+      busCount: this.auxBusCount(),
       echo: {
         delaySeconds: this.echoDelay.delayTime.value,
         feedback: this.echoFeedback.gain.value,
@@ -7853,12 +7959,12 @@ if (deviceId) {
    */
   setSendLevel(
     trackId: string,
-    sendId: 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H',
+    sendId: AuxBusId | string,
     level: number
   ): void {
-    if (!['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].includes(sendId)) return;
+    if (!isAuxBusId(sendId)) return;
     const safe = Math.max(0, Math.min(1.5, level));
-    const maps = {
+    const maps: Partial<Record<AuxBusId, Map<string, GainNode>>> = {
       A: this.trackSendAGains,
       B: this.trackSendBGains,
       C: this.trackSendCGains,
@@ -7867,8 +7973,10 @@ if (deviceId) {
       F: this.trackSendFGains,
       G: this.trackSendGGains,
       H: this.trackSendHGains,
-    } as const;
-    const node = maps[sendId].get(String(trackId));
+    };
+    const node =
+      maps[sendId]?.get(String(trackId)) ??
+      this.trackExtraSendGains?.get(String(trackId))?.get(sendId);
     if (!node) return;
     node.gain.setTargetAtTime(safe, this.ctx.currentTime, 0.05);
   }
