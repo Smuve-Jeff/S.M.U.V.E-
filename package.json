@@ -66,7 +66,7 @@
     "artifacts:clean:verbose": "node scripts/clean-qa-artifacts.mjs --verbose"
   },
   "dependencies": {
-    "@angular-devkit/build-angular": "21.2.26",
+    "@angular-devkit/build-angular": "21.2.33",
     "@angular/animations": "21.2.25",
     "@angular/cli": "21.2.26",
     "@angular/common": "21.2.25",
