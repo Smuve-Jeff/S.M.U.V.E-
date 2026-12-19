@@ -195,8 +195,11 @@ L > 1 week of focused work).
 
 **Improvements**
 - **M** — Dynamic song length: drop the 64 constant, derive bars from
-  `songStructureEnd`, virtualise the WebGL draw range by viewport, and add an
-  "end of song" marker. This alone changes the product category.
+  `songStructureEnd`, ~~virtualise the WebGL draw range by viewport~~ **Closed
+  2026-12-19** — the timeline renderer converts viewport pixel bounds to bar
+  units and culls grid, backgrounds, clips and playhead to the visible window;
+  Arrangement passes the scroll window and repaints on scroll. Dynamic song
+  length and the "end of song" marker remain open.
 - ~~**M** — Crossfade tool: when two audio clips touch, draw the overlap and apply an
   equal-power fade on both edges.~~ **Shipped 2026-11-03** — selected clips use a
   full-overlap action, and the X-Fade tool lets the artist drag a shorter
@@ -861,7 +864,12 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   in the Versions panel and the My Sets version strip. A failed or offline
   conflict resolve restores the prior manifest, keeps the conflict visible and
   does not queue a hidden push; retry pushes once.
-- No collaboration/invite model (BandLab's core loop).
+- ~~No collaboration/invite model (BandLab's core loop).~~ **Closed
+  (verified 2026-12-19)** — the host can invite a producer by user ID from the
+  presence bar or the phone tools sheet; incoming invites show a Join / Dismiss
+  banner, Join leaves any current session and joins the invited one, and
+  invites are deduplicated and cleared on dismissal. Verified in a real browser
+  with two signed-in tabs and at 390×844, 360×640 and 844×390 with no overflow.
 
 **Improvements**
 - **L** — Replace `MockCloudServer` with the real API (`src/routes/project.routes.ts`
@@ -985,8 +993,13 @@ FPS budget (`StudioVisualSchedulerService`), device profiling
 (`studio-device-profile.service.ts`), adaptive display CSS, worklet DSP.
 
 **Gaps**
-- The timeline renderer redraws all 64 bars every frame when dirty; a longer song
-  (§3) makes this the next performance cliff.
+- ~~The timeline renderer redraws all 64 bars every frame when dirty; a longer
+  song (§3) makes this the next performance cliff.~~ **Closed (verified
+  2026-12-19)** — renderer bounds are converted from pixels to bars and lane /
+  ruler backgrounds, bar and beat grid lines, clips and the playhead are culled
+  to the visible scroll window; Arrangement marks the canvas dirty on horizontal
+  scroll. Browser check confirmed the scrolled timeline repaints at desktop and
+  phone widths.
 - ~~No explicit "low power" mode that disables WebGL visuals while keeping audio
   (FL Mobile has battery-saving options).~~ **Closed (verified 2026-12-15)** —
   `UIService.performanceMode` / `isLowPower` plus the device profile's

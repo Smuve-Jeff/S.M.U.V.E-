@@ -948,7 +948,10 @@ export class SocialNetworkingService {
     );
 
     this.socket.on('studio_session_invite', (data: any) => {
-      this.studioSessionInvites.update((invites) => [...invites, data]);
+      this.studioSessionInvites.update((invites) => [
+        ...invites.filter((invite) => invite?.sessionId !== data?.sessionId),
+        data,
+      ]);
     });
 
     this.socket.on('session_sync', (data: StudioSessionSyncState) => {
@@ -2517,6 +2520,13 @@ export class SocialNetworkingService {
       toUserId,
       role,
     });
+  }
+
+  dismissStudioSessionInvite(sessionId: string) {
+    if (!sessionId) return;
+    this.studioSessionInvites.update((invites) =>
+      invites.filter((invite) => invite?.sessionId !== sessionId),
+    );
   }
 
   joinStudioSession(

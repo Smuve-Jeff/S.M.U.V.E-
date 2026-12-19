@@ -195,6 +195,8 @@ export class CollaborationService {
   /* Session state */
   currentSession = signal<StudioSessionState | null>(null);
   sessionMembers: WritableSignal<StudioSessionMember[]> = signal([]);
+  /** Inbound studio session invites, read directly by the Studio banner. */
+  sessionInvites = this.social.studioSessionInvites;
 
   /** User-controlled broadcast switch. */
   autoSync = signal(true);
@@ -955,6 +957,18 @@ export class CollaborationService {
     ]);
     this.social.requestSessionSync(sessionId);
     return sessionId;
+  }
+
+  inviteToSession(userId: string): boolean {
+    const session = this.currentSession();
+    const target = (userId ?? '').trim();
+    if (!session?.sessionId || !target || !this.can('invite')) return false;
+    this.social.inviteToStudioSession(session.sessionId, target, 'editor');
+    return true;
+  }
+
+  dismissSessionInvite(sessionId: string): void {
+    this.social.dismissStudioSessionInvite(sessionId);
   }
 
   async joinSession(sessionId: string, user: AuthUser): Promise<void> {

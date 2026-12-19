@@ -3630,6 +3630,132 @@ button.comp-meta-state-pill:focus-visible {
   }
 }
 
+/* Collaboration invite banner, host composer and presence trigger */
+.comp-invite-banner,
+.comp-invite-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin: 6px 12px 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(14, 124, 123, 0.12);
+  border: 1px solid rgba(14, 124, 123, 0.35);
+  color: var(--espresso-200, #3d352a);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.comp-invite-banner > .material-symbols-outlined {
+  font-size: 18px;
+  color: var(--teal-600, #0a5f5e);
+  flex-shrink: 0;
+}
+
+.comp-invite-copy {
+  flex: 1 1 190px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.comp-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.comp-invite-actions button {
+  min-height: 32px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(14, 124, 123, 0.35);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.comp-invite-accept {
+  background: #0e7c7b;
+  border-color: #0e7c7b !important;
+  color: #fbf7ec;
+}
+
+.comp-invite-accept:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.comp-invite-dismiss {
+  background: transparent;
+  color: inherit;
+}
+
+.comp-invite-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 190px;
+  min-width: 0;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.comp-invite-field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(14, 124, 123, 0.35);
+  background: rgba(255, 255, 255, 0.72);
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.comp-invite-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(14, 124, 123, 0.16);
+  color: var(--teal-600, #0a5f5e);
+  cursor: pointer;
+}
+
+.comp-invite-trigger .material-symbols-outlined {
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .comp-invite-banner,
+  .comp-invite-panel {
+    margin: 6px 8px 0;
+    padding: 8px;
+  }
+
+  .comp-invite-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .comp-invite-actions button {
+    flex: 1 1 auto;
+  }
+}
+
 /* Sprint B2 Phase 2: presence header pill + peer-cursor overlay */
 
 .comp-presence {

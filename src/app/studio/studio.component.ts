@@ -3053,6 +3053,93 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     this.setActiveView("effects-rack");
   }
 
+  readonly showInvitePanel = signal(false);
+  readonly inviteTarget = signal("");
+
+  /** First pending invite for a session this window has not joined yet. */
+  readonly pendingSessionInvite = computed(() => {
+    const invites = this.collaboration.sessionInvites?.() ?? [];
+    const currentSessionId = this.collaboration.currentSession()?.sessionId;
+    return (
+      invites.find(
+        (invite: any) =>
+          invite?.sessionId && invite.sessionId !== currentSessionId,
+      ) ?? null
+    );
+  });
+
+  sessionInviteCode(invite: any): string {
+    const raw = String(invite?.sessionId ?? "");
+    return raw ? raw.slice(-4).toUpperCase() : "----";
+  }
+
+  sessionInviteFrom(invite: any): string {
+    return String(
+      invite?.fromUserName ?? invite?.invitedByName ?? invite?.invitedBy ?? "A producer",
+    );
+  }
+
+  toggleInvitePanel(): void {
+    this.showInvitePanel.update((open) => !open);
+  }
+
+  closeInvitePanel(): void {
+    this.showInvitePanel.set(false);
+  }
+
+  onInviteTargetInput(event: Event): void {
+    this.inviteTarget.set((event.target as HTMLInputElement | null)?.value ?? "");
+  }
+
+  sendSessionInvite(): void {
+    const target = this.inviteTarget().trim();
+    if (!target) {
+      this.snackbarService.warning("Enter a producer user ID to invite");
+      return;
+    }
+    if (!this.collaboration.currentSession()) {
+      this.snackbarService.warning("Start a collaboration session before inviting");
+      return;
+    }
+    if (!this.collaboration.inviteToSession(target)) {
+      this.snackbarService.error("Only the host can invite producers to this session");
+      return;
+    }
+    this.inviteTarget.set("");
+    this.showInvitePanel.set(false);
+    this.snackbarService.success(`Invite sent to ${target}`);
+  }
+
+  acceptSessionInvite(invite: any): void {
+    const sessionId = String(invite?.sessionId ?? "");
+    if (!sessionId) return;
+    const user = this.authService.currentUser();
+    if (!user) {
+      this.snackbarService.warning("Sign in to join a collaboration session");
+      return;
+    }
+    if (this.collaboration.currentSession()?.sessionId === sessionId) {
+      this.collaboration.dismissSessionInvite(sessionId);
+      return;
+    }
+    if (this.collaboration.currentSession()) {
+      this.collaboration.leaveSession();
+    }
+    this.collaboration.dismissSessionInvite(sessionId);
+    void this.collaboration.joinSession(sessionId, user);
+    this.studioTelemetry.trackEvent(
+      "collab_joined",
+      { sessionId, via: "invite" },
+      true,
+    );
+    this.snackbarService.info("JOINING COLLABORATION SESSION");
+  }
+
+  dismissSessionInvite(invite: any): void {
+    const sessionId = String(invite?.sessionId ?? "");
+    if (sessionId) this.collaboration.dismissSessionInvite(sessionId);
+  }
+
   copyShareLink() {
     if (!this.collaboration.can("share")) {
       this.snackbarService.error("Your session role does not allow sharing.");

@@ -27,6 +27,14 @@ export interface TimelineTrack {
   soloed: boolean;
 }
 
+/** Visible window in timeline pixel coordinates (0 = bar 0's left edge). */
+export interface TimelineViewportBounds {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 const GRID_BAR: GLColor = { r: 0.18, g: 0.22, b: 0.35, a: 0.6 };
 const GRID_BEAT: GLColor = { r: 0.12, g: 0.15, b: 0.25, a: 0.35 };
 const PLAYHEAD_COLOR: GLColor = { r: 1.0, g: 0.85, b: 0.1, a: 0.95 };
@@ -56,15 +64,25 @@ export class TimelineRenderer {
     camera: Camera2D,
     rulerHeight: number,
     beatsAtBar?: (bar: number) => number,
+    viewportBounds?: TimelineViewportBounds,
   ): void {
     const renderer = this.renderer;
-    const bounds = renderer.visibleBounds;
+    const bounds = viewportBounds ?? renderer.visibleBounds;
+    const ppb = this.pixelsPerBar;
+    // Bounds are pixels; bars are the renderer's world unit. Divide by the
+    // pixels-per-bar ratio so clipping uses bars, not pixel counts.
+    const leftBar = bounds.left / ppb;
+    const rightBar = bounds.right / ppb;
+    const firstBar = Math.max(0, Math.floor(leftBar));
+    const lastBar = Math.min(totalBars, Math.ceil(rightBar));
+    const visibleX = firstBar * ppb;
+    const visibleW = Math.max(0, (lastBar - firstBar) * ppb);
 
-    // Only render visible clips
+    // Only render clips that intersect the visible bar window.
     const visibleClips = clips.filter(
       (c) =>
-        c.x + c.width >= bounds.left &&
-        c.x <= bounds.right &&
+        c.x + c.width >= leftBar &&
+        c.x <= rightBar &&
         c.y + c.height >= bounds.top &&
         c.y <= bounds.bottom,
     );
@@ -76,9 +94,9 @@ export class TimelineRenderer {
       if (track.y + track.height < bounds.top || track.y > bounds.bottom)
         return;
       renderer.drawQuad(
-        0,
+        visibleX,
         track.y,
-        totalBars * this.pixelsPerBar,
+        visibleW,
         track.height,
         i % 2 === 0 ? LANE_BG_EVEN : LANE_BG_ODD,
         0,
@@ -86,39 +104,25 @@ export class TimelineRenderer {
     });
 
     // -- Ruler background --
-    renderer.drawQuad(
-      0,
-      0,
-      totalBars * this.pixelsPerBar,
-      rulerHeight,
-      RULER_BG,
-      0,
-    );
+    renderer.drawQuad(visibleX, 0, visibleW, rulerHeight, RULER_BG, 0);
 
     // -- Grid lines --
-    for (
-      let bar = Math.floor(bounds.left);
-      bar <= Math.ceil(bounds.right);
-      bar++
-    ) {
-      const x = bar * this.pixelsPerBar;
+    for (let bar = firstBar; bar <= lastBar; bar++) {
+      const x = bar * ppb;
       // Bar line
       renderer.drawVLine(x, rulerHeight, bounds.bottom, GRID_BAR);
+      if (bar >= totalBars || x >= bounds.right - 0.01) continue;
       // Beat subdivisions follow this bar's meter (3/4 has three, 6/8 six).
       const beats = Math.max(1, Math.round(beatsAtBar?.(bar) ?? 4));
       for (let beat = 1; beat < beats; beat++) {
-        const bx = x + (beat / beats) * this.pixelsPerBar;
+        const bx = x + (beat / beats) * ppb;
         renderer.drawVLine(bx, rulerHeight, bounds.bottom, GRID_BEAT);
       }
     }
 
     // -- Ruler grid (top half only) --
-    for (
-      let bar = Math.floor(bounds.left);
-      bar <= Math.ceil(bounds.right);
-      bar++
-    ) {
-      const x = bar * this.pixelsPerBar;
+    for (let bar = firstBar; bar <= lastBar; bar++) {
+      const x = bar * ppb;
       renderer.drawVLine(x, 0, rulerHeight, GRID_BAR);
     }
 
@@ -178,16 +182,18 @@ export class TimelineRenderer {
     }
 
     // -- Playhead --
-    const px = playheadBar * this.pixelsPerBar;
-    // Glow
-    renderer.drawVLine(px, rulerHeight, bounds.bottom, {
-      ...PLAYHEAD_COLOR,
-      a: 0.3,
-    });
-    // Core
-    renderer.drawVLine(px, rulerHeight, bounds.bottom, PLAYHEAD_COLOR);
-    // Ruler marker
-    renderer.drawQuad(px - 4, 4, 8, rulerHeight - 8, PLAYHEAD_COLOR, 3);
+    const px = playheadBar * ppb;
+    if (px >= bounds.left - 8 && px <= bounds.right + 8) {
+      // Glow
+      renderer.drawVLine(px, rulerHeight, bounds.bottom, {
+        ...PLAYHEAD_COLOR,
+        a: 0.3,
+      });
+      // Core
+      renderer.drawVLine(px, rulerHeight, bounds.bottom, PLAYHEAD_COLOR);
+      // Ruler marker
+      renderer.drawQuad(px - 4, 4, 8, rulerHeight - 8, PLAYHEAD_COLOR, 3);
+    }
 
     renderer.flush();
   }

@@ -227,10 +227,13 @@ describe("StudioComponent", () => {
     pendingConflicts: signal<any[]>([]),
     peerCursors: signal({}),
     voicePeers: signal({}),
+    sessionInvites: signal<any[]>([]),
     publishCursor: jest.fn(),
     joinSession: jest.fn(),
     leaveSession: jest.fn(),
     startSession: jest.fn().mockResolvedValue("sess-1"),
+    inviteToSession: jest.fn().mockReturnValue(true),
+    dismissSessionInvite: jest.fn(),
     can: jest.fn().mockReturnValue(true),
   };
 
@@ -1448,6 +1451,73 @@ describe("StudioComponent", () => {
 
     expect(mockCollaboration.leaveSession).toHaveBeenCalledTimes(1);
     mockCollaboration.currentSession.set(null);
+  });
+
+  it("sends, accepts and dismisses studio session invites", () => {
+    mockCollaboration.currentSession.set({ sessionId: "session-abc1234" });
+    mockCollaboration.sessionInvites.set([
+      {
+        sessionId: "session-xyz9876",
+        invitedBy: "producer_2",
+        role: "editor",
+      },
+    ]);
+    mockCollaboration.inviteToSession.mockClear();
+    mockCollaboration.dismissSessionInvite.mockClear();
+    mockCollaboration.joinSession.mockClear();
+    mockCollaboration.leaveSession.mockClear();
+    mockSnackbar.success.mockClear();
+
+    expect(component.sessionInviteCode({ sessionId: "session-xyz9876" })).toBe(
+      "9876",
+    );
+    expect(component.sessionInviteFrom({ invitedBy: "producer_2" })).toBe(
+      "producer_2",
+    );
+    expect(component.pendingSessionInvite()?.sessionId).toBe("session-xyz9876");
+
+    component.inviteTarget.set(" producer_2 ");
+    component.sendSessionInvite();
+    expect(mockCollaboration.inviteToSession).toHaveBeenCalledWith("producer_2");
+    expect(mockSnackbar.success).toHaveBeenCalledWith("Invite sent to producer_2");
+    expect(component.inviteTarget()).toBe("");
+
+    component.acceptSessionInvite({
+      sessionId: "session-xyz9876",
+      invitedBy: "producer_2",
+    });
+    expect(mockCollaboration.leaveSession).toHaveBeenCalledTimes(1);
+    expect(mockCollaboration.dismissSessionInvite).toHaveBeenCalledWith(
+      "session-xyz9876",
+    );
+    expect(mockCollaboration.joinSession).toHaveBeenCalledWith(
+      "session-xyz9876",
+      expect.objectContaining({ id: "user-1" }),
+    );
+
+    component.dismissSessionInvite({ sessionId: "session-xyz9876" });
+    expect(mockCollaboration.dismissSessionInvite).toHaveBeenCalledTimes(2);
+
+    mockCollaboration.currentSession.set(null);
+    mockCollaboration.sessionInvites.set([]);
+  });
+
+  it("warns when an invite has no target or no active session", () => {
+    mockSnackbar.warning.mockClear();
+    mockCollaboration.currentSession.set({ sessionId: "session-abc1234" });
+    component.inviteTarget.set("   ");
+    component.sendSessionInvite();
+    expect(mockSnackbar.warning).toHaveBeenCalledWith(
+      "Enter a producer user ID to invite",
+    );
+
+    component.inviteTarget.set("producer_2");
+    mockCollaboration.currentSession.set(null);
+    component.sendSessionInvite();
+    expect(mockSnackbar.warning).toHaveBeenCalledWith(
+      "Start a collaboration session before inviting",
+    );
+    component.inviteTarget.set("");
   });
 
   it("removes a native back listener that resolves after route teardown", async () => {

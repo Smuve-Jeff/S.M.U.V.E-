@@ -390,13 +390,20 @@ describe("ArrangementViewComponent", () => {
     const viewport = document.createElement("div");
     viewport.className = "grid-viewport";
     Object.defineProperty(viewport, "scrollLeft", { value: 240, writable: true });
+    const previousGl = (component as any).glRenderer;
+    const markDirty = jest.fn();
+    (component as any).glRenderer = { markDirty };
+    try {
+      component.onGridScroll({ target: viewport } as unknown as Event);
+      expect(component.gridScrollLeft()).toBe(240);
+      expect(markDirty).toHaveBeenCalled();
 
-    component.onGridScroll({ target: viewport } as unknown as Event);
-    expect(component.gridScrollLeft()).toBe(240);
-
-    // Scroll events from anything else must not move the lanes.
-    component.onGridScroll({ target: document.createElement("div") } as unknown as Event);
-    expect(component.gridScrollLeft()).toBe(240);
+      // Scroll events from anything else must not move the lanes.
+      component.onGridScroll({ target: document.createElement("div") } as unknown as Event);
+      expect(component.gridScrollLeft()).toBe(240);
+    } finally {
+      (component as any).glRenderer = previousGl;
+    }
   });
 
   it("ends a clip drag on the window release of the pointer that owns it", () => {
@@ -593,6 +600,9 @@ describe("ArrangementViewComponent", () => {
 
     const camera = renderSpy.mock.calls[0][4];
     expect(camera).toEqual({ scrollX: 0, scrollY: 0, zoom: 1 });
+    expect(renderSpy.mock.calls[0][7]).toEqual(
+      expect.objectContaining({ left: 480, right: 880 }),
+    );
     (component as any).isGlInitialized = false;
   });
 

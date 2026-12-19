@@ -25,6 +25,7 @@ describe('CollaborationService (Sprint B2)', () => {
   let partyMembersSig: WritableSignal<any[]>;
   let sessionSyncState: WritableSignal<any | null>;
   let studioSessionEvents: WritableSignal<any[]>;
+  let studioSessionInvites: WritableSignal<any[]>;
 
   const sent: string[] = [];
 
@@ -60,6 +61,13 @@ describe('CollaborationService (Sprint B2)', () => {
     leaveParty: jest.fn(),
     leaveStudioSession: jest.fn(),
     requestSessionSync: jest.fn(),
+    studioSessionInvites: () => studioSessionInvites(),
+    inviteToStudioSession: jest.fn(),
+    dismissStudioSessionInvite: jest.fn((sessionId: string) => {
+      studioSessionInvites.update((invites) =>
+        invites.filter((invite) => invite?.sessionId !== sessionId),
+      );
+    }),
   };
 
   const mockAuth = {
@@ -93,6 +101,7 @@ describe('CollaborationService (Sprint B2)', () => {
     ]);
     sessionSyncState = signal<any | null>(null);
     studioSessionEvents = signal<any[]>([]);
+    studioSessionInvites = signal<any[]>([]);
     TestBed.configureTestingModule({
       providers: [
         CollaborationService,
@@ -122,6 +131,8 @@ describe('CollaborationService (Sprint B2)', () => {
     mockMk.loadProject.mockClear();
     mockSocial.sendPartyMessage.mockClear();
     mockSocial.sendStudioSessionEvent.mockClear();
+    mockSocial.inviteToStudioSession.mockClear();
+    mockSocial.dismissStudioSessionInvite.mockClear();
   });
 
   it('starts an idle session and exposes sessionCode + autoSync', () => {
@@ -775,5 +786,56 @@ describe('CollaborationService (Sprint B2)', () => {
     sent.length = 0;
     svc.sendProjectUpdate();
     expect(sent.length).toBe(0);
+  });
+
+  it('sends editor invites for the active session and dismisses inbound invites', async () => {
+    await svc.startSession({ id: 'user_me', artistName: 'Me' } as any);
+    studioSessionInvites.set([
+      { sessionId: 'sess-1234', invitedBy: 'producer_2', role: 'editor' },
+    ]);
+
+    expect(svc.inviteToSession('  producer_2  ')).toBe(true);
+    expect(mockSocial.inviteToStudioSession).toHaveBeenCalledWith(
+      svc.currentSession()!.sessionId,
+      'producer_2',
+      'editor',
+    );
+    expect(svc.inviteToSession('   ')).toBe(false);
+
+    expect(svc.sessionInvites()).toHaveLength(1);
+    svc.dismissSessionInvite('sess-1234');
+    expect(mockSocial.dismissStudioSessionInvite).toHaveBeenCalledWith('sess-1234');
+    expect(svc.sessionInvites()).toEqual([]);
+  });
+
+  it('refuses session invites without a host session or invite permission', () => {
+    expect(svc.inviteToSession('producer_2')).toBe(false);
+    expect(mockSocial.inviteToStudioSession).not.toHaveBeenCalled();
+
+    svc.currentSession.set({
+      sessionId: 'perm1',
+      partyKey: 'studio_perm1',
+      projectId: 'proj-1',
+      participants: [],
+    });
+    sessionSyncState.set({
+      session: { id: 'perm1', projectId: 'proj-1', status: 'active' },
+      members: [
+        {
+          sessionId: 'perm1',
+          userId: 'user_me',
+          role: 'viewer',
+          status: 'active',
+        },
+      ],
+      comments: [],
+      approvals: [],
+      asyncPackets: [],
+      remixLineage: [],
+    });
+
+    expect(svc.can('invite')).toBe(false);
+    expect(svc.inviteToSession('producer_2')).toBe(false);
+    expect(mockSocial.inviteToStudioSession).not.toHaveBeenCalled();
   });
 });

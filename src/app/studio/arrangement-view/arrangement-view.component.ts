@@ -617,6 +617,19 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     const totalBars = this.totalBars();
     const playheadBar = this.barPositionAtStep(this.musicManager.currentStep() || 0);
 
+    const scrollLeft = viewport.scrollLeft || 0;
+    const visibleWidth = viewport.clientWidth || canvas.clientWidth || 0;
+    const visibleHeight = Math.max(
+      canvas.clientHeight || 0,
+      viewport.clientHeight || 0,
+    );
+    const viewportBounds = {
+      left: scrollLeft,
+      right: scrollLeft + visibleWidth,
+      top: 0,
+      bottom: visibleHeight,
+    };
+
     this.glRenderer.clear(0.02, 0.04, 0.09, 1.0);
     this.timelineRenderer.render(
       tlClips,
@@ -626,6 +639,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       camera,
       this.rulerHeight,
       (bar) => this.beatsAtBar(bar),
+      viewportBounds,
     );
   }
 
@@ -779,6 +793,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.syncLaneTail();
     this.gridScrollLeft.set(target.scrollLeft);
     this.mirrorLaneScroll(target.scrollLeft, null);
+    // The canvas is viewport-culled, so a scroll exposes bars that were not
+    // drawn in the last frame. Mark it dirty to repaint them on the next tick.
+    this.markDirty();
   }
 
   /**

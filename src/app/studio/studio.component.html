@@ -518,10 +518,94 @@
               <span class="material-symbols-outlined">call</span>
             </span>
           }
+          <button
+            *ngIf="collaboration.currentSession() && collaboration.can('invite')"
+            type="button"
+            class="comp-invite-trigger"
+            (click)="toggleInvitePanel()"
+            [attr.aria-expanded]="showInvitePanel()"
+            aria-label="Invite a producer to this session"
+            title="Invite a producer by user ID"
+          >
+            <span class="material-symbols-outlined">person_add</span>
+          </button>
         </div>
       }
     </div>
   </header>
+
+  <!-- Inbound studio session invite (Join / Dismiss) -->
+  @if (pendingSessionInvite(); as invite) {
+    <div class="comp-invite-banner" role="status" aria-live="polite">
+      <span class="material-symbols-outlined" aria-hidden="true">group_add</span>
+      <span class="comp-invite-copy">
+        <strong>{{ sessionInviteFrom(invite) }}</strong> invited you to studio
+        session <strong>{{ sessionInviteCode(invite) }}</strong>
+      </span>
+      <div class="comp-invite-actions">
+        <button
+          type="button"
+          class="comp-invite-accept"
+          (click)="acceptSessionInvite(invite)"
+        >
+          Join
+        </button>
+        <button
+          type="button"
+          class="comp-invite-dismiss"
+          (click)="dismissSessionInvite(invite)"
+        >
+          Dismiss
+        </button>
+      </div>
+    </div>
+  }
+
+  <!-- Host invite composer -->
+  @if (showInvitePanel()) {
+    <div
+      class="comp-invite-panel"
+      role="dialog"
+      aria-label="Invite a producer to this session"
+    >
+      <label class="comp-invite-field">
+        <span>Producer user ID</span>
+        <input
+          type="text"
+          [value]="inviteTarget()"
+          (input)="onInviteTargetInput($event)"
+          (keydown.enter)="sendSessionInvite()"
+          placeholder="Enter user ID"
+          autocomplete="off"
+          aria-label="Producer user ID"
+        />
+      </label>
+      <div class="comp-invite-actions">
+        <button
+          type="button"
+          class="comp-invite-accept"
+          [disabled]="!collaboration.currentSession()"
+          (click)="sendSessionInvite()"
+        >
+          Send invite
+        </button>
+        <button
+          type="button"
+          class="comp-invite-dismiss"
+          (click)="copyShareLink()"
+        >
+          Copy link
+        </button>
+        <button
+          type="button"
+          class="comp-invite-dismiss"
+          (click)="closeInvitePanel()"
+        >
+          Close
+        </button>
+      </div>
+    </div>
+  }
 
   <!-- ====================== KEYBOARD SHORTCUTS HELP ====================== -->
   <div
@@ -808,6 +892,16 @@
                 ? 'End the live session'
                 : 'Jam in real time'
             }}</small>
+          </button>
+          <button
+            type="button"
+            class="comp-tools-sheet-btn"
+            [disabled]="!collaboration.currentSession()"
+            (click)="toggleInvitePanel(); toggleMobileToolsSheet(false)"
+          >
+            <span class="material-symbols-outlined">person_add</span>
+            <strong>Invite</strong>
+            <small>Add a producer to this session</small>
           </button>
           <button
             type="button"
