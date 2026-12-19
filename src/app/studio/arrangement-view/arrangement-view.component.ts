@@ -894,7 +894,11 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       typeof window.matchMedia === "function" &&
       window.matchMedia("(pointer: coarse)").matches;
     const touchLane = coarse ? (landscape ? 48 : 126) : 0;
-    const minLane = landscape ? Math.max(32, touchLane) : Math.max(40, touchLane);
+    // Portrait keeps rows at 60px or taller. Below 60 the header switches to
+    // the side-on compact layout and widens to 284px, which leaves a narrow
+    // portrait phone with almost no timeline grid. That side-on header is for
+    // short landscape bands; a portrait phone scrolls the lanes instead.
+    const minLane = landscape ? Math.max(32, touchLane) : Math.max(60, touchLane);
     // 32px is the hard floor, not a target. A band that only affords 32px rows
     // (a 740x360 phone lands there) reads as a squeezed strip, so landscape
     // keeps rows at 36 and scrolls the lane canvas — the rows stay tappable and

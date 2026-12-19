@@ -355,11 +355,12 @@ describe("ArrangementViewComponent", () => {
       expect(component.laneHeight()).toBe(36);
       expect(component.rulerHeight).toBe(20);
 
-      // Portrait has its own comfort floor (40) for the same branch.
+      // Portrait has its own comfort floor (60) for the same branch, so rows
+      // stay out of the compact-lanes side-on header that widens to 284px.
       setSize(390, 844);
       band(60);
       fit();
-      expect(component.laneHeight()).toBe(40);
+      expect(component.laneHeight()).toBe(60);
       expect(component.rulerHeight).toBe(32);
       setSize(844, 390);
       band(150);
