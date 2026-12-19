@@ -954,6 +954,12 @@ export class SocialNetworkingService {
       ]);
     });
 
+    // Invites delivered while this user was offline arrive as persisted
+    // notifications on the next presence registration / reconnect.
+    this.socket.on('notification_sync', (records: any[]) => {
+      this.mergeStudioSessionInvitesFromNotifications(records);
+    });
+
     this.socket.on('session_sync', (data: StudioSessionSyncState) => {
       this.sessionSyncState.set(data);
       if (Array.isArray(data?.asyncPackets)) {
@@ -2524,9 +2530,91 @@ export class SocialNetworkingService {
 
   dismissStudioSessionInvite(sessionId: string) {
     if (!sessionId) return;
+    const invite = this.studioSessionInvites().find(
+      (item) => item?.sessionId === sessionId,
+    );
     this.studioSessionInvites.update((invites) =>
       invites.filter((invite) => invite?.sessionId !== sessionId),
     );
+    const notifId = Number(invite?.notificationId);
+    if (invite?.notificationId != null && Number.isFinite(notifId)) {
+      void this.markStudioSessionInviteNotificationRead(notifId);
+    }
+  }
+
+  /**
+   * Merge persisted studio-session-invite notifications from `notification_sync`
+   * into the live invite signal. Read notifications clear the banner; live
+   * invites that are not in the notification page stay untouched.
+   */
+  private mergeStudioSessionInvitesFromNotifications(records: any[]): void {
+    if (!Array.isArray(records)) return;
+    const studioNotifications = records
+      .filter((record) => record?.type === 'studio_session_invite')
+      .map((record) => {
+        const payload =
+          record?.payload && typeof record.payload === 'object'
+            ? record.payload
+            : {};
+        const sessionId =
+          typeof payload.sessionId === 'string' ? payload.sessionId : '';
+        return { record, payload, sessionId };
+      })
+      .filter((item) => item.sessionId);
+    if (!studioNotifications.length) return;
+    const matched = new Set(studioNotifications.map((item) => item.sessionId));
+    const read = new Set(
+      studioNotifications
+        .filter((item) => item.record.read === true)
+        .map((item) => item.sessionId),
+    );
+    const unread = studioNotifications
+      .filter((item) => item.record.read !== true)
+      .map((item) => {
+        const rawId = Number(item.record.id);
+        return {
+          sessionId: item.sessionId,
+          invitedBy: item.payload.invitedBy ?? item.payload.fromUserId ?? '',
+          role: item.payload.role ?? 'viewer',
+          notificationId:
+            item.record.id != null && Number.isFinite(rawId) ? rawId : undefined,
+        };
+      });
+    this.studioSessionInvites.update((existing) => {
+      const bySession = new Map<string, any>();
+      for (const invite of existing) {
+        const id = String(invite?.sessionId ?? '');
+        if (!id) continue;
+        if (!matched.has(id) || !read.has(id)) bySession.set(id, invite);
+      }
+      for (const invite of unread) {
+        bySession.set(invite.sessionId, {
+          ...(bySession.get(invite.sessionId) ?? {}),
+          ...invite,
+        });
+      }
+      return [...bySession.values()];
+    });
+  }
+
+  /** Persist dismissal/acceptance so an offline invite does not return. */
+  private async markStudioSessionInviteNotificationRead(
+    notifId: number,
+  ): Promise<void> {
+    const userId = this.profileService.profile().id;
+    const token = this.tokenService.jwtToken();
+    if (!userId || !token) return;
+    try {
+      await firstValueFrom(
+        this.http.post(
+          `${APP_SECURITY_CONFIG.api_url}/users/${encodeURIComponent(userId)}/notifications/${notifId}/read`,
+          {},
+          { headers: { Authorization: `Bearer ${token}` } },
+        ),
+      );
+    } catch {
+      // The invite stays dismissed in this window; a later sync can retry.
+    }
   }
 
   joinStudioSession(

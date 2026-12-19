@@ -30,6 +30,15 @@ import { RecordingStatusService } from "../recording-status.service";
 import { StudioVisualSchedulerService } from "../shared/studio-visual-scheduler.service";
 import { StudioMeterComponent } from "../shared/studio-meter/studio-meter.component";
 import { LoudnessMeter } from "../../services/loudness-meter";
+import {
+  AUX_BUS_EFFECTS,
+  AUX_BUS_EFFECT_LABELS,
+  AUX_BUS_IDS,
+  DEFAULT_AUX_BUS_EFFECTS,
+  isAuxBusEffect,
+  type AuxBusEffect,
+  type AuxBusId,
+} from "../../utils/aux-bus-effects.util";
 
 interface MeterReadings {
   [trackId: string]: number;
@@ -125,6 +134,37 @@ export class MixerComponent implements OnInit, OnDestroy {
   mixerView = signal<"strips" | "sends" | "routing">("strips");
   /** Phone-only: phase meter and VCA rack (restored on demand). */
   phoneToolsOpen = signal(false);
+
+  /** Per-bus effect choices shown in the Sends view. */
+  readonly auxBusIds = AUX_BUS_IDS;
+  readonly auxBusEffectOptions = AUX_BUS_EFFECTS;
+  private localAuxBusEffects = signal<Record<AuxBusId, AuxBusEffect>>({
+    ...DEFAULT_AUX_BUS_EFFECTS,
+  });
+
+  auxBusEffect(bus: AuxBusId): AuxBusEffect {
+    const engine = this.musicManager.engine as any;
+    const live = engine?.auxBusEffects;
+    if (typeof live === "function") {
+      const map = live();
+      if (map && isAuxBusEffect(map[bus])) return map[bus];
+    }
+    return this.localAuxBusEffects()[bus] ?? DEFAULT_AUX_BUS_EFFECTS[bus];
+  }
+
+  auxBusEffectLabel(effect: AuxBusEffect): string {
+    return AUX_BUS_EFFECT_LABELS[effect] ?? effect;
+  }
+
+  setAuxBusEffect(bus: AuxBusId, effect: string): void {
+    if (!isAuxBusEffect(effect)) return;
+    const engine = this.musicManager.engine as any;
+    if (typeof engine?.setAuxBusEffect === "function") {
+      engine.setAuxBusEffect(bus, effect);
+    }
+    this.localAuxBusEffects.update((prev) => ({ ...prev, [bus]: effect }));
+    this.haptic.light();
+  }
   mobileInspectorOpen = signal(true);
 
   setMixerView(view: "strips" | "sends" | "routing"): void {

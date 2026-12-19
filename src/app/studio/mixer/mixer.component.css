@@ -1566,6 +1566,84 @@
   }
 }
 
+/* ---------- Aux bus effect picker (Sends view) ---------- */
+.mix-aux-rack {
+  margin: 8px 14px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.mix-aux-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.mix-aux-header .material-symbols-outlined {
+  font-size: 16px;
+  opacity: 0.75;
+}
+
+.mix-aux-header h2 {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mix-aux-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mix-aux-bus {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.mix-aux-bus-id {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--espresso-muted);
+}
+
+.mix-aux-bus select {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--espresso-line);
+  background: var(--ivory-panel);
+  color: inherit;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .mix-aux-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .mix-aux-rack {
+    margin: 8px 8px 0;
+    padding: 8px;
+  }
+
+  .mix-aux-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* ---------- Console view modes (Strips · Sends · Routing) ----------
    Exactly one send surface is visible per strip. Rendering the compact AUX
    knobs AND the labelled SND A/B faders at the same time gave every channel

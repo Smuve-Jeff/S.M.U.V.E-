@@ -188,6 +188,33 @@
     </button>
   </header>
 
+  <!-- Per-bus aux effect selection, visible in the Sends console view. -->
+  <section
+    class="mix-aux-rack glass-v42"
+    *ngIf="mixerView() === 'sends'"
+    aria-label="Aux bus effect types"
+  >
+    <header class="mix-aux-header">
+      <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+      <h2>AUX BUS EFFECTS</h2>
+    </header>
+    <div class="mix-aux-grid">
+      <label class="mix-aux-bus" *ngFor="let bus of auxBusIds">
+        <span class="mix-aux-bus-id">AUX {{ bus }}</span>
+        <select
+          [ngModel]="auxBusEffect(bus)"
+          (ngModelChange)="setAuxBusEffect(bus, $event)"
+          [attr.aria-label]="'Effect for aux bus ' + bus"
+          [title]="'Effect processor fed by aux bus ' + bus"
+        >
+          <option *ngFor="let effect of auxBusEffectOptions" [ngValue]="effect">
+            {{ auxBusEffectLabel(effect) }}
+          </option>
+        </select>
+      </label>
+    </div>
+  </section>
+
   <!-- Pro: Master Phase Correlation meter -->
   <section
     class="mix-phase-bar mix-secondary glass-v42"

@@ -42,6 +42,11 @@ import {
 } from './loudness-meter';
 import { LoggingService } from './logging.service';
 import { isTrackAudibleUnderSolo } from './mix-routing.util';
+import {
+  normalizeAuxBusEffects,
+  type AuxBusEffect,
+  type AuxBusId,
+} from '../utils/aux-bus-effects.util';
 import { PluginStoreService } from './plugin-store.service';
 import type { ClipFadeCurve } from '../types/studio.types';
 import {
@@ -1123,6 +1128,30 @@ export class ExportService {
       springReturn = sum;
       return sum;
     };
+    const auxBusEffects = normalizeAuxBusEffects(
+      (sendSnapshot as { effects?: unknown } | null)?.effects,
+    );
+    const returnForBus = (bus: AuxBusId): AudioNode | null => {
+      const effect: AuxBusEffect = auxBusEffects[bus];
+      switch (effect) {
+        case 'reverb':
+          return ensureReverbReturn();
+        case 'echo':
+          return ensureEchoReturn();
+        case 'chorus':
+          return ensureChorusReturn();
+        case 'room':
+          return ensureRoomReturn();
+        case 'plate':
+          return ensurePlateReturn();
+        case 'pingPong':
+          return ensurePingPongReturn();
+        case 'flanger':
+          return ensureFlangerReturn();
+        case 'spring':
+          return ensureSpringReturn();
+      }
+    };
 
     // A single-track render is a stem: solo on another track must not silence
     // it, so `onlyTrackIds` implies `ignoreSolo`.
@@ -1400,7 +1429,7 @@ export class ExportService {
       const staticSendG = Math.max(0, Math.min(1, track.sendG ?? 0));
       const staticSendH = Math.max(0, Math.min(1, track.sendH ?? 0));
       if (!preChannel && audible && (sendALane || staticSendA > 0)) {
-        const bus = ensureReverbReturn();
+        const bus = returnForBus('A');
         if (bus) {
           const send = offline.createGain();
           send.gain.value = staticSendA;
@@ -1413,7 +1442,7 @@ export class ExportService {
         }
       }
       if (!preChannel && audible && (sendBLane || staticSendB > 0)) {
-        const bus = ensureEchoReturn();
+        const bus = returnForBus('B');
         if (bus) {
           const send = offline.createGain();
           send.gain.value = staticSendB;
@@ -1426,7 +1455,7 @@ export class ExportService {
         }
       }
       if (!preChannel && audible && (sendCLane || staticSendC > 0)) {
-        const bus = ensureChorusReturn();
+        const bus = returnForBus('C');
         if (bus) {
           const send = offline.createGain();
           send.gain.value = staticSendC;
@@ -1439,7 +1468,7 @@ export class ExportService {
         }
       }
       if (!preChannel && audible && (sendDLane || staticSendD > 0)) {
-        const bus = ensureRoomReturn();
+        const bus = returnForBus('D');
         if (bus) {
           const send = offline.createGain();
           send.gain.value = staticSendD;
@@ -1452,7 +1481,7 @@ export class ExportService {
         }
       }
       if (!preChannel && audible && (sendELane || staticSendE > 0)) {
-        const bus = ensurePlateReturn();
+        const bus = returnForBus('E');
         if (bus) {
           const send = offline.createGain();
           send.gain.value = staticSendE;
@@ -1465,7 +1494,7 @@ export class ExportService {
         }
       }
       if (!preChannel && audible && (sendFLane || staticSendF > 0)) {
-        const bus = ensurePingPongReturn();
+        const bus = returnForBus('F');
         if (bus) {
           const send = offline.createGain();
           send.gain.value = staticSendF;
@@ -1478,7 +1507,7 @@ export class ExportService {
         }
       }
       if (!preChannel && audible && (sendGLane || staticSendG > 0)) {
-        const bus = ensureFlangerReturn();
+        const bus = returnForBus('G');
         if (bus) {
           const send = offline.createGain();
           send.gain.value = staticSendG;
@@ -1491,7 +1520,7 @@ export class ExportService {
         }
       }
       if (!preChannel && audible && (sendHLane || staticSendH > 0)) {
-        const bus = ensureSpringReturn();
+        const bus = returnForBus('H');
         if (bus) {
           const send = offline.createGain();
           send.gain.value = staticSendH;

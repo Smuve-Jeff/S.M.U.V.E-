@@ -32,6 +32,31 @@ import {
 } from '../studio/timing/ppq';
 import { saveString, deleteSaved } from './guarded-storage';
 import { AutomationLaneGuardService } from './automation-lane-guard.service';
+import {
+  AUX_BUS_EFFECTS,
+  AUX_BUS_EFFECTS_STORAGE_KEY,
+  AUX_BUS_IDS,
+  DEFAULT_AUX_BUS_EFFECTS,
+  isAuxBusEffect,
+  isAuxBusId,
+  normalizeAuxBusEffects,
+  type AuxBusEffect,
+  type AuxBusId,
+} from '../utils/aux-bus-effects.util';
+
+function readStoredAuxBusEffects(): Record<AuxBusId, AuxBusEffect> {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return { ...DEFAULT_AUX_BUS_EFFECTS };
+    }
+    const raw = localStorage.getItem(AUX_BUS_EFFECTS_STORAGE_KEY);
+    return raw
+      ? normalizeAuxBusEffects(JSON.parse(raw))
+      : { ...DEFAULT_AUX_BUS_EFFECTS };
+  } catch {
+    return { ...DEFAULT_AUX_BUS_EFFECTS };
+  }
+}
 
 export type DeckId = 'A' | 'B';
 
@@ -885,6 +910,14 @@ export class AudioEngineService {
   public readonly sendGReturn = this.ctx.createGain();
   public readonly sendHReturn = this.ctx.createGain();
 
+  /** Per-bus effect choices, persisted for the next launch. */
+  public readonly auxBusEffects = signal<Record<AuxBusId, AuxBusEffect>>(
+    readStoredAuxBusEffects(),
+  );
+  private auxBusGates: Partial<
+    Record<AuxBusId, Partial<Record<AuxBusEffect, GainNode>>>
+  > = {};
+
   /** Send B's processor (tempo-synced echo) and its wet return trim. */
   private readonly echoDelay = this.ctx.createDelay(2);
   private readonly echoFeedback = this.ctx.createGain();
@@ -1296,7 +1329,6 @@ export class AudioEngineService {
     // the per-track faders, never from masterGain.
     this.reverbConvolver.buffer = this.createReverbImpulse();
     this.reverbWet.gain.value = 0.1; // mirrors the Master Controls fader default
-    this.sendAReturn.connect(this.reverbConvolver);
     this.reverbConvolver.connect(this.reverbWet);
     this.reverbWet.connect(this.masterGain);
 
@@ -1304,7 +1336,6 @@ export class AudioEngineService {
     this.echoDamp.type = 'lowpass';
     this.echoDamp.frequency.value = 3200;
     this.echoWet.gain.value = 0.45;
-    this.sendBReturn.connect(this.echoDelay);
     this.echoDelay.connect(this.echoDamp);
     this.echoDamp.connect(this.echoFeedback);
     // A cycle is legal in Web Audio as long as it contains a DelayNode, which
@@ -1326,20 +1357,17 @@ export class AudioEngineService {
       /* already started or unavailable in a minimal host */
     }
     this.auxChorusWet.gain.value = 0.55;
-    this.sendCReturn.connect(this.auxChorusDelay);
     this.auxChorusDelay.connect(this.auxChorusWet);
     this.auxChorusWet.connect(this.masterGain);
 
     this.auxDRoomConvolver.buffer = this.createReverbImpulse(0.9, 3.4);
     this.auxDRoomWet.gain.value = 0.38;
-    this.sendDReturn.connect(this.auxDRoomConvolver);
     this.auxDRoomConvolver.connect(this.auxDRoomWet);
     this.auxDRoomWet.connect(this.masterGain);
 
     // ── Aux E = plate reverb, Aux F = ping-pong delay ──
     this.auxEPlateConvolver.buffer = this.createReverbImpulse(1.4, 4.0);
     this.auxEPlateWet.gain.value = 0.35;
-    this.sendEReturn.connect(this.auxEPlateConvolver);
     this.auxEPlateConvolver.connect(this.auxEPlateWet);
     this.auxEPlateWet.connect(this.masterGain);
 
@@ -1353,7 +1381,6 @@ export class AudioEngineService {
     // Split the send into L/R, delay each side, then cross-feed the taps so
     // the repeats alternate across the stereo field instead of collapsing to
     // one mono delay line.
-    this.sendFReturn.connect(this.auxFPingPongSplitter);
     this.auxFPingPongSplitter.connect(this.auxFPingPongDelayL, 0);
     this.auxFPingPongSplitter.connect(this.auxFPingPongDelayR, 1);
     this.auxFPingPongDelayL.connect(this.auxFPingPongMerger, 0, 0);
@@ -1380,7 +1407,6 @@ export class AudioEngineService {
     } catch {
       /* already started or unavailable in a minimal host */
     }
-    this.sendGReturn.connect(this.auxGFlangerDelay);
     this.auxGFlangerDelay.connect(this.auxGFlangerWet);
     this.auxGFlangerDelay.connect(this.auxGFlangerFeedback);
     this.auxGFlangerFeedback.connect(this.auxGFlangerDelay);
@@ -1388,9 +1414,12 @@ export class AudioEngineService {
 
     this.auxHSpringConvolver.buffer = this.createReverbImpulse(0.8, 2.0);
     this.auxHSpringWet.gain.value = 0.3;
-    this.sendHReturn.connect(this.auxHSpringConvolver);
     this.auxHSpringConvolver.connect(this.auxHSpringWet);
     this.auxHSpringWet.connect(this.masterGain);
+
+    // Route every send return through a gate per effect so the artist can pick
+    // the processor for each bus at any time without rebuilding the graph.
+    this.wireAuxBusMatrix();
 
     // Keep the echo on a dotted eighth so the repeats stay musical at any
     // tempo; every tempo write in the app goes through this signal.
@@ -6377,6 +6406,74 @@ export class AudioEngineService {
     this.updateTrack(trackId, { [field]: value }, field === 'stereoWidth' && immediate);
   }
 
+  /** Wire each aux return to every effect input through a 0/1 gate. */
+  private wireAuxBusMatrix(): void {
+    const returns: Record<AuxBusId, GainNode> = {
+      A: this.sendAReturn,
+      B: this.sendBReturn,
+      C: this.sendCReturn,
+      D: this.sendDReturn,
+      E: this.sendEReturn,
+      F: this.sendFReturn,
+      G: this.sendGReturn,
+      H: this.sendHReturn,
+    };
+    const inputs: Record<AuxBusEffect, AudioNode> = {
+      reverb: this.reverbConvolver,
+      echo: this.echoDelay,
+      chorus: this.auxChorusDelay,
+      room: this.auxDRoomConvolver,
+      plate: this.auxEPlateConvolver,
+      pingPong: this.auxFPingPongSplitter,
+      flanger: this.auxGFlangerDelay,
+      spring: this.auxHSpringConvolver,
+    };
+    const effects = this.auxBusEffects();
+    for (const bus of AUX_BUS_IDS) {
+      const gates: Partial<Record<AuxBusEffect, GainNode>> = {};
+      for (const effect of AUX_BUS_EFFECTS) {
+        const gate = this.ctx.createGain();
+        gate.gain.value = effects[bus] === effect ? 1 : 0;
+        returns[bus].connect(gate);
+        gate.connect(inputs[effect]);
+        gates[effect] = gate;
+      }
+      this.auxBusGates[bus] = gates;
+    }
+  }
+
+  /** Select the effect processor fed by one aux bus (A-H). */
+  setAuxBusEffect(bus: string, effect: string): boolean {
+    if (!isAuxBusId(bus) || !isAuxBusEffect(effect)) return false;
+    const current = this.auxBusEffects();
+    if (current[bus] === effect) return true;
+    const now = this.ctx?.currentTime ?? 0;
+    const gates = this.auxBusGates[bus];
+    const fade = (node: GainNode | undefined, value: number) => {
+      if (!node?.gain) return;
+      if (typeof node.gain.setTargetAtTime === 'function') {
+        node.gain.setTargetAtTime(value, now, 0.015);
+      } else {
+        node.gain.value = value;
+      }
+    };
+    fade(gates?.[current[bus]], 0);
+    fade(gates?.[effect], 1);
+    const next = { ...current, [bus]: effect };
+    this.auxBusEffects.set(next);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(
+          AUX_BUS_EFFECTS_STORAGE_KEY,
+          JSON.stringify(next),
+        );
+      }
+    } catch {
+      /* private mode / blocked storage — the choice still applies now */
+    }
+    return true;
+  }
+
   /**
    * The aux return settings the offline bounce needs in order to build the
    * same reverb and echo busses the live mix uses. Read-only snapshot: the
@@ -6423,10 +6520,12 @@ export class AudioEngineService {
       impulse: AudioBuffer | null;
       wet: number;
     };
+    effects: Record<AuxBusId, AuxBusEffect>;
   } {
     return {
       impulse: this.reverbConvolver.buffer,
       reverbWet: this.reverbWet.gain.value,
+      effects: { ...this.auxBusEffects() },
       echo: {
         delaySeconds: this.echoDelay.delayTime.value,
         feedback: this.echoFeedback.gain.value,

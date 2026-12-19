@@ -56,6 +56,10 @@ jest.mock("@/services", () => ({
   persistNotification: jest.fn(async () => ({})),
   activateSessionMember: jest.fn(async () => undefined),
   buildSessionSyncPayload: jest.fn(async () => ({})),
+  markStudioSessionInviteNotificationsRead: jest.fn(async () => ({
+    success: true,
+    updated: 0,
+  })),
 }));
 
 // The auth router drops revoked sockets through this module; routing tests

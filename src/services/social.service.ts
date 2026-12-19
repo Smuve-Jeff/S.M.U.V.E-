@@ -876,6 +876,26 @@ export const markNotificationRead = async (
 };
 
 /**
+ * Mark every unread studio-session invite for one session read. Called when
+ * the invited producer joins, so a reconnect never replays the invite banner.
+ */
+export const markStudioSessionInviteNotificationsRead = async (
+  userId: string,
+  sessionId: string,
+): Promise<{ success: boolean; updated: number }> => {
+  if (!userId || !sessionId) return { success: true, updated: 0 };
+  const result = await AppDataSource.createQueryBuilder()
+    .update("notifications")
+    .set({ isRead: true })
+    .where(
+      `user_id = :userId AND type = 'studio_session_invite' AND payload->>'sessionId' = :sessionId`,
+      { userId, sessionId },
+    )
+    .execute();
+  return { success: true, updated: result.affected ?? 0 };
+};
+
+/**
  * Mark every unread friend-request notification read for one user. Called when
  * the friends list is fetched so the request has actually been seen.
  */

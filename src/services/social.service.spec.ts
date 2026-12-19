@@ -107,6 +107,7 @@ import {
   listRoomMessages,
   markFriendRequestNotificationsRead,
   markNotificationRead,
+  markStudioSessionInviteNotificationsRead,
   respondToFriendRequest,
   persistRoomMessage,
   saveProfile,
@@ -925,6 +926,19 @@ describe("notification service", () => {
     await markNotificationRead("u1", 42);
     expect(mockRootQb.update).toHaveBeenCalledWith("notifications");
     expect(mockRootQb.set).toHaveBeenCalledWith({ isRead: true });
+  });
+
+  it("marks studio invite notifications read for one session", async () => {
+    mockRootQb.execute.mockResolvedValueOnce({ affected: 2 });
+    await expect(
+      markStudioSessionInviteNotificationsRead("u1", "sess-1"),
+    ).resolves.toEqual({ success: true, updated: 2 });
+    expect(mockRootQb.update).toHaveBeenCalledWith("notifications");
+    expect(mockRootQb.set).toHaveBeenCalledWith({ isRead: true });
+    expect(mockRootQb.where).toHaveBeenCalledWith(
+      expect.stringContaining("payload->>'sessionId'"),
+      { userId: "u1", sessionId: "sess-1" },
+    );
   });
 });
 

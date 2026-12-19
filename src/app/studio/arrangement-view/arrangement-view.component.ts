@@ -397,6 +397,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     return Math.ceil(end);
   });
 
+  /** Pixel position of the end-of-song marker inside the scrolling timeline. */
+  readonly songEndMarkerPx = computed(() => this.songEndBar() * this.barWidth());
+
   /** Rendered timeline length in bars: content, plus room to keep drawing. */
   readonly totalBars = computed(() =>
     Math.max(

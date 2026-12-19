@@ -606,6 +606,33 @@ describe("ArrangementViewComponent", () => {
     (component as any).isGlInitialized = false;
   });
 
+  it("marks the end of the song on the timeline overlay", () => {
+    mockMusicManager.tracks.set([
+      {
+        id: "1",
+        name: "Lead",
+        clips: [{ id: "clip-end", name: "Outro", start: 10, length: 4, type: "midi" }],
+        mute: false,
+        solo: false,
+      } as any,
+    ]);
+    fixture.detectChanges();
+
+    expect(component.songEndBar()).toBe(14);
+    expect(component.songEndMarkerPx()).toBe(14 * component.barWidth());
+    const marker = fixture.nativeElement.querySelector(
+      ".song-end-marker",
+    ) as HTMLElement;
+    expect(marker).toBeTruthy();
+    expect(marker.style.left).toBe(`${14 * component.barWidth()}px`);
+    expect(marker.textContent).toContain("END");
+    expect(marker.textContent).toContain("14");
+
+    mockMusicManager.tracks.set([
+      { id: "1", name: "Lead", clips: [], mute: false, solo: false } as any,
+    ]);
+  });
+
   it("moves, trims and slips clips using the selected edit tool", () => {
     const clip: any = {
       id: "clip-drag",

@@ -63,6 +63,10 @@ jest.mock("@/services", () => ({
   persistNotification: jest.fn(async () => ({})),
   activateSessionMember: jest.fn(async () => undefined),
   buildSessionSyncPayload: jest.fn(async () => ({})),
+  markStudioSessionInviteNotificationsRead: jest.fn(async () => ({
+    success: true,
+    updated: 0,
+  })),
   isEitherBlocked: jest.fn(async () => false),
   filterBlocked: jest.fn(async (_userId: string, users: any[]) => users),
   listRoomMessages: jest.fn(async () => []),

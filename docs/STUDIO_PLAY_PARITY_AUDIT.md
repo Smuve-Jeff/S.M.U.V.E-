@@ -199,7 +199,10 @@ L > 1 week of focused work).
   2026-12-19** — the timeline renderer converts viewport pixel bounds to bar
   units and culls grid, backgrounds, clips and playhead to the visible window;
   Arrangement passes the scroll window and repaints on scroll. Dynamic song
-  length and the "end of song" marker remain open.
+  length remains open. ~~The "end of song" marker~~ **Closed 2026-12-19** — the
+  Arrangement timeline now draws an amber dashed boundary and `END · BAR n` flag
+  at `songEndBar * barWidth` inside the scrolling grid, so the artist can see
+  where the song ends without a separate readout.
 - ~~**M** — Crossfade tool: when two audio clips touch, draw the overlap and apply an
   equal-power fade on both edges.~~ **Shipped 2026-11-03** — selected clips use a
   full-overlap action, and the X-Fade tool lets the artist drag a shorter
@@ -417,8 +420,12 @@ is more than FL Mobile's step editor). The gap is content, not engine.
    every track now has eight aux sends: A reverb, B tempo-synced echo, C chorus,
    D room reverb, E plate reverb, F ping-pong delay, G flanger and H spring
    reverb. The mixer strips, Sends view, automation targets, live engine and
-   offline bounce all carry A–H. Per-bus effect-type selection remains a later
-   extension; the fixed two-destination limit is gone.
+   offline bounce all carry A–H. ~~Per-bus effect-type selection remains a later
+   extension~~ **Closed 2026-12-19** — each bus (A–H) now chooses any of eight
+   effect processors (reverb, echo, chorus, room, plate, ping-pong, flanger,
+   spring) from the Mixer Sends view; the live engine gates each return into the
+   chosen effect, the choice persists in localStorage, and the offline bounce
+   follows the same routing.
 3. ~~**No insert count per channel in the mixer UI.**~~ **Shipped 3 Nov 2026** —
    every strip shows its macro + live insert count, per-strip, global and
    momentary A/B bypass with measured per-strip and global level matching
@@ -445,8 +452,9 @@ is more than FL Mobile's step editor). The gap is content, not engine.
   them.
 - ~~**M** — Expand sends to N aux buses with a send matrix.~~ **Partly closed
   (verified 2026-12-16)** — eight destinations (A–H) run live and offline, with
-  automation lanes for each send and return. A fully configurable N-bus matrix
-  (user-defined bus count and effect type per bus) remains open.
+  automation lanes for each send and return. Per-bus effect-type selection is
+  closed (Mixer Sends view, live engine and offline bounce). A user-defined
+  N-bus count remains open.
 - ~~**M** — Meter scaling selector (peak/RMS/LUFS) per strip.~~ **Shipped
   2026-12-15** with a per-strip mode button and shared BS.1770 loudness math.
 - ~~**S** — Insert slots on the strip that open `EffectsRackUiComponent` in a sheet.~~
@@ -868,8 +876,12 @@ The gap is discovery and reach: comping lives in the vocal flow, not on every au
   (verified 2026-12-19)** — the host can invite a producer by user ID from the
   presence bar or the phone tools sheet; incoming invites show a Join / Dismiss
   banner, Join leaves any current session and joins the invited one, and
-  invites are deduplicated and cleared on dismissal. Verified in a real browser
-  with two signed-in tabs and at 390×844, 360×640 and 844×390 with no overflow.
+  invites are deduplicated and cleared on dismissal. **Offline persistence
+  added 2026-12-19** — pending invites are restored from persisted
+  `studio_session_invite` notifications on `notification_sync`, and dismissing
+  or joining marks the notification read on the server so it does not return.
+  Verified in a real browser with two signed-in tabs and at 390×844, 360×640 and
+  844×390 with no overflow.
 
 **Improvements**
 - **L** — Replace `MockCloudServer` with the real API (`src/routes/project.routes.ts`

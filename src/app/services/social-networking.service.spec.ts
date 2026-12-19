@@ -666,6 +666,83 @@ describe('SocialNetworkingService', () => {
     expect(videoTrack.enabled).toBe(false);
     expect(service.localStream()).toBe(fakeStream);
   });
+
+  it('restores persisted studio invites from notification_sync and clears read ones', () => {
+    service.studioSessionInvites.set([
+      { sessionId: 'local-live', invitedBy: 'live-user' },
+    ]);
+
+    serverEvent('notification_sync', [
+      {
+        id: 11,
+        type: 'studio_session_invite',
+        payload: {
+          sessionId: 'offline-1',
+          invitedBy: 'producer_1',
+          role: 'editor',
+        },
+        read: false,
+        timestamp: 100,
+      },
+      {
+        id: 12,
+        type: 'studio_session_invite',
+        payload: { sessionId: 'old-read' },
+        read: true,
+        timestamp: 90,
+      },
+      {
+        id: 13,
+        type: 'friend_request',
+        payload: { sessionId: 'not-invite' },
+        read: false,
+        timestamp: 80,
+      },
+    ]);
+
+    expect(service.studioSessionInvites()).toEqual([
+      expect.objectContaining({ sessionId: 'local-live' }),
+      expect.objectContaining({
+        sessionId: 'offline-1',
+        invitedBy: 'producer_1',
+        role: 'editor',
+        notificationId: 11,
+      }),
+    ]);
+
+    // Once the persisted notification is read, the banner clears; a live
+    // invite outside this notification page stays.
+    serverEvent('notification_sync', [
+      {
+        id: 11,
+        type: 'studio_session_invite',
+        payload: { sessionId: 'offline-1' },
+        read: true,
+        timestamp: 100,
+      },
+    ]);
+    expect(service.studioSessionInvites().map((i) => i.sessionId)).toEqual([
+      'local-live',
+    ]);
+  });
+
+  it('persists studio invite dismissal to the notifications endpoint', () => {
+    const http = TestBed.inject(HttpTestingController);
+    service.studioSessionInvites.set([
+      { sessionId: 'offline-1', notificationId: 11 },
+    ]);
+
+    service.dismissStudioSessionInvite('offline-1');
+
+    expect(service.studioSessionInvites()).toEqual([]);
+    const req = http.expectOne(
+      (request) =>
+        request.method === 'POST' &&
+        request.url.endsWith('/users/test-id/notifications/11/read'),
+    );
+    expect(req.request.headers.get('Authorization')).toBe('Bearer jwt-token');
+    req.flush({ success: true });
+  });
 });
 
 describe('SocialNetworkingService video source (camera ↔ screen)', () => {

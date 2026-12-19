@@ -619,6 +619,18 @@
         [attr.data-ruler-height]="rulerHeight"
       ></canvas>
 
+      <!-- End-of-song marker: scrolls with the timeline, clear of clip input. -->
+      <div
+        *ngIf="songEndBar() > 0"
+        class="song-end-marker"
+        role="img"
+        [attr.aria-label]="'End of song marker at bar ' + songEndBar()"
+        [style.left.px]="songEndMarkerPx()"
+        [style.height.px]="canvasHeight()"
+      >
+        <span class="song-end-flag">END · BAR {{ songEndBar() }}</span>
+      </div>
+
     </div>
 
     <div class="gl-fallback" *ngIf="glError()" role="alert">

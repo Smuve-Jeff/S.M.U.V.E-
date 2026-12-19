@@ -11,6 +11,7 @@ import { FormsModule } from "@angular/forms";
 import { KnobComponent } from "../shared/knob/knob.component";
 import { SidechainRoutingService } from "../sidechain-routing.service";
 import { AutomationService } from "../automation.service";
+import { DEFAULT_AUX_BUS_EFFECTS } from "../../utils/aux-bus-effects.util";
 
 describe("MixerComponent", () => {
   let component: MixerComponent;
@@ -83,6 +84,14 @@ describe("MixerComponent", () => {
       setVcaMultiplier: jest.fn(),
       connectSidechain,
       disconnectSidechain,
+      auxBusEffects: signal({ ...DEFAULT_AUX_BUS_EFFECTS }),
+      setAuxBusEffect: jest.fn((bus: string, effect: any) => {
+        mockMusicManager.engine.auxBusEffects.update((map) => ({
+          ...map,
+          [bus]: effect,
+        }));
+        return true;
+      }),
     },
     updateVolume: jest.fn(),
     updateTrackPan: jest.fn(),
@@ -1021,6 +1030,28 @@ describe("MixerComponent", () => {
     expect(component.mixerView()).toBe("routing");
     expect(shell.classList.contains("mix-view-routing")).toBe(true);
     expect(buttons[2].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("lets each aux bus choose its effect processor in the Sends view", () => {
+    component.setMixerView("sends");
+    fixture.detectChanges();
+    expect(component.auxBusEffect("A")).toBe("reverb");
+    const selects = fixture.nativeElement.querySelectorAll(
+      ".mix-aux-bus select",
+    );
+    expect(selects.length).toBe(8);
+
+    component.setAuxBusEffect("A", "spring");
+    fixture.detectChanges();
+    expect(mockMusicManager.engine.setAuxBusEffect).toHaveBeenCalledWith(
+      "A",
+      "spring",
+    );
+    expect(component.auxBusEffect("A")).toBe("spring");
+    component.setAuxBusEffect("A", "not-an-effect");
+    expect(mockMusicManager.engine.setAuxBusEffect).toHaveBeenCalledTimes(1);
+
+    mockMusicManager.engine.auxBusEffects.set({ ...DEFAULT_AUX_BUS_EFFECTS });
   });
 
   it("does not re-emit haptics when the console view is unchanged", () => {

@@ -5,6 +5,10 @@ import { AutomationLaneGuardService } from '../automation-lane-guard.service';
 import type { AutomationLane } from '../../studio/automation.service';
 import { StemSeparationService } from '../stem-separation.service';
 import { StudioRecordingEngineService } from '../../studio/studio-recording-engine.service';
+import {
+  AUX_BUS_EFFECTS_STORAGE_KEY,
+  DEFAULT_AUX_BUS_EFFECTS,
+} from '../../utils/aux-bus-effects.util';
 
 describe('AudioEngineService', () => {
   let service: AudioEngineService;
@@ -1137,6 +1141,38 @@ describe('AudioEngineService', () => {
     expect(snapshot.spring.impulse).toBe(
       (service as any).auxHSpringConvolver.buffer,
     );
+    expect(snapshot.effects).toEqual(DEFAULT_AUX_BUS_EFFECTS);
+  });
+
+  it('routes any aux bus to the selected effect and saves the choice', () => {
+    const oldGate = (service as any).auxBusGates.A.reverb;
+    const newGate = (service as any).auxBusGates.A.spring;
+    expect(oldGate.gain.value).toBe(1);
+    expect(newGate.gain.value).toBe(0);
+
+    expect(service.setAuxBusEffect('A', 'spring')).toBe(true);
+    expect(service.auxBusEffects().A).toBe('spring');
+    expect(service.getSendBusSnapshot().effects.A).toBe('spring');
+    expect(oldGate.gain.setTargetAtTime).toHaveBeenCalledWith(
+      0,
+      mockAudioContext.currentTime,
+      0.015,
+    );
+    expect(newGate.gain.setTargetAtTime).toHaveBeenCalledWith(
+      1,
+      mockAudioContext.currentTime,
+      0.015,
+    );
+    expect(localStorage.getItem(AUX_BUS_EFFECTS_STORAGE_KEY)).toContain(
+      'spring',
+    );
+
+    expect(service.setAuxBusEffect('Z', 'reverb')).toBe(false);
+    expect(service.setAuxBusEffect('A', 'delay')).toBe(false);
+    expect(service.setAuxBusEffect('A', 'spring')).toBe(true);
+
+    service.setAuxBusEffect('A', 'reverb');
+    localStorage.removeItem(AUX_BUS_EFFECTS_STORAGE_KEY);
   });
 
   it('drives the reverb send and channel cutoff from their automation lanes', () => {

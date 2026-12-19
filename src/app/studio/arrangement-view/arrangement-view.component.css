@@ -538,6 +538,35 @@
   touch-action: none;
 }
 
+/* End-of-song boundary: drawn as an overlay so it scrolls with the canvas
+   without touching the WebGL pass or stealing clip drags. */
+.song-end-marker {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: 0;
+  border-left: 2px dashed #f59e0b;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.song-end-flag {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(24, 18, 8, 0.88);
+  color: #fbbf24;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
 /* A failed WebGL context must explain itself: the old catch logged a DOM
    fallback that never existed and left this viewport looking empty. */
 .gl-fallback {

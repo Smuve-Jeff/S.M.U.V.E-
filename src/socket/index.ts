@@ -15,6 +15,7 @@ import {
   hasStudioPermission,
   isEitherBlocked,
   listRoomMessages,
+  markStudioSessionInviteNotificationsRead,
   persistMessage,
   persistNotification,
   persistRoomMessage,
@@ -2621,6 +2622,11 @@ export const setupSocketIO = (httpServer: HttpServer): Server => {
           const member = await getStudioMember(sessionId, userId);
           if (!member) return;
           await activateSessionMember(sessionId, userId);
+          try {
+            await markStudioSessionInviteNotificationsRead(userId, sessionId);
+          } catch (markErr) {
+            console.error("Mark studio invite read error:", markErr);
+          }
           socket.join(getStudioRoom(sessionId));
           io.to(getStudioRoom(sessionId)).emit("member_joined", {
             sessionId,

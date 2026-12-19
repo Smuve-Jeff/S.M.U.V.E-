@@ -1554,6 +1554,42 @@ describe("ExportService", () => {
       }
     });
 
+    it("routes aux buses by their selected effect type in the bounce", async () => {
+      const recording = recordingContext();
+      const reverbImpulse = { duration: 2, sampleRate: 44100 } as AudioBuffer;
+      const roomImpulse = { duration: 0.9, sampleRate: 44100 } as AudioBuffer;
+      const springImpulse = { duration: 0.8, sampleRate: 44100 } as AudioBuffer;
+      (service as any).engine.getSendBusSnapshot = jest.fn(() => ({
+        impulse: reverbImpulse,
+        reverbWet: 0.25,
+        echo: { delaySeconds: 0.375, feedback: 0.32, dampingHz: 3200, wet: 0.45 },
+        chorus: { delaySeconds: 0.02, depthSeconds: 0.004, rateHz: 0.8, wet: 0.55 },
+        room: { impulse: roomImpulse, wet: 0.38 },
+        plate: { impulse: roomImpulse, wet: 0.35 },
+        pingPong: { delaySeconds: 0.28, feedback: 0.32, dampingHz: 2800, wet: 0.4 },
+        flanger: { delaySeconds: 0.004, depthSeconds: 0.002, rateHz: 0.25, feedback: 0.45, wet: 0.45 },
+        spring: { impulse: springImpulse, wet: 0.3 },
+        effects: {
+          A: "spring",
+          B: "room",
+          C: "chorus",
+          D: "room",
+          E: "plate",
+          F: "pingPong",
+          G: "flanger",
+          H: "reverb",
+        },
+      }));
+
+      await render(recording, [track({ sendA: 0.4, sendB: 0.5 })]);
+
+      expect(recording.convolvers.map((node) => node.buffer)).toEqual([
+        springImpulse,
+        roomImpulse,
+      ]);
+      expect(recording.delays).toHaveLength(0);
+    });
+
     it("taps aux sends after the VCA so the wet path follows the group fader", async () => {
       const recording = recordingContext();
       const vca = (service as any).vcaBuses;
