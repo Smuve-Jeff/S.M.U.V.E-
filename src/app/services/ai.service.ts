@@ -57,6 +57,12 @@ import { ArtistRelationshipService } from './artist-relationship.service';
 import { UserStoreService } from './user-store.service';
 import { GUEST_AI_LOCK_NOTICE, mayUseAi } from './guest-access';
 import { buildMarketAlerts } from './market-alerts.util';
+import {
+  analyzeWavTrackFromBlob,
+  estimateBpmFromChannel,
+  formatTrackStudyAnalysis,
+  type TrackStudyAnalysis,
+} from './track-study.util';
 import type { UpgradeRecommendation } from '../types/ai.types';
 
 export type { UpgradeRecommendation } from '../types/ai.types';
@@ -1731,7 +1737,20 @@ Remember: sharpen the artist's decisions, sign the work with a GOD's signature, 
    */
   async studyTrack(buffer: AudioBuffer, name: string) {
     if (!buffer || !buffer.length) return null;
-    const analysis = this.analyseBuffer(buffer);
+    return this.recordTrackStudy(this.analyseBuffer(buffer), name);
+  }
+
+  /**
+   * Study a WAV track straight from bounded Blob slices. Other formats return
+   * null so the caller can keep the decoded-buffer path.
+   */
+  async studyTrackFromBlob(blob: Blob, name: string) {
+    const analysis = await analyzeWavTrackFromBlob(blob);
+    if (!analysis) return null;
+    return this.recordTrackStudy(analysis, name);
+  }
+
+  private async recordTrackStudy(analysis: TrackStudyAnalysis, name: string) {
     const profile = this.userProfileService.profile();
     const kb = profile.knowledgeBase;
     const point = {
@@ -1762,70 +1781,26 @@ Remember: sharpen the artist's decisions, sign the work with a GOD's signature, 
     let peak = 0;
     let sumSquares = 0;
     let silent = 0;
+    let clipped = 0;
     for (let i = 0; i < length; i++) {
-      const sample = Math.abs(channel[i]);
-      if (sample > peak) peak = sample;
-      sumSquares += channel[i] * channel[i];
-      if (sample < 1e-4) silent += 1;
+      const sample = channel[i];
+      const magnitude = Math.abs(sample);
+      if (magnitude > peak) peak = magnitude;
+      sumSquares += sample * sample;
+      if (magnitude < 1e-4) silent += 1;
+      if (magnitude >= 0.999) clipped += 1;
     }
     const rms = length ? Math.sqrt(sumSquares / length) : 0;
-    const durationSeconds = Number((buffer.duration || 0).toFixed(2));
-    return {
-      durationSeconds,
+    return formatTrackStudyAnalysis({
+      durationSeconds: buffer.duration || 0,
       channels: buffer.numberOfChannels,
       sampleRate: buffer.sampleRate,
-      peak: Number(peak.toFixed(4)),
-      peakDb: Number((20 * Math.log10(Math.max(peak, 1e-6))).toFixed(2)),
-      rmsDb: Number((20 * Math.log10(Math.max(rms, 1e-6))).toFixed(2)),
-      silenceRatio: Number((length ? silent / length : 0).toFixed(4)),
-      estimatedBpm: this.estimateBpm(channel, buffer.sampleRate),
-      clippedSamples: this.countClipped(channel),
-    };
-  }
-
-  private countClipped(channel: Float32Array): number {
-    let clipped = 0;
-    for (let i = 0; i < channel.length; i++) {
-      if (Math.abs(channel[i]) >= 0.999) clipped += 1;
-    }
-    return clipped;
-  }
-
-  /**
-   * Tempo estimate from the onset envelope: windowed energy, positive first
-   * differences, then autocorrelation scored over a 60-180 BPM range. Bounded
-   * to the first 60 seconds so studying a long file stays cheap.
-   */
-  private estimateBpm(channel: Float32Array, sampleRate: number): number {
-    const hop = 1024;
-    const maxSamples = Math.min(channel.length, sampleRate * 60);
-    const frames = Math.floor(maxSamples / hop);
-    if (frames < 8) return 0;
-    const energy = new Float32Array(frames);
-    for (let f = 0; f < frames; f++) {
-      let sum = 0;
-      const start = f * hop;
-      for (let i = start; i < start + hop; i++) sum += channel[i] * channel[i];
-      energy[f] = Math.sqrt(sum / hop);
-    }
-    const onset = new Float32Array(frames);
-    for (let f = 1; f < frames; f++) {
-      onset[f] = Math.max(0, energy[f] - energy[f - 1]);
-    }
-    const framesPerSecond = sampleRate / hop;
-    let bestBpm = 0;
-    let bestScore = 0;
-    for (let bpm = 60; bpm <= 180; bpm += 1) {
-      const lag = Math.round((60 / bpm) * framesPerSecond);
-      if (lag < 1 || lag >= frames) continue;
-      let score = 0;
-      for (let f = lag; f < frames; f++) score += onset[f] * onset[f - lag];
-      if (score > bestScore) {
-        bestScore = score;
-        bestBpm = bpm;
-      }
-    }
-    return bestBpm;
+      peak,
+      rms,
+      silenceRatio: length ? silent / length : 0,
+      clippedSamples: clipped,
+      estimatedBpm: estimateBpmFromChannel(channel, buffer.sampleRate),
+    });
   }
 
   // ── Strategy surfaces ───────────────────────────────────────────────

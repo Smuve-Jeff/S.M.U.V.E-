@@ -4369,3 +4369,33 @@ analysis reads only channel 0 once.
 | New tests | A 48 kHz 440 Hz WAV crossing two source chunks transcribes to MIDI 69; recorder WAV transcription adds the MIDI track and note with **0 `decodeAudioData` calls**; a non-WAV blob still decodes once; a silent WAV reports no pitch with 0 decode calls; non-WAV util input returns null |
 | Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 9.78 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 83. Deck library AI study reads WAV tracks in bounded slices
+
+### 83.1 Change
+
+`LibraryService.putOffline()` full-decoded every saved track on the shared
+analysis graph before calling `AiService.studyTrack()`, even when the track was
+an uncompressed WAV whose statistics come from a single channel scan.
+
+- Added `track-study.util.ts` with `analyzeWavTrackFromBlob()`. It reads
+  channel 0 through `openWavPcmReader()` in 65 536-frame chunks and computes
+  duration, channels, sample rate, peak/RMS, silence ratio, clipped samples and
+  the same first-60-second onset BPM estimate as the decoded-buffer path.
+- `AiService.analyseBuffer()` and the WAV path share `estimateBpmFromChannel()`,
+  `estimateBpmFromEnergy()` and `formatTrackStudyAnalysis()` so both report the
+  same numbers. `AiService.studyTrackFromBlob()` records the bounded analysis,
+  and `LibraryService.putOffline()` calls it first. Non-WAV tracks keep the
+  decode fallback.
+
+### 83.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`track-study.util`, `library.service`, `ai.service`) | **3 suites, 16/16 passed** |
+| New tests | WAV track analysis measures duration, peak, silence and clipping; BPM matches the decoded channel across a chunk boundary; non-WAV returns null; `AiService.studyTrackFromBlob()` records the track-analysis point and notification; `LibraryService.putOffline()` studies a WAV through the bounded path with **0 `analysisContext`/decode calls**, while the existing non-WAV case still decodes once |
+| Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 9.78 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |

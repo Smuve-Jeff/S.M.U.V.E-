@@ -25,6 +25,7 @@ import { NotificationService } from './notification.service';
 import { UserStoreService } from './user-store.service';
 import { TokenService } from './token.service';
 import { LoggingService } from './logging.service';
+import { makeWavBlobFromChannels } from '../testing/mocks/wav-fixture';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
@@ -98,7 +99,10 @@ describe('AiService growth brief', () => {
       imports: [HttpClientTestingModule],
       providers: [
         AiService,
-        { provide: UserProfileService, useValue: { profile } },
+        {
+          provide: UserProfileService,
+          useValue: { profile, updateProfile: jest.fn().mockResolvedValue(true) },
+        },
         {
           provide: MarketingService,
           useValue: { monthOverMonth: () => options.growth ?? growthRecord },
@@ -276,6 +280,40 @@ describe('AiService growth brief', () => {
     expect(service.growthAdvisorBrief()).toBe(GROWTH_WITHHELD);
     const prompt = await sentPrompt();
     expect(prompt).not.toContain('1,100');
+  });
+
+  it('studies a WAV track from bounded slices and records the analysis', async () => {
+    configure();
+    const samples = [0, 0, 0.5, -1, 0.25, 0, 0, 0];
+    const wav = makeWavBlobFromChannels([samples], 8000);
+
+    const analysis = await service.studyTrackFromBlob(wav, 'Deck Track');
+
+    expect(analysis).not.toBeNull();
+    expect(analysis!.durationSeconds).toBeCloseTo(samples.length / 8000, 2);
+    expect(analysis!.channels).toBe(1);
+    expect(analysis!.sampleRate).toBe(8000);
+    expect(analysis!.peak).toBeCloseTo(1, 3);
+    expect(analysis!.clippedSamples).toBe(1);
+    const userProfile = TestBed.inject(UserProfileService) as any;
+    expect(userProfile.updateProfile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        knowledgeBase: expect.objectContaining({
+          dataPoints: expect.arrayContaining([
+            expect.objectContaining({
+              type: 'track-analysis',
+              name: 'Deck Track',
+              sampleRate: 8000,
+            }),
+          ]),
+        }),
+      }),
+    );
+    expect(TestBed.inject(NotificationService).show).toHaveBeenCalledWith(
+      expect.stringContaining('TRACK STUDY COMPLETE — Deck Track'),
+      'info',
+      4000,
+    );
   });
 
   it('never presents the default genre as the artist’s sound', () => {

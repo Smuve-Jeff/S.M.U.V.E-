@@ -329,11 +329,21 @@ carry buffer and runs the same frame analysis, median smoothing and note
 segmentation. `AudioRecorderViewComponent.latestTakeToMidi()` uses it when a
 take has a blob; non-WAV blobs and read failures keep the decode fallback.
 
+**Closed 24 Dec 2026 — deck library AI study reads WAV tracks in bounded
+slices.** `LibraryService.putOffline()` used to full-decode every saved track
+before `AiService.studyTrack()`. `analyzeWavTrackFromBlob()` in
+`track-study.util.ts` now reads channel 0 in 65 536-frame chunks through
+`openWavPcmReader()` and computes duration, peak/RMS, silence, clipping and the
+same first-60-second onset BPM estimate. `AiService.studyTrackFromBlob()`
+records the analysis; `putOffline()` calls it first and keeps the decode path
+for non-WAV tracks. BPM and formatting helpers are shared with
+`AiService.analyseBuffer()` so both paths agree.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots, deck
-library loading and AI study, vocal/mastering processing, comp renders for
-non-WAV or mismatched-rate takes, and editor imports that need full PCM such as
-stem separation) still load whole files. The new readout makes their heap cost
-visible; moving those paths onto the streamer is the remaining work.
+library AI study for non-WAV tracks, vocal/mastering processing, comp renders
+for non-WAV or mismatched-rate takes, and editor imports that need full PCM such
+as stem separation) still load whole files. The new readout makes their heap
+cost visible; moving those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

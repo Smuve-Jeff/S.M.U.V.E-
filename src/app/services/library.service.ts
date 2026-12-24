@@ -84,16 +84,18 @@ export class LibraryService {
   async putOffline(id: string, blob: Blob) {
     await this.writeOfflineBlob(id, blob);
 
-    // Auto-trigger AI Study on the shared decode-only graph. Opening a fresh
-    // AudioContext here left an interactive output stream open on every save.
+    // WAV tracks are studied in bounded slices. Other formats fall back to one
+    // decode on the shared analysis graph; opening a fresh AudioContext here
+    // left an interactive output stream open on every save.
+    const item = this.items().find((i) => i.id === id);
+    if (!item) return;
     try {
+      const studied = await this.aiService.studyTrackFromBlob(blob, item.name);
+      if (studied) return;
       const buffer = await blob.arrayBuffer();
       const audioContext = this.auxAudio.analysisContext();
       const audioBuffer = await audioContext.decodeAudioData(buffer);
-      const item = this.items().find((i) => i.id === id);
-      if (item) {
-        this.aiService.studyTrack(audioBuffer, item.name);
-      }
+      await this.aiService.studyTrack(audioBuffer, item.name);
     } catch (error) {
       this.logger.warn('LibraryService: Failed to trigger AI study', error);
     }

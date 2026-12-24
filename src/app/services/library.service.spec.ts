@@ -13,7 +13,13 @@ describe("LibraryService deck metadata", () => {
           provide: LoggingService,
           useValue: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
         },
-        { provide: AiService, useValue: { studyTrack: jest.fn() } },
+        {
+          provide: AiService,
+          useValue: {
+            studyTrack: jest.fn(),
+            studyTrackFromBlob: jest.fn().mockResolvedValue(null),
+          },
+        },
       ],
     });
   };
@@ -92,7 +98,13 @@ describe("LibraryService deck metadata", () => {
           provide: LoggingService,
           useValue: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
         },
-        { provide: AiService, useValue: { studyTrack: jest.fn() } },
+        {
+          provide: AiService,
+          useValue: {
+            studyTrack: jest.fn(),
+            studyTrackFromBlob: jest.fn().mockResolvedValue(null),
+          },
+        },
         {
           provide: AuxAudioContextService,
           useValue: { analysisContext: analysisContextSpy },
@@ -115,5 +127,47 @@ describe("LibraryService deck metadata", () => {
     expect(analysisContextSpy).toHaveBeenCalledTimes(1);
     expect(decodeAudioData).toHaveBeenCalledTimes(1);
     expect(ai.studyTrack).toHaveBeenCalledWith(decoded, "Shared.wav");
+  });
+
+  it("studies a WAV deck track through bounded slices without decoding", async () => {
+    const studyTrack = jest.fn();
+    const studyTrackFromBlob = jest.fn().mockResolvedValue({
+      durationSeconds: 2,
+      estimatedBpm: 120,
+    });
+    const analysisContext = jest.fn();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        LibraryService,
+        {
+          provide: LoggingService,
+          useValue: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
+        },
+        { provide: AiService, useValue: { studyTrack, studyTrackFromBlob } },
+        {
+          provide: AuxAudioContextService,
+          useValue: { analysisContext },
+        },
+      ],
+    });
+    const service = TestBed.inject(LibraryService);
+    service.addOrUpdate({
+      id: "deck:wav",
+      name: "Wav Track.wav",
+      addedAt: 1,
+    });
+    (service as any).writeOfflineBlob = jest.fn().mockResolvedValue(undefined);
+    const blob = {
+      size: 8,
+      slice: jest.fn(),
+      arrayBuffer: jest.fn(),
+    } as unknown as Blob;
+
+    await service.putOffline("deck:wav", blob);
+
+    expect(studyTrackFromBlob).toHaveBeenCalledWith(blob, "Wav Track.wav");
+    expect(analysisContext).not.toHaveBeenCalled();
+    expect(studyTrack).not.toHaveBeenCalled();
   });
 });
