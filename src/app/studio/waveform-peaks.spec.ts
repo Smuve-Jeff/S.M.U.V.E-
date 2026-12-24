@@ -1,4 +1,63 @@
-import { computeWaveformPeaks, foldChannelsToPeak } from "./waveform-peaks";
+import {
+  computeWaveformPeaks,
+  computeWavPeaksFromBlob,
+  foldChannelsToPeak,
+} from "./waveform-peaks";
+
+/** Blob stand-in with the slice/arrayBuffer reads the WAV path uses. */
+function bytesBlob(bytes: Uint8Array): Blob {
+  return {
+    size: bytes.byteLength,
+    slice(start = 0, end = bytes.byteLength) {
+      const part = bytes.slice(start, end);
+      return {
+        arrayBuffer: async () =>
+          part.buffer.slice(
+            part.byteOffset,
+            part.byteOffset + part.byteLength,
+          ) as ArrayBuffer,
+      };
+    },
+    arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer,
+  } as unknown as Blob;
+}
+
+/** 16-bit PCM WAV bytes with interleaved channels. */
+function wav16(channels: number[][]): Uint8Array {
+  const frames = channels[0]?.length ?? 0;
+  const channelCount = channels.length;
+  const dataBytes = frames * channelCount * 2;
+  const bytes = new Uint8Array(44 + dataBytes);
+  const view = new DataView(bytes.buffer);
+  const tag = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) {
+      view.setUint8(offset + i, text.charCodeAt(i));
+    }
+  };
+  tag(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  tag(8, "WAVE");
+  tag(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channelCount, true);
+  view.setUint32(24, 48000, true);
+  view.setUint32(28, 48000 * channelCount * 2, true);
+  view.setUint16(32, channelCount * 2, true);
+  view.setUint16(34, 16, true);
+  tag(36, "data");
+  view.setUint32(40, dataBytes, true);
+  let offset = 44;
+  for (let frame = 0; frame < frames; frame++) {
+    for (let channel = 0; channel < channelCount; channel++) {
+      const sample = Math.max(-1, Math.min(1, channels[channel][frame]));
+      const value = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+      view.setInt16(offset, value, true);
+      offset += 2;
+    }
+  }
+  return bytes;
+}
 
 /**
  * The comp view draws one strip per take, so the buckets have to describe the
@@ -72,5 +131,84 @@ describe("computeWaveformPeaks", () => {
     expect(computeWaveformPeaks([], 48)).toEqual([]);
     expect(computeWaveformPeaks([new Float32Array(0)], 48)).toEqual([]);
     expect(computeWaveformPeaks([Float32Array.from([0.5])], 0)).toEqual([]);
+  });
+});
+
+describe("computeWavPeaksFromBlob", () => {
+  const left = [0, 0.2, -0.9, 0.1, 0.4, -0.3, 0.05, 0, 0.6, -0.1, 0.0, 0.25];
+  const right = [0.1, -0.75, 0, 0.2, 0, 0, 0, 0.5, 0, 0, 0.3, 0];
+  const stereo = [left, right];
+
+  it("matches the full-buffer peaks for a stereo WAV take", async () => {
+    const expected = computeWaveformPeaks(
+      [Float32Array.from(left), Float32Array.from(right)],
+      4,
+    );
+
+    const peaks = await computeWavPeaksFromBlob(
+      bytesBlob(wav16(stereo)),
+      4,
+    );
+
+    expect(peaks).toHaveLength(4);
+    peaks!.forEach((peak, index) => {
+      expect(peak).toBeCloseTo(expected[index], 3);
+    });
+    expect(Math.max(...peaks!)).toBeCloseTo(0.9, 3);
+  });
+
+  it("reads long takes in bounded chunks across frame boundaries", async () => {
+    const expected = computeWaveformPeaks(
+      [Float32Array.from(left), Float32Array.from(right)],
+      3,
+    );
+
+    // 8 bytes = two stereo 16-bit frames per slice, so every slice boundary
+    // lands on a frame and the bucket roll happens mid-take.
+    const peaks = await computeWavPeaksFromBlob(
+      bytesBlob(wav16(stereo)),
+      3,
+      { chunkBytes: 8 },
+    );
+
+    expect(peaks).toHaveLength(3);
+    peaks!.forEach((peak, index) => {
+      expect(peak).toBeCloseTo(expected[index], 3);
+    });
+  });
+
+  it("gives every bar the take's peak when frames are fewer than bars", async () => {
+    const peaks = await computeWavPeaksFromBlob(
+      bytesBlob(wav16([[0.4]])),
+      4,
+    );
+
+    expect(peaks).toEqual([
+      expect.closeTo(0.4, 3),
+      expect.closeTo(0.4, 3),
+      expect.closeTo(0.4, 3),
+      expect.closeTo(0.4, 3),
+    ]);
+  });
+
+  it("returns null for non-WAV data so the caller can full-decode it", async () => {
+    const mp3 = new Uint8Array([0x49, 0x44, 0x33, 0x04, 0, 0, 0, 0, 0, 0]);
+    await expect(computeWavPeaksFromBlob(bytesBlob(mp3), 48)).resolves.toBeNull();
+    expect(await computeWavPeaksFromBlob(null, 48)).toBeNull();
+  });
+
+  it("returns null for malformed WAV headers instead of throwing", async () => {
+    const broken = wav16([[0.5]]);
+    broken[22] = 0;
+    broken[23] = 0;
+    await expect(
+      computeWavPeaksFromBlob(bytesBlob(broken), 48),
+    ).resolves.toBeNull();
+  });
+
+  it("returns an empty strip for a valid header with no samples", async () => {
+    await expect(
+      computeWavPeaksFromBlob(bytesBlob(wav16([[0]]).slice(0, 44)), 48),
+    ).resolves.toEqual([]);
   });
 });

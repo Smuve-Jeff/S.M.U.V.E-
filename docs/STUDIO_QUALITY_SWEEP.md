@@ -4183,3 +4183,33 @@ AIFF).
 | Exported WAV | 3,857,836 B; stereo 44.1 kHz 16-bit RIFF/WAVE; 21.87 s; PCM RMS **0.08899**, peak 0.170319, 1,896,923 non-zero samples |
 | Production build | **passed** (exit 0); initial total **1.61 MB** (391.24 kB transfer); one warning: `Unable to locate stylesheet: /assets/fonts/fonts.css` |
 | `git diff --check` | **clean** |
+
+---
+
+## 77. Comp waveform strips read WAV takes in bounded slices
+
+### 77.1 Change
+
+`VocalCompViewComponent` decoded every visible comp take into a full
+`AudioBuffer` just to draw its 48-bar waveform strip, so opening a long vocal
+comp pass put the whole take's PCM into the heap beside its recorder file.
+
+- `computeWavPeaksFromBlob()` in `waveform-peaks.ts` parses PCM/IEEE-float WAV
+  headers (8/16/24/32-bit PCM, 32-bit float), then streams the data chunk in
+  bounded aligned Blob slices and folds the same peak buckets as
+  `computeWaveformPeaks()`: max absolute sample across channels, clamped to 1,
+  including the short-take bucket rule.
+- `loadTakePeaks()` tries the WAV path first; compressed, foreign or malformed
+  blobs still use the existing `decodeAudioData` fallback and failure cache.
+- Tests cover stereo WAV parity with the full-buffer computation, forced chunk
+  boundaries, short takes, non-WAV/malformed headers and the component drawing a
+  WAV take with zero `decodeAudioData` calls.
+
+### 77.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `waveform-peaks.spec.ts` + `vocal-comp-view.component.spec.ts` | **51/51 passed** |
+| Production build | **passed** (exit 0); initial total **1.61 MB**; one warning: `Unable to locate stylesheet: /assets/fonts/fonts.css` |
+| `git diff --check` | **clean** |

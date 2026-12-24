@@ -17,7 +17,10 @@ import { AudioEngineService } from "../../services/audio-engine.service";
 import { MusicManagerService } from "../../services/music-manager.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { LoggingService } from "../../services/logging.service";
-import { computeWaveformPeaks } from "../waveform-peaks";
+import {
+  computeWaveformPeaks,
+  computeWavPeaksFromBlob,
+} from "../waveform-peaks";
 
 type CompareMode = "off" | "a-b" | "all";
 
@@ -467,7 +470,11 @@ export class VocalCompViewComponent implements OnDestroy {
   }
 
   /**
-   * Decode a take once and cache its peaks.
+   * Draw a take's peaks once and cache them.
+   *
+   * Recorded takes are PCM WAV: read the waveform in bounded Blob slices so a
+   * long comp take never decodes its whole PCM into an AudioBuffer just to draw
+   * 48 bars. Compressed or foreign blobs keep the decode fallback.
    *
    * Failures are remembered per take so a blob the browser cannot decode (an
    * unsupported codec, a truncated write) is not retried on every change
@@ -483,23 +490,26 @@ export class VocalCompViewComponent implements OnDestroy {
       return;
     }
 
-    const context = this.audioEngine.ctx;
-    if (!context?.decodeAudioData) {
-      this.peaksUnavailable.add(take.id);
-      return;
-    }
-
     this.peaksPending.add(take.id);
     try {
-      const buffer = await context.decodeAudioData(await take.blob.arrayBuffer());
-      const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
-        buffer.getChannelData(i),
-      );
+      let peaks = await computeWavPeaksFromBlob(take.blob, WAVEFORM_BARS);
+      if (peaks === null) {
+        const context = this.audioEngine.ctx;
+        if (!context?.decodeAudioData) {
+          this.peaksUnavailable.add(take.id);
+          return;
+        }
+        const buffer = await context.decodeAudioData(
+          await take.blob.arrayBuffer(),
+        );
+        const channels = Array.from(
+          { length: buffer.numberOfChannels },
+          (_, i) => buffer.getChannelData(i),
+        );
+        peaks = computeWaveformPeaks(channels, WAVEFORM_BARS);
+      }
       if (this.destroyed) return;
-      this.peaksByTakeId.set(
-        take.id,
-        computeWaveformPeaks(channels, WAVEFORM_BARS),
-      );
+      this.peaksByTakeId.set(take.id, peaks);
       this.peaksRevision.update((revision) => revision + 1);
     } catch (error) {
       this.peaksUnavailable.add(take.id);

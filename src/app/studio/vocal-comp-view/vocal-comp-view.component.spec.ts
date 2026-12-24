@@ -282,6 +282,67 @@ describe("VocalCompViewComponent", () => {
     expect(peaks.some((bar) => bar === 0)).toBe(true);
   });
 
+  it("draws a recorded WAV take in bounded slices without full decoding", async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    audioEngine.ctx.decodeAudioData.mockClear();
+
+    const frames = 8;
+    const bytes = new Uint8Array(44 + frames * 2);
+    const view = new DataView(bytes.buffer);
+    const tag = (offset: number, text: string) => {
+      for (let i = 0; i < text.length; i++) {
+        view.setUint8(offset + i, text.charCodeAt(i));
+      }
+    };
+    const samples = [0, 0.5, -0.9, 0.1, 0, 0, 0, 0];
+    tag(0, "RIFF");
+    view.setUint32(4, 36 + frames * 2, true);
+    tag(8, "WAVE");
+    tag(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, 48000, true);
+    view.setUint32(28, 96000, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    tag(36, "data");
+    view.setUint32(40, frames * 2, true);
+    samples.forEach((sample, index) => {
+      const value = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+      view.setInt16(44 + index * 2, value, true);
+    });
+    const wavBlob = {
+      size: bytes.byteLength,
+      slice(start = 0, end = bytes.byteLength) {
+        const part = bytes.slice(start, end);
+        return {
+          arrayBuffer: async () =>
+            part.buffer.slice(
+              part.byteOffset,
+              part.byteOffset + part.byteLength,
+            ) as ArrayBuffer,
+        };
+      },
+    } as unknown as Blob;
+    const wavTake: CompTake = {
+      ...mockTakes[0],
+      id: "take-wav",
+      blob: wavBlob,
+      url: "blob:mock-wav",
+    };
+    mockCompGroups.set([{ ...mockGroup, takes: [wavTake], selectedTakeId: "take-wav" }]);
+    fixture.detectChanges();
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+
+    const peaks = component.takePeaks(wavTake);
+
+    expect(audioEngine.ctx.decodeAudioData).not.toHaveBeenCalled();
+    expect(peaks).toHaveLength(48);
+    expect(Math.max(...peaks)).toBeCloseTo(0.9, 3);
+    expect(peaks.some((bar) => bar === 0)).toBe(true);
+  });
+
   it("keeps a take with no stored blob flat instead of inventing a shape", () => {
     const withoutAudio: CompTake = {
       ...mockTakes[0],

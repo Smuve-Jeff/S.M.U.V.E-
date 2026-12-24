@@ -77,3 +77,225 @@ export function computeWaveformPeaks(
 
   return peaks;
 }
+
+interface WavPeakLayout {
+  dataOffset: number;
+  dataLength: number;
+  channels: number;
+  blockAlign: number;
+  bitsPerSample: number;
+  format: number;
+}
+
+function readWavTag(bytes: Uint8Array, offset: number): string {
+  return String.fromCharCode(
+    bytes[offset],
+    bytes[offset + 1],
+    bytes[offset + 2],
+    bytes[offset + 3],
+  );
+}
+
+function parseWavPeakLayout(
+  head: Uint8Array,
+  blobSize: number,
+): WavPeakLayout | null {
+  if (head.byteLength < 12) return null;
+  if (readWavTag(head, 0) !== "RIFF" || readWavTag(head, 8) !== "WAVE") {
+    return null;
+  }
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  let format = 0;
+  let channels = 0;
+  let sampleRate = 0;
+  let blockAlign = 0;
+  let bitsPerSample = 0;
+  let dataOffset = -1;
+  let dataLength = 0;
+
+  let offset = 12;
+  while (offset + 8 <= head.byteLength) {
+    const tag = readWavTag(head, offset);
+    const size = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    if (tag === "fmt ") {
+      if (size < 16 || body + 16 > head.byteLength) return null;
+      format = view.getUint16(body, true);
+      channels = view.getUint16(body + 2, true);
+      sampleRate = view.getUint32(body + 4, true);
+      blockAlign = view.getUint16(body + 12, true);
+      bitsPerSample = view.getUint16(body + 14, true);
+      offset = body + size + (size & 1);
+      continue;
+    }
+    if (tag === "data") {
+      if (body > head.byteLength) return null;
+      dataOffset = body;
+      // The header slice is bounded, so a long data chunk is clamped to the
+      // bytes the Blob actually owns instead of requiring it all in the head.
+      dataLength = Math.min(size, Math.max(0, blobSize - body));
+      break;
+    }
+    if (body + size > head.byteLength) return null;
+    offset = body + size + (size & 1);
+  }
+
+  const supportedBits = [8, 16, 24, 32].includes(bitsPerSample);
+  if (
+    ![1, 3].includes(format) ||
+    !channels ||
+    !sampleRate ||
+    !blockAlign ||
+    dataOffset < 0 ||
+    !supportedBits ||
+    (format === 3 && bitsPerSample !== 32) ||
+    blockAlign < (channels * bitsPerSample) / 8
+  ) {
+    return null;
+  }
+
+  return { dataOffset, dataLength, channels, blockAlign, bitsPerSample, format };
+}
+
+/**
+ * Read a PCM/IEEE-float WAV take in bounded Blob slices and fold it into the
+ * same peak buckets as {@link computeWaveformPeaks}, without decoding the whole
+ * file into an AudioBuffer. Returns null for non-WAV or unsupported layouts so
+ * the caller can fall back to a full decode.
+ */
+export async function computeWavPeaksFromBlob(
+  blob: Blob | null | undefined,
+  buckets: number,
+  options?: { chunkBytes?: number },
+): Promise<number[] | null> {
+  const bucketCount = Math.floor(buckets);
+  if (
+    !blob ||
+    bucketCount <= 0 ||
+    !(blob.size >= 44) ||
+    typeof (blob as { slice?: unknown }).slice !== "function"
+  ) {
+    return null;
+  }
+
+  let head: Uint8Array;
+  try {
+    const headSize = Math.min(blob.size, 1024 * 1024);
+    head = new Uint8Array(await blob.slice(0, headSize).arrayBuffer());
+  } catch {
+    return null;
+  }
+  const layout = parseWavPeakLayout(head, blob.size);
+  if (!layout) return null;
+
+  const totalFrames = Math.floor(layout.dataLength / layout.blockAlign);
+  if (!(totalFrames > 0)) return [];
+
+  const peaks = new Array<number>(bucketCount).fill(0);
+  const bytesPerSample = layout.bitsPerSample / 8;
+  const shortTake = totalFrames < bucketCount;
+  const bucketRanges = shortTake
+    ? Array.from({ length: bucketCount }, (_, bucket) => {
+        const start = Math.floor((bucket * totalFrames) / bucketCount);
+        const end = Math.max(
+          start + 1,
+          Math.floor(((bucket + 1) * totalFrames) / bucketCount),
+        );
+        return { start, end };
+      })
+    : null;
+  const bucketEnds = shortTake
+    ? null
+    : Array.from({ length: bucketCount }, (_, bucket) =>
+        Math.floor(((bucket + 1) * totalFrames) / bucketCount),
+      );
+
+  const requested = Math.max(1, Math.floor(options?.chunkBytes ?? 1024 * 1024));
+  const chunkBytes = Math.max(
+    layout.blockAlign,
+    requested - (requested % layout.blockAlign),
+  );
+  const totalDataBytes = totalFrames * layout.blockAlign;
+  let bytePosition = 0;
+  let framePosition = 0;
+  let currentBucket = 0;
+
+  try {
+    while (bytePosition < totalDataBytes) {
+      const readBytes = Math.min(
+        chunkBytes,
+        totalDataBytes - bytePosition,
+      );
+      const part = new Uint8Array(
+        await blob
+          .slice(
+            layout.dataOffset + bytePosition,
+            layout.dataOffset + bytePosition + readBytes,
+          )
+          .arrayBuffer(),
+      );
+      const framesInChunk = Math.floor(part.byteLength / layout.blockAlign);
+      if (framesInChunk <= 0) return null;
+      const partView = new DataView(
+        part.buffer,
+        part.byteOffset,
+        framesInChunk * layout.blockAlign,
+      );
+
+      for (let frame = 0; frame < framesInChunk; frame++) {
+        const globalFrame = framePosition + frame;
+        if (!shortTake) {
+          while (
+            currentBucket < bucketCount - 1 &&
+            globalFrame >= (bucketEnds as number[])[currentBucket]
+          ) {
+            currentBucket++;
+          }
+        }
+        const frameBase = frame * layout.blockAlign;
+        for (let channel = 0; channel < layout.channels; channel++) {
+          const offset = frameBase + channel * bytesPerSample;
+          let amplitude: number;
+          if (layout.format === 3) {
+            amplitude = Math.abs(partView.getFloat32(offset, true));
+            if (!Number.isFinite(amplitude)) continue;
+          } else if (layout.bitsPerSample === 8) {
+            amplitude = Math.abs((partView.getUint8(offset) - 128) / 128);
+          } else if (layout.bitsPerSample === 16) {
+            amplitude = Math.abs(partView.getInt16(offset, true) / 32768);
+          } else if (layout.bitsPerSample === 24) {
+            let value =
+              partView.getUint8(offset) |
+              (partView.getUint8(offset + 1) << 8) |
+              (partView.getUint8(offset + 2) << 16);
+            if (value & 0x800000) value |= 0xff000000;
+            amplitude = Math.abs(value / 8388608);
+          } else {
+            amplitude = Math.abs(partView.getInt32(offset, true) / 2147483648);
+          }
+
+          if (shortTake) {
+            const ranges = bucketRanges as Array<{ start: number; end: number }>;
+            for (let bucket = 0; bucket < bucketCount; bucket++) {
+              const range = ranges[bucket];
+              if (globalFrame < range.start || globalFrame >= range.end) continue;
+              if (amplitude > peaks[bucket]) peaks[bucket] = amplitude;
+            }
+          } else if (amplitude > peaks[currentBucket]) {
+            peaks[currentBucket] = amplitude;
+          }
+        }
+      }
+
+      framePosition += framesInChunk;
+      bytePosition += framesInChunk * layout.blockAlign;
+    }
+  } catch {
+    return null;
+  }
+
+  for (let bucket = 0; bucket < bucketCount; bucket++) {
+    peaks[bucket] = Math.min(1, peaks[bucket]);
+  }
+  return peaks;
+}

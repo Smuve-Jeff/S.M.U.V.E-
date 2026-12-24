@@ -277,6 +277,13 @@ stereo AIFF (3,386,934 B): **0 `decodeAudioData` calls** during import,
 playback and export, peak analyser RMS 0.1795, and a 3,857,836 B / 21.87 s
 stereo WAV with PCM RMS 0.08899.
 
+**Closed 24 Dec 2026 — comp-view waveform strips read WAV takes in bounded slices.**
+`computeWavPeaksFromBlob()` parses PCM/IEEE-float WAV headers and folds peaks
+bucket-by-bucket from 1 MiB Blob slices (8/16/24/32-bit PCM and 32-bit float),
+matching `computeWaveformPeaks`. `VocalCompViewComponent` uses it before
+`decodeAudioData`, so long recorded comp takes draw their 48-row strips without
+decoding full PCM; non-WAV or malformed blobs keep the decode fallback.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 library previews, recorder analysis/export and editor imports that need full
 PCM such as comp rendering, stem separation and mastering) still decode whole
