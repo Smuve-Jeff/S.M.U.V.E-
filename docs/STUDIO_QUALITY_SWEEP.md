@@ -427,8 +427,12 @@ vocals / Master & export one tap away.
 
 ### 9.4 Known limitations
 
-- The Sets browser reads local IndexedDB only; cloud version history remains a
-  separate panel, and its restore path still re-imports through the workspace.
+- ~~The Sets browser reads local IndexedDB only; cloud version history remains a
+  separate panel, and its restore path still re-imports through the workspace.~~
+  **Closed 2026-12-24 (§61).** Expanding a set now lists its cloud versions and
+  device versions together. Cloud restore uses the workspace version-restore
+  path, which keeps the manual-save identity and does not queue a duplicate
+  cloud push.
 - ~~The mobile quick-start lane is phone-only (`isCompactMobile()`); tablets and
   desktop use the Smart Creation sheet for the same recipes.~~ **Closed
   2026-12-24 (§56).** The lane now appears on every mobile-navigation surface:
@@ -3484,3 +3488,43 @@ The browser touch e2e run was not executed on this host because local Chromium
 still lacks its system libraries; the managed preview was unavailable from the
 previous turn's cloud resource limit. The gesture logic is covered by the Jest
 spec and the existing touch e2e spec remains listed.
+
+
+## 61. Fifty-fifth pass — cloud versions inside the Sets browser
+
+### 61.1 What was verified before the pass
+
+§9.4 recorded that the Sets browser read only IndexedDB and that cloud version
+history lived in a separate panel whose restore went through
+`importProjectBundle`. In code, `toggleSetVersions()` loaded only
+`listLocalVersions()`. The cloud panel called `restoreVersion()`, which always
+imported the payload through `importProjectBundle()`, wrote an `import` record
+and queued another cloud push after `restoreFromBackup()` had already preserved
+the version.
+
+### 61.2 What changed
+
+- Expanding a set in the Sets browser now reads its device versions and its
+  cloud snapshots together. Cloud loading runs beside the local strip, and an
+  unreachable cloud shows the device versions with an offline note.
+- Added cloud version rows to the expanded strip. Their Restore action calls
+  `restoreSetCloudVersion()`, which targets that set's project id, restores it
+  through `restoreVersion()`, closes the Sets browser and refreshes the shelf.
+- Added `ProjectWorkspaceService.restoreVersionBundle()` and shared the bundle
+  adoption steps with `importProjectBundle()`. Version restores save a `manual`
+  record and do not queue a second cloud push; imports still keep their
+  existing `import` source and queue option.
+
+### 61.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/studio/studio.component.spec.ts src/app/studio/project-workspace.service.spec.ts --runInBand --silent` | **258/258 passed** (new cloud list and restore cases) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Development build | **passed** |
+| Preview check | Not run (no browser check required for the data path) |
+| `git diff --check` | **clean** |
+
+The tests exercise the cloud list beside device versions, the set-scoped
+restore call and the no-duplicate-push workspace path. This is not a physical
+cloud account or live network pass.

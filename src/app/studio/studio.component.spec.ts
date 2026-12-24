@@ -163,6 +163,7 @@ describe("StudioComponent", () => {
     keepLocalCloudVersion: jest.fn().mockResolvedValue(false),
     acceptCloudConflictVersion: jest.fn().mockResolvedValue(false),
     importProjectBundle: jest.fn().mockResolvedValue(true),
+    restoreVersionBundle: jest.fn().mockResolvedValue(true),
     genres: [],
     moods: [],
     keys: [],
@@ -457,7 +458,7 @@ describe("StudioComponent", () => {
     (mockSnackbar as any).show = jest.fn();
     const restoreSpy = jest
       .spyOn(component, "restoreVersion")
-      .mockResolvedValue(undefined);
+      .mockResolvedValue(true);
     (component as any).cloudResumeOffered = false;
     try {
       await component.checkCloudResume();
@@ -681,6 +682,110 @@ describe("StudioComponent", () => {
       "Cloud accepted the upload but holds no version yet — this version is saved on this device.",
     );
     expect(component.versionHistoryOffline()).toBe(true);
+  });
+
+  it("loads cloud versions beside device versions in the Sets browser", async () => {
+    const snapshot = {
+      projectId: "proj_set",
+      deviceId: "dev_laptop",
+      deviceName: "Studio Laptop",
+      version: 4,
+      timestamp: 200,
+      title: "Rooftop Set",
+      byteSize: 10,
+      data: { metadata: { id: "proj_set", name: "Rooftop Set" }, tracks: [] },
+    };
+    mockProjectWorkspace.listLocalVersions.mockResolvedValue([
+      {
+        id: "version_proj_set_1",
+        projectId: "proj_set",
+        savedAt: 100,
+        title: "Rooftop Set",
+        version: 3,
+        payload: { metadata: { id: "proj_set" } },
+      },
+    ]);
+    const mockCloud = {
+      isCloudReachable: jest.fn(() => true),
+      refresh: jest.fn().mockResolvedValue(undefined),
+      listSnapshots: jest.fn(() => [snapshot]),
+    };
+    const injector = (component as any).injector;
+    const originalGet = injector.get.bind(injector);
+    jest
+      .spyOn(injector, "get")
+      .mockImplementation((token: any, ...rest: any[]) =>
+        token === CloudSyncService ? mockCloud : originalGet(token, ...rest),
+      );
+
+    await component.toggleSetVersions({
+      projectId: "proj_set",
+      name: "Rooftop Set",
+    } as any);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(mockCloud.refresh).toHaveBeenCalled();
+    expect(mockCloud.listSnapshots).toHaveBeenCalledWith("proj_set");
+    expect(component.setsVersions()).toHaveLength(1);
+    expect(component.setsCloudVersions()).toEqual([snapshot]);
+    expect(component.setsCloudOffline()).toBe(false);
+    expect(component.setsCloudLoading()).toBe(false);
+  });
+
+  it("restores a cloud version from the Sets browser through the workspace restore path", async () => {
+    const snapshot = {
+      projectId: "proj_set",
+      deviceId: "dev_laptop",
+      deviceName: "Studio Laptop",
+      version: 4,
+      timestamp: 200,
+      title: "Rooftop Set",
+      byteSize: 10,
+      data: { metadata: { id: "proj_set", name: "Rooftop Set" }, tracks: [] },
+    };
+    const mockCloud = {
+      isCloudReachable: jest.fn(() => true),
+      refreshVersionHistory: jest.fn(),
+      restoreFromBackup: jest.fn().mockResolvedValue(undefined),
+    };
+    const injector = (component as any).injector;
+    const originalGet = injector.get.bind(injector);
+    jest
+      .spyOn(injector, "get")
+      .mockImplementation((token: any, ...rest: any[]) =>
+        token === CloudSyncService ? mockCloud : originalGet(token, ...rest),
+      );
+    const replaceSpy = jest
+      .spyOn(component as any, "replaceOpenProject")
+      .mockImplementation(async (options: any) => {
+        const replaced = await options.replace();
+        return replaced !== false;
+      });
+    try {
+      await component.restoreSetCloudVersion(
+        { projectId: "proj_set", name: "Rooftop Set" } as any,
+        snapshot,
+      );
+
+      expect(mockDialog.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Restore version?" }),
+      );
+      expect(mockCloud.restoreFromBackup).toHaveBeenCalledWith(
+        "proj_set",
+        snapshot,
+      );
+      expect(mockProjectWorkspace.restoreVersionBundle).toHaveBeenCalledWith(
+        snapshot.data,
+      );
+      expect(mockProjectWorkspace.importProjectBundle).not.toHaveBeenCalled();
+      expect(component.showSetsBrowser()).toBe(false);
+      expect(mockSnackbar.success).toHaveBeenCalledWith(
+        expect.stringContaining("Restored version v4"),
+      );
+    } finally {
+      replaceSpy.mockRestore();
+      mockProjectWorkspace.restoreVersionBundle.mockResolvedValue(true);
+    }
   });
 
   it("reads the header pill from push state and multipart progress", async () => {

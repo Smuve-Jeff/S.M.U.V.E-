@@ -4964,6 +4964,11 @@ button.comp-meta-state-pill:focus-visible {
   text-transform: uppercase;
   color: var(--espresso-muted);
 }
+.comp-sets-cloud-stamp {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--espresso-line);
+}
 .comp-sets-versions-clear {
   flex: 0 0 auto;
   padding: 5px 9px;

@@ -4231,6 +4231,55 @@
             >
               No versions saved on this device yet.
             </li>
+            <li class="comp-sets-versions-stamp comp-sets-cloud-stamp">
+              <span>
+                Cloud versions{{
+                  setsCloudOffline() ? ' · offline, device versions only' : ''
+                }}
+              </span>
+            </li>
+            <li
+              class="comp-sets-versions-empty"
+              *ngIf="setsCloudLoading()"
+            >
+              Loading cloud versions…
+            </li>
+            <li
+              class="comp-sets-version comp-sets-cloud-version"
+              *ngFor="let snapshot of setsCloudVersions(); trackBy: versionTrack"
+            >
+              <span class="comp-sets-version-meta">
+                <span class="comp-sets-version-title"
+                  >v{{ snapshot.version }} · {{ snapshot.title }}</span
+                >
+                <small class="comp-sets-version-stamp">
+                  {{ versionDeviceLabel(snapshot) }} ·
+                  {{ snapshot.timestamp | date: 'MMM d, HH:mm' }}
+                </small>
+              </span>
+              <button
+                type="button"
+                class="comp-sets-version-restore"
+                [disabled]="setsBusy() || versionHistoryBusy()"
+                (click)="restoreSetCloudVersion(set, snapshot)"
+                [attr.aria-label]="
+                  'Restore cloud version ' +
+                  snapshot.version +
+                  ' of ' +
+                  snapshot.title +
+                  ' for ' +
+                  set.name
+                "
+              >
+                Restore
+              </button>
+            </li>
+            <li
+              class="comp-sets-versions-empty"
+              *ngIf="!setsCloudLoading() && setsCloudVersions().length === 0"
+            >
+              No cloud versions yet.
+            </li>
           </ul>
         </li>
       </ul>

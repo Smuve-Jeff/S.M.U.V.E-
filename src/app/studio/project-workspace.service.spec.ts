@@ -1008,6 +1008,19 @@ describe("ProjectWorkspaceService", () => {
     expect(versions[0][1].payload.source).toBe('recovery');
   });
 
+  it('restores a version bundle as a manual save without queueing a cloud push', async () => {
+    const bundle = makeBundle();
+
+    await expect(service.restoreVersionBundle(bundle)).resolves.toBe(true);
+
+    const saved = saveItem.mock.calls.find(
+      ([store, item]) => store === 'projects' && item?.metadata?.id === bundle.metadata.id,
+    );
+    expect(saved?.[1].source).toBe('manual');
+    expect(queueOperation).not.toHaveBeenCalled();
+    expect(service.metadata()?.id).toBe(bundle.metadata.id);
+  });
+
   it('keeps a device version the history panel can fall back to', async () => {
     await expect(service.saveLocalVersion()).resolves.toBe(true);
 

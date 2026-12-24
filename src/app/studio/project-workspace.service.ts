@@ -1866,6 +1866,38 @@ export class ProjectWorkspaceService {
     bundle: ProjectBundle,
     options: { queueCloudSync?: boolean } = {},
   ): Promise<boolean> {
+    return this.adoptProjectBundle(bundle, {
+      source: "import",
+      queueCloudSync: options.queueCloudSync !== false,
+      infoLabel: "Imported",
+      failureLabel: "Import failed",
+    });
+  }
+
+  /**
+   * Adopt a version snapshot as the open session without treating it as an
+   * import. Cloud history already preserved the version before this runs, so
+   * no second cloud push is queued, and the local record keeps its normal
+   * manual-save identity.
+   */
+  async restoreVersionBundle(bundle: ProjectBundle): Promise<boolean> {
+    return this.adoptProjectBundle(bundle, {
+      source: "manual",
+      queueCloudSync: false,
+      infoLabel: "Restored version of",
+      failureLabel: "Version restore failed",
+    });
+  }
+
+  private async adoptProjectBundle(
+    bundle: ProjectBundle,
+    options: {
+      source: ProjectPersistenceSource;
+      queueCloudSync: boolean;
+      infoLabel: string;
+      failureLabel: string;
+    },
+  ): Promise<boolean> {
     try {
       this.validateBundle(bundle);
       const integrity = inspectProjectAudioIntegrity(bundle);
@@ -1880,7 +1912,7 @@ export class ProjectWorkspaceService {
         this.restoreFromSnapshot(bundle);
         this.persistenceError.set('');
         this.logger.info(
-          "ProjectWorkspace: Guest import kept in tab; nothing persisted",
+          `ProjectWorkspace: Guest ${options.source} kept in tab; nothing persisted`,
         );
         return true;
       }
@@ -1897,7 +1929,7 @@ export class ProjectWorkspaceService {
       // the stored record and let restoreFromSnapshot adopt it.
       const stored = this.toStoredBundle(
         this.withoutImportedMedia(bundle),
-        "import",
+        options.source,
       );
       await this.storage.saveItem("projects", stored);
       await this.projectService.refresh();
@@ -1907,17 +1939,19 @@ export class ProjectWorkspaceService {
         savedAt: stored.savedAt,
       });
       this.restoreFromSnapshot(bundle);
-      if (options.queueCloudSync !== false) {
+      if (options.queueCloudSync) {
         await this.tryQueueCloudSync(bundle);
       }
-      this.markPersistenceClean(bundle, "import", stored.savedAt);
+      this.markPersistenceClean(bundle, options.source, stored.savedAt);
       await this.pruneRedundantRecoveryRecords();
       this.persistenceError.set('');
-      this.logger.info("ProjectWorkspace: Imported " + bundle.metadata.name);
+      this.logger.info(
+        `ProjectWorkspace: ${options.infoLabel} ${bundle.metadata.name}`,
+      );
       return true;
     } catch (e) {
       this.persistenceError.set(e instanceof Error ? e.message : 'Invalid project bundle.');
-      this.logger.warn("ProjectWorkspace: Import failed", e);
+      this.logger.warn(`ProjectWorkspace: ${options.failureLabel}`, e);
       return false;
     }
   }

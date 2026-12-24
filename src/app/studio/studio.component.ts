@@ -932,6 +932,10 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   /** Set whose device-kept versions are expanded in the Sets browser. */
   setsVersionsFor = signal('');
   setsVersions = signal<LocalProjectVersion[]>([]);
+  /** Cloud versions for the expanded set, shown beside device versions. */
+  setsCloudVersions = signal<RemoteSnapshot[]>([]);
+  setsCloudLoading = signal(false);
+  setsCloudOffline = signal(false);
   /** Room each set (and its device versions) takes, keyed by project id. */
   setsUsage = signal<Record<string, LocalStorageUsage>>({});
   setsUsageTotal = signal(0);
@@ -4614,12 +4618,19 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     void this.router.navigate(["/cloud"]);
   }
 
-  async restoreVersion(snapshot: RemoteSnapshot): Promise<void> {
-    const projectId = this.projectWorkspace.metadata()?.id;
+  async restoreVersion(
+    snapshot: RemoteSnapshot,
+    targetProjectId?: string,
+  ): Promise<boolean> {
+    const projectId = targetProjectId || this.projectWorkspace.metadata()?.id;
     const data = snapshot.data as ProjectBundle | undefined;
-    if (!projectId || !data?.metadata?.id) {
+    if (
+      !projectId ||
+      !data?.metadata?.id ||
+      data.metadata.id !== projectId
+    ) {
       this.snackbarService.error("That version has no restorable project data.");
-      return;
+      return false;
     }
     const confirmed = await this.dialog.confirm({
       // Device-kept versions reach this dialog too, so it does not claim a
@@ -4632,7 +4643,7 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       cancelLabel: "Keep current",
       tone: "danger",
     });
-    if (!confirmed) return;
+    if (!confirmed) return false;
 
     this.versionHistoryBusy.set(true);
     try {
@@ -4643,12 +4654,12 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
         alreadyConfirmed: true,
         replace: async () => {
           // Device-kept versions never reached the cloud, so there is nothing
-          // to restore there; importing the payload is the whole restore.
+          // to restore there; restoring the bundle is the whole operation.
           if (snapshot.deviceId !== "local") {
             await this.cloudSync.restoreFromBackup(projectId, snapshot);
           }
           attempted = true;
-          restored = await this.projectWorkspace.importProjectBundle(data);
+          restored = await this.projectWorkspace.restoreVersionBundle(data);
           return restored;
         },
       });
@@ -4656,9 +4667,11 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
         if (attempted) {
           this.snackbarService.error("The version could not be restored.");
         }
-        return;
+        return false;
       }
-      await this.refreshVersionHistory();
+      if (!targetProjectId || this.showVersionHistory()) {
+        await this.refreshVersionHistory();
+      }
       this.snackbarService.success(
         `Restored version v${snapshot.version}` +
           this.restoredMonitorSuffix(),
@@ -4668,9 +4681,11 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
         { version: snapshot.version },
         true,
       );
+      return true;
     } catch (error) {
       this.logger.warn("Cloud version restore failed", error);
       this.snackbarService.error("That version could not be restored.");
+      return false;
     } finally {
       this.versionHistoryBusy.set(false);
     }
@@ -5062,13 +5077,64 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     if (this.setsVersionsFor() === set.projectId) {
       this.setsVersionsFor.set('');
       this.setsVersions.set([]);
+      this.setsCloudVersions.set([]);
+      this.setsCloudOffline.set(false);
+      this.setsCloudLoading.set(false);
       return;
     }
     this.haptic.light();
     this.setsVersionsFor.set(set.projectId);
-    this.setsVersions.set(
-      await this.projectWorkspace.listLocalVersions(set.projectId),
-    );
+    this.setsVersions.set([]);
+    this.setsCloudVersions.set([]);
+    this.setsCloudOffline.set(false);
+    this.setsCloudLoading.set(true);
+    void this.loadSetCloudVersions(set.projectId);
+    const local = await this.projectWorkspace.listLocalVersions(set.projectId);
+    if (this.setsVersionsFor() !== set.projectId) return;
+    this.setsVersions.set(local);
+  }
+
+  /** Read cloud history for one expanded set without blocking the local strip. */
+  private async loadSetCloudVersions(projectId: string): Promise<void> {
+    if (!this.cloudSync.isCloudReachable()) {
+      if (this.setsVersionsFor() === projectId) {
+        this.setsCloudOffline.set(true);
+        this.setsCloudLoading.set(false);
+      }
+      return;
+    }
+    try {
+      await this.cloudSync.refresh();
+      if (this.setsVersionsFor() !== projectId) return;
+      this.setsCloudVersions.set(this.cloudSync.listSnapshots(projectId));
+      this.setsCloudOffline.set(!this.cloudSync.isCloudReachable());
+    } catch (error) {
+      this.logger.warn("Could not read cloud versions for set", error);
+      if (this.setsVersionsFor() === projectId) this.setsCloudOffline.set(true);
+    } finally {
+      if (this.setsVersionsFor() === projectId) this.setsCloudLoading.set(false);
+    }
+  }
+
+  async restoreSetCloudVersion(
+    set: LocalProjectSummary,
+    snapshot: RemoteSnapshot,
+  ): Promise<void> {
+    if (this.setsBusy()) return;
+    this.setsBusy.set(true);
+    this.setsError.set('');
+    try {
+      const restored = await this.restoreVersion(snapshot, set.projectId);
+      if (!restored) return;
+      this.showSetsBrowser.set(false);
+      this.setsVersionsFor.set('');
+      this.setsVersions.set([]);
+      this.setsCloudVersions.set([]);
+      this.setsCloudOffline.set(false);
+      await this.refreshLocalSets();
+    } finally {
+      this.setsBusy.set(false);
+    }
   }
 
   async restoreStoredVersion(version: LocalProjectVersion): Promise<void> {
@@ -5109,6 +5175,8 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       this.showSetsBrowser.set(false);
       this.setsVersionsFor.set('');
       this.setsVersions.set([]);
+      this.setsCloudVersions.set([]);
+      this.setsCloudOffline.set(false);
       this.snackbarService.success(
         `Restored “${version.title}” v${version.version}` +
           this.restoredMonitorSuffix(),
