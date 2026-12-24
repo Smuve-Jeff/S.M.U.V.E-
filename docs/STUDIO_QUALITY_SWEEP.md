@@ -4079,7 +4079,7 @@ All exports were stereo 44.1 kHz 16-bit RIFF/WAVE. The arrangement is 21.87 s lo
 Two defects found while verifying and fixed:
 
 - **Playback stayed silent until a second gesture.** `AudioEngineService.resume()` cached a pre-gesture pending `AudioContext.resume()` promise; after the first user gesture it returned the same pending promise, leaving the context suspended. `resume()` now retries when `navigator.userActivation?.isActive` is true; unit test `retries a pre-gesture pending resume when a user gesture arrives` pins it.
-- **Low-bitrate Ogg and FLAC fell back to a full decode.** `AudioImportService` estimated duration from file size at 192 kbps, so the 225 KB Ogg estimated 9.4 s and FLAC 2.4 s and missed the >10 s streaming threshold. Every compressed container except AIFF now routes to the lazy `SampleStreamer` regardless of the estimate; WAV keeps the >10 s threshold and AIFF still falls back. Unit test `streams a low-bitrate compressed file even when the size estimate is under 10 seconds` pins it.
+- **Low-bitrate Ogg and FLAC fell back to a full decode.** `AudioImportService` estimated duration from file size at 192 kbps, so the 225 KB Ogg estimated 9.4 s and FLAC 2.4 s and missed the >10 s streaming threshold. Every compressed container except AIFF now routes to the lazy `SampleStreamer` regardless of the estimate; WAV keeps the >10 s threshold and AIFF fell back then (closed in §76). Unit test `streams a low-bitrate compressed file even when the size estimate is under 10 seconds` pins it.
 
 ### 73.2 Checks
 
@@ -4104,4 +4104,82 @@ Closed the last decode-only auxiliary contexts named in audit §1. `SampleStream
 | Sample streamer, album sequencing, audio import and export surface specs | **88/88 passed** |
 | New tests | streamer borrows/releases shared context without closing engine; album decode uses caller context and leaves it open |
 | Production build | **passed** (exit 0) |
+| `git diff --check` | **clean** |
+
+---
+
+## 75. Saved streamed clips reload as playable buffered clips
+
+### 75.1 Change
+
+A live `SampleStreamer` cannot survive JSON/IndexedDB persistence. Saving a
+project with a streamed clip used to serialize a plain `clipStreamer` stub;
+after reload playback (`MusicManagerService.playStep`, split/insert) and
+export (`ExportService`) called methods on that stub and threw.
+
+- `SampleStreamer.captureFullBuffer()` reads the whole source for saving;
+  `ProjectWorkspaceService` captures full PCM before durable saves, strips
+  `clipStreamer`, writes the PCM to `audioAssets`, and converts
+  `clipOriginSeconds` to the classic `offset`.
+- Restore normalizes older serialized `clipStreamer` stubs into classic clips
+  reading `offset`; `isLiveSampleStreamer()` guards playback/export so a plain
+  object stub never throws.
+- Regression tests cover save/reload, legacy stub normalization, restored-clip
+  export and restored-clip `playStep`.
+
+### 75.2 Verification
+
+The cloud preview host returned HTTP 404 for the browser tab (stale preview
+session; the panel iframe still reached the local server), so the check ran in
+local headless Chromium 148 against the production build served at
+`127.0.0.1:3000`. A real 19.2 s MP3 (307,453 B) was dropped on Arrangement in
+a clean profile, the existing tracks were muted and the imported track soloed,
+then the project was saved, reloaded, reopened and played, and WAV was exported
+from the transport Details panel.
+
+| Check | Result |
+| --- | --- |
+| Saved IndexedDB record | 47,363,351 chars; 0 `clipStreamer` occurrences; clip has `offset: 0`, no `clipOriginSeconds`; one `audioAssets` entry with 846,720 frames / 19.2 s / 2 ch / 44.1 kHz |
+| Reload | auto-opened the saved set with all 4 tracks, including `SAMPLE-15S` |
+| Live playback | peak analyser RMS **0.4389**, 16 analysers, 0 page errors |
+| Export WAV | 3,857,836 B; stereo 44.1 kHz 16-bit RIFF/WAVE; 21.87 s; PCM RMS **0.045054**, peak 0.198853, 1,894,470 non-zero samples |
+| Screenshot | `test-results/verify/restored-studio.png` (ignored build evidence) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused Jest suites | **4 suites, 349/349 passed** (`project-workspace.service`, `sample-streamer.service`, `export.service`, `music-manager.service`) |
+| Production build | **passed** (exit 0); initial total **1.61 MB**; one warning: `Unable to locate stylesheet: /assets/fonts/fonts.css` |
+| `git diff --check` | **clean** |
+
+---
+
+## 76. Streamed AIFF imports and drops
+
+### 76.1 Change
+
+Long AIFF files were the remaining uncompressed import/drop format that
+decoded a whole PCM `AudioBuffer` through `decodeAudioData` (MediaBunny rejects
+AIFF).
+
+- New `aiff-format.util.ts` parses FORM AIFF/AIFF-C `COMM`/`SSND` chunks,
+  including the 80-bit extended sample rate and word-aligned chunk walking.
+  It supports 8/16/24/32-bit integer PCM (big-endian AIFF/twos and AIFF-C
+  little-endian `sowt`) and `fl32`/`fl64`; compression codes match
+  case-insensitively. Compressed AIFF-C codecs and malformed headers return
+  null.
+- `SampleStreamer.attachAiffSource()` windows PCM directly from the file bytes
+  (same bounded resident model as WAV); `captureFullBuffer()` returns full PCM.
+- `AudioImportService` reads AIFF duration from `COMM` and routes files longer
+  than 10 s through the streamer for both import-library entries and drops;
+  `.aif`, `.aiff` and `.aifc` extensions plus `audio/aiff`/`audio/aifc` MIME
+  types are accepted. Short AIFF and unsupported headers keep the full decode
+  fallback.
+
+### 76.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `sample-streamer.service.spec.ts` + `audio-import.service.spec.ts` + `audio-drop.util.spec.ts` | **55/55 passed**; AIFF/AIFF-C coverage includes NONE, twos, sowt at 8/16/24/32-bit, `fl32`/`FL32`/`fl64`/`FL64`, compressed-codec rejection, full capture, COMM duration, `.aifc` extension/MIME drop routing and short fallback |
+| Local Chromium 148 against production build, 19.2 s stereo AIFF (3,386,934 B) | drop added `SAMPLE-15S`; **0 `decodeAudioData` calls** during import, live playback and export; peak analyser RMS **0.1795**; 0 page errors |
+| Exported WAV | 3,857,836 B; stereo 44.1 kHz 16-bit RIFF/WAVE; 21.87 s; PCM RMS **0.08899**, peak 0.170319, 1,896,923 non-zero samples |
+| Production build | **passed** (exit 0); initial total **1.61 MB** (391.24 kB transfer); one warning: `Unable to locate stylesheet: /assets/fonts/fonts.css` |
 | `git diff --check` | **clean** |

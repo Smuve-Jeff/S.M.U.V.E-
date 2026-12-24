@@ -141,7 +141,7 @@ decoded buffer through `resampleToRate(ctx, buffer, ctx.sampleRate)` before it
 enters the cache. Unit tests pin 44.1→48 kHz and 48→44.1 kHz. The existing
 `AudioEngineLatencyService` sample-rate warning remains diagnostic.
 
-## 2. Memory & sample streaming — **PARTIAL** (long WAV and MP3/Ogg/FLAC/M4A imports and drops stream; AIFF and other full-PCM paths still decode)
+## 2. Memory & sample streaming — **PARTIAL** (long WAV, AIFF and MP3/Ogg/FLAC/M4A imports and drops stream; other full-PCM paths still decode)
 
 `decodeAudioData` appears in 20+ places (`file-loader.service.ts:64/81/133`,
 `library.service.ts:59`, `audio-import.service.ts:770`,
@@ -232,8 +232,8 @@ MP3/Ogg/FLAC/M4A imports and arrangement drops route here instead of calling
 `decodeAudioData`; every compressed container except AIFF now uses this path
 regardless of its size-based duration estimate (low-bitrate Ogg and FLAC used
 to miss the 10 s threshold and fall back). A container/codec failure falls back
-to the full decode path. AIFF still falls back to full decode because
-MediaBunny rejects it.
+to the full decode path. MediaBunny rejects AIFF, so uncompressed AIFF/AIFF-C
+also has a native parser (below) instead of a full decode.
 
 **Verified 24 Dec 2026 in preview Chromium with real 19.2 s files:** MP3
 (307,453 B), Ogg Vorbis (224,911 B), FLAC (920,048 B) and M4A/AAC (310,051 B)
@@ -242,6 +242,40 @@ output (max RMS 0.1097 / 0.1133 / 0.1111 / 0.1499), and exported a 3,857,836 B,
 21.87 s stereo 16-bit WAV with PCM RMS 0.0471 / 0.0490 / 0.0491 / 0.0489 and
 **0 decode calls** during export. The export only read back the finished WAV
 blob, never a source-sized buffer.
+
+**Closed 24 Dec 2026 — saved streamed clips reopen as classic buffered clips.**
+A live `SampleStreamer` (Blob URL, reader, caches) cannot survive JSON or
+IndexedDB persistence: a saved clip used to carry a serialized `clipStreamer`
+stub, and playback/export then called missing methods on it. Before durable
+saves `ProjectWorkspaceService` now captures the full PCM from each live
+streamer via `SampleStreamer.captureFullBuffer()`, stores it in `audioAssets`,
+strips `clipStreamer`, and moves `clipOriginSeconds` to the classic `offset`.
+Legacy snapshots with a serialized stub are normalized on restore into a
+buffered clip reading `offset`; `MusicManagerService.playStep` and
+`ExportService` also check `isLiveSampleStreamer()` so a plain object stub
+cannot throw. Save/reload, legacy-stub, export and playback regression tests
+pin the round-trip. Local Chromium 148 against the production build saved a
+19.2 s streamed MP3 as 47 MB of JSON with **no `clipStreamer` key**, reloaded
+auto-opening the set, played it (peak analyser RMS 0.439) and exported a
+3,857,836 B / 21.87 s stereo WAV (PCM RMS 0.045).
+
+**Closed 24 Dec 2026 — long AIFF/AIFF-C imports and drops stream.**
+`aiff-format.util.ts` parses FORM AIFF/AIFC `COMM`/`SSND` headers (80-bit
+extended sample rate, chunk alignment) for integer PCM (8/16/24/32-bit,
+big-endian AIFF/twos and little-endian `sowt`) plus `fl32`/`fl64`. Compression
+four-character codes are matched case-insensitively.
+`SampleStreamer.attachAiffSource()` builds bounded windows straight from the
+file bytes, `captureFullBuffer()` returns the whole PCM for saving, and
+`AudioImportService` reads the duration from `COMM` and routes files longer
+than 10 s through the streamer instead of `decodeAudioData`. `.aif`, `.aiff` and
+`.aifc` extensions and `audio/aiff` / `audio/aifc` MIME types get this path.
+Compressed AIFF-C codecs and malformed headers still fall back to full decode.
+Tests cover NONE, twos, sowt at 8/16/24/32-bit, `fl32`/`FL32`/`fl64`/`FL64`,
+compressed-codec rejection, `.aifc` extension/MIME routing and short-file
+fallback. Local Chromium against the production build dropped a real 19.2 s
+stereo AIFF (3,386,934 B): **0 `decodeAudioData` calls** during import,
+playback and export, peak analyser RMS 0.1795, and a 3,857,836 B / 21.87 s
+stereo WAV with PCM RMS 0.08899.
 
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 library previews, recorder analysis/export and editor imports that need full

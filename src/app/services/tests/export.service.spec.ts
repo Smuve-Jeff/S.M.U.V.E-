@@ -672,6 +672,41 @@ describe("ExportService", () => {
     expect(sources[0].buffer).toBe(resident);
   });
 
+  it("exports a restored clip with a serialized clipStreamer stub from its cached buffer", async () => {
+    const restored = {
+      duration: 8,
+      length: 8 * 44100,
+      sampleRate: 44100,
+      numberOfChannels: 2,
+      getChannelData: () => new Float32Array(8 * 44100),
+    } as AudioBuffer;
+    const manager = (service as any).musicManager;
+    const previousCache = manager.stemAudioCache;
+    manager.stemAudioCache = new Map([["restored-clip", restored]]);
+
+    try {
+      const { sources } = await renderClipBounce({
+        type: "audio",
+        start: 0,
+        length: 4,
+        audioRefId: "restored-clip",
+        clipStreamer: {
+          sourceUrl: "blob:https://dead/stream",
+          compressed: { totalFrames: 8 * 48000, windowFrames: 2 * 48000 },
+        },
+        clipOriginSeconds: 2,
+        clipLengthSeconds: 2,
+      });
+
+      expect(sources).toHaveLength(1);
+      expect(sources[0].buffer).toBe(restored);
+      // Read position comes from the saved stream origin, not source start.
+      expect(sources[0].start).toHaveBeenCalledWith(0, 2, 2);
+    } finally {
+      manager.stemAudioCache = previousCache;
+    }
+  });
+
   it("uses meter-aware bar starts and lengths for audio clips", async () => {
     const engine = (service as any).engine;
     const stepAtBar = jest.fn((bar: number) =>

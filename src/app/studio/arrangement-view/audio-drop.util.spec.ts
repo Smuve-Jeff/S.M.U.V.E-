@@ -12,6 +12,7 @@ describe("arrangement audio drop helpers", () => {
     // Android and several desktop browsers report an empty type for these.
     expect(isSupportedAudioFile({ name: "stem.FLAC", type: "" })).toBe(true);
     expect(isSupportedAudioFile({ name: "vocal.aiff", type: "" })).toBe(true);
+    expect(isSupportedAudioFile({ name: "vocal.aifc", type: "" })).toBe(true);
     expect(isSupportedAudioFile({ name: "notes.mid", type: "" })).toBe(false);
     expect(isSupportedAudioFile({ name: "photo.png", type: "image/png" })).toBe(
       false,

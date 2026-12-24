@@ -73,6 +73,104 @@ function fakeCompressedSource(options: {
   return { source, buffersCalls, isDisposed: () => disposed };
 }
 
+function extended80(value: number): Uint8Array {
+  const out = new Uint8Array(10);
+  const exponent = Math.floor(Math.log2(value));
+  const exp = exponent + 16383;
+  let mantissa = BigInt(value) << BigInt(63 - exponent);
+  out[0] = (exp >> 8) & 0x7f;
+  out[1] = exp & 0xff;
+  for (let i = 9; i >= 2; i--) {
+    out[i] = Number(mantissa & 0xffn);
+    mantissa >>= 8n;
+  }
+  return out;
+}
+
+interface AiffFixtureOptions {
+  sampleRate: number;
+  channels: number;
+  frames: number;
+  bitsPerSample?: number;
+  aifcCompression?: string;
+  littleEndian?: boolean;
+  float?: boolean;
+  sampleAt: (channel: number, frame: number) => number;
+}
+
+function makeAiffBytes(options: AiffFixtureOptions): ArrayBuffer {
+  const { sampleRate, channels, frames, sampleAt } = options;
+  const bits = options.bitsPerSample ?? 16;
+  const bytesPerSample = bits / 8;
+  const blockAlign = channels * bytesPerSample;
+  const dataBytes = frames * blockAlign;
+  const isAifc = options.aifcCompression !== undefined;
+  const commBodySize = isAifc ? 23 : 18;
+  const commChunkSize = 8 + commBodySize;
+  const ssndAt = 12 + commChunkSize + (commBodySize & 1);
+  const dataAt = ssndAt + 16;
+  const total = dataAt + dataBytes;
+  const bytes = new ArrayBuffer(total);
+  const view = new DataView(bytes);
+  const tag = (at: number, value: string) =>
+    [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
+  tag(0, 'FORM');
+  view.setUint32(4, total - 8, false);
+  tag(8, isAifc ? 'AIFC' : 'AIFF');
+  tag(12, 'COMM');
+  view.setUint32(16, commBodySize, false);
+  view.setUint16(20, channels, false);
+  view.setUint32(22, frames, false);
+  view.setUint16(26, bits, false);
+  new Uint8Array(bytes, 28, 10).set(extended80(sampleRate));
+  if (isAifc) {
+    tag(38, options.aifcCompression!);
+    view.setUint8(42, 0);
+  }
+  tag(ssndAt, 'SSND');
+  view.setUint32(ssndAt + 4, 8 + dataBytes, false);
+  view.setUint32(ssndAt + 8, 0, false);
+  view.setUint32(ssndAt + 12, 0, false);
+  const little = options.littleEndian === true;
+  for (let frame = 0; frame < frames; frame++) {
+    for (let channel = 0; channel < channels; channel++) {
+      const value = sampleAt(channel, frame);
+      const at = dataAt + frame * blockAlign + channel * bytesPerSample;
+      if (options.float) {
+        if (bits === 64) view.setFloat64(at, value, little);
+        else view.setFloat32(at, value, little);
+      } else if (bits === 8) {
+        view.setInt8(at, Math.max(-128, Math.min(127, Math.round(value * 128))));
+      } else if (bits === 16) {
+        view.setInt16(
+          at,
+          Math.max(-32768, Math.min(32767, Math.round(value * 32768))),
+          little,
+        );
+      } else if (bits === 24) {
+        let sample = Math.max(
+          -8388608,
+          Math.min(8388607, Math.round(value * 8388608)),
+        );
+        if (sample < 0) sample += 0x1000000;
+        const b0 = sample & 0xff;
+        const b1 = (sample >> 8) & 0xff;
+        const b2 = (sample >> 16) & 0xff;
+        view.setUint8(at, little ? b0 : b2);
+        view.setUint8(at + 1, b1);
+        view.setUint8(at + 2, little ? b2 : b0);
+      } else {
+        view.setInt32(
+          at,
+          Math.max(-2147483648, Math.min(2147483647, Math.round(value * 2147483648))),
+          little,
+        );
+      }
+    }
+  }
+  return bytes;
+}
+
 describe('SampleStreamer compressed sources', () => {
   it('decodes only the first bounded window and reports the real file length', async () => {
     const fake = fakeCompressedSource({ duration: 8, sampleRate: 10 });
@@ -136,6 +234,29 @@ describe('SampleStreamer compressed sources', () => {
     expect(streamer.getResidentBuffer()?.getChannelData(0)[19]).toBe(19);
   });
 
+  it('captures the whole compressed source for project saving', async () => {
+    const fake = fakeCompressedSource({ duration: 8, sampleRate: 10 });
+    const streamer = new SampleStreamer({
+      maxResidentSeconds: 2,
+      compressedSourceLoader: async () => fake.source,
+    });
+    await streamer.attachCompressedSource('blob:long.mp3', new Blob(['x']));
+    expect(streamer.getResidentBuffer()?.duration).toBe(2);
+
+    const full = await streamer.captureFullBuffer();
+
+    expect(full).toBeTruthy();
+    expect(full!.duration).toBe(8);
+    const left = full!.getChannelData(0);
+    const right = full!.getChannelData(1);
+    expect(left).toHaveLength(80);
+    expect(left[0]).toBe(0);
+    expect(left[79]).toBe(79);
+    expect(right[79]).toBe(-79);
+    // The live resident window stays at its bounded size after the save read.
+    expect(streamer.getDuration()).toBe(8);
+  });
+
   it('borrows the shared engine decode context and never closes it', async () => {
     const decodeAudioData = jest.fn().mockResolvedValue(fakeBuffer([new Float32Array(4)], 8000));
     const engineContext: any = {
@@ -190,5 +311,136 @@ describe('SampleStreamer compressed sources', () => {
     ).resolves.toBe(false);
     expect(failed.getResidentBuffer()).toBeNull();
     expect(failed.getDuration()).toBe(0);
+  });
+});
+
+describe('SampleStreamer AIFF sources', () => {
+  it('streams bounded AIFF windows and converts big-endian samples', () => {
+    const bytes = makeAiffBytes({
+      sampleRate: 4,
+      channels: 2,
+      frames: 8,
+      sampleAt: (channel, frame) => ((channel === 0 ? 1 : -1) * frame) / 32,
+    });
+    const streamer = new SampleStreamer({ maxResidentSeconds: 1 });
+
+    expect(streamer.attachAiffSource('blob:aiff', bytes)).toBe(true);
+    expect(streamer.isAsyncWindowed()).toBe(false);
+    expect(streamer.getDuration()).toBe(2);
+    expect(streamer.getSampleRate()).toBe(4);
+    expect(streamer.getChannelCount()).toBe(2);
+
+    streamer.setPlayhead(4);
+    const window = streamer.getResidentBuffer()!;
+    expect(window.numberOfChannels).toBe(2);
+    expect(window.sampleRate).toBe(4);
+    expect(window.duration).toBe(1);
+    expect(window.getChannelData(0)[0]).toBeCloseTo(0.0625, 5);
+    expect(window.getChannelData(1)[0]).toBeCloseTo(-0.0625, 5);
+    expect(streamer.getResidentOffsetSeconds()).toBe(0.5);
+  });
+
+  it('captures the full AIFF source for project saving', async () => {
+    const bytes = makeAiffBytes({
+      sampleRate: 4,
+      channels: 1,
+      frames: 8,
+      sampleAt: (_channel, frame) => frame / 32,
+    });
+    const streamer = new SampleStreamer({ maxResidentSeconds: 1 });
+    streamer.attachAiffSource('blob:aiff', bytes);
+    streamer.setPlayhead(0);
+
+    const full = await streamer.captureFullBuffer();
+
+    expect(full).toBeTruthy();
+    expect(full!.length).toBe(8);
+    expect(full!.duration).toBe(2);
+    expect(full!.getChannelData(0)[7]).toBeCloseTo(7 / 32, 5);
+    expect(streamer.getDuration()).toBe(2);
+  });
+
+  it.each(['NONE', 'twos'])(
+    'streams big-endian AIFF-C %s samples',
+    (compression) => {
+      const bytes = makeAiffBytes({
+        sampleRate: 4,
+        channels: 2,
+        frames: 8,
+        aifcCompression: compression,
+        sampleAt: (channel, frame) => ((channel === 0 ? 1 : -1) * frame) / 32,
+      });
+      const streamer = new SampleStreamer({ maxResidentSeconds: 1 });
+
+      expect(streamer.attachAiffSource('blob:aifc', bytes)).toBe(true);
+      expect(streamer.getDuration()).toBe(2);
+      streamer.setPlayhead(4);
+      const window = streamer.getResidentBuffer()!;
+      expect(window.getChannelData(0)[0]).toBeCloseTo(0.0625, 5);
+      expect(window.getChannelData(1)[0]).toBeCloseTo(-0.0625, 5);
+    },
+  );
+
+  it.each([8, 16, 24, 32])(
+    'decodes little-endian AIFF-C sowt %i-bit samples',
+    (bitsPerSample) => {
+      const bytes = makeAiffBytes({
+        sampleRate: 4,
+        channels: 2,
+        frames: 4,
+        bitsPerSample,
+        aifcCompression: 'sowt',
+        littleEndian: true,
+        sampleAt: (channel) => (channel === 0 ? 0.25 : -0.125),
+      });
+      const streamer = new SampleStreamer();
+
+      expect(streamer.attachAiffSource('blob:aifc', bytes)).toBe(true);
+      streamer.setPlayhead(0);
+      const window = streamer.getResidentBuffer()!;
+      expect(window.getChannelData(0)[0]).toBeCloseTo(0.25, 2);
+      expect(window.getChannelData(1)[0]).toBeCloseTo(-0.125, 2);
+    },
+  );
+
+  it.each([
+    { compression: 'fl32', bits: 32 },
+    { compression: 'FL32', bits: 32 },
+    { compression: 'fl64', bits: 64 },
+    { compression: 'FL64', bits: 64 },
+  ])('decodes AIFF-C $compression float samples', ({ compression, bits }) => {
+    const bytes = makeAiffBytes({
+      sampleRate: 4,
+      channels: 2,
+      frames: 4,
+      bitsPerSample: bits,
+      aifcCompression: compression,
+      float: true,
+      sampleAt: (channel, frame) =>
+        (channel === 0 ? 0.375 : -0.125) + frame * 0.0625,
+    });
+    const streamer = new SampleStreamer();
+
+    expect(streamer.attachAiffSource('blob:aifc', bytes)).toBe(true);
+    expect(streamer.getDuration()).toBe(1);
+    streamer.setPlayhead(0);
+    const window = streamer.getResidentBuffer()!;
+    expect(window.getChannelData(0)[0]).toBeCloseTo(0.375, 5);
+    expect(window.getChannelData(1)[0]).toBeCloseTo(-0.125, 5);
+    expect(window.getChannelData(0)[3]).toBeCloseTo(0.5625, 5);
+  });
+
+  it('rejects a compressed AIFF-C file so the caller can fall back', () => {
+    const bytes = makeAiffBytes({
+      sampleRate: 4,
+      channels: 1,
+      frames: 8,
+      aifcCompression: 'ima4',
+      sampleAt: () => 0,
+    });
+    const streamer = new SampleStreamer();
+
+    expect(streamer.attachAiffSource('blob:compressed.aifc', bytes)).toBe(false);
+    expect(streamer.getDuration()).toBe(0);
   });
 });

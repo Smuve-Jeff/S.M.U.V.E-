@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import type { CompressedAudioSource } from './compressed-audio-source';
+import { parseAiffHeader, type AiffFormatInfo } from './aiff-format.util';
 import type {
   AuxAudioContextService,
   AuxContextLease,
@@ -75,6 +76,7 @@ export class SampleStreamer {
     bitsPerSample: number;
     format: number;
   } | null = null;
+  private aiffPcm: AiffFormatInfo | null = null;
   private residentStartFrame = 0;
 
   /** Playback-hinted context for the rare fallback chunk decode. */
@@ -111,6 +113,7 @@ export class SampleStreamer {
     this.sourceSampleRate = sampleRate;
     this.sourceChannels = channels;
     this.wavPcm = null;
+    this.aiffPcm = null;
     this.residentStartFrame = 0;
     this.sourceToken++;
     // Invalidate any stale resident window.
@@ -171,6 +174,28 @@ export class SampleStreamer {
     this.sourceSampleRate = sampleRate;
     this.sourceChannels = channels;
     this.wavPcm = { dataOffset, dataLength, blockAlign, bitsPerSample, format };
+    this.aiffPcm = null;
+    this.sourceToken++;
+    this.residentBuffer = null;
+    this.residentDuration = 0;
+    this.residentStartFrame = 0;
+    this.playheadFrame = 0;
+    this.expiredSliceIds.clear();
+    this.onResidentChange?.(null, 0);
+    return true;
+  }
+
+  /** Attach an uncompressed AIFF/AIFF-C file without decoding its PCM. */
+  attachAiffSource(url: string, arrayBuffer: ArrayBuffer): boolean {
+    const info = parseAiffHeader(arrayBuffer);
+    if (!info) return false;
+    this.disposeCompressed();
+    this.sourceUrl = url;
+    this.sourceArrayBuffer = arrayBuffer;
+    this.sourceSampleRate = info.sampleRate;
+    this.sourceChannels = info.channels;
+    this.wavPcm = null;
+    this.aiffPcm = info;
     this.sourceToken++;
     this.residentBuffer = null;
     this.residentDuration = 0;
@@ -190,6 +215,7 @@ export class SampleStreamer {
     this.disposeCompressed();
     this.sourceArrayBuffer = null;
     this.wavPcm = null;
+    this.aiffPcm = null;
     this.sourceUrl = url;
     this.sourceToken++;
     const token = this.sourceToken;
@@ -354,6 +380,7 @@ export class SampleStreamer {
     this.sourceUrl = null;
     this.sourceArrayBuffer = null;
     this.wavPcm = null;
+    this.aiffPcm = null;
     this.residentBuffer = null;
     this.residentDuration = 0;
     this.residentStartFrame = 0;
@@ -367,6 +394,76 @@ export class SampleStreamer {
   /** Get the current resident AudioBuffer (the preview window centred on the playhead), or null if no source is attached or the window is empty. */
   getResidentBuffer(): AudioBuffer | null {
     return this.residentBuffer;
+  }
+
+  /**
+   * Read the whole source as one AudioBuffer for project persistence. Short
+   * files return the resident window without decoding; longer compressed
+   * files decode every packet once. Returns null when no source is attached.
+   */
+  async captureFullBuffer(): Promise<AudioBuffer | null> {
+    const resident = this.residentBuffer;
+    const fullDuration = this.getDuration();
+    if (
+      resident &&
+      fullDuration > 0 &&
+      this.residentStartFrame === 0 &&
+      Math.abs(resident.duration - fullDuration) <= 0.02
+    ) {
+      return resident;
+    }
+    const state = this.compressed;
+    if (state) {
+      const token = this.sourceToken;
+      const sampleRate = state.source.sampleRate;
+      const frameCount = state.totalFrames;
+      const channels = Math.max(1, state.source.channels);
+      const data = Array.from({ length: channels }, () => new Float32Array(frameCount));
+      let received = false;
+      for await (const item of state.source.buffers(0, frameCount / sampleRate)) {
+        if (token !== this.sourceToken || this.compressed !== state) return null;
+        const itemBuffer = item.buffer;
+        const itemRate = itemBuffer.sampleRate || sampleRate;
+        const offset = Math.round(item.timestamp * itemRate);
+        const itemChannels = Math.max(1, itemBuffer.numberOfChannels);
+        let copied = false;
+        for (let ch = 0; ch < channels; ch++) {
+          const sourceChannel = itemBuffer.getChannelData(Math.min(ch, itemChannels - 1));
+          const outStart = Math.max(0, offset);
+          const sourceStart = Math.max(0, -offset);
+          const count = Math.min(
+            sourceChannel.length - sourceStart,
+            frameCount - outStart,
+          );
+          if (count > 0) {
+            data[ch].set(
+              sourceChannel.subarray(sourceStart, sourceStart + count),
+              outStart,
+            );
+            copied = true;
+          }
+        }
+        if (copied) received = true;
+      }
+      if (!received || token !== this.sourceToken) return null;
+      return this.createAudioBuffer(data, sampleRate);
+    }
+    const totalFrames = this.getTotalFrames();
+    if (this.sourceArrayBuffer && totalFrames > 0) {
+      if (this.wavPcm) return this.buildWavWindowBuffer(0, totalFrames);
+      if (this.aiffPcm) return this.buildAiffWindowBuffer(0, totalFrames);
+      const pcm = this.buildPcmWindowBuffer(0, totalFrames);
+      if (pcm) return pcm;
+      const ctx = this.chunkDecodeContext();
+      if (ctx) {
+        try {
+          return await ctx.decodeAudioData(this.sourceArrayBuffer.slice(0));
+        } catch {
+          // Fall back to the resident window below.
+        }
+      }
+    }
+    return resident ?? null;
   }
 
   /** Get the total duration of the source in seconds. Returns 0 if no source. */
@@ -408,6 +505,7 @@ export class SampleStreamer {
     if (this.compressed) return this.compressed.totalFrames;
     if (!this.sourceArrayBuffer) return 0;
     if (this.wavPcm) return Math.floor(this.wavPcm.dataLength / this.wavPcm.blockAlign);
+    if (this.aiffPcm) return this.aiffPcm.frameCount;
     const bytesPerFrame = Math.max(4, this.sourceChannels * 4);
     return Math.floor(this.sourceArrayBuffer.byteLength / bytesPerFrame);
   }
@@ -472,14 +570,57 @@ export class SampleStreamer {
     return this.createAudioBuffer(out, this.sourceSampleRate);
   }
 
+  private buildAiffWindowBuffer(startFrame: number, endFrame: number): AudioBuffer | null {
+    const aiff = this.aiffPcm;
+    const source = this.sourceArrayBuffer;
+    if (!aiff || !source) return null;
+    const totalFrames = this.getTotalFrames();
+    const start = Math.max(0, Math.min(startFrame, totalFrames));
+    const end = Math.max(start, Math.min(endFrame, totalFrames));
+    const frameCount = end - start;
+    if (!frameCount) return null;
+    const view = new DataView(source);
+    const out = Array.from({ length: this.sourceChannels }, () => new Float32Array(frameCount));
+    const bytesPerSample = aiff.bitsPerSample / 8;
+    const baseOffset = aiff.dataOffset + start * aiff.blockAlign;
+    const little = aiff.littleEndian;
+    for (let frame = 0; frame < frameCount; frame++) {
+      for (let channel = 0; channel < this.sourceChannels; channel++) {
+        const offset = baseOffset + frame * aiff.blockAlign + channel * bytesPerSample;
+        let sample: number;
+        if (aiff.format === 'float') {
+          sample = aiff.bitsPerSample === 64
+            ? view.getFloat64(offset, little)
+            : view.getFloat32(offset, little);
+        } else if (aiff.bitsPerSample === 8) {
+          // AIFF 8-bit PCM is signed, unlike WAV's unsigned bytes.
+          sample = view.getInt8(offset) / 128;
+        } else if (aiff.bitsPerSample === 16) {
+          sample = view.getInt16(offset, little) / 32768;
+        } else if (aiff.bitsPerSample === 24) {
+          let value = little
+            ? view.getUint8(offset) | (view.getUint8(offset + 1) << 8) | (view.getUint8(offset + 2) << 16)
+            : (view.getUint8(offset) << 16) | (view.getUint8(offset + 1) << 8) | view.getUint8(offset + 2);
+          if (value & 0x800000) value |= 0xff000000;
+          sample = value / 8388608;
+        } else {
+          sample = view.getInt32(offset, little) / 2147483648;
+        }
+        out[channel][frame] = Number.isFinite(sample) ? sample : 0;
+      }
+    }
+    return this.createAudioBuffer(out, this.sourceSampleRate);
+  }
+
   private buildPcmWindowBuffer(startFrame: number, endFrame: number): AudioBuffer | null {
     if (this.compressed) return null;
     if (!this.sourceArrayBuffer || this.sourceArrayBuffer.byteLength < 4) return null;
     if (this.wavPcm) return this.buildWavWindowBuffer(startFrame, endFrame);
+    if (this.aiffPcm) return this.buildAiffWindowBuffer(startFrame, endFrame);
     // Detect compressed containers; these must never be treated as raw PCM.
     const magic = new Uint8Array(this.sourceArrayBuffer, 0, Math.min(4, this.sourceArrayBuffer.byteLength));
     const tag = String.fromCharCode(...magic);
-    if (tag === 'RIFF' || tag === 'OggS' || tag === 'fLaC' || tag === 'ID3\u0003' || tag.startsWith('ID3')) {
+    if (tag === 'RIFF' || tag === 'FORM' || tag === 'OggS' || tag === 'fLaC' || tag === 'ID3\u0003' || tag.startsWith('ID3')) {
       return null;
     }
     const totalFrames = this.getTotalFrames();
@@ -720,4 +861,43 @@ export class SampleStreamer {
  */
 export function createSampleStreamer(options?: SampleStreamerOptions): SampleStreamer {
   return new SampleStreamer(options);
+}
+
+/**
+ * True when `value` is a live SampleStreamer (or a working test double), not a
+ * plain object left behind by JSON serialization of a saved project.
+ */
+export function isLiveSampleStreamer(value: unknown): value is SampleStreamer {
+  if (!value || typeof value !== 'object') return false;
+  if (value instanceof SampleStreamer) return true;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate['getResidentBuffer'] === 'function' &&
+    (typeof candidate['setPlayhead'] === 'function' ||
+      typeof candidate['prepareWindowAt'] === 'function')
+  );
+}
+
+/**
+ * Convert a restored audio clip whose persisted `clipStreamer` is a plain
+ * serialized stub (or a streamed clip without its runtime streamer) into a
+ * classic clip that reads the restored PCM asset from `offset`.
+ */
+export function normalizeRestoredClipStreamer<T extends Record<string, any>>(
+  clip: T,
+): T {
+  if (!clip || clip.type !== 'audio') return clip;
+  if (isLiveSampleStreamer(clip.clipStreamer)) return clip;
+  const hasStreamState =
+    (clip.clipStreamer !== undefined && clip.clipStreamer !== null) ||
+    typeof clip.clipOriginSeconds === 'number';
+  if (!hasStreamState) return clip;
+  const { clipStreamer: _streamer, clipOriginSeconds, ...rest } = clip;
+  const origin = Number(clipOriginSeconds);
+  return {
+    ...(rest as T),
+    ...(rest.offset === undefined && Number.isFinite(origin)
+      ? { offset: Math.max(0, origin) }
+      : {}),
+  };
 }

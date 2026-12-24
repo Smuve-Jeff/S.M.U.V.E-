@@ -41,6 +41,64 @@ describe("AudioImportService (stretch engine)", () => {
     return buf;
   }
 
+  function extended80(value: number): Uint8Array {
+    const out = new Uint8Array(10);
+    const exponent = Math.floor(Math.log2(value));
+    const exp = exponent + 16383;
+    let mantissa = BigInt(value) << BigInt(63 - exponent);
+    out[0] = (exp >> 8) & 0x7f;
+    out[1] = exp & 0xff;
+    for (let i = 9; i >= 2; i--) {
+      out[i] = Number(mantissa & 0xffn);
+      mantissa >>= 8n;
+    }
+    return out;
+  }
+
+  /** A valid PCM16 AIFF or AIFF-C file with zeroed audio frames. */
+  function makeAiffFile(
+    name: string,
+    seconds: number,
+    sampleRate: number,
+    channels: number,
+    options: { aifcCompression?: string } = {},
+  ): File {
+    const frames = Math.round(seconds * sampleRate);
+    const blockAlign = channels * 2;
+    const dataBytes = frames * blockAlign;
+    const isAifc = options.aifcCompression !== undefined;
+    const commBodySize = isAifc ? 23 : 18;
+    const ssndAt = 12 + 8 + commBodySize + (commBodySize & 1);
+    const dataAt = ssndAt + 16;
+    const total = dataAt + dataBytes;
+    const bytes = new ArrayBuffer(total);
+    const view = new DataView(bytes);
+    const tag = (at: number, value: string) =>
+      [...value].forEach((char, index) =>
+        view.setUint8(at + index, char.charCodeAt(0)),
+      );
+    tag(0, "FORM");
+    view.setUint32(4, total - 8, false);
+    tag(8, isAifc ? "AIFC" : "AIFF");
+    tag(12, "COMM");
+    view.setUint32(16, commBodySize, false);
+    view.setUint16(20, channels, false);
+    view.setUint32(22, frames, false);
+    view.setUint16(26, 16, false);
+    new Uint8Array(bytes, 28, 10).set(extended80(sampleRate));
+    if (isAifc) {
+      tag(38, options.aifcCompression!);
+      view.setUint8(42, 0);
+    }
+    tag(ssndAt, "SSND");
+    view.setUint32(ssndAt + 4, 8 + dataBytes, false);
+    view.setUint32(ssndAt + 8, 0, false);
+    view.setUint32(ssndAt + 12, 0, false);
+    return new File([bytes], name, {
+      type: isAifc ? "audio/aifc" : "audio/aiff",
+    });
+  }
+
   /**
    * A valid PCM16 WAV whose header declares the supplied format. Optional
    * `extraChunks` bytes are inserted between WAVE and the fmt chunk.
@@ -229,6 +287,77 @@ describe("AudioImportService (stretch engine)", () => {
     expect(call.clipLengthSeconds).toBeCloseTo(12, 2);
     expect(call.clipSampleRate).toBe(8_000);
     expect(call.clipChannels).toBe(1);
+  });
+
+  it("reads a long AIFF's duration from its COMM chunk", async () => {
+    const file = makeAiffFile("mono-12s.aiff", 12, 8_000, 1);
+
+    const seconds = await (service as any).estimateDurationFromFile(file);
+
+    expect(seconds).toBeCloseTo(12, 3);
+    expect(seconds).toBeGreaterThan(10);
+  });
+
+  it("adds a long dropped AIFF as a streamed clip without decoding the whole file", async () => {
+    const file = makeAiffFile("long-drop.aiff", 12, 8_000, 1);
+    addAudioTrackMock.mockClear();
+    decodeToAudioBufferMock.mockClear();
+    openCompressedMock.mockClear();
+
+    const added = await service.addDroppedFilesToArrangement([file], 2);
+
+    expect(added).toBe(1);
+    expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
+    expect(openCompressedMock).not.toHaveBeenCalled();
+    expect(addAudioTrackMock).toHaveBeenCalledTimes(1);
+    const call = addAudioTrackMock.mock.calls[0][0];
+    expect(call.name).toBe("long-drop");
+    expect(call.offset).toBe(2);
+    expect(call.buffer?.duration).toBeCloseTo(12, 2);
+    expect(call.clipStreamer).toBeTruthy();
+    expect(call.clipStreamer.isAsyncWindowed()).toBe(false);
+    expect(call.clipOriginSeconds).toBe(0);
+    expect(call.clipLengthSeconds).toBeCloseTo(12, 2);
+    expect(call.clipSampleRate).toBe(8_000);
+    expect(call.clipChannels).toBe(1);
+  });
+
+  it.each([
+    { name: "guide.aifc", type: "", label: "extension" },
+    { name: "guide.upload", type: "audio/aifc", label: "MIME type" },
+  ])("streams a long AIFF-C file by $label", async ({ name, type }) => {
+    const source = makeAiffFile(name, 12, 8_000, 1, {
+      aifcCompression: "sowt",
+    });
+    const file = new File([await source.arrayBuffer()], name, { type });
+    addAudioTrackMock.mockClear();
+    decodeToAudioBufferMock.mockClear();
+    openCompressedMock.mockClear();
+
+    const seconds = await (service as any).estimateDurationFromFile(file);
+    const added = await service.addDroppedFilesToArrangement([file], 1);
+
+    expect(seconds).toBeCloseTo(12, 3);
+    expect(added).toBe(1);
+    expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
+    expect(openCompressedMock).not.toHaveBeenCalled();
+    const call = addAudioTrackMock.mock.calls[0][0];
+    expect(call.clipStreamer).toBeTruthy();
+    expect(call.clipStreamer.isAsyncWindowed()).toBe(false);
+    expect(call.clipLengthSeconds).toBeCloseTo(12, 2);
+  });
+
+  it("keeps a short AIFF on the full decode path", async () => {
+    const file = makeAiffFile("short.aiff", 2, 8_000, 1);
+    decodeToAudioBufferMock.mockResolvedValue(
+      makeBuffer(service.audioEngine.ctx, 8_000),
+    );
+    decodeToAudioBufferMock.mockClear();
+
+    const imported = await (service as any).prepareImportedAudio(file);
+
+    expect(decodeToAudioBufferMock).toHaveBeenCalledTimes(1);
+    expect(imported.sampleStreamer).toBeNull();
   });
 
   it("should time-stretch a buffer by 2x (slower)", () => {

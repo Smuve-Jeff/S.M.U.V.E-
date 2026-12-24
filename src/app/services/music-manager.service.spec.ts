@@ -3404,6 +3404,66 @@ describe('MusicManagerService live plugin insert wiring', () => {
     );
   });
 
+  it('plays a restored audio clip with a serialized clipStreamer stub from its cached buffer', () => {
+    const triggerSampler = jest.fn();
+    (service as any).engine.triggerSampler = triggerSampler;
+    (service as any).engine.calculatePlaybackRate = jest.fn(() => 1);
+    const buffer = {
+      duration: 8,
+      sampleRate: 48000,
+      numberOfChannels: 2,
+    } as AudioBuffer;
+    const clipId = 'clip-restored-stub';
+    service.stemAudioCache.set(clipId, buffer);
+    service.tracks.set([
+      {
+        ...makeTrack(),
+        id: 'restored-stream',
+        type: 'audio',
+        clips: [
+          {
+            id: clipId,
+            name: 'Saved Stream',
+            type: 'audio',
+            start: 0,
+            length: 4,
+            audioRefId: clipId,
+            // What JSON/IndexedDB leaves behind after saving a live streamer.
+            clipStreamer: {
+              sourceUrl: 'blob:https://dead/stream',
+              compressed: { totalFrames: 384000, windowFrames: 1440000 },
+            },
+            clipOriginSeconds: 2,
+            clipLengthSeconds: 4,
+            clipSampleRate: 48000,
+            clipChannels: 2,
+          },
+        ],
+      },
+    ] as any);
+
+    expect(() => service.playStep(0, 0.5, 0.125)).not.toThrow();
+    expect(triggerSampler).toHaveBeenCalledWith(
+      'restored-stream',
+      buffer,
+      0.5,
+      1,
+      0,
+      expect.any(Number),
+      1,
+      0,
+      0,
+      2,
+      expect.any(Number),
+      48000,
+      2,
+      true,
+      0,
+      [],
+      'linear',
+    );
+  });
+
   it('resumes buffered and streamed clips at the seek position without retriggering on later ticks', () => {
     const triggerSampler = jest.fn();
     (service as any).engine.triggerSampler = triggerSampler;

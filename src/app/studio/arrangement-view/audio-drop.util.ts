@@ -4,7 +4,7 @@
  * WebGL canvas or an AudioContext.
  */
 
-const AUDIO_EXTENSIONS = /\.(wav|wave|mp3|ogg|oga|flac|m4a|aac|aiff?|opus)$/i;
+const AUDIO_EXTENSIONS = /\.(wav|wave|mp3|ogg|oga|flac|m4a|aac|aiff?|aifc|opus)$/i;
 
 /** Minimal shape of a dropped file (File satisfies it). */
 export interface DroppedFileLike {

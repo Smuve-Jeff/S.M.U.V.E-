@@ -35,6 +35,11 @@ import {
   type ImportedProjectBundle,
 } from "./project-archive.util";
 import {
+  isLiveSampleStreamer,
+  normalizeRestoredClipStreamer,
+  type SampleStreamer,
+} from "../services/sample-streamer.service";
+import {
   describeAudioIntegrityFailure,
   inspectProjectAudioIntegrity,
   type AudioIntegrityIssue,
@@ -1409,7 +1414,11 @@ export class ProjectWorkspaceService {
       return false;
     }
     try {
-      const snapshot = this.createStoredSnapshot();
+      const pendingStreamed = this.streamedClipsToCapture();
+      const streamedBuffers = pendingStreamed.length
+        ? await this.captureStreamedClipBuffers(pendingStreamed)
+        : undefined;
+      const snapshot = this.createStoredSnapshot(undefined, streamedBuffers);
       const integrity = inspectProjectAudioIntegrity(snapshot);
       this.audioIntegrity.set(integrity);
       if (!integrity.ok) {
@@ -1472,7 +1481,11 @@ export class ProjectWorkspaceService {
       m ? { ...m, version: previousVersion + 1, updatedAt: Date.now() } : m,
     );
     try {
-      const bundle = this.createStoredSnapshot();
+      const pendingStreamed = this.streamedClipsToCapture();
+      const streamedBuffers = pendingStreamed.length
+        ? await this.captureStreamedClipBuffers(pendingStreamed)
+        : undefined;
+      const bundle = this.createStoredSnapshot(undefined, streamedBuffers);
       const integrity = inspectProjectAudioIntegrity(bundle);
       this.audioIntegrity.set(integrity);
       if (!integrity.ok) {
@@ -2668,20 +2681,25 @@ export class ProjectWorkspaceService {
 
   private createStoredSnapshot(
     metadata: ProjectMetadata = this.currentSyncedMetadata(),
+    streamedClipBuffers?: Map<string, AudioBuffer>,
   ): ProjectBundle {
-    return this.buildSnapshot(metadata, "binary");
+    return this.buildSnapshot(metadata, "binary", streamedClipBuffers);
   }
 
   private buildSnapshot(
     metadata: ProjectMetadata,
     audioAssetMode: AudioAssetSerializationMode,
+    streamedClipBuffers?: Map<string, AudioBuffer>,
   ): ProjectBundle {
     const meta = {
       ...metadata,
       bpm: metadata.bpm || this.currentTempo() || 120,
       timeSignature: this.currentMeter(),
     };
-    const { tracks, audioAssets } = this.captureSnapshotTracks(audioAssetMode);
+    const { tracks, audioAssets } = this.captureSnapshotTracks(
+      audioAssetMode,
+      streamedClipBuffers,
+    );
     const performance = this.capturePerformanceState();
     const master = this.captureMasterState();
 
@@ -2801,7 +2819,18 @@ export class ProjectWorkspaceService {
     this.acquireProjectLease(bundle.metadata.id);
     this.applyPersistedSyncWarning();
     if (bundle.tracks) {
-      bundle.tracks = bundle.tracks.map(normalizeTrackPanWidth) as any;
+      bundle.tracks = bundle.tracks
+        .map(normalizeTrackPanWidth)
+        .map((track: any) =>
+          Array.isArray(track?.clips)
+            ? {
+                ...track,
+                clips: track.clips.map((clip: any) =>
+                  normalizeRestoredClipStreamer(clip),
+                ),
+              }
+            : track,
+        ) as any;
       this.musicManager.tracks.set(bundle.tracks as any);
       this.isDirty.set(false);
     }
@@ -3191,7 +3220,11 @@ export class ProjectWorkspaceService {
       return;
     }
     try {
-      const snapshot = this.createStoredSnapshot();
+      const pendingStreamed = this.streamedClipsToCapture();
+      const streamedBuffers = pendingStreamed.length
+        ? await this.captureStreamedClipBuffers(pendingStreamed)
+        : undefined;
+      const snapshot = this.createStoredSnapshot(undefined, streamedBuffers);
       const integrity = inspectProjectAudioIntegrity(snapshot);
       this.audioIntegrity.set(integrity);
       if (!integrity.ok) {
@@ -3469,7 +3502,66 @@ export class ProjectWorkspaceService {
     return "manual";
   }
 
-  private captureSnapshotTracks(audioAssetMode: AudioAssetSerializationMode): {
+  /** Live streamed clips whose full PCM should be captured before a save. */
+  private streamedClipsToCapture(): Array<{
+    refId: string;
+    streamer: SampleStreamer;
+  }> {
+    const pending: Array<{ refId: string; streamer: SampleStreamer }> = [];
+    const seen = new Set<string>();
+    for (const track of this.musicManager.tracks?.() ?? []) {
+      for (const clip of Array.isArray((track as any)?.clips)
+        ? (track as any).clips
+        : []) {
+        if (clip?.type !== "audio") continue;
+        const streamer = clip.clipStreamer;
+        if (
+          !isLiveSampleStreamer(streamer) ||
+          typeof streamer.captureFullBuffer !== "function"
+        ) {
+          continue;
+        }
+        const refId =
+          typeof clip.audioRefId === "string" && clip.audioRefId.trim()
+            ? clip.audioRefId.trim()
+            : typeof clip.id === "string"
+              ? clip.id
+              : "";
+        if (!refId || seen.has(refId)) continue;
+        seen.add(refId);
+        pending.push({ refId, streamer });
+      }
+    }
+    return pending;
+  }
+
+  /**
+   * Capture the full PCM of each live streamed clip before a durable save so a
+   * reload does not depend on the resident preview window or on a dead Blob
+   * URL. Sync snapshot callers still fall back to the resident window.
+   */
+  private async captureStreamedClipBuffers(
+    pending: Array<{ refId: string; streamer: SampleStreamer }>,
+  ): Promise<Map<string, AudioBuffer>> {
+    const buffers = new Map<string, AudioBuffer>();
+    for (const { refId, streamer } of pending) {
+      try {
+        const buffer = await streamer.captureFullBuffer();
+        if (this.isAudioBufferLike(buffer)) buffers.set(refId, buffer);
+      } catch (error) {
+        this.logger.warn(
+          "ProjectWorkspace: Could not capture streamed clip audio",
+          error,
+        );
+      }
+    }
+    return buffers;
+  }
+
+  private captureSnapshotTracks(
+    audioAssetMode: AudioAssetSerializationMode,
+    streamedClipBuffers?: Map<string, AudioBuffer>,
+  ): {
     tracks: any[];
     audioAssets: SerializedAudioAsset[];
   } {
@@ -3515,12 +3607,34 @@ export class ProjectWorkspaceService {
             clip.audioRefId.trim().length > 0
               ? clip.audioRefId
               : clip.id;
-          const persistedClip = {
+          const persistedClip: any = {
             ...clip,
             ...(refId ? { audioRefId: refId } : {}),
           };
           delete persistedClip.audioData;
-          const buffer = this.resolveClipAudioBuffer(clip);
+          // A live SampleStreamer is runtime state: its Blob URL and private
+          // fields do not survive JSON/IndexedDB round-trips. Persist the
+          // streamed clip as a classic buffered clip whose PCM lives in
+          // audioAssets, with its read position in `offset`.
+          const liveStreamer = isLiveSampleStreamer(clip.clipStreamer)
+            ? clip.clipStreamer
+            : null;
+          const isStreamed =
+            liveStreamer !== null ||
+            typeof clip.clipOriginSeconds === "number";
+          delete persistedClip.clipStreamer;
+          if (isStreamed) {
+            const origin = Number(clip.clipOriginSeconds);
+            persistedClip.offset = Number.isFinite(origin)
+              ? Math.max(0, origin)
+              : 0;
+            delete persistedClip.clipOriginSeconds;
+          }
+          const buffer =
+            (refId && streamedClipBuffers?.get(refId)) ||
+            this.resolveClipAudioBuffer(clip) ||
+            liveStreamer?.getResidentBuffer?.() ||
+            null;
           if (buffer && refId && !audioAssets.has(refId)) {
             audioAssets.set(
               refId,

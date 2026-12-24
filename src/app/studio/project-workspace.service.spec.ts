@@ -710,6 +710,130 @@ describe("ProjectWorkspaceService", () => {
     expect(restored[2]).toBeCloseTo(0.25, 5);
   });
 
+  it("saves a streamed clip as a classic clip with full audio and reloads it playable", async () => {
+    const fullBuffer = createFakeAudioBuffer([
+      [0.1, 0.2, 0.3, 0.4],
+      [0.5, 0.6, 0.7, 0.8],
+    ]);
+    const residentWindow = createFakeAudioBuffer([[0.1, 0.2], [0.5, 0.6]]);
+    const streamer = {
+      setPlayhead: jest.fn(),
+      getResidentBuffer: jest.fn(() => residentWindow),
+      getRemainingSecondsFrom: jest.fn(() => 3),
+      getSampleRate: jest.fn(() => 48000),
+      getChannelCount: jest.fn(() => 2),
+      captureFullBuffer: jest.fn(async () => fullBuffer),
+    };
+    const clipId = "clip-stream-1";
+    stemAudioCache.set(clipId, residentWindow);
+    tracks.set([
+      {
+        id: "track-stream",
+        type: "audio",
+        notes: [],
+        clips: [
+          {
+            id: clipId,
+            type: "audio",
+            start: 0,
+            length: 2,
+            audioRefId: clipId,
+            clipStreamer: streamer,
+            clipOriginSeconds: 1,
+            clipLengthSeconds: 3,
+            clipSampleRate: 48000,
+            clipChannels: 2,
+          },
+        ],
+      },
+    ]);
+
+    await service.manualSave();
+    const stored = saveItem.mock.calls[0][1];
+    const storedClip = stored.tracks[0].clips[0];
+
+    // No live streamer (or its internals) is written to disk.
+    expect(storedClip.clipStreamer).toBeUndefined();
+    expect(storedClip.clipOriginSeconds).toBeUndefined();
+    expect(JSON.parse(JSON.stringify(storedClip)).clipStreamer).toBeUndefined();
+    expect(storedClip.offset).toBe(1);
+    expect(streamer.captureFullBuffer).toHaveBeenCalledTimes(1);
+    expect(stored.audioAssets).toEqual([
+      expect.objectContaining({ id: clipId, frameCount: 4 }),
+    ]);
+
+    // Simulate a full reload: clear live state, then load the saved record.
+    tracks.set([]);
+    stemAudioCache.clear();
+    const record = {
+      id: `project_${stored.metadata.id}`,
+      ...stored,
+      savedAt: Date.now(),
+      source: "manual",
+    };
+    getItem.mockResolvedValue(record);
+
+    const loaded = await service.loadProject(stored.metadata.id);
+
+    expect(loaded).toBeTruthy();
+    const restoredClip = tracks()[0].clips[0];
+    expect(restoredClip.clipStreamer).toBeUndefined();
+    expect(restoredClip.offset).toBe(1);
+    expect(stemAudioCache.has(clipId)).toBe(true);
+    expect(Array.from(stemAudioCache.get(clipId).getChannelData(0))).toEqual(
+      expect.arrayContaining([expect.any(Number)]),
+    );
+    expect(
+      Array.from(stemAudioCache.get(clipId).getChannelData(0)).length,
+    ).toBeGreaterThanOrEqual(4);
+  });
+
+  it("restores an older saved clip with a serialized clipStreamer stub as a classic clip", () => {
+    const clipId = "clip-legacy-stream";
+    const buffer = createFakeAudioBuffer([[0.1, 0.2, 0.3, 0.4]]);
+    stemAudioCache.set(clipId, buffer);
+    tracks.set([
+      {
+        id: "track-legacy",
+        type: "audio",
+        notes: [],
+        clips: [
+          {
+            id: clipId,
+            type: "audio",
+            start: 0,
+            length: 1,
+            audioRefId: clipId,
+            clipStreamer: {
+              sourceUrl: "blob:https://dead/stream",
+              compressed: { totalFrames: 4, windowFrames: 2 },
+            },
+            clipOriginSeconds: 2,
+            clipLengthSeconds: 2,
+            clipSampleRate: 48000,
+            clipChannels: 1,
+          },
+        ],
+      },
+    ]);
+
+    const snapshot = service.createSnapshot();
+    // A legacy record saved by the old build still carries the plain stub.
+    snapshot.tracks[0].clips[0].clipStreamer = {
+      sourceUrl: "blob:https://dead/stream",
+      compressed: { totalFrames: 4, windowFrames: 2 },
+    };
+    snapshot.tracks[0].clips[0].clipOriginSeconds = 2;
+    stemAudioCache.clear();
+
+    service.restoreFromSnapshot(snapshot);
+
+    const restoredClip = tracks()[0].clips[0];
+    expect(restoredClip.clipStreamer).toBeUndefined();
+    expect(restoredClip.offset).toBe(2);
+    expect(stemAudioCache.has(clipId)).toBe(true);
+  });
+
   it("persists an imported drum one-shot even before a step is programmed", () => {
     const sampleRefId = "drum-sample-pad-36-kick";
     const buffer = createFakeAudioBuffer([[0.2, -0.35, 0.45]]);

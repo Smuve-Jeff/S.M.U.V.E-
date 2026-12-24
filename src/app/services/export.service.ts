@@ -41,6 +41,7 @@ import {
   toDecibels,
 } from './loudness-meter';
 import { LoggingService } from './logging.service';
+import { isLiveSampleStreamer } from './sample-streamer.service';
 import { isTrackAudibleUnderSolo } from './mix-routing.util';
 import {
   AUX_BUS_IDS,
@@ -1500,13 +1501,22 @@ export class ExportService {
         const fader = offline.createGain();
         pan.connect(fader);
         fader.connect(input);
-        const streamer = (clip as any).clipStreamer;
+        const streamer = isLiveSampleStreamer((clip as any).clipStreamer)
+          ? (clip as any).clipStreamer
+          : null;
         const asyncStreamer =
           !!streamer &&
           typeof streamer.isAsyncWindowed === 'function' &&
           streamer.isAsyncWindowed() === true;
         let buffer = clip.audioData || (clip.audioRefId && this.musicManager.stemAudioCache.get(clip.audioRefId));
-        let offset = Math.max(0, clip.offset ?? 0);
+        const persistedOrigin = Number((clip as any).clipOriginSeconds);
+        let offset = Math.max(
+          0,
+          clip.offset ??
+            (!streamer && Number.isFinite(persistedOrigin)
+              ? persistedOrigin
+              : 0),
+        );
         if (!buffer && streamer) {
           const clipSampleRate = (clip as any).clipSampleRate || 48000;
           const originFrame = Math.max(

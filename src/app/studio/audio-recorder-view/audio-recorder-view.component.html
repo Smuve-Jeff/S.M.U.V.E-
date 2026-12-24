@@ -583,7 +583,7 @@
           {{ backing.hasTrack() ? 'REPLACE' : 'LOAD AUDIO' }}
           <input
             type="file"
-            accept="audio/*,.wav,.mp3,.ogg,.flac,.aiff,.m4a"
+            accept="audio/*,.wav,.mp3,.ogg,.flac,.aiff,.aifc,.m4a"
             hidden
             (change)="onBackingFile($event)"
             aria-label="Load a backing track"

@@ -6,6 +6,7 @@ import { LoggingService } from "../services/logging.service";
 import { SnackbarService } from "../services/snackbar.service";
 import { AudioStretchService } from "./audio-stretch.service";
 import { SampleStreamer, createSampleStreamer } from "../services/sample-streamer.service";
+import { parseAiffHeader } from "../services/aiff-format.util";
 import { AuxAudioContextService } from "../services/aux-audio-context.service";
 
 export type EnhancePreset = "clean" | "vocal" | "broadcast" | "master";
@@ -201,7 +202,7 @@ export class AudioImportService {
     this.isLoading.set(true);
     try {
       const files = await this.fileLoader.pickLocalFiles(
-        ".mp3,.wav,.ogg,.flac,.aiff,.m4a",
+        ".mp3,.wav,.ogg,.flac,.aif,.aiff,.aifc,.m4a",
       );
       if (files.length === 0) {
         this.isLoading.set(false);
@@ -247,12 +248,13 @@ export class AudioImportService {
     const isCompressed = this.isCompressedAudio(file);
     // Size-based estimates underestimate low-bitrate MP3/Ogg (and FLAC, which
     // is not in the bitrate table), sending real >10s files to a full decode.
-    // Compressed containers support lazy windowing for any duration; only WAV
-    // keeps the >10s threshold because its reader needs a parsed header.
+    // Compressed containers support lazy windowing for any duration; WAV and
+    // AIFF keep the >10s threshold because their readers need a parsed header.
     const isAiff =
-      /\.aiff?$/i.test(file.name) || /^audio\/aiff$/i.test(file.type);
+      /\.(aiff?|aifc)$/i.test(file.name) ||
+      /^(audio\/(x-)?aiff?|audio\/(x-)?aifc)$/i.test(file.type);
     const useStreamer =
-      (isCompressed && !isAiff) || (isStreamableWav && estimatedSec > 10);
+      isCompressed || ((isStreamableWav || isAiff) && estimatedSec > 10);
     let buffer: AudioBuffer | null = null;
     let duration = 0;
     let ss: SampleStreamer | null = null;
@@ -282,6 +284,13 @@ export class AudioImportService {
       if (isStreamableWav) {
         const sourceBytes = await file.arrayBuffer();
         if (ss.attachWavSource(url, sourceBytes)) {
+          ss.setPlayhead(0);
+          buffer = ss.getResidentBuffer();
+          duration = ss.getDuration();
+        }
+      } else if (isAiff) {
+        const sourceBytes = await file.arrayBuffer();
+        if (ss.attachAiffSource(url, sourceBytes)) {
           ss.setPlayhead(0);
           buffer = ss.getResidentBuffer();
           duration = ss.getDuration();
@@ -458,48 +467,62 @@ export class AudioImportService {
    */
   private async estimateDurationFromFile(file: File): Promise<number> {
     const extension = file.name.split('.').pop()?.toLowerCase();
-    if (extension === 'wav') {
+    const isAiffHeader =
+      extension === 'aiff' ||
+      extension === 'aif' ||
+      extension === 'aifc' ||
+      /^(audio\/(x-)?aiff?|audio\/(x-)?aifc)$/i.test(file.type);
+    if (extension === 'wav' || isAiffHeader) {
       try {
-        // WAV metadata sits at the front; 64 KiB covers even chunk-heavy
-        // headers without pulling a multi-megabyte audio body into memory.
+        // Headers sit at the front; 64 KiB covers even chunk-heavy headers
+        // without pulling a multi-megabyte audio body into memory.
         const header = new DataView(
           await file.slice(0, Math.min(file.size, 65_536)).arrayBuffer(),
         );
-        const tag = (at: number) =>
-          String.fromCharCode(
-            header.getUint8(at),
-            header.getUint8(at + 1),
-            header.getUint8(at + 2),
-            header.getUint8(at + 3),
-          );
-        if (
-          header.byteLength >= 12 &&
-          tag(0) === 'RIFF' &&
-          tag(8) === 'WAVE'
-        ) {
-          let byteRate = 0;
-          let dataBytes: number | null = null;
-          let offset = 12;
-          while (offset + 8 <= header.byteLength) {
-            const id = tag(offset);
-            const size = header.getUint32(offset + 4, true);
-            const body = offset + 8;
-            if (id === 'fmt ' && size >= 12 && body + 12 <= header.byteLength) {
-              byteRate = header.getUint32(body + 8, true);
-            } else if (id === 'data') {
-              dataBytes = size;
-              // `fmt ` must precede `data`; if it did not, the fallback below
-              // still estimates from the file size instead of trusting zero.
-              if (byteRate > 0) break;
+        if (extension === 'wav') {
+          const tag = (at: number) =>
+            String.fromCharCode(
+              header.getUint8(at),
+              header.getUint8(at + 1),
+              header.getUint8(at + 2),
+              header.getUint8(at + 3),
+            );
+          if (
+            header.byteLength >= 12 &&
+            tag(0) === 'RIFF' &&
+            tag(8) === 'WAVE'
+          ) {
+            let byteRate = 0;
+            let dataBytes: number | null = null;
+            let offset = 12;
+            while (offset + 8 <= header.byteLength) {
+              const id = tag(offset);
+              const size = header.getUint32(offset + 4, true);
+              const body = offset + 8;
+              if (id === 'fmt ' && size >= 12 && body + 12 <= header.byteLength) {
+                byteRate = header.getUint32(body + 8, true);
+              } else if (id === 'data') {
+                dataBytes = size;
+                // `fmt ` must precede `data`; if it did not, the fallback below
+                // still estimates from the file size instead of trusting zero.
+                if (byteRate > 0) break;
+              }
+              // RIFF chunks are word-aligned; an odd body has one pad byte.
+              const next = body + size + (size % 2);
+              if (next <= offset) break;
+              offset = next;
             }
-            // RIFF chunks are word-aligned; an odd body has one pad byte.
-            const next = body + size + (size % 2);
-            if (next <= offset) break;
-            offset = next;
+            if (byteRate > 0) {
+              const payload = dataBytes ?? Math.max(0, file.size - 44);
+              return Math.max(1, payload / byteRate);
+            }
           }
-          if (byteRate > 0) {
-            const payload = dataBytes ?? Math.max(0, file.size - 44);
-            return Math.max(1, payload / byteRate);
+        } else {
+          const aiff = parseAiffHeader(header.buffer as ArrayBuffer, {
+            allowTruncated: true,
+          });
+          if (aiff) {
+            return Math.max(1, aiff.frameCount / aiff.sampleRate);
           }
         }
       } catch {
@@ -516,7 +539,7 @@ export class AudioImportService {
 
   /** Compressed containers cannot be window-decoded by byte offset safely. */
   private isCompressedAudio(file: File): boolean {
-    return /\.(mp3|ogg|flac|aiff|m4a)$/i.test(file.name) ||
+    return /\.(mp3|ogg|flac|m4a)$/i.test(file.name) ||
       /^(audio\/(mpeg|ogg|flac|mp4|aac)|application\/ogg)$/i.test(file.type);
   }
 

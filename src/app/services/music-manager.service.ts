@@ -7,7 +7,11 @@ import {
   Injector,
 } from '@angular/core';
 import { AudioEngineService } from './audio-engine.service';
-import { SampleStreamer } from './sample-streamer.service';
+import {
+  SampleStreamer,
+  isLiveSampleStreamer,
+  normalizeRestoredClipStreamer,
+} from './sample-streamer.service';
 import { ProjectService } from './project.service';
 import { HistoryService } from './history.service';
 import { PluginStoreService } from './plugin-store.service';
@@ -1163,7 +1167,18 @@ export class MusicManagerService {
     // restore lands on top of the correct arrangement.
     if (snapshot.tracks && Array.isArray(snapshot.tracks)) {
       this.tracks.set(
-        this.clone(snapshot.tracks).map(normalizeTrackPanWidth) as any,
+        this.clone(snapshot.tracks)
+          .map(normalizeTrackPanWidth)
+          .map((track: any) =>
+            Array.isArray(track?.clips)
+              ? {
+                  ...track,
+                  clips: track.clips.map((clip: any) =>
+                    normalizeRestoredClipStreamer(clip),
+                  ),
+                }
+              : track,
+          ) as any,
       );
     }
     if (snapshot.bpm && typeof snapshot.bpm === 'number') {
@@ -3736,7 +3751,10 @@ export class MusicManagerService {
           };
           if (clip.type === "audio") {
             const advance = this.audioSourceAdvance(clip, start, at);
-            if ((clip as any).clipStreamer) {
+            if (
+              isLiveSampleStreamer((clip as any).clipStreamer) ||
+              typeof (clip as any).clipOriginSeconds === "number"
+            ) {
               split.clipOriginSeconds = Math.max(
                 0,
                 Number((clip as any).clipOriginSeconds ?? 0) + advance,
@@ -3789,7 +3807,10 @@ export class MusicManagerService {
         Number(clip.start ?? 0),
         bar,
       );
-      if ((clip as any).clipStreamer) {
+      if (
+        isLiveSampleStreamer((clip as any).clipStreamer) ||
+        typeof (clip as any).clipOriginSeconds === "number"
+      ) {
         second.clipOriginSeconds = Math.max(
           0,
           Number((clip as any).clipOriginSeconds ?? 0) + advance,
@@ -6884,7 +6905,10 @@ export class MusicManagerService {
             (clip as any).audioData ||
             ((clip as any).audioRefId &&
               this.stemAudioCache.get((clip as any).audioRefId));
-          if (audioData || clip.clipStreamer) {
+          const liveStreamer = isLiveSampleStreamer((clip as any).clipStreamer)
+            ? ((clip as any).clipStreamer as SampleStreamer)
+            : null;
+          if (audioData || liveStreamer) {
             const rate = this.engine.calculatePlaybackRate(
               (clip as any).originalBpm || this.engine.tempo()
             );
@@ -6895,7 +6919,14 @@ export class MusicManagerService {
             );
             const clipDur = fullClipDur - elapsed;
             if (clipDur <= 0) return;
-            const sourceOrigin = (clip.clipStreamer ? (clip.clipOriginSeconds ?? 0) : (clip.offset ?? 0)) + elapsed * rate;
+            const restoredOrigin =
+              typeof (clip as any).clipOriginSeconds === "number"
+                ? Math.max(0, Number((clip as any).clipOriginSeconds))
+                : 0;
+            const sourceOrigin =
+              (liveStreamer
+                ? (clip.clipOriginSeconds ?? 0)
+                : (clip.offset ?? restoredOrigin)) + elapsed * rate;
             // Phase F2 — clip fade envelope. Fades are stored in bars on
             // the clip (matching start/length units); convert to seconds.
             const fadeInBars = Math.min(clip.fadeIn || 0, clip.length);
@@ -6924,13 +6955,13 @@ export class MusicManagerService {
             // Phase H: when a clip carries a SampleStreamer, play from the
             // bounded resident window instead of one full decoded AudioBuffer;
             // the engine advances the clip playhead per invocation.
-            if ((clip as any).clipStreamer) {
-              (clip as any).clipStreamer.setPlayhead(
+            if (liveStreamer) {
+              liveStreamer.setPlayhead(
                 sourceOrigin * ((clip as any).clipSampleRate || 48000)
               );
               this.engine.triggerSampler(
                 t.id,
-                (clip as any).clipStreamer,
+                liveStreamer,
                 swungTime,
                 // Clip gain only: track gain is the fader primed above, the
                 // same split the offline bounce uses (channel gain × clip
@@ -6951,9 +6982,7 @@ export class MusicManagerService {
                 clip.fadeCurve ?? 'linear',
               );
             } else {
-              const reversedClip = (clip as any).reversed && !(
-                (clip as any).clipStreamer
-              );
+              const reversedClip = (clip as any).reversed && !liveStreamer;
               const playbackBuffer = reversedClip
                 ? this.engine.reverseBuffer(
                     audioData as AudioBuffer,
