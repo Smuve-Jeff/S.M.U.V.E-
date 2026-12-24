@@ -349,6 +349,43 @@ describe("ScoreViewComponent", () => {
       tap(headX(90), staffTop(60));
       expect(component.selection()).toBeNull();
     });
+
+    it("resolves hover by nearest note instead of the last-painted hit layer", () => {
+      tracks.set([
+        {
+          id: "piano-1",
+          name: "Piano",
+          type: "instrument",
+          color: "#2ba09c",
+          // Same onset, two chord tones. The later note paints on top, but a
+          // pointer on the lower head must still highlight that lower note.
+          notes: [
+            { id: "low", midi: 60, step: 0, length: 1, velocity: 0.8 },
+            { id: "high", midi: 62, step: 0, length: 1, velocity: 0.8 },
+          ],
+        },
+      ]);
+      fixture.detectChanges();
+      const canvas = fixture.nativeElement.querySelector(
+        ".score-staff-canvas",
+      ) as HTMLElement;
+      canvas.dispatchEvent(
+        new MouseEvent("pointermove", {
+          bubbles: true,
+          clientX: headX(0),
+          clientY: staffTop(60),
+        }),
+      );
+      expect(component.hoveredNote()).toEqual({
+        trackId: "piano-1",
+        noteId: "low",
+      });
+      expect(component.isHovered("piano-1", "low")).toBe(true);
+      expect(component.isHovered("piano-1", "high")).toBe(false);
+
+      canvas.dispatchEvent(new MouseEvent("pointerleave", { bubbles: true }));
+      expect(component.hoveredNote()).toBeNull();
+    });
   });
 
   describe("MusicXML export", () => {

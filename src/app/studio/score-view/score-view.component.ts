@@ -315,6 +315,7 @@ export class ScoreViewComponent {
   // stack and the Piano Roll simultaneously.
 
   readonly selection = signal<ScoreSelection | null>(null);
+  readonly hoveredNote = signal<ScoreSelection | null>(null);
 
   readonly selectedNote = computed<{
     trackId: string;
@@ -361,6 +362,11 @@ export class ScoreViewComponent {
   isSelected(trackId: string, noteId: string): boolean {
     const selection = this.selection();
     return selection?.trackId === trackId && selection.noteId === noteId;
+  }
+
+  isHovered(trackId: string, noteId: string): boolean {
+    const hovered = this.hoveredNote();
+    return hovered?.trackId === trackId && hovered.noteId === noteId;
   }
 
   /**
@@ -441,6 +447,7 @@ export class ScoreViewComponent {
    */
   selectFromCanvas(trackId: string, event: Event) {
     event.stopPropagation();
+    this.clearHover();
     const noteId = this.noteAtPoint(trackId, event);
     if (!noteId) {
       this.clearSelection();
@@ -455,6 +462,7 @@ export class ScoreViewComponent {
     // The staff child components are inside a scroll surface; selecting a
     // note must not also start a drag-scroll on the parent.
     event?.stopPropagation();
+    this.clearHover();
     const resolved = (event && this.noteAtPoint(trackId, event)) || noteId;
     const current = this.selection();
     if (current?.trackId === trackId && current.noteId === resolved) return;
@@ -463,6 +471,27 @@ export class ScoreViewComponent {
 
   clearSelection() {
     this.selection.set(null);
+  }
+
+  /**
+   * Resolve hover with the same nearest-note rule as taps. CSS :hover is
+   * decided by DOM paint order, so on a dense chord the pointer over one head
+   * lit another note's label and head while clicking selected the nearest note.
+   */
+  hoverNote(trackId: string, event: Event) {
+    if ((event as PointerEvent).pointerType === "touch") return;
+    const noteId = this.noteAtPoint(trackId, event);
+    if (!noteId) {
+      this.clearHover();
+      return;
+    }
+    const hovered = this.hoveredNote();
+    if (hovered?.trackId === trackId && hovered.noteId === noteId) return;
+    this.hoveredNote.set({ trackId, noteId });
+  }
+
+  clearHover() {
+    if (this.hoveredNote()) this.hoveredNote.set(null);
   }
 
   private patchSelected(patch: Partial<TrackNote>): boolean {

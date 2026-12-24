@@ -3193,3 +3193,44 @@ portrait tablet now reports 0 clipping findings.
   regression views (canvas 732×760 portrait, 932×414 landscape; pane heights
   136/292/278/291/291/56/255px at 1024×768; 0 overflow). Preview Chromium only,
   not a physical tablet.
+
+
+## 54. Forty-eighth pass — Score hover matches the nearest-note tap
+
+### 54.1 What was verified before the pass
+
+The Score hit-layer overlap left open in §53 was re-checked in the live app at
+1024×768 rather than treated as a hit-test failure. `selectNote()` and
+`selectFromCanvas()` already resolve pointer clicks through `noteAtPoint()`, so
+clicks on an overlapped note select the nearest note: on a chord where the
+D♯3 center was covered by B2's hit span, the click selected D♯3. The actual
+defect was the visual pointer state: CSS `:hover` follows DOM paint order, so
+hovering that same D♯3 center highlighted B2's label and head while the next
+click selected D♯3. The 44px touch layers still overlap by design; only the
+mismatch between pointer feedback and tap resolution was open.
+
+### 54.2 What changed
+
+- Replaced CSS `.score-note:hover` styling with a `hoveredNote` signal and an
+  `.is-hovered` class on the note resolved by `noteAtPoint()` on `pointermove`.
+  The label and head glow now follow the same nearest-note rule as the tap.
+- Hover clears on `pointerleave`, on scroll, and when a note is selected or the
+  selection is cleared. Touch pointers are ignored so a tap does not leave a
+  sticky hover state.
+- Added a component spec with two chord tones at the same onset: hovering the
+  lower head highlights only that note, even though the later note paints above
+  it, and `pointerleave` clears the hover.
+
+### 54.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/studio/score-view/score-view.component.spec.ts --runInBand` | **24/24 passed** (new hover-resolution case) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Development build | **passed** |
+| Preview at 1024×768, D♯3 center covered by B2 | hover label **only D♯3**; click **D♯3**; pointer leave clears hover |
+| `git diff --check` | **clean** |
+
+Preview Chromium only, not a physical touch device. The §53 Score hit-layer
+finding is closed: pointer selection was already correct, and hover feedback
+now agrees with it.

@@ -133,6 +133,7 @@
   <div
     class="score-scroll studio-module-scroll"
     *ngIf="staves().length > 0; else emptyScore"
+    (scroll)="clearHover()"
   >
     <div class="score-ruler" [style.width.px]="scoreWidth()">
       <span class="score-ruler-label">BARS</span>
@@ -166,6 +167,8 @@
           class="score-staff-canvas"
           [style.width.px]="scoreWidth()"
           (click)="selectFromCanvas(staff.id, $event)"
+          (pointermove)="hoverNote(staff.id, $event)"
+          (pointerleave)="clearHover()"
         >
           <div class="score-clef" aria-hidden="true">𝄞</div>
           <div class="score-staff-lines" aria-hidden="true">
@@ -182,6 +185,7 @@
             *ngFor="let note of staff.notes"
             class="score-note"
             [class.is-selected]="isSelected(staff.id, note.id)"
+            [class.is-hovered]="isHovered(staff.id, note.id)"
             [class.score-note-accidental]="isAccidental(note.midi)"
             [class.score-note-quiet]="note.velocity < 64"
             [style.left.px]="note.left + 120"
