@@ -3053,3 +3053,54 @@ only, not a physical phone.
   `mastering-suite.component.spec.ts`, `synthesizer.component.spec.ts`:
   **68 tests / 4 suites passed**.
 - Development build passed. `git diff --check` clean.
+
+
+## 52. Forty-sixth pass — §51 CSS regression check at short landscape
+
+### 52.1 Checks at 844×390, 740×360 and 667×375
+
+The four §51 surfaces — AI Produce, Synthesizer, Performance and Mastering —
+were checked at 844×390, 740×360 and 667×375 with the header expanded, Pro mode
+and the coach shown. All 12 combinations had 0 page horizontal overflow,
+0 surface horizontal overflow, 0 scroll-into-view reach failures, 0 static
+clipping findings and 0 hit-cover failures.
+
+| Surface | 844×390 | 740×360 | 667×375 |
+| --- | --- | --- | --- |
+| AI Produce controls / shell client→scroll | 7; 167→1143px | 7; 129→1143px | 7; 144→1711px |
+| AI Produce form card height | 310px | 310px | 310px |
+| Synthesizer controls / content client→scroll | 27; 128→988px | 19; 53→367px | 19; 68→367px |
+| Synthesizer content overflow | `x: hidden`, `y: auto`; moved on scroll | same; moved | same; moved |
+| Performance pads / row height / overlap | 8; 96px; 0 | 8; 58px; 0 | 8; 73px; 0 |
+| Performance grid client / scroll | 107 / 107px | 69 / 69px | 84 / 84px |
+| Mastering controls / surface client→scroll | 51; 165→2352px | 51; 127→2761px | 51; 142→2822px |
+| Mastering RTA → genre chips gap | 229px tall; 190px gap | same | same |
+
+### 52.2 Code verification and result
+
+- **AI Produce**: the new base `.ai-produce-shell > * { flex: 0 0 auto; }`
+  matches the rule the short-landscape tier already had; the form card stays
+  310px and the shell scrolls all cards.
+- **Synthesizer**: the base `grid-auto-rows: min-content; align-content: start`
+  and `.synth-section { overflow: visible; }` match the existing short-landscape
+  tier. Sections have `clientHeight = scrollHeight`; only `.synth-content`
+  scrolls vertically (`overflow-y: auto`) and its 53–128px window moves on
+  scroll. The patch rail remains an intentional `overflow-x: auto` child.
+- **Performance**: computed `grid-auto-rows` is `minmax(44px, 1fr)` from the
+  later short-landscape `.performance-grid` rule, overriding the base
+  `max-content`. All eight pads sit in one row, their height matches the track
+  (96/58/73px) and the grid needs no scroll at these sizes.
+- **Mastering**: `.mastering-surface > * { flex: 0 0 auto; }` keeps every panel
+  at natural height; the surface scrolls vertically (`overflow-y: auto`, scroll
+  moved), the 229px RTA ends 190px above the genre chips at all three sizes,
+  and all 51 controls are reachable and hit-tested.
+
+No source changes were needed; this pass records the check only. Preview
+Chromium only, not a physical phone.
+
+### 52.3 Checks
+
+- All four surfaces at all three sizes: 0 overflow, clipping, reachability or
+  hit failures.
+- No source change; the §51 development build remains current. `git diff
+  --check` clean.
