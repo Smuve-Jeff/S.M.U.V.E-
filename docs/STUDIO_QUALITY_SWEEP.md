@@ -3522,9 +3522,10 @@ the version.
 | `npx jest src/app/studio/studio.component.spec.ts src/app/studio/project-workspace.service.spec.ts --runInBand --silent` | **258/258 passed** (new cloud list and restore cases) |
 | `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
 | Development build | **passed** |
-| Preview check | Not run (no browser check required for the data path) |
+| Preview Chromium check (1440×900, seeded IndexedDB, mocked `/api/cloud` responses) | **passed** — expanded strip showed device row `v3 · Local Device Cut` and cloud row `v4 · Cloud Cut` from Studio Web; restore confirmed, closed the browser, selected `Cloud Cut`, loaded `Cloud Lead` and `restored from cloud`, saved a `manual` record, made **1** cloud push and logged **0** page errors |
 | `git diff --check` | **clean** |
 
 The tests exercise the cloud list beside device versions, the set-scoped
-restore call and the no-duplicate-push workspace path. This is not a physical
-cloud account or live network pass.
+restore call and the no-duplicate-push workspace path. The preview check used
+real Chromium against the running app with a test cloud route, not a physical
+cloud account.
