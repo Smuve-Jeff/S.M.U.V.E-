@@ -349,4 +349,157 @@ test.describe('phone touch gestures', () => {
     ]);
     expect(pageErrors).toEqual([]);
   });
+
+  test('Performance Grid row rail launches the captured scene across filled tracks', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/studio-classic?view=performer');
+    await expect(page.locator('[data-studio-workspace]')).toHaveAttribute(
+      'data-studio-workspace',
+      'performer',
+      { timeout: FIRST_PAINT_MS }
+    );
+    await page.locator('.studio-workspace-frame').scrollIntoViewIfNeeded();
+    await expect(page.locator('app-performer')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('tab', { name: 'Matrix' }).click();
+    await expect(page.locator('app-performance-grid')).toBeVisible({
+      timeout: 30_000,
+    });
+
+    const seeded = await page.evaluate(() => {
+      const studio = (window as any).ng.getComponent(
+        document.querySelector('app-studio')
+      );
+      const manager = studio.musicManager;
+      const tracks = manager.tracks();
+      if (tracks.length < 2) {
+        throw new Error('studio needs at least two tracks for a row launch');
+      }
+      const filledIds = tracks.slice(0, 2).map((track: any) => track.id);
+      const setLive = (id: string, notes: any[]) =>
+        manager.tracks.update((list: any[]) =>
+          list.map((track) =>
+            track.id === id
+              ? {
+                  ...track,
+                  notes,
+                  steps: new Array(track.steps?.length || 64).fill(false),
+                  activePatternSlotId: null,
+                }
+              : track
+          )
+        );
+
+      // Only the first two tracks get a captured scene row; any extra tracks
+      // stay unfilled so the row launch must skip them.
+      manager.tracks.update((list: any[]) =>
+        list.map((track: any, index: number) =>
+          index < 2
+            ? {
+                ...track,
+                patternSlots: [],
+                chordStamps: [],
+                activePatternSlotId: null,
+              }
+            : {
+                ...track,
+                patternSlots: (track.patternSlots || []).filter(
+                  (slot: any) => slot.id !== 'slot-0'
+                ),
+                activePatternSlotId: null,
+              }
+        )
+      );
+
+      filledIds.forEach((id: string, index: number) => {
+        setLive(id, [
+          {
+            id: `qa-row-captured-${index}`,
+            midi: 60 + index,
+            step: index,
+            length: 1,
+            velocity: 0.8,
+          },
+        ]);
+        manager.capturePatternSlot(id, 'slot-0', 'Scene 1');
+        // Move the live pattern away from what was captured, so recall is
+        // observable in the actual track notes after the row tap.
+        setLive(id, [
+          {
+            id: `qa-row-live-${index}`,
+            midi: 64 + index,
+            step: 0,
+            length: 1,
+            velocity: 0.8,
+          },
+        ]);
+      });
+
+      const before = manager.tracks().map((track: any) => ({
+        id: track.id,
+        notes: track.notes.map((note: any) => note.id),
+        active: track.activePatternSlotId,
+      }));
+
+      (window as any).__rowLaunchOps = [];
+      const recall = manager.recallPatternSlot.bind(manager);
+      manager.recallPatternSlot = (id: string, slotId: string) => {
+        (window as any).__rowLaunchOps.push({ id, slotId });
+        return recall(id, slotId);
+      };
+
+      return { filledIds, before };
+    });
+
+    const rowButton = page
+      .locator('app-performance-grid .scene-row-btn')
+      .nth(0);
+    await expect(rowButton).toBeVisible();
+    await expect(rowButton).toBeEnabled();
+    await rowButton.scrollIntoViewIfNeeded();
+    await rowButton.tap();
+
+    await expect
+      .poll(async () =>
+        page.evaluate(
+          () => ((window as any).__rowLaunchOps || []).length
+        )
+      )
+      .toBe(2);
+
+    const after = await page.evaluate(() => {
+      const studio = (window as any).ng.getComponent(
+        document.querySelector('app-studio')
+      );
+      const manager = studio.musicManager;
+      return {
+        ops: (window as any).__rowLaunchOps as { id: string; slotId: string }[],
+        tracks: manager.tracks().map((track: any) => ({
+          id: track.id,
+          notes: track.notes.map((note: any) => note.id),
+          active: track.activePatternSlotId,
+        })),
+      };
+    });
+
+    expect(after.ops).toEqual(
+      seeded.filledIds.map((id) => ({ id, slotId: 'slot-0' }))
+    );
+    const filled = new Set(seeded.filledIds);
+    for (const track of after.tracks) {
+      const previous = seeded.before.find((entry) => entry.id === track.id);
+      if (filled.has(track.id)) {
+        const index = seeded.filledIds.indexOf(track.id);
+        expect(track.notes).toEqual([`qa-row-captured-${index}`]);
+        expect(track.active).toBe('slot-0');
+      } else {
+        expect(track.notes).toEqual(previous.notes);
+        expect(track.active).toBe(previous.active);
+      }
+    }
+    expect(pageErrors).toEqual([]);
+  });
 });
