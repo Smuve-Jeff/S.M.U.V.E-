@@ -4693,3 +4693,30 @@ to the resident window.
 | New tests | A bounded range over a two-note WAV returns only the second note (MIDI 72); an imported long-take object with no decoded buffer and trim `0.5..1` transcribes the second half from bounded slices with **0 `decodeToAudioBuffer` calls** and writes one MIDI track |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 94. Edited imports stream into the arrangement
+
+### 94.1 Change
+
+Adding the current edited import to the arrangement rendered a WAV, read it
+whole and called `decodeAudioData` to resample it before adding the track.
+
+- `AudioImportService.addToProject()` now opens the rendered edited WAV with
+  `createBlobSampleStreamer()` and adds its resident window as a streamed clip.
+  The edited streamer starts at origin 0 and uses the streamer's sample rate and
+  channel count without resampling.
+- The decode path remains as a fallback when the edited blob cannot be opened
+  by a bounded reader. `addTrack()` now accepts an explicit streamer and origin
+  so the original-import and edited-clip paths share one admission path.
+
+### 94.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suite (`audio-import`) | **1 suite, 36/36 passed** |
+| New test | Adding a half-trimmed import creates an async streamed clip at origin 0, with 0.4 s length, 44.1 kHz, mono and **0 `decodeAudioData` calls** |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |

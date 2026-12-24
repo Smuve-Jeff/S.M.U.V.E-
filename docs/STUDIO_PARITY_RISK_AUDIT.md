@@ -406,6 +406,12 @@ unprocessed imports. The selected trim region is read from bounded slices or
 compressed windows without needing a decoded buffer, capped at 30 s; rendered,
 enhanced, stretched, pitched or edited imports keep the existing buffer path.
 
+**Closed 24 Dec 2026 — edited imports stream into the arrangement.**
+`AudioImportService.addToProject()` opens the rendered edited WAV with
+`createBlobSampleStreamer()` and adds a streamed clip with the resident window,
+streamer sample rate and channel count. Unsupported blobs still use the decode
+fallback.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 full-buffer vocal/mastering processing such as take edits and mastering
 reference analysis, and editor imports that need full PCM such as stem

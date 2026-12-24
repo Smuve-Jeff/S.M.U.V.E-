@@ -5,7 +5,11 @@ import { MusicManagerService } from "../services/music-manager.service";
 import { LoggingService } from "../services/logging.service";
 import { SnackbarService } from "../services/snackbar.service";
 import { AudioStretchService } from "./audio-stretch.service";
-import { SampleStreamer, createSampleStreamer } from "../services/sample-streamer.service";
+import {
+  SampleStreamer,
+  createBlobSampleStreamer,
+  createSampleStreamer,
+} from "../services/sample-streamer.service";
 import { parseAiffHeader } from "../services/aiff-format.util";
 import { AuxAudioContextService } from "../services/aux-audio-context.service";
 
@@ -1189,10 +1193,14 @@ export class AudioImportService {
       !audio.normalize &&
       !audio.enhancedBuffer;
 
-    const addTrack = (buffer: AudioBuffer, streamOriginal = false) => {
-      const streamer = streamOriginal ? audio.sampleStreamer : null;
+    const addTrack = (
+      buffer: AudioBuffer,
+      streamer: SampleStreamer | null = null,
+      originSecondsOverride?: number,
+    ) => {
       const originSeconds = streamer
-        ? Math.max(0, (audio.trimStart || 0) * (audio.duration || buffer.duration))
+        ? originSecondsOverride ??
+          Math.max(0, (audio.trimStart || 0) * (audio.duration || buffer.duration))
         : 0;
       const clipLengthSeconds = streamer
         ? streamer.getRemainingSecondsFrom(originSeconds)
@@ -1278,7 +1286,7 @@ export class AudioImportService {
       if (immediate) {
         const streamOriginal = !!audio.sampleStreamer && isUnmodified &&
           immediate === audio.sampleStreamer.getResidentBuffer();
-        addTrack(immediate, streamOriginal);
+        addTrack(immediate, streamOriginal ? audio.sampleStreamer : null);
         return;
       }
       void resolveFallbackBuffer()
@@ -1299,7 +1307,7 @@ export class AudioImportService {
     if (audio.sampleStreamer && isUnmodified) {
       const resident = audio.sampleStreamer.getResidentBuffer() ?? audio.buffer;
       if (resident) {
-        addTrack(resident, true);
+        addTrack(resident, audio.sampleStreamer);
         return;
       }
     }
@@ -1309,6 +1317,19 @@ export class AudioImportService {
         const fallback = await resolveFallbackBuffer();
         if (fallback) addTrack(fallback);
         return;
+      }
+      try {
+        const editedStreamer = await createBlobSampleStreamer(blob);
+        if (editedStreamer) {
+          const resident = editedStreamer.getResidentBuffer();
+          if (resident) {
+            addTrack(resident, editedStreamer, 0);
+            return;
+          }
+          editedStreamer.destroy();
+        }
+      } catch (e) {
+        this.logger.warn("Edited audio could not be streamed; decoding", e);
       }
       let buffer =
         audio.enhancedBuffer ??

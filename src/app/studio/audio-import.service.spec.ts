@@ -850,6 +850,59 @@ describe("AudioImportService (stretch engine)", () => {
     expect(call.clipSampleRate).toBe(48000);
     expect(call.clipChannels).toBe(1);
   });
+  it("adds edited audio through a bounded streamer without re-decoding the edited WAV", async () => {
+    const buf = makeBuffer(service.audioEngine.ctx, 35280, 440, 44100);
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("edited add should not decode"));
+    (service.audioEngine.ctx as any).decodeAudioData = decode;
+    const imported: any = {
+      id: "edit-stream",
+      name: "trimmed synth",
+      buffer: buf,
+      blob: new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/wav" }),
+      url: "blob:trimmed",
+      duration: buf.duration,
+      sampleRate: buf.sampleRate,
+      channels: 1,
+      trimStart: 0.5,
+      trimEnd: 1,
+      gain: 1,
+      stretchRatio: 1,
+      pitchSemitones: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      loopStart: 0,
+      loopEnd: 1,
+      normalize: false,
+      editedBlob: null,
+      editedUrl: null,
+      enhancedBuffer: null,
+      enhancedPreset: null,
+      sampleStreamer: null,
+    };
+    service.importedAudio.set([imported]);
+    service.selectedAudio.set(imported);
+    addAudioTrackMock.mockClear();
+
+    service.addToProject(imported);
+    for (let i = 0; i < 50 && addAudioTrackMock.mock.calls.length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    expect(decode).not.toHaveBeenCalled();
+    expect(addAudioTrackMock).toHaveBeenCalledTimes(1);
+    const call = addAudioTrackMock.mock.calls[0][0];
+    expect(call.clipStreamer).toBeTruthy();
+    expect(call.clipStreamer.isAsyncWindowed()).toBe(true);
+    expect(call.clipOriginSeconds).toBe(0);
+    expect(call.clipLengthSeconds).toBeCloseTo(0.4, 2);
+    expect(call.clipSampleRate).toBe(44100);
+    expect(call.clipChannels).toBe(1);
+    expect(call.buffer.duration).toBeCloseTo(0.4, 2);
+    call.clipStreamer.destroy();
+  });
+
   function mockCompressedSource(duration = 12, sampleRate = 8000, channels = 2) {
     const frames = Math.round(duration * sampleRate);
     const data = Array.from({ length: channels }, (_, channel) =>
