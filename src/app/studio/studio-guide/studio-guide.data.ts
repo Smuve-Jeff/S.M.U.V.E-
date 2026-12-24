@@ -1994,7 +1994,7 @@ export const GUIDE_SURFACE_ATLAS: GuideSurfaceEntry[] = [
   },
   {
     id: "performer",
-    group: "More Tools",
+    group: "Mix & Polish",
     what: "A live keyboard and pad layout for performing the selected instrument.",
     features: [
       "Playable keyboard with pitch bend and mod wheel",

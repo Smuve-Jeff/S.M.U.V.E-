@@ -52,9 +52,9 @@ export interface StudioSurfaceGroup {
 }
 
 /**
- * Workflow stages, in the order a session moves through them. The `more` group
- * holds surfaces that are real but deliberately absent from a stage rail: the
- * Performer is URL-reaching and appears in the mobile shell only.
+ * Workflow stages, in the order a session moves through them. Tier-hidden
+ * surfaces (Performer on desktop) stay in their workflow group and are
+ * filtered by the rail instead of living in a separate catch-all group.
  */
 export const STUDIO_SURFACE_GROUPS: StudioSurfaceGroup[] = [
   {
@@ -205,6 +205,12 @@ export const STUDIO_SURFACE_GROUPS: StudioSurfaceGroup[] = [
         icon: "interpreter_mode",
         description: "Live performance scene triggers",
       },
+      {
+        id: "performer",
+        label: "Performer",
+        icon: "piano_off",
+        description: "Live performance layout & keyboard",
+      },
     ],
   },
   {
@@ -236,20 +242,6 @@ export const STUDIO_SURFACE_GROUPS: StudioSurfaceGroup[] = [
         label: "Plugin Store",
         icon: "extension",
         description: "Pro studio effects & synthesizers",
-      },
-    ],
-  },
-  {
-    id: "more",
-    label: "More Tools",
-    icon: "widgets",
-    description: "Additional studio surfaces",
-    views: [
-      {
-        id: "performer",
-        label: "Performer",
-        icon: "piano_off",
-        description: "Live performance layout & keyboard",
       },
     ],
   },

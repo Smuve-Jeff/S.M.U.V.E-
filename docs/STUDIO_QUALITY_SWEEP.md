@@ -438,8 +438,10 @@ vocals / Master & export one tap away.
   2026-12-24 (§56).** The lane now appears on every mobile-navigation surface:
   phones and portrait tablets. Landscape tablets and desktop keep the Smart
   Creation sheet.
-- The rail's `More Tools` group only renders when a tier-visible view is not in
-  the four workflow categories (currently Performer on tablets).
+- ~~The rail's `More Tools` group only renders when a tier-visible view is not
+  in the four workflow categories (currently Performer on tablets).~~ **Closed
+  2026-12-24 (§63).** Performer now belongs to Mix & Polish; the rail filters
+  tier-hidden views from their normal group, so the catch-all group is gone.
 
 ---
 
@@ -3579,3 +3581,45 @@ also left existing steps with their old parameter values.
 
 Nothing was auditioned by ear. Saturation is verified by the voice-graph spec;
 hardware audio output was not available.
+
+
+## 63. Fifty-seventh pass — song-mode test stub and rail grouping
+
+### 63.1 What was broken
+
+- Two `AudioEngineService · Sprint A4 (Song Mode)` tests failed because their
+  bare-instance helper predated the master true-peak signals. `start()` calls
+  `resetLoudnessMeasurement()`, which writes `masterWorkletTruePeak` and
+  `masterWorkletTruePeakOver`, so the helper needed those signal stubs (plus a
+  null `masterWorkletNode`). This was a stale test setup, not an engine fault.
+- §9.4 listed the rail's `More Tools` group as a temporary home for Performer
+  on tablets. It existed only because `railGroups()` added every ungrouped
+  visible view into a fifth group instead of filtering tier-hidden views from
+  the four normal stages.
+
+### 63.2 What changed
+
+- Added `masterWorkletTruePeak`, `masterWorkletTruePeakOver` and
+  `masterWorkletNode` to `makeSongBareEngine()`.
+- Moved `performer` into the `mix` (Mix & Polish) surface group, removed the
+  `more` group from `STUDIO_SURFACE_GROUPS`, and made `railGroups()` filter
+  hidden views from each stage and drop empty groups. The mobile drawer still
+  gets every view through the same workflow groups, and the desktop rail hides
+  Performer as before. Updated the Studio guide entry to list Performer under
+  Mix & Polish.
+- Added a rail test for a mobile-nav shell: Performer appears in Mix & Polish
+  and no `more` group is emitted.
+
+### 63.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/services/audio-engine.service.spec.ts --runInBand --silent` | **123/123 passed** |
+| `npx jest src/app/studio/studio.component.spec.ts -t "rail groups" --runInBand --silent` | **4/4 passed** |
+| `npx jest src/app/studio/studio-surfaces.spec.ts --runInBand --silent` | **5/5 passed** |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Development build | **passed** |
+| `git diff --check` | **clean** |
+
+The rail change was not reviewed in a browser this pass; it is verified by the
+component catalogue and rail unit tests.

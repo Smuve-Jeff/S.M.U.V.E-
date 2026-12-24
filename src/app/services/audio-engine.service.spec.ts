@@ -278,6 +278,9 @@ function makeSongBareEngine(): AudioEngineService {
   (svc as any).outputCorrelation = signal(0);
   (svc as any).outputLra = signal(0);
   (svc as any).outputTruePeak = signal(-120);
+  (svc as any).masterWorkletTruePeak = signal(-120);
+  (svc as any).masterWorkletTruePeakOver = signal(false);
+  (svc as any).masterWorkletNode = null;
   (svc as any).loudnessMeter = null;
     // start() resolves tempo through the tempo map; a bare prototype instance
   // has neither, which made song-mode specs throw instead of asserting.

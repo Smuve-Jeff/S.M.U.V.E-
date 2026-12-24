@@ -1889,9 +1889,7 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
    * Logical workflow domains for Google Play inspired DAW layout.
    * Replaces the flat 22-item list with 4 clear stages.
    */
-  studioWorkflowCategories = computed(() =>
-    STUDIO_SURFACE_GROUPS.filter((group) => group.id !== "more"),
-  );
+  studioWorkflowCategories = computed(() => STUDIO_SURFACE_GROUPS);
 
   /** Active category derived from the active view */
   activeCategory = computed(() => {
@@ -2207,7 +2205,8 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
    * The previous flat 22-item list overflowed a non-scrolling rail, so on a
    * 900px display everything below the fold was clipped and unreachable.
    * Grouping + a scroll area keeps every view reachable and mirrors the
-   * mobile drawer's four-stage mental model.
+   * mobile drawer's four-stage mental model. Tier-hidden views are dropped
+   * from their normal stage instead of forming a separate catch-all group.
    */
   railGroups = computed(
     (): {
@@ -2216,35 +2215,25 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       icon: string;
       views: { id: StudioView; label: string; icon: string }[];
     }[] => {
-      const groups = this.studioWorkflowCategories().map((category) => ({
-        id: category.id,
-        label: category.label,
-        icon: category.icon,
-        views: category.views.map((view) => ({
-          id: view.id,
-          label: view.label,
-          icon: view.icon,
-        })),
-      }));
-      const grouped = new Set<string>(
-        groups.flatMap((group) => group.views.map((view) => view.id)),
+      const hidden = new Set(
+        this.allStudioViews()
+          .filter((view) => view.hidden)
+          .map((view) => view.id),
       );
-      const remaining = this.allStudioViews()
-        .filter((view) => !grouped.has(view.id) && !view.hidden)
-        .map((view) => ({
-          id: view.id as StudioView,
-          label: view.label,
-          icon: view.icon,
-        }));
-      if (remaining.length) {
-        groups.push({
-          id: 'more',
-          label: 'More Tools',
-          icon: 'widgets',
-          views: remaining,
-        });
-      }
-      return groups.filter((group) => group.views.length > 0);
+      return this.studioWorkflowCategories()
+        .map((category) => ({
+          id: category.id,
+          label: category.label,
+          icon: category.icon,
+          views: category.views
+            .filter((view) => !hidden.has(view.id))
+            .map((view) => ({
+              id: view.id,
+              label: view.label,
+              icon: view.icon,
+            })),
+        }))
+        .filter((group) => group.views.length > 0);
     },
   );
 

@@ -2321,6 +2321,23 @@ describe("StudioComponent", () => {
       expect(component.railGroups().every((group) => group.views.length > 0)).toBe(
         true,
       );
+      expect(component.railGroups().some((group) => group.id === "more")).toBe(
+        false,
+      );
+    });
+
+    it("places Performer in Mix & Polish on mobile-nav shells", () => {
+      uiServiceMock.showMobileNav = () => true;
+      const groups = component.railGroups();
+      expect(groups.map((group) => group.id)).toEqual([
+        "create",
+        "arrange",
+        "mix",
+        "library",
+      ]);
+      const mix = groups.find((group) => group.id === "mix")!;
+      expect(mix.views.map((view) => view.id)).toContain("performer");
+      expect(groups.some((group) => group.id === "more")).toBe(false);
     });
   });
 
