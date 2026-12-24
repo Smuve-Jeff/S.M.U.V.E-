@@ -109,6 +109,11 @@ export class PerformanceGridComponent implements OnInit, OnDestroy {
     return version.notes.length > 0 || version.steps.some(Boolean);
   }
 
+  /** True when at least one track has a captured pattern in this scene row. */
+  rowHasContent(row: number): boolean {
+    return this.tracks().some((track) => this.hasContent(track, row));
+  }
+
   /** Launch the captured pattern for the selected row across all tracks. */
   launchRow(row = this.selectedRow()): void {
     if (row === null || row === undefined) return;

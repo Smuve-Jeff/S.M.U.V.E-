@@ -20,6 +20,48 @@
 
   <div class="grid-scroll no-scrollbar bg-black/60">
     <div class="grid-body p-6 flex gap-6">
+      <!-- Scene-row launch rail: aligned with the eight clip rows so one tap
+           launches the filled slots of that scene across every track. -->
+      <div
+        class="scene-row-rail"
+        role="group"
+        aria-label="Launch a scene across all tracks"
+      >
+        <div
+          class="scene-row-rail-head track-header-elite p-3 rounded-xl border border-white/5 bg-white/[0.02] flex flex-col items-center gap-2"
+          aria-hidden="true"
+        >
+          <span
+            class="scene-row-head-pip w-2 h-2 rounded-full"
+          ></span>
+          <span
+            class="text-[8px] font-black text-slate-300 uppercase tracking-tighter truncate w-full text-center"
+            >Scenes</span
+          >
+        </div>
+        <button
+          *ngFor="let row of rows"
+          type="button"
+          class="scene-row-btn"
+          [class.has-content]="rowHasContent(row)"
+          [disabled]="!rowHasContent(row)"
+          (click)="launchRow(row)"
+          [attr.aria-label]="
+            'Launch scene ' + (row + 1) + ' across all tracks'
+          "
+          [attr.title]="
+            rowHasContent(row)
+              ? 'Launch scene ' +
+                (row + 1) +
+                ' across all tracks with captured patterns'
+              : 'Scene ' + (row + 1) + ' has no captured slots'
+          "
+        >
+          <span class="scene-row-number">{{ row + 1 }}</span>
+          <span class="scene-row-play" aria-hidden="true">▶</span>
+        </button>
+      </div>
+
       <!-- Tracks / Columns -->
       <div
         *ngFor="let track of tracks()"

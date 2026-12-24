@@ -211,6 +211,21 @@ describe("PerformanceGridComponent", () => {
     expect(component.selectedRow()).toBeNull();
   });
 
+  it("renders a row-launch rail aligned to the scene rows and launches on tap", () => {
+    const rail = fixture.nativeElement.querySelector(".scene-row-rail");
+    const buttons = rail.querySelectorAll("button.scene-row-btn");
+    expect(buttons.length).toBe(8);
+    // Scene 1 has a captured slot; Scene 2 has an empty slot; the rest are absent.
+    expect(buttons[0].disabled).toBe(false);
+    expect(buttons[1].disabled).toBe(true);
+    expect(component.rowHasContent(0)).toBe(true);
+    expect(component.rowHasContent(1)).toBe(false);
+
+    buttons[0].click();
+    expect(recallPatternSlot).toHaveBeenCalledWith("t1", "slot-0");
+    expect(component.selectedRow()).toBeNull();
+  });
+
   it("tears down its meter tap and visual task on destroy", () => {
     component.ngOnDestroy();
     expect(schedulerStops[0]).toHaveBeenCalled();

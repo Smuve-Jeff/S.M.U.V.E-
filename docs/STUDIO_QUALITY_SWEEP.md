@@ -565,7 +565,7 @@ Launchpad (Novation), Groovepad, Ableton Note.
 
 ### 10.5 Recommended next milestones
 
-1. **Scene-row launch** in the performance grid (Ableton Note / FL clip mode): ✅ implemented in component — `selectedRow` signal + `launchRow()` method guard against long-press suppression; empty/filled scene behaviour preserved; spec pins 10/10 pass. Changes the grid's column-per-track DOM to a row-aligned rail when active and needs a visual pass.
+1. ~~**Scene-row launch** in the performance grid (Ableton Note / FL clip mode):~~ **Closed 2026-12-24 (§57).** `selectedRow` and `launchRow()` now have a visible, row-aligned launch rail beside the track columns; captured scene rows launch across tracks and empty rows stay disabled.
 2. **Per-track LFO surface** in the Channel Rack ✅ — added LFO wave/target/rate/depth controls per track, stored on the track's synthParams patch, with `updateLfoParam` method. Effects Rack LFO surface planned for follow-up.
 3. **Audition the drum kits** after the pad-filter fix and retune per-kit
    defaults if needed.
@@ -3322,3 +3322,42 @@ row.
 | `git diff --check` | **clean** |
 
 Preview Chromium only, not a physical tablet.
+
+
+## 57. Fifty-first pass — Performance Grid scene-row launch rail
+
+### 57.1 What was verified before the pass
+
+`PerformanceGridComponent` already had a `selectedRow` signal and a `launchRow()`
+method, and the spec exercised `launchRow()` directly. No template control called
+either: the HTML only rendered the track columns and their clip cells, so the
+row launch was unreachable from the UI. Live at 1440×900 the matrix showed three
+track columns and eight scene rows with no row-launch affordance; `selectedRow()`
+stayed `null` throughout.
+
+### 57.2 What changed
+
+- Added a `.scene-row-rail` beside the track columns with a header matching the
+  track header markup and eight launch buttons aligned to the eight scene rows.
+  A button is enabled only when at least one track has a captured pattern in
+  that row, and calls `launchRow(row)` to recall the filled slots across tracks.
+- Added `rowHasContent(row)` for the enabled state and accessible labels/titles
+  for captured and empty scenes. Dark mode, focus-visible, forced-color-safe
+  contrast, touch sizing and reduced-motion rules are covered.
+- Added a DOM spec that renders the rail, checks eight buttons, verifies the
+  captured row is enabled while the empty row is disabled, and taps the row to
+  call `recallPatternSlot`.
+
+### 57.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/studio/performance-grid/performance-grid.component.spec.ts --runInBand` | **15/15 passed** (new rail case) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Development build | **passed** |
+| Preview 1440×900 alignment | rail header 76×54 at y1254 matches track header 96×54 at y1254; rail buttons 76×96 at y1318/1424/1530 match cells 96×96 at the same tops |
+| Preview 1440×900 tap | row 1 fetched and enabled, hit-test true, real mouse click called `recallPatternSlot(track, "slot-0")`; page overflow 0 |
+| Preview 390×844 alignment | rail header and track header both 57px; rail buttons 96px match cell 96px at y705/811/917; page overflow 0 |
+| `git diff --check` | **clean** |
+
+Preview Chromium only, not a physical phone.
