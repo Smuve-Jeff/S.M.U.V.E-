@@ -147,8 +147,8 @@ describe("PerformanceGridComponent", () => {
     component.toggleClip("t1", 0);
     expect(recallPatternSlot).not.toHaveBeenCalled();
 
-    // ...but the slot must not stay dead: once the suppression window has
-    // passed (or on any fresh pointer press) it launches again.
+    // ...but the latch is one-shot: the next deliberate click launches again
+    // straight away, with no waiting window.
     jest.advanceTimersByTime(1000);
     component.toggleClip("t1", 0);
     expect(recallPatternSlot).toHaveBeenCalledWith("t1", "slot-0");
@@ -160,18 +160,47 @@ describe("PerformanceGridComponent", () => {
     jest.advanceTimersByTime(500);
     expect(capturePatternSlot).toHaveBeenCalledWith("t1", "slot-0", "Scene 1");
 
-    // The artist keeps holding: the press-based window is long gone by now.
-    jest.advanceTimersByTime(900);
+    // The artist keeps holding far past any old fixed suppression window.
+    jest.advanceTimersByTime(5000);
     component.onSlotPointerUp();
 
-    // ...and the platform's release click only lands on a busy device.
-    jest.advanceTimersByTime(600);
-    component.toggleClip("t1", 0);
+    // A busy device can deliver the release click seconds later; the one-shot
+    // latch still belongs to this hold and swallows it.
+    jest.advanceTimersByTime(3000);
+    component.toggleClip("t1", 0, new MouseEvent("click", { detail: 1 }));
     expect(recallPatternSlot).not.toHaveBeenCalled();
 
-    // The re-armed window still expires, so the slot cannot stay dead.
-    jest.advanceTimersByTime(200);
-    component.toggleClip("t1", 0);
+    // The latch is spent, so the next deliberate pointer click launches at once.
+    component.toggleClip("t1", 0, new MouseEvent("click", { detail: 1 }));
+    expect(recallPatternSlot).toHaveBeenCalledWith("t1", "slot-0");
+  });
+
+  it("lets keyboard activation launch after a long press while swallowing its pointer click", () => {
+    jest.useFakeTimers();
+    component.onSlotPointerDown(tracksSignal()[0] as any, 0);
+    jest.advanceTimersByTime(500);
+    component.onSlotPointerUp();
+
+    // Keyboard/assistive click (detail 0) is a separate deliberate action.
+    component.toggleClip("t1", 0, new MouseEvent("click", { detail: 0 }));
+    expect(recallPatternSlot).toHaveBeenCalledTimes(1);
+
+    // The still-pending release click from the hold is swallowed separately.
+    component.toggleClip("t1", 0, new MouseEvent("click", { detail: 1 }));
+    expect(recallPatternSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a stale latch on the next pointer press when no click arrived", () => {
+    jest.useFakeTimers();
+    component.onSlotPointerDown(tracksSignal()[0] as any, 0);
+    jest.advanceTimersByTime(500);
+    component.onSlotPointerUp();
+
+    // The old hold produced no click (for example pointercancel). A fresh
+    // press/up/click sequence must launch immediately instead of staying dead.
+    component.onSlotPointerDown(tracksSignal()[0] as any, 0);
+    component.onSlotPointerUp();
+    component.toggleClip("t1", 0, new MouseEvent("click", { detail: 1 }));
     expect(recallPatternSlot).toHaveBeenCalledWith("t1", "slot-0");
   });
 
@@ -199,6 +228,11 @@ describe("PerformanceGridComponent", () => {
     firstSlot.dispatchEvent(new Event("pointerdown"));
     jest.advanceTimersByTime(500);
     expect(capturePatternSlot).toHaveBeenCalledWith("t1", "slot-0", "Scene 1");
+
+    // The release click routed through the template must not also launch.
+    firstSlot.dispatchEvent(new Event("pointerup"));
+    firstSlot.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    expect(recallPatternSlot).not.toHaveBeenCalled();
   });
 
   it("launches the selected row across tracks with content and ignores null selection", () => {

@@ -96,7 +96,7 @@
           [style.background-color]="
             isActive(track, row) ? track.color + '15' : 'rgba(255,255,255,0.01)'
           "
-          (click)="toggleClip(track.id, row)"
+          (click)="toggleClip(track.id, row, $event)"
           (pointerdown)="onSlotPointerDown(track, row, $event)"
           (pointerup)="onSlotPointerUp()"
           (pointercancel)="onSlotPointerUp()"

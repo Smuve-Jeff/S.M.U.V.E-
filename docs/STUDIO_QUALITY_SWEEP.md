@@ -660,9 +660,11 @@ workspace restore — `npm ci` does not fetch browsers.
   assert the *access* states (blocked mic, engine-less shell) and the unit specs
   assert error normalisation; a machine with a working Web Speech backend still
   needs one manual dictation pass.
-- **The long-press suppression is still bounded by time** (release + 700 ms). A
+- ~~**The long-press suppression is still bounded by time** (release + 700 ms). A
   device slower than that bound would still double-fire; the fix removes the
-  common case, not the class.
+  common case, not the class.~~ **Closed 2026-12-24 (§60).** The Performance Grid
+  now uses a one-shot pointer-click latch with no time limit; keyboard activation
+  still works and a fresh pointer press clears a stale latch.
 - The lane-overflow repair in 11.2 applies at ≤900 px. Wider layouts right-align
   the lane on purpose and fit the grid, so they keep `items-end`.
 - The e2e specs run against the dev server, whose first serve of the 3.4 MB
@@ -3445,3 +3447,40 @@ this engine state.
 No audio device or physical phone was used. The engine already had the live
 Note Repeat and Scale Lock paths; this pass only persists and restores their
 opt-in state.
+
+
+## 60. Fifty-fourth pass — long-press click latch without a time limit
+
+### 60.1 What was verified before the pass
+
+§11.4 recorded that the Performance Grid long-press suppression expired 700 ms
+after release. In code, `PerformanceGridComponent` armed `suppressClickUntil`
+from a `LONG_PRESS_SUPPRESS_MS` constant and `toggleClip()` ignored every click
+before that deadline. On a slow device, the browser's release click can arrive
+after the deadline and launch the scene the hold just overwrote.
+
+### 60.2 What changed
+
+- Replaced the time window with a one-shot `suppressNextPointerClick` latch. The
+  latch is armed when a long press captures the scene and stays armed until the
+  paired pointer click is swallowed, however late it arrives.
+- `toggleClip()` now receives the DOM click event and lets keyboard/assistive
+  activation through (`detail === 0` / empty `pointerType`). The pending pointer
+  click is still swallowed separately, and a fresh pointerdown clears any stale
+  latch when no release click arrived (for example after `pointercancel`).
+- Removed the `LONG_PRESS_SUPPRESS_MS` constant and deadline field.
+
+### 60.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/studio/performance-grid/performance-grid.component.spec.ts --runInBand --silent` | **17/17 passed** (new slow-click, keyboard and stale-latch cases) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `npx playwright test tests/e2e/studio-touch-gestures.spec.ts --list` | **3 tests listed** |
+| Development build | **passed** |
+| `git diff --check` | **clean** |
+
+The browser touch e2e run was not executed on this host because local Chromium
+still lacks its system libraries; the managed preview was unavailable from the
+previous turn's cloud resource limit. The gesture logic is covered by the Jest
+spec and the existing touch e2e spec remains listed.

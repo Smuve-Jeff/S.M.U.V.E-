@@ -31,23 +31,17 @@ export class PerformanceGridComponent implements OnInit, OnDestroy {
   rows = Array.from({ length: 8 }, (_, index) => index);
 
   private static readonly LONG_PRESS_MS = 500;
-  /**
-   * Window in which the click that follows a long press is swallowed. It has to
-   * outlast the synthesised click but stay short enough that a keyboard or
-   * screen-reader activation of the same slot still works straight afterwards.
-   */
-  private static readonly LONG_PRESS_SUPPRESS_MS = 700;
   private pressTimer: ReturnType<typeof setTimeout> | null = null;
-  /**
-   * Click-suppression deadline. It is armed when the long press captures the
-   * scene and re-armed on release, because the browser pairs a release with a
-   * click and that click is the one that must never launch the scene the hold
-   * just overwrote. Measuring from the press alone lost that click on slow
-   * devices, where it can arrive hundreds of ms after the finger lifts.
-   */
-  private suppressClickUntil = 0;
   /** True between the long press firing and the finger lifting. */
   private longPressFired = false;
+  /**
+   * One-shot latch for the pointer click paired with a completed long press.
+   * It has no time limit, so a busy device that delivers the release click
+   * late still cannot launch the scene the hold just overwrote. Keyboard or
+   * assistive activation (detail 0) passes through untouched, and a fresh
+   * pointer press clears any stale latch when no release click arrived.
+   */
+  private suppressNextPointerClick = false;
 
   ngOnInit() {
     this.startMetering();
@@ -136,9 +130,13 @@ export class PerformanceGridComponent implements OnInit, OnDestroy {
    * filled scenes LAUNCH their captured pattern. The header promise
    * ("tap slot to trigger") now holds — notes/steps actually switch.
    */
-  toggleClip(trackId: string, clipIndex: number) {
-    // A long-press already recaptured this slot; never also launch it.
-    if (Date.now() < this.suppressClickUntil) return;
+  toggleClip(trackId: string, clipIndex: number, event?: Event) {
+    // A long-press already recaptured this slot; swallow its paired pointer
+    // click once, however late it arrives. Keyboard activation stays live.
+    if (this.suppressNextPointerClick && !this.isKeyboardClick(event)) {
+      this.suppressNextPointerClick = false;
+      return;
+    }
     const track = this.tracks().find((t) => t.id === trackId);
     if (!track) return;
     const slotId = this.slotId(clipIndex);
@@ -166,24 +164,37 @@ export class PerformanceGridComponent implements OnInit, OnDestroy {
   ) {
     if (event && event.pointerType === "mouse" && event.button !== 0) return;
     this.clearPressTimer();
+    // A fresh press starts a new gesture, so drop any stale latch left by a
+    // previous long press whose release produced no click.
+    this.longPressFired = false;
+    this.suppressNextPointerClick = false;
     this.pressTimer = setTimeout(() => {
       this.longPressFired = true;
-      this.suppressClickUntil =
-        Date.now() + PerformanceGridComponent.LONG_PRESS_SUPPRESS_MS;
+      this.suppressNextPointerClick = true;
       this.recaptureClip(track, clipIndex);
     }, PerformanceGridComponent.LONG_PRESS_MS);
   }
 
   onSlotPointerUp() {
     this.clearPressTimer();
-    // Only a gesture that actually long-pressed re-arms the window, and it
-    // re-arms from the release: a plain tap has nothing to suppress and must
-    // launch straight away, however long the artist held the finger down.
+    // Keep the latch armed for the browser's release click. A plain tap has
+    // nothing to suppress and still launches straight away.
     if (this.longPressFired) {
       this.longPressFired = false;
-      this.suppressClickUntil =
-        Date.now() + PerformanceGridComponent.LONG_PRESS_SUPPRESS_MS;
+      this.suppressNextPointerClick = true;
     }
+  }
+
+  /** Keyboard/assistive clicks report detail 0 (or an empty pointerType). */
+  private isKeyboardClick(event?: Event): boolean {
+    if (!event) return false;
+    const mouse = event as MouseEvent & { pointerType?: string };
+    const pointerType = mouse.pointerType;
+    const fromPointer =
+      pointerType === "mouse" ||
+      pointerType === "touch" ||
+      pointerType === "pen";
+    return !fromPointer && (mouse.detail === 0 || pointerType === "");
   }
 
   private clearPressTimer() {
