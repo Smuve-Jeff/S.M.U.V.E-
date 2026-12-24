@@ -1612,6 +1612,47 @@
     --studio-status-height: 0px;
   }
 
+  /* The landscape-phone top-bar rows scroll sideways. Fade only the edge that
+     still has hidden content, so a hard clip reads as “swipe for more” and a
+     fully scrolled row shows its last control without a washed-out edge. */
+  .comp-topbar-center.comp-scroll-left,
+  .comp-topbar-tools.comp-scroll-left {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 20px);
+    mask-image: linear-gradient(90deg, transparent 0, #000 20px);
+  }
+
+  .comp-topbar-center.comp-scroll-right,
+  .comp-topbar-tools.comp-scroll-right {
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      #000 calc(100% - 24px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      90deg,
+      #000 calc(100% - 24px),
+      transparent 100%
+    );
+  }
+
+  .comp-topbar-center.comp-scroll-left.comp-scroll-right,
+  .comp-topbar-tools.comp-scroll-left.comp-scroll-right {
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent 0,
+      #000 20px,
+      #000 calc(100% - 24px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      90deg,
+      transparent 0,
+      #000 20px,
+      #000 calc(100% - 24px),
+      transparent 100%
+    );
+  }
+
   .comp-footer {
     display: none;
   }

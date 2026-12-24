@@ -722,6 +722,10 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   /** Shell root — carries the --atmo-* custom properties the aurora reads. */
   @ViewChild("shellRoot", { static: false})
   shellRoot?: ElementRef<HTMLElement>;
+  @ViewChild("topbarCenter", { static: false, read: ElementRef })
+  topbarCenter?: ElementRef<HTMLElement>;
+  @ViewChild("topbarTools", { static: false, read: ElementRef })
+  topbarTools?: ElementRef<HTMLElement>;
 
   /** Animation frame handle for spectrum analyzer rendering */
   private spectrumRafId: number | null = null;
@@ -1265,6 +1269,9 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   private lastConsumedCrossLinkTimestamp = 0;
   browserDrawerOpen = signal(false);
   headerCollapsed = signal(false);
+  /** Edge fade state for the horizontally scrolling landscape-phone top-bar rows. */
+  readonly topbarCenterScroll = signal({ left: false, right: false });
+  readonly topbarToolsScroll = signal({ left: false, right: false });
   studioWeeklyDashboard = computed(() =>
     this.studioTelemetry.weeklyDashboard(),
   );
@@ -2554,10 +2561,18 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     } catch {
       // guard against test environment mocks
     }
+    this.syncTopbarScrollHints();
+    setTimeout(() => this.syncTopbarScrollHints());
+    if (typeof window !== "undefined") {
+      window.addEventListener("load", this.syncTopbarScrollHints, { once: true });
+    }
   }
 
   ngOnDestroy() {
     this.destroyed = true;
+    if (typeof window !== "undefined") {
+      window.removeEventListener("load", this.syncTopbarScrollHints);
+    }
     this.atmosphere.stop();
     this.atmosphere.setStyleTarget(null);
     this.stopSpectrumAnalyzer();
@@ -3462,6 +3477,52 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   toggleHeader() {
     this.haptic.light();
     this.headerCollapsed.update((v) => !v);
+    // The tools row is removed by *ngIf; re-measure once the view updates.
+    setTimeout(() => this.syncTopbarScrollHints());
+  }
+
+  @HostListener("window:resize")
+  onWindowResize() {
+    this.syncTopbarScrollHints();
+  }
+
+  onTopbarRowScroll(which: "center" | "tools", event: Event) {
+    this.updateTopbarScrollState(
+      which,
+      event.currentTarget as HTMLElement | null,
+    );
+  }
+
+  private readonly syncTopbarScrollHints = () => {
+    if (this.destroyed) return;
+    this.updateTopbarScrollState(
+      "center",
+      this.topbarCenter?.nativeElement ?? null,
+    );
+    this.updateTopbarScrollState(
+      "tools",
+      this.topbarTools?.nativeElement ?? null,
+    );
+  };
+
+  private updateTopbarScrollState(
+    which: "center" | "tools",
+    element: HTMLElement | null,
+  ) {
+    const state =
+      which === "center" ? this.topbarCenterScroll : this.topbarToolsScroll;
+    if (!element) {
+      state.set({ left: false, right: false });
+      return;
+    }
+    const maxScroll = Math.max(0, element.scrollWidth - element.clientWidth);
+    const scrollable = maxScroll > 1;
+    const left = scrollable && element.scrollLeft > 1;
+    const right = scrollable && element.scrollLeft < maxScroll - 1;
+    const current = state();
+    if (current.left !== left || current.right !== right) {
+      state.set({ left, right });
+    }
   }
 
   toggleFooter() {

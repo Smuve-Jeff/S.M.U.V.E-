@@ -1065,10 +1065,11 @@ failures.
   and the classic project menu no longer fits 390px of landscape height. Fixing
   those means either loading the real webfont or re-tuning the classic shell's
   desktop top bar — out of scope for this pass.
-- **The landscape-phone rail labels are still word-clipped at the right edge.**
-  The swipeable top-bar row and mode rail clip mid-word ("Pr…", "Mi…") with no
-  scroll affordance; a mask/gradient fade (or icons-only on phones) would say
-  "swipe" instead of "broken". Deliberately left as a design decision.
+- ~~**The landscape-phone rail labels are still word-clipped at the right edge.**~~
+  **Closed 2026-12-24 (§55).** The two scrolling landscape-phone top-bar rows
+  (transport and context tools) now fade only the edge that still hides more
+  controls, and clear the fade when the row is scrolled to that end. The mode
+  rail is hidden at this tier.
 - **`advanced-synth.ts` and `subtractive-synth.ts` are unreferenced** — 0 refs
   repo-wide while all five sibling voices are used and covered by
   `synth-classes.spec.ts`. They are not duplicates of any live file (6-gram
@@ -3234,3 +3235,43 @@ mismatch between pointer feedback and tap resolution was open.
 Preview Chromium only, not a physical touch device. The §53 Score hit-layer
 finding is closed: pointer selection was already correct, and hover feedback
 now agrees with it.
+
+
+## 55. Forty-ninth pass — landscape-phone top-bar scroll affordance
+
+### 55.1 What was measured before the pass
+
+At 844×390 the two top-bar rows were horizontal scrollers with hidden
+scrollbars and no edge affordance: `.comp-topbar-center` had client width 772px
+for 884px of content, and `.comp-topbar-tools` had 836px for 1017px. Both
+hard-clipped the next control at the right edge. The short-landscape rules
+below 932px and the ≤900px landscape tier both set `overflow-x: auto`, but no
+fade or other cue marked the clipped row as swipeable.
+
+### 55.2 What changed
+
+- Template references and scroll listeners now track the transport row and the
+  context-tools row. A signal records whether hidden content remains to the
+  left or right; it updates on scroll, window resize, initial load, fonts load
+  and header toggle.
+- `.comp-scroll-left` / `.comp-scroll-right` apply a 20px / 24px gradient mask
+  only in the landscape-phone tier (`max-width: 932px`, landscape,
+  `max-height: 480px`). A row that fits has no mask, and a row scrolled fully
+  to an end drops the mask on that end so its last control stays fully opaque.
+- Added two component tests for right-only, both-edges, left-only and
+  no-overflow states.
+
+### 55.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/studio/studio.component.spec.ts --runInBand` | **161/161 passed** (2 new scroll-affordance cases) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Development build | **passed** |
+| Preview at 844×390, both rows at `scrollLeft=0` | `comp-scroll-right` and right-edge mask on both rows |
+| Preview at 844×390, mid-scroll | `comp-scroll-left comp-scroll-right` and both-edge mask on both rows |
+| Preview at 844×390, end-scroll | `comp-scroll-left` and left-edge mask only; right edge opaque |
+| Preview at 1024×768, 390×844 and 740×360 | no mask outside the landscape-phone tier or when a row fits |
+| `git diff --check` | **clean** |
+
+Preview Chromium only, not a physical touch device.

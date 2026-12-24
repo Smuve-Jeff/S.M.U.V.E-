@@ -269,7 +269,13 @@
       <div class="comp-menu-backdrop" *ngIf="showProjectMenu()" (click)="toggleProjectMenu()"></div>
     </div>
 
-    <app-studio-transport-shell class="comp-topbar-center"></app-studio-transport-shell>
+    <app-studio-transport-shell
+      #topbarCenter
+      class="comp-topbar-center"
+      [class.comp-scroll-left]="topbarCenterScroll().left"
+      [class.comp-scroll-right]="topbarCenterScroll().right"
+      (scroll)="onTopbarRowScroll('center', $event)"
+    ></app-studio-transport-shell>
 
     <div class="comp-topbar-right">
       <!-- Stage status pip -->
@@ -965,7 +971,11 @@
        controls). `display: contents` keeps the desktop layout untouched. -->
   <div class="comp-chrome-rail">
   <div
+    #topbarTools
     class="comp-topbar-tools studio-context-toolbar"
+    [class.comp-scroll-left]="topbarToolsScroll().left"
+    [class.comp-scroll-right]="topbarToolsScroll().right"
+    (scroll)="onTopbarRowScroll('tools', $event)"
     role="toolbar"
     aria-label="Studio context tools"
     *ngIf="!headerCollapsed()"

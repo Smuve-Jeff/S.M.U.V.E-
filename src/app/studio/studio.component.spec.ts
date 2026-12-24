@@ -3165,4 +3165,35 @@ describe("StudioComponent", () => {
       expect(mockHaptic.light).toHaveBeenCalled();
     });
   });
+
+  describe("top-bar scroll affordance", () => {
+    const scrollRow = (
+      which: "center" | "tools",
+      scrollWidth: number,
+      clientWidth: number,
+      scrollLeft: number,
+    ) =>
+      component.onTopbarRowScroll(which, {
+        currentTarget: { scrollWidth, clientWidth, scrollLeft },
+      } as unknown as Event);
+
+    it("marks only the edges that hide more controls", () => {
+      scrollRow("tools", 1017, 836, 0);
+      expect(component.topbarToolsScroll()).toEqual({ left: false, right: true });
+
+      scrollRow("tools", 1017, 836, 60);
+      expect(component.topbarToolsScroll()).toEqual({ left: true, right: true });
+
+      scrollRow("tools", 1017, 836, 181);
+      expect(component.topbarToolsScroll()).toEqual({ left: true, right: false });
+    });
+
+    it("clears the affordance when a row fits its viewport", () => {
+      scrollRow("center", 884, 772, 0);
+      expect(component.topbarCenterScroll()).toEqual({ left: false, right: true });
+
+      scrollRow("center", 772, 772, 0);
+      expect(component.topbarCenterScroll()).toEqual({ left: false, right: false });
+    });
+  });
 });
