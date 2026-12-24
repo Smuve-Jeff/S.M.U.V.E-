@@ -87,6 +87,93 @@ async function seedSets(page: Page, sets: SeedSet[]): Promise<void> {
   }, sets);
 }
 
+interface SeedDeviceVersion {
+  projectId: string;
+  title: string;
+  version: number;
+  savedAgoMs: number;
+}
+
+/** Write one device-kept version record into the local version store. */
+async function seedDeviceVersion(
+  page: Page,
+  seed: SeedDeviceVersion,
+): Promise<void> {
+  await page.evaluate(async (item) => {
+    const openDb = (version?: number) =>
+      new Promise<IDBDatabase>((resolve, reject) => {
+        const request = version
+          ? indexedDB.open('SMUVE_OFFLINE_DB', version)
+          : indexedDB.open('SMUVE_OFFLINE_DB');
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains('offline_local_cache')) {
+            db.createObjectStore('offline_local_cache', { keyPath: 'id' });
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+
+    let db = await openDb();
+    if (!db.objectStoreNames.contains('offline_local_cache')) {
+      const nextVersion = db.version + 1;
+      db.close();
+      db = await openDb(nextVersion);
+    }
+
+    const now = Date.now();
+    const savedAt = now - item.savedAgoMs;
+    const payload = {
+      id: `recovery_${item.projectId}`,
+      metadata: {
+        id: item.projectId,
+        name: item.title,
+        bpm: 122,
+        key: 'C',
+        genre: 'house',
+        mood: 'energetic',
+        tags: ['qa'],
+        createdAt: now - 86_400_000,
+        updatedAt: savedAt,
+        lastOpenedAt: savedAt,
+        version: item.version,
+        timeSignature: [4, 4],
+      },
+      tracks: [
+        {
+          id: `track-local-${item.projectId}`,
+          name: 'Local Keys',
+          type: 'midi',
+          notes: [],
+          clips: [],
+        },
+      ],
+      automation: { lanes: [], macros: [], modulationSources: [] },
+      mixState: { masterGain: 0.8 },
+      notes: 'local version',
+      exportedAt: savedAt,
+      savedAt,
+      source: 'recovery',
+    };
+
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('offline_local_cache', 'readwrite');
+      transaction.objectStore('offline_local_cache').put({
+        id: `version_${item.projectId}_${savedAt}`,
+        projectId: item.projectId,
+        savedAt,
+        title: item.title,
+        version: item.version,
+        payload,
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    db.close();
+  }, seed);
+}
+
 const SETS: SeedSet[] = [
   {
     projectId: 'set-alpha',
@@ -473,6 +560,194 @@ test('the undo offer lapses and the version stays deleted', async ({ page }) => 
   await expect(undoRow).toHaveCount(0, { timeout: 15_000 });
   await expect(rows).toHaveCount(2);
   expect(await keptVersions(page, projectId)).toEqual([4, 2]);
+});
+
+test('a set history strip lists cloud and device versions and restores a cloud version', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  const now = Date.now();
+  const cloudData = {
+    metadata: {
+      id: 'set-cloud',
+      name: 'Cloud Cut',
+      bpm: 122,
+      key: 'C',
+      genre: 'house',
+      mood: 'energetic',
+      tags: ['qa'],
+      createdAt: now - 86_400_000,
+      updatedAt: now - 500,
+      lastOpenedAt: now - 500,
+      version: 4,
+      timeSignature: [4, 4],
+    },
+    tracks: [
+      {
+        id: 'track-cloud',
+        name: 'Cloud Lead',
+        type: 'midi',
+        notes: [],
+        clips: [],
+      },
+    ],
+    automation: { lanes: [], macros: [], modulationSources: [] },
+    mixState: { masterGain: 0.8 },
+    notes: 'restored from cloud',
+    exportedAt: now - 500,
+    savedAt: now - 500,
+  };
+  const snapshots = [
+    {
+      projectId: 'set-cloud',
+      deviceId: 'dev_web_cloud',
+      deviceName: 'Studio Web',
+      version: 4,
+      timestamp: now - 500,
+      title: 'Cloud Cut',
+      byteSize: JSON.stringify(cloudData).length,
+      data: cloudData,
+    },
+  ];
+  const pushVersions: number[] = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('smuve_jwt_token', 'e2e-cloud-token');
+  });
+  await page.route('**/api/cloud/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    const json = (status: number, body: unknown) =>
+      route.fulfill({
+        status,
+        contentType: 'application/json',
+        body: JSON.stringify(body),
+      });
+    if (method === 'GET' && path === '/api/cloud/projects') {
+      return json(200, snapshots);
+    }
+    const snapshotsRead = path.match(
+      /^\/api\/cloud\/projects\/([^/]+)\/snapshots$/,
+    );
+    if (method === 'GET' && snapshotsRead) {
+      const id = decodeURIComponent(snapshotsRead[1]);
+      return json(
+        200,
+        snapshots
+          .filter((snapshot) => snapshot.projectId === id)
+          .sort(
+            (a, b) =>
+              b.timestamp - a.timestamp || b.version - a.version,
+          ),
+      );
+    }
+    if (method === 'POST' && path === '/api/cloud/push') {
+      const envelope = request.postDataJSON();
+      pushVersions.push(envelope.manifest.version);
+      const snapshot = {
+        projectId: envelope.manifest.projectId,
+        deviceId: envelope.manifest.authorDeviceId,
+        deviceName: envelope.manifest.deviceName,
+        version: envelope.manifest.version,
+        timestamp: Date.now(),
+        title: envelope.manifest.title,
+        byteSize: envelope.manifest.byteSize,
+        data: envelope.payload,
+      };
+      snapshots.push(snapshot);
+      return json(200, { success: true, snapshot });
+    }
+    return json(200, {});
+  });
+
+  await openStudio(page);
+  await seedSets(page, [
+    {
+      projectId: 'set-cloud',
+      name: 'Cloud Cut',
+      bpm: 122,
+      savedAgoMs: 120_000,
+      source: 'manual',
+      trackCount: 1,
+      version: 4,
+    },
+  ]);
+  await seedDeviceVersion(page, {
+    projectId: 'set-cloud',
+    title: 'Local Device Cut',
+    version: 3,
+    savedAgoMs: 60_000,
+  });
+  await page.reload();
+  await expect(page.locator('[data-studio-workspace]')).toHaveAttribute(
+    'data-studio-workspace',
+    'arrangement',
+  );
+
+  const strip = await openVersions(page, 'Cloud Cut');
+  const localRows = strip.locator(
+    '.comp-sets-version:not(.comp-sets-cloud-version)',
+  );
+  const cloudRows = strip.locator('.comp-sets-cloud-version');
+  await expect(localRows).toHaveCount(1);
+  await expect(localRows).toContainText('v3 · Local Device Cut');
+  await expect(cloudRows).toHaveCount(1);
+  await expect(cloudRows).toContainText('v4 · Cloud Cut');
+  await expect(cloudRows).toContainText('Studio Web');
+
+  await cloudRows
+    .getByRole('button', {
+      name: 'Restore cloud version 4 of Cloud Cut for Cloud Cut',
+    })
+    .click();
+  const dialog = page.locator('app-interaction-dialog [role="dialog"]');
+  await expect(dialog).toContainText('from Studio Web');
+  await dialog
+    .getByRole('button', { name: 'Restore version', exact: true })
+    .click();
+
+  await expect(page.locator('.comp-sets-panel')).not.toHaveClass(
+    /comp-panel-open/,
+  );
+  await expect(page.locator('.comp-brand-tag')).toHaveText('Cloud Cut');
+  const restored = await page.evaluate(async () => {
+    const studio = (window as any).ng.getComponent(
+      document.querySelector('app-studio'),
+    );
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('SMUVE_OFFLINE_DB');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const record = await new Promise<any>((resolve, reject) => {
+      const request = db
+        .transaction('projects', 'readonly')
+        .objectStore('projects')
+        .get('project_set-cloud');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return {
+      name: studio.projectWorkspace.metadata()?.name,
+      source: record?.source,
+      notes: record?.notes,
+      tracks: record?.tracks?.map((track: any) => track.name),
+    };
+  });
+  expect(restored).toEqual({
+    name: 'Cloud Cut',
+    source: 'manual',
+    notes: 'restored from cloud',
+    tracks: ['Cloud Lead'],
+  });
+  expect(pushVersions).toHaveLength(1);
+  expect(snapshots).toHaveLength(2);
+  expect(errors).toEqual([]);
 });
 
 test('the near-full warning clears old versions across the shelf', async ({
