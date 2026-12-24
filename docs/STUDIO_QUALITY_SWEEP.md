@@ -4634,3 +4634,32 @@ compressed takes still full-decoded into an `AudioBuffer`.
 | New tests | The shared factory opens WAV, AIFF and compressed blobs from bounded readers without a full read and disposes the compressed source on destroy; an unsupported blob returns null; component recording, recorder export and comp flatten each place a compressed pass as a streamed clip with **0 `decodeAudioData` calls**, correct length and format, and one `dispose()` after destroy |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 92. Non-WAV takes transcribe to MIDI through bounded reads
+
+### 92.1 Change
+
+The Audio Recorder's To MIDI action used `transcribeWavMonophonic()` for WAV
+blobs and full-decoded every other take.
+
+- `audio-to-midi.util.ts` now has a shared `transcribeBoundedSource()` loop
+  used by WAV, AIFF/AIFF-C and compressed readers. Each caller supplies a
+  bounded mono frame reader, so the pitch analysis is identical across formats.
+- `transcribeCompressedMonophonic()` decodes only the requested 10 s mono
+  window through MediaBunny, caches that one window while 16 KiB analysis reads
+  run, and disposes the source in `finally`.
+- `transcribeBlobMonophonic()` tries WAV slices, then AIFF slices, then
+  compressed windows. `AudioRecorderViewComponent.latestTakeToMidi()` uses it
+  before the decode fallback for unreadable blobs.
+
+### 92.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`audio-to-midi`, `audio-recorder-view`) | **2 suites, 82/82 passed** |
+| New tests | A compressed 440 Hz take split across 0.13 s packets transcribes to MIDI 69 with one bounded `buffers()` call and one `dispose()`; a 12 s compressed take reads only `[0,10]` and `[10,12]` windows and disposes once; the blob helper transcribes a 523.25 Hz compressed take to MIDI 72; the recorder view writes the MIDI notes with **0 `decodeAudioData` calls**; the existing unreadable-blob decode fallback still passes |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |

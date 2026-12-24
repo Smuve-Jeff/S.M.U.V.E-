@@ -82,8 +82,8 @@ interface RecordingListEntry {
 }
 
 import {
+  transcribeBlobMonophonic,
   transcribeMonophonic,
-  transcribeWavMonophonic,
 } from "../audio-to-midi.util";
 import { alignRecordingStart } from "../recording-start-alignment.util";
 import type { StoredTakePlacement } from "../recorded-take-placement.util";
@@ -358,10 +358,11 @@ export class AudioRecorderViewComponent
   /**
    * Transcribe the latest take into a new MIDI track.
    *
-   * WAV takes are read in bounded slices first, so a long take is never
-   * decoded whole just for pitch analysis. Non-WAV takes keep the decode
-   * fallback. Each note is quantised to the current 16th-note grid, and the
-   * audio take is left untouched so the artist can keep both or delete either.
+   * WAV and AIFF takes are read in bounded slices, and compressed takes in
+   * bounded windows, so a long take is never decoded whole just for pitch
+   * analysis. Unreadable blobs keep the decode fallback. Each note is quantised
+   * to the current 16th-note grid, and the audio take is left untouched so the
+   * artist can keep both or delete either.
    */
   async latestTakeToMidi(): Promise<void> {
     const take = this.latestRecording();
@@ -373,7 +374,7 @@ export class AudioRecorderViewComponent
     }
     try {
       let notes = take.blob
-        ? await transcribeWavMonophonic(take.blob)
+        ? await transcribeBlobMonophonic(take.blob)
         : null;
       if (!notes) {
         const arrayBuffer = take.blob

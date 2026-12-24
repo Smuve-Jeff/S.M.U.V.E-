@@ -391,12 +391,19 @@ transport take placement, recorder export/placement and comp flatten now use
 it, so AIFF and compressed takes become streamed clips without a full decode.
 Unsupported containers still keep the decode fallback.
 
+**Closed 24 Dec 2026 — non-WAV take MIDI transcription reads bounded windows.**
+`transcribeBoundedSource()` runs the shared pitch analysis for WAV, AIFF/AIFF-C
+and compressed readers. `transcribeCompressedMonophonic()` decodes one bounded
+10 s mono window at a time through MediaBunny and disposes the source;
+`transcribeBlobMonophonic()` picks the first bounded reader that opens the
+Blob, and `AudioRecorderViewComponent.latestTakeToMidi()` uses it before the
+fallback for unreadable blobs.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 full-buffer vocal/mastering processing such as take edits and mastering
-reference analysis, non-WAV take transcription fallback, and editor imports
-that need full PCM such as stem separation) still load whole files. The new
-readout makes their heap cost visible; moving those paths onto the streamer is
-the remaining work.
+reference analysis, and editor imports that need full PCM such as stem
+separation) still load whole files. The new readout makes their heap cost
+visible; moving those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

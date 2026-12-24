@@ -6,6 +6,8 @@
  * deliberately not a polyphonic transcriber — chords and drums need a spectral
  * model, and pretending otherwise would produce worse notes than no notes.
  */
+import { openCompressedAudioSource } from "../services/compressed-audio-source";
+import { openAiffPcmReader } from "../services/aiff-format.util";
 import { openWavPcmReader } from "./waveform-peaks";
 
 export interface TranscribedNote {
@@ -249,23 +251,23 @@ export function transcribeMonophonic(
   return notesFromPitchFrames(frames, peaks.value, hop, sampleRate);
 }
 
-/**
- * Transcribe a PCM/IEEE-float WAV take through bounded Blob slices, without
- * decoding the full file into an AudioBuffer. The analysis matches
- * {@link transcribeMonophonic}; returns null for non-WAV or unreadable data so
- * the caller can keep its decode fallback.
- */
-export async function transcribeWavMonophonic(
-  blob: Blob,
-  options: TranscribeOptions = {},
+interface BoundedMonoSource {
+  sampleRate: number;
+  totalFrames: number;
+  readFrames(startFrame: number, frameCount: number): Promise<Float32Array | null>;
+}
+
+/** Shared bounded pitch analysis used by WAV, AIFF and compressed takes. */
+async function transcribeBoundedSource(
+  source: BoundedMonoSource,
+  options: TranscribeOptions,
 ): Promise<TranscribedNote[] | null> {
-  const reader = await openWavPcmReader(blob);
-  if (!reader) return null;
   const opts = { ...DEFAULT_OPTIONS, ...options };
-  const sourceRate = reader.sampleRate;
+  const sourceRate = source.sampleRate;
+  if (!(sourceRate > 0)) return null;
   const decimation = Math.max(1, Math.round(sourceRate / 12_000));
   const sampleRate = sourceRate / decimation;
-  const downLength = Math.floor(reader.totalFrames / decimation);
+  const downLength = Math.floor(source.totalFrames / decimation);
   if (!(downLength > 0)) return [];
 
   const frameSize = Math.max(256, Math.round(sampleRate * 0.043));
@@ -287,15 +289,15 @@ export async function transcribeWavMonophonic(
       chunkFrames,
       totalUsableSource - sourceStart,
     );
-    const pcm = await reader.readFrames(sourceStart, readCount);
+    const pcm = await source.readFrames(sourceStart, readCount);
     if (!pcm) return null;
-    const groups = Math.floor(pcm.left.length / decimation);
+    const groups = Math.floor(pcm.length / decimation);
     if (groups <= 0) return null;
     const downChunk = new Float32Array(groups);
     for (let i = 0; i < groups; i++) {
       const base = i * decimation;
       let sum = 0;
-      for (let j = 0; j < decimation; j++) sum += pcm.left[base + j];
+      for (let j = 0; j < decimation; j++) sum += pcm[base + j];
       downChunk[i] = sum / decimation;
     }
     const merged = new Float32Array(buffer.length + downChunk.length);
@@ -325,4 +327,159 @@ export async function transcribeWavMonophonic(
   }
 
   return notesFromPitchFrames(frames, peaks.value, hop, sampleRate);
+}
+
+/**
+ * Transcribe a PCM/IEEE-float WAV take through bounded Blob slices, without
+ * decoding the full file into an AudioBuffer. The analysis matches
+ * {@link transcribeMonophonic}; returns null for non-WAV or unreadable data so
+ * the caller can keep its decode fallback.
+ */
+export async function transcribeWavMonophonic(
+  blob: Blob,
+  options: TranscribeOptions = {},
+): Promise<TranscribedNote[] | null> {
+  const reader = await openWavPcmReader(blob);
+  if (!reader) return null;
+  return transcribeBoundedSource(
+    {
+      sampleRate: reader.sampleRate,
+      totalFrames: reader.totalFrames,
+      readFrames: async (startFrame, frameCount) =>
+        (await reader.readFrames(startFrame, frameCount))?.left ?? null,
+    },
+    options,
+  );
+}
+
+/**
+ * Transcribe an AIFF/AIFF-C PCM take through bounded Blob slices. Returns null
+ * for unsupported layouts or unreadable data so the caller can fall back.
+ */
+export async function transcribeAiffMonophonic(
+  blob: Blob,
+  options: TranscribeOptions = {},
+): Promise<TranscribedNote[] | null> {
+  const reader = await openAiffPcmReader(blob);
+  if (!reader) return null;
+  return transcribeBoundedSource(
+    {
+      sampleRate: reader.sampleRate,
+      totalFrames: reader.totalFrames,
+      readFrames: async (startFrame, frameCount) =>
+        (await reader.readFrames(startFrame, frameCount))?.left ?? null,
+    },
+    options,
+  );
+}
+
+/**
+ * Transcribe a compressed take by decoding bounded 10 s mono windows through
+ * MediaBunny and analysing only the retained pitch frames. Returns null when
+ * the container cannot be opened so the caller can keep its decode fallback.
+ */
+export async function transcribeCompressedMonophonic(
+  blob: Blob,
+  options: TranscribeOptions = {},
+): Promise<TranscribedNote[] | null> {
+  let source: Awaited<ReturnType<typeof openCompressedAudioSource>>;
+  try {
+    source = await openCompressedAudioSource(blob);
+  } catch {
+    return null;
+  }
+  if (!source) return null;
+  const sampleRate = source.sampleRate;
+  const duration = source.duration;
+  if (!(sampleRate > 0) || !(duration > 0) || !(source.channels > 0)) {
+    source.dispose?.();
+    return null;
+  }
+  try {
+    const totalFrames = Math.max(1, Math.round(duration * sampleRate));
+    const windowFrames = Math.max(1, Math.floor(10 * sampleRate));
+    let cachedStart = -1;
+    let cached: Float32Array | null = null;
+
+    const loadWindow = async (
+      windowStart: number,
+    ): Promise<Float32Array | null> => {
+      const windowEnd = Math.min(totalFrames, windowStart + windowFrames);
+      const frameCount = Math.max(0, windowEnd - windowStart);
+      if (!frameCount) return null;
+      const out = new Float32Array(frameCount);
+      const startSeconds = windowStart / sampleRate;
+      const endSeconds = windowEnd / sampleRate;
+      let received = false;
+      for await (const item of source.buffers(startSeconds, endSeconds)) {
+        const buffer = item.buffer;
+        if (!buffer || buffer.numberOfChannels <= 0) continue;
+        const itemRate = buffer.sampleRate || sampleRate;
+        const offset = Math.round((item.timestamp - startSeconds) * itemRate);
+        const data = buffer.getChannelData(0);
+        const sourceStart = Math.max(0, -offset);
+        const outStart = Math.max(0, offset);
+        const count = Math.min(
+          data.length - sourceStart,
+          frameCount - outStart,
+        );
+        if (count <= 0) continue;
+        out.set(data.subarray(sourceStart, sourceStart + count), outStart);
+        received = true;
+      }
+      return received ? out : null;
+    };
+
+    const readFrames = async (
+      startFrame: number,
+      frameCount: number,
+    ): Promise<Float32Array | null> => {
+      const from = Math.max(0, Math.floor(startFrame));
+      const to = Math.min(
+        totalFrames,
+        from + Math.max(0, Math.floor(frameCount)),
+      );
+      if (to <= from) return new Float32Array(0);
+      const out = new Float32Array(to - from);
+      let position = from;
+      while (position < to) {
+        const windowStart =
+          Math.floor(position / windowFrames) * windowFrames;
+        if (windowStart !== cachedStart || !cached) {
+          cachedStart = windowStart;
+          cached = await loadWindow(windowStart);
+          if (!cached) return null;
+        }
+        const copyStart = position - windowStart;
+        const count = Math.min(to - position, cached.length - copyStart);
+        if (count <= 0) return null;
+        out.set(cached.subarray(copyStart, copyStart + count), position - from);
+        position += count;
+      }
+      return out;
+    };
+
+    return await transcribeBoundedSource(
+      { sampleRate, totalFrames, readFrames },
+      options,
+    );
+  } finally {
+    source.dispose?.();
+  }
+}
+
+/**
+ * Transcribe a take Blob in any supported container (WAV, AIFF/AIFF-C or
+ * compressed) through bounded reads. Returns null when no bounded reader can
+ * open the data so the caller can keep its decode fallback.
+ */
+export async function transcribeBlobMonophonic(
+  blob: Blob,
+  options: TranscribeOptions = {},
+): Promise<TranscribedNote[] | null> {
+  const wav = await transcribeWavMonophonic(blob, options);
+  if (wav) return wav;
+  const aiff = await transcribeAiffMonophonic(blob, options);
+  if (aiff) return aiff;
+  return transcribeCompressedMonophonic(blob, options);
 }

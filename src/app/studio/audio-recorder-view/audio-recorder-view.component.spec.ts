@@ -742,6 +742,80 @@ describe("AudioRecorderViewComponent", () => {
     }
   });
 
+  it("transcribes a compressed take from bounded windows without full decode", async () => {
+    const sampleRate = 48000;
+    const frames = Math.round(0.6 * sampleRate);
+    const samples = Float32Array.from(
+      { length: frames },
+      (_, index) =>
+        Math.sin((2 * Math.PI * 440 * index) / sampleRate) * 0.4,
+    );
+    const dispose = jest.fn();
+    const buffers = jest.fn(async function* (
+      startSeconds: number,
+      endSeconds: number,
+    ) {
+      const start = Math.round(startSeconds * sampleRate);
+      const end = Math.min(frames, Math.round(endSeconds * sampleRate));
+      if (end <= start) return;
+      const part = samples.slice(start, end);
+      yield {
+        timestamp: start / sampleRate,
+        duration: part.length / sampleRate,
+        buffer: {
+          numberOfChannels: 1,
+          sampleRate,
+          length: part.length,
+          duration: part.length / sampleRate,
+          getChannelData: () => part,
+        } as unknown as AudioBuffer,
+      };
+    });
+    openCompressedMock.mockResolvedValue({
+      duration: frames / sampleRate,
+      sampleRate,
+      channels: 1,
+      buffers,
+      dispose,
+    });
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("compressed transcription should not decode"));
+    (mockAudioEngine.ctx as any).decodeAudioData = decode;
+    mockMusicManager.addTrack.mockReturnValueOnce("midi_mp3");
+    try {
+      component.recordings.set([
+        rec({
+          id: "rec_mp3_midi",
+          name: "Compressed Take",
+          blob: new Blob(["compressed-midi"]),
+          url: "blob:rec_mp3_midi",
+        }),
+      ]);
+
+      await component.latestTakeToMidi();
+
+      expect(decode).not.toHaveBeenCalled();
+      expect(buffers).toHaveBeenCalledWith(0, frames / sampleRate);
+      expect(dispose).toHaveBeenCalledTimes(1);
+      expect(mockMusicManager.addTrack).toHaveBeenCalledWith(
+        "MIDI · Compressed Take",
+        "grand-piano",
+      );
+      expect(mockMusicManager.addNoteToTrack).toHaveBeenCalledWith(
+        "midi_mp3",
+        expect.objectContaining({ midi: 69 }),
+      );
+      expect(mockSnackbar.success).toHaveBeenCalledWith(
+        expect.stringContaining("Transcribed"),
+      );
+    } finally {
+      openCompressedMock.mockReset();
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
   it("keeps the decode fallback for a non-WAV take when transcribing", async () => {
     const sampleRate = 48000;
     const frames = Math.round(0.6 * sampleRate);

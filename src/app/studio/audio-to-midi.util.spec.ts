@@ -1,10 +1,19 @@
 import {
   detectPitch,
   frequencyToMidi,
+  transcribeBlobMonophonic,
+  transcribeCompressedMonophonic,
   transcribeMonophonic,
   transcribeWavMonophonic,
 } from "./audio-to-midi.util";
 import { makeWavBlobFromChannels } from "../testing/mocks/wav-fixture";
+import { openCompressedAudioSource } from "../services/compressed-audio-source";
+
+jest.mock("../services/compressed-audio-source", () => ({
+  openCompressedAudioSource: jest.fn(),
+}));
+
+const openCompressedMock = openCompressedAudioSource as jest.Mock;
 
 function sineBuffer(
   frequency: number,
@@ -116,5 +125,110 @@ describe("audio-to-midi", () => {
     } as unknown as Blob;
 
     await expect(transcribeWavMonophonic(blob)).resolves.toBeNull();
+  });
+});
+
+describe("audio-to-midi bounded compressed reads", () => {
+  afterEach(() => openCompressedMock.mockReset());
+
+  function fakeCompressed(
+    samples: Float32Array,
+    sampleRate: number,
+    packetSeconds?: number,
+  ) {
+    const duration = samples.length / sampleRate;
+    const dispose = jest.fn();
+    const buffers = jest.fn(async function* (
+      startSeconds: number,
+      endSeconds: number,
+    ) {
+      const start = Math.max(0, Math.round(startSeconds * sampleRate));
+      const end = Math.min(samples.length, Math.round(endSeconds * sampleRate));
+      if (end <= start) return;
+      const packetFrames = packetSeconds
+        ? Math.max(1, Math.round(packetSeconds * sampleRate))
+        : end - start;
+      for (let position = start; position < end; position += packetFrames) {
+        const partEnd = Math.min(end, position + packetFrames);
+        const part = samples.slice(position, partEnd);
+        yield {
+          timestamp: position / sampleRate,
+          duration: part.length / sampleRate,
+          buffer: {
+            numberOfChannels: 1,
+            sampleRate,
+            length: part.length,
+            duration: part.length / sampleRate,
+            getChannelData: () => part,
+          } as unknown as AudioBuffer,
+        };
+      }
+    });
+    openCompressedMock.mockResolvedValue({
+      duration,
+      sampleRate,
+      channels: 1,
+      buffers,
+      dispose,
+    });
+    return { buffers, dispose };
+  }
+
+  it("transcribes a compressed sine across packets without full decode", async () => {
+    const sampleRate = 48000;
+    const frames = Math.round(0.6 * sampleRate);
+    const samples = Float32Array.from(
+      { length: frames },
+      (_, index) =>
+        Math.sin((2 * Math.PI * 440 * index) / sampleRate) * 0.4,
+    );
+    const { buffers, dispose } = fakeCompressed(samples, sampleRate, 0.13);
+
+    const notes = await transcribeCompressedMonophonic(
+      new Blob(["compressed-midi"]),
+    );
+
+    expect(notes).not.toBeNull();
+    expect(notes).toHaveLength(1);
+    expect(notes![0].midi).toBe(69);
+    expect(notes![0].durationSec).toBeGreaterThan(0.4);
+    expect(buffers).toHaveBeenCalledWith(0, frames / sampleRate);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a long compressed take in bounded 10 second windows", async () => {
+    const sampleRate = 48000;
+    const samples = new Float32Array(12 * sampleRate);
+    const { buffers, dispose } = fakeCompressed(samples, sampleRate);
+
+    const notes = await transcribeCompressedMonophonic(
+      new Blob(["compressed-long"]),
+    );
+
+    expect(notes).toEqual([]);
+    expect(buffers.mock.calls).toEqual([
+      [0, 10],
+      [10, 12],
+    ]);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("transcribes a non-WAV blob through the bounded blob helper", async () => {
+    const sampleRate = 48000;
+    const frames = Math.round(0.6 * sampleRate);
+    const samples = Float32Array.from(
+      { length: frames },
+      (_, index) =>
+        Math.sin((2 * Math.PI * 523.25 * index) / sampleRate) * 0.4,
+    );
+    const { dispose } = fakeCompressed(samples, sampleRate);
+
+    const notes = await transcribeBlobMonophonic(
+      new Blob(["compressed-midi"]),
+    );
+
+    expect(notes).toHaveLength(1);
+    expect(notes![0].midi).toBe(72);
+    expect(dispose).toHaveBeenCalledTimes(1);
   });
 });
