@@ -267,6 +267,21 @@ describe('SmuveTotalControlService', () => {
     expect(search).toHaveBeenCalledWith('viral');
   });
 
+  it('replies softly to knowledge commands when the knowledge chunk cannot load', async () => {
+    const knowledge = (service as any).knowledge;
+    knowledge.loadFailed = true;
+    knowledge.search.mockReturnValue([]);
+    knowledge.getAllKnowledge.mockReturnValue([]);
+    knowledge.getCounts.mockReturnValue({});
+    knowledge.generateLesson.mockReturnValue(null);
+
+    for (const command of ['/knowledge mixing', '/knowledge', '/teach production', '/sync_kb']) {
+      const result = await service.executeCommand(command);
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('Knowledge library is unavailable');
+    }
+  });
+
   it('contains command failures and clears the active command', async () => {
     router.navigate.mockImplementationOnce(() => {
       throw new Error('router unavailable');

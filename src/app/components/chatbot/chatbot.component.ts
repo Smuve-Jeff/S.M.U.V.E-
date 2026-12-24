@@ -1198,6 +1198,12 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
         content: this.formatKnowledge(entry),
         actions: [{ id: 'lesson', label: 'Start a lesson', data: entry.category }, { id: 'open-knowledge', label: 'Open knowledge base' }],
       };
+      if (this.knowledgeEngine.loadFailed) {
+        return {
+          content: 'The knowledge library is unavailable right now. I can still work with your session and studio controls. Try the question again when the connection is back.',
+          actions: [],
+        };
+      }
       return null;
     }
 
@@ -1591,6 +1597,12 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
             { id: 'lesson', label: 'Start a lesson', data: entry.category },
             { id: 'open-knowledge', label: 'Open knowledge base' },
           ],
+        };
+      }
+      if (this.knowledgeEngine.loadFailed) {
+        return {
+          content: 'The knowledge library is unavailable right now. I can still work with your session and studio controls. Try the question again when the connection is back.',
+          actions: [],
         };
       }
     }
@@ -2021,6 +2033,9 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
     const fileLine = file ? `${file}\n\n` : '';
     if (entry) return `${notice}\n\n${fileLine}${this.formatKnowledge(entry)}`;
     const next = this.artistFinetune?.knowledge?.()?.pathway?.nextStep;
+    if (this.knowledgeEngine.loadFailed) {
+      return `${notice}\n\n${fileLine}The knowledge library is unavailable right now. I can still work with your session and studio controls. Try the question again when the connection is back.${next ? ` Your recorded next milestone: ${next}.` : ''}`;
+    }
     const noEvidence = persona.isOminous
       ? this.profane()
         ? 'Nothing in MY local memory matches that, and I do not invent answers to make you feel better.'
@@ -2980,7 +2995,9 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
           ? `🔬 LESSON: ${lesson.title}\n${'─'.repeat(50)}\n${lesson.steps
               .map((s, i) => `  Step ${i + 1}: ${s}`)
               .join('\n')}`
-          : `No lesson for "${action.data}". Try: Production, Marketing, Business, Legal, Distribution, Career.`;
+          : this.knowledgeEngine.loadFailed
+            ? 'The knowledge library is unavailable right now. Try the lesson again when the connection is back.'
+            : `No lesson for "${action.data}". Try: Production, Marketing, Business, Legal, Distribution, Career.`;
         break;
       }
       case 'music-preview':

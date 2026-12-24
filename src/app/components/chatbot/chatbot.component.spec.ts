@@ -2102,6 +2102,30 @@ describe('ChatbotComponent', () => {
     expect(reply).toContain('Debut tape');
   });
 
+  it('replies softly to offline chat and lesson requests when the knowledge chunk cannot load', async () => {
+    (component as any).knowledgeEngine = {
+      loadFailed: true,
+      search: jest.fn().mockResolvedValue([]),
+      getRandomByCategory: jest.fn().mockResolvedValue(null),
+      generateLesson: jest.fn().mockResolvedValue(null),
+    };
+
+    const lesson = await (component as any).routeMasterIntent('teach me mixing');
+    expect(lesson?.content).toContain(
+      'The knowledge library is unavailable right now',
+    );
+
+    aiServiceMock.getAIResponse = jest
+      .fn()
+      .mockRejectedValue(new Error('offline'));
+    component.userInput = 'what are royalties?';
+    await component.sendMessage();
+    expect(component.messages().at(-1)?.text).toContain(
+      'The knowledge library is unavailable right now',
+    );
+    expect(component.isTyping()).toBe(false);
+  });
+
   it('does not double the file when the case file already quotes the artist', async () => {
     // One quote of the artist's record per answer: the callback wins, the
     // rotating note stays out, and the opener still frames the reply.

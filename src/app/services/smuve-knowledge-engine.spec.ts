@@ -69,6 +69,28 @@ describe('Music manager local knowledge', () => {
     }
   });
 
+  it('fails softly when the data chunk cannot load and retries on the next call', async () => {
+    const offline = new SmuveKnowledgeEngine();
+    const loader = jest
+      .spyOn(offline as any, 'loadKnowledgeModule')
+      .mockRejectedValueOnce(new Error('offline chunk'))
+      .mockRejectedValueOnce(new Error('offline chunk'))
+      .mockRejectedValueOnce(new Error('offline chunk'));
+
+    expect(await offline.search('How do I clear samples?')).toEqual([]);
+    expect(offline.loadFailed).toBe(true);
+    expect(await offline.getCounts()).toEqual({});
+    expect(offline.loadFailed).toBe(true);
+    expect(await offline.getAllKnowledge()).toEqual([]);
+    expect(offline.loadFailed).toBe(true);
+
+    // The failure is not cached: the next call retries and loads the real data.
+    const recovered = await offline.getAllKnowledge();
+    expect(recovered).toHaveLength(77);
+    expect(offline.loadFailed).toBe(false);
+    expect(loader).toHaveBeenCalledTimes(4);
+  });
+
   it('answers the business and promotion questions the domains were expanded for', async () => {
     expect((await knowledge.search('isrc upc identifiers'))[0].id).toBe('biz-04');
     expect(

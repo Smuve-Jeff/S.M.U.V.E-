@@ -4218,10 +4218,10 @@ export class AudioEngineService {
    * `budget().maxVoices` here the moment the Studio classifies the device —
    * the same road it already walks for `updateAdaptivePerformance`.
    *
-   * Why the live path and not the `Instrument` constructors the audit first
-   * suggested: those subclasses are imported only by `synth-classes.spec.ts`
-   * (dead code in the app), while every note the artist actually hears runs
-   * `triggerAttack` → `buildVoiceGraph`. One ceiling there covers
+   * Why the live path and not the legacy `Instrument` constructors the audit
+   * first suggested: the legacy synth stack was removed, while every note the
+   * artist actually hears runs `triggerAttack` → `buildVoiceGraph`. One ceiling
+   * there covers
    * arrangement playback, the piano roll, drum pads and the AI musicians.
    *
    * A lower ceiling takes effect immediately — sounding voices above it are

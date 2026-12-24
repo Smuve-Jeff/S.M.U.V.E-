@@ -1100,11 +1100,15 @@ failures.
   (transport and context tools) now fade only the edge that still hides more
   controls, and clear the fade when the row is scrolled to that end. The mode
   rail is hidden at this tier.
-- **`advanced-synth.ts` and `subtractive-synth.ts` are unreferenced** — 0 refs
+- ~~**`advanced-synth.ts` and `subtractive-synth.ts` are unreferenced** — 0 refs
   repo-wide while all five sibling voices are used and covered by
   `synth-classes.spec.ts`. They are not duplicates of any live file (6-gram
   overlap 4.9% vs 8.3% between live siblings), so they were **left in place**
-  rather than deleted under "keep all current components".
+  rather than deleted under "keep all current components".~~ **Closed
+  2026-12-24 (§69).** Code verification found the legacy synth stack and
+  `synth-classes.spec.ts` are already gone (removed in `1652faa5`), with no
+  `advanced-synth` or `subtractive-synth` files or references left. The stale
+  comment in `audio-engine.service.ts` that still named that spec is updated.
 - **Safe-area insets read as 0** on desktop Chromium: their binding is asserted,
   not their effect, and no notched device was emulated.
 
@@ -3869,3 +3873,46 @@ startup by `@defer (on immediate)`.
 
 The new browser test was not run through the local Playwright runner; the flow
 was run in preview Chromium against the production build.
+
+
+## 69. Sixty-third pass — failed knowledge chunk fails softly, and dead synth cleanup verified
+
+### 69.1 Soft failure after the lazy knowledge split
+
+`SmuveKnowledgeEngine.loadKnowledgeBase()` used to reject when the dynamic
+import failed, so a missing or offline chunk could bubble through the chat and
+knowledge paths. It now catches the failure, sets `loadFailed`, returns an empty
+list, and retries on the next call instead of caching the error.
+
+The chatbot and Total Control now use that flag to reply instead of failing:
+- Chatbot: explicit teach/learn requests, offline fallback, ALL-CAPS domain
+  requests and lesson actions say `The knowledge library is unavailable right
+  now` while keeping the session and studio controls available.
+- Total Control: `/knowledge`, `/knowledge [topic]`, `/teach`, `/sync_kb` and
+  `/market-intel` return `Knowledge library is unavailable right now. Studio
+  commands still work; try again when the connection is back.`
+- Live prompt grounding still builds when the chunk is missing; it simply has no
+  curated entries to add.
+
+New tests cover the rejected loader in the engine (empty results, `loadFailed`
+true, retry succeeds), soft knowledge command replies, and soft chat and lesson
+replies.
+
+### 69.2 Next open gap closed: §15.3 unreferenced synth files
+
+Code verification found `advanced-synth.ts`, `subtractive-synth.ts` and
+`synth-classes.spec.ts` are already absent from the tree; the legacy synth stack
+was removed in `1652faa5`, and `git ls-files` plus a repository grep show no
+references left. The only stale reference was a comment in
+`audio-engine.service.ts`, which now describes the removed legacy stack without
+naming the deleted spec. §15.3 is marked closed.
+
+### 69.3 Checks
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/services/smuve-knowledge-engine.spec.ts src/app/services/smuve-total-control.service.spec.ts src/app/components/chatbot/chatbot.component.spec.ts --runInBand --silent` | **139/139 passed**, including the failed-loader and soft-reply tests |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Production build | **passed**; no budget warning; `chatbot-component` **232.01 kB raw / 60.89 kB transfer**, knowledge data still a separate **51 kB** chunk, initial total **1.60 MB** |
+| Preview Chromium, knowledge chunk request aborted | `/knowledge mixing` replied `Knowledge library is unavailable right now`; after unblocking, the retry loaded the chunk and returned `Gain Staging Without Rituals`; a fresh offline question with the chunk blocked returned the soft offline message with `aria-busy=false` |
+| `git diff --check` | **clean** |

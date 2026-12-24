@@ -29,23 +29,37 @@ export type KnowledgeCategory =
 export class SmuveKnowledgeEngine {
   private base: KnowledgeEntry[] | null = null;
   private loading: Promise<KnowledgeEntry[]> | null = null;
+  private loadFailedState = false;
+
+  /** True when the latest data-chunk load failed; callers can soften replies. */
+  get loadFailed(): boolean {
+    return this.loadFailedState;
+  }
+
+  /** Separate method so a failed chunk load can be tested without a network. */
+  private loadKnowledgeModule(): Promise<{ KNOWLEDGE_BASE: KnowledgeEntry[] }> {
+    return import('./smuve-knowledge-data');
+  }
 
   /**
    * Load the curated entries once, on demand. The data lives in its own
    * dynamic-import chunk so opening the assistant does not carry the full
-   * knowledge base until a knowledge path actually needs it.
+   * knowledge base until a knowledge path actually needs it. A failed chunk
+   * load returns no entries instead of rejecting, and the next call retries.
    */
   async loadKnowledgeBase(): Promise<KnowledgeEntry[]> {
     if (this.base) return this.base;
     if (!this.loading) {
-      this.loading = import('./smuve-knowledge-data')
+      this.loading = this.loadKnowledgeModule()
         .then((module) => {
           this.base = module.KNOWLEDGE_BASE;
+          this.loadFailedState = false;
           return this.base;
         })
-        .catch((error) => {
+        .catch(() => {
+          this.loadFailedState = true;
           this.loading = null;
-          throw error;
+          return [];
         });
     }
     return this.loading;

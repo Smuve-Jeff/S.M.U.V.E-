@@ -940,10 +940,20 @@ export class SmuveTotalControlService {
     };
   }
 
+  private knowledgeUnavailable(): CommandResult {
+    return {
+      success: false,
+      message:
+        'Knowledge library is unavailable right now. Studio commands still work; try again when the connection is back.',
+    };
+  }
+
   private async handleKnowledge(cmd: ControlCommand): Promise<CommandResult> {
     if (cmd.action === 'overview') {
       const counts = await this.knowledge.getCounts();
+      if (this.knowledge.loadFailed) return this.knowledgeUnavailable();
       const entries = await this.knowledge.getAllKnowledge();
+      if (this.knowledge.loadFailed) return this.knowledgeUnavailable();
       const overview = Object.entries(counts)
         .map(([cat, num]) => `  ${cat}: ${num} entries`)
         .join('\n');
@@ -954,6 +964,7 @@ export class SmuveTotalControlService {
     }
     if (cmd.action === 'search' && cmd.target) {
       const results = await this.knowledge.search(cmd.target);
+      if (this.knowledge.loadFailed) return this.knowledgeUnavailable();
       if (results.length === 0) {
         return {
           success: false,
@@ -1004,6 +1015,7 @@ export class SmuveTotalControlService {
     const domain = this.normalizeDomain(cmd.target || '');
     const lesson = domain ? await this.knowledge.generateLesson(domain) : null;
     if (!lesson) {
+      if (this.knowledge.loadFailed) return this.knowledgeUnavailable();
       return {
         success: false,
         message: `No lesson available for "${cmd.target}". Try: Production, Songwriting, Vocal, Marketing, Business, Legal, Distribution, Career`,
@@ -1157,15 +1169,19 @@ export class SmuveTotalControlService {
     }
     if (cmd.action === 'sync-kb') {
       const entries = await this.knowledge.getAllKnowledge();
+      if (this.knowledge.loadFailed) return this.knowledgeUnavailable();
       return {
         success: true,
         message: `KNOWLEDGE BASE SYNC: ${entries.length} entries indexed across every domain. Search with /knowledge [topic] or /teach [domain].`,
       };
     }
     if (cmd.action === 'market-intel') {
+      const searchResults = await this.knowledge.search('market trends');
+      if (this.knowledge.loadFailed) return this.knowledgeUnavailable();
       const entry =
-        (await this.knowledge.search('market trends'))[0] ||
+        searchResults[0] ||
         (await this.knowledge.getRandomByCategory('Marketing'));
+      if (this.knowledge.loadFailed) return this.knowledgeUnavailable();
       return entry
         ? {
             success: true,
