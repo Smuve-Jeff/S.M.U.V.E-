@@ -1093,6 +1093,7 @@
   padding: 4px 3px 12px;
   gap: 12px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: max-content;
   align-content: start;
   overflow: auto;
   overscroll-behavior: contain;

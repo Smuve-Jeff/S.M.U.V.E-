@@ -34,6 +34,12 @@
   font-family: 'Inter', system-ui, sans-serif;
 }
 
+/* The shell is the bounded scroller; let cards keep their natural height instead
+   of flex-shrinking and letting later sections paint over the form controls. */
+.ai-produce-shell > * {
+  flex: 0 0 auto;
+}
+
 /* ─── Hero ──────────────────────────────────────────────────────── */
 
 .hero {

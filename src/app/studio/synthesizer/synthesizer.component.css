@@ -1250,6 +1250,8 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  grid-auto-rows: min-content;
+  align-content: start;
   padding: clamp(10px, 1.5vw, 16px);
   gap: clamp(8px, 1.2vw, 14px);
   overscroll-behavior: contain;
@@ -1260,6 +1262,7 @@
 .synth-section {
   min-width: 0;
   min-height: 0;
+  overflow: visible;
   padding: clamp(10px, 1.3vw, 16px);
   gap: 10px;
   border-color: var(--synth-line);

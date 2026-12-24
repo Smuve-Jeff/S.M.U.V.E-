@@ -2998,3 +2998,58 @@ reported `false` at both sizes.
 - `sampler.component.spec.ts` and `waveform-renderer.component.spec.ts`:
   **35 tests / 2 suites passed**.
 - Development build passed. `git diff --check` clean.
+
+
+## 51. Forty-fifth pass — remaining 13 Studio surfaces at 1440×900 and 390×844
+
+### 51.1 Verified in code first
+
+The 13 surfaces not covered by §50 — Quick Session, Session View, Channel Rack,
+Effects Rack, Vocal Suite, Performance, Mastering, AI Produce, Synthesizer,
+Tuner, Plugin Store, Audio Recorder and Export — were measured at 1440×900 and
+390×844 with the header expanded, Pro mode and the coach shown. Page horizontal
+overflow, surface horizontal overflow, static hidden-ancestor clipping and
+scroll-into-view reachability were 0 across all 26 combinations. The first pass
+found four surfaces with real cover or clipping; each root was checked in code:
+
+| Surface | Root found in code / measurement |
+| --- | --- |
+| AI Produce | `.ai-produce-shell` is a flex column capped by `.ai-produce-surface` (`height: 100%; overflow: auto`). Children kept default `flex-shrink: 1`; only the short-landscape tier set `flex: 0 0 auto`. The form card collapsed to 50px at 1440×900 and 30px at 390×844, so its inputs painted behind the later stage cards (5 hit failures at both sizes). |
+| Synthesizer | `.synth-content` auto rows stretched to fill the 371px pane (two 162px rows); `.synth-section` kept `overflow: hidden`. Oscillator had 444px of content in a 160px box and 6 of its controls were clipped; envelope, LFO and mod wheel were also clipped. |
+| Performance | `.performance-pad-grid` resolved auto rows to fit the grid window (74.5px at 390×844, 177.3px at 1440×900) while 1:1 pads measured 169.5px and 275px. Later rows painted over earlier pads; 5 `.performance-pad` centers hit another pad at 390×844. |
+| Mastering | `.mastering-suite-container` and `.mastering-surface` are the same flex-column element with `height: 100%; overflow: auto`. Sections defaulted to `flex-shrink: 1`, collapsing the RTA section to 26px; its 146px canvas spilled over the genre panel and covered `AUTO-DETECT` and `TRAP` at 390×844. |
+
+### 51.2 What changed
+
+- **AI Produce**: added `.ai-produce-shell > * { flex: 0 0 auto; }` in the base
+  sheet, so cards keep natural height and the surface scrolls.
+- **Synthesizer**: added `grid-auto-rows: min-content; align-content: start` to
+  the base `.synth-content` and `overflow: visible` to the base `.synth-section`
+  (matching the existing short-landscape tier).
+- **Performance**: added `grid-auto-rows: max-content` to `.performance-pad-grid`,
+  so tracks take the pads' 1:1 height and the grid scrolls.
+- **Mastering**: added `.mastering-surface > * { flex: 0 0 auto; }`, keeping
+  panels at natural height in the scrolling surface.
+
+### 51.3 Measurements after the fixes (preview Chromium)
+
+| Surface / check | 1440×900 | 390×844 |
+| --- | --- | --- |
+| AI Produce form card / shell scroll | 1120×308; client 497 / scroll 1335 | 348×720; client 481 / scroll 2983 |
+| Synthesizer content rows / scroll | 446px + 293px; client 371 / scroll 785; all sections client = scroll | active section 358 / 358 |
+| Performance grid rows / overlap | 275px × 2; client 383 / scroll 578; 0 overlapping pairs | 169.5px × 4; client 335 / scroll 715; 0 overlapping pairs |
+| Mastering surface / RTA | client 497 / scroll 1723; RTA 229px tall | client 476 / scroll 3594; RTA 272px tall; chips 44px, unobstructed |
+| All 13 surfaces | 0 page overflow, 0 surface overflow, 0 static clipping, 0 hit failures | same |
+
+The broad child-scroller probe still reports horizontal scroll inside the
+intentional rails — the Synthesizer patch rail, Effects Rack wasm grids/slot
+rail and Channel Rack step pads — all of which are `overflow-x: auto` children;
+the surface containers themselves have 0 horizontal overflow. Preview Chromium
+only, not a physical phone.
+
+### 51.4 Checks
+
+- `ai-produce.component.spec.ts`, `performance-mode.component.spec.ts`,
+  `mastering-suite.component.spec.ts`, `synthesizer.component.spec.ts`:
+  **68 tests / 4 suites passed**.
+- Development build passed. `git diff --check` clean.

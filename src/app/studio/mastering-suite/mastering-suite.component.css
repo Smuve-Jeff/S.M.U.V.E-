@@ -510,6 +510,12 @@
   isolation: isolate;
 }
 
+/* Keep stacked panels at their natural height; the surface itself scrolls so a
+   shrunk section cannot paint its canvas over the next section's controls. */
+.mastering-surface > * {
+  flex: 0 0 auto;
+}
+
 .mastering-surface .mastering-header {
   min-width: 0;
   margin-bottom: 0;
