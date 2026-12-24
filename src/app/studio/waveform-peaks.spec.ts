@@ -2,6 +2,7 @@ import {
   computeWaveformPeaks,
   computeWavPeaksFromBlob,
   foldChannelsToPeak,
+  measureWavSignalFromBlob,
 } from "./waveform-peaks";
 
 /** Blob stand-in with the slice/arrayBuffer reads the WAV path uses. */
@@ -210,5 +211,46 @@ describe("computeWavPeaksFromBlob", () => {
     await expect(
       computeWavPeaksFromBlob(bytesBlob(wav16([[0]]).slice(0, 44)), 48),
     ).resolves.toEqual([]);
+  });
+});
+
+describe("measureWavSignalFromBlob", () => {
+  const left = [0, 0.5, -1, 0.1, -0.25, 0.75];
+  const right = [0.25, 0, -0.5, 0.2, -0.1, 0.3];
+
+  it("reads duration, channel peaks and RMS across bounded slices", async () => {
+    const samples = [...left, ...right];
+    const expectedRms = Math.sqrt(
+      samples.reduce((sum, value) => sum + value * value, 0) / samples.length,
+    );
+
+    const summary = await measureWavSignalFromBlob(
+      bytesBlob(wav16([left, right])),
+      { chunkBytes: 8 },
+    );
+
+    expect(summary).toBeTruthy();
+    expect(summary!.durationSeconds).toBeCloseTo(left.length / 48000, 6);
+    expect(summary!.sampleRate).toBe(48000);
+    expect(summary!.channels).toBe(2);
+    expect(summary!.peak).toBeCloseTo(1, 3);
+    expect(summary!.peakLeft).toBeCloseTo(1, 3);
+    expect(summary!.peakRight).toBeCloseTo(0.5, 3);
+    expect(summary!.rms).toBeCloseTo(expectedRms, 3);
+  });
+
+  it("mirrors a mono peak to both channels and rejects non-WAV data", async () => {
+    const mono = await measureWavSignalFromBlob(
+      bytesBlob(wav16([[0.25, -0.5, 0.1]])),
+    );
+
+    expect(mono).toBeTruthy();
+    expect(mono!.channels).toBe(1);
+    expect(mono!.peakLeft).toBeCloseTo(0.5, 3);
+    expect(mono!.peakRight).toBeCloseTo(0.5, 3);
+
+    const mp3 = new Uint8Array(64).fill(0x44);
+    await expect(measureWavSignalFromBlob(bytesBlob(mp3))).resolves.toBeNull();
+    expect(await measureWavSignalFromBlob(null)).toBeNull();
   });
 });

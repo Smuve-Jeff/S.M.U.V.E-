@@ -297,8 +297,17 @@ recordings, flattened comps and Quick Recorder add-to-arrangement all use the
 streamed path; `AudioEngineLatencyService.compensationSeconds()` supplies the
 latency trim origin in seconds.
 
+**Closed 24 Dec 2026 — recorder take stats read WAV in bounded slices.**
+Every finished recorder WAV used to be full-decoded twice for statistics:
+`SmartRecordingService.addTakeFromRecording()` decoded it for duration and L/R
+peaks, and `AudioRecorderViewComponent.auditTakeLevel()` decoded it again for
+the level verdict. `measureWavSignalFromBlob()` now reads PCM/IEEE-float WAV
+in 1 MiB aligned slices and returns duration, sample rate, channels, overall and
+L/R peaks and RMS; mono mirrors its peak to both channels. Both callers use the
+summary for WAV and keep their decode fallback for other blobs.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots, deck
-library loading and AI study, recorder pitch analysis, vocal/mastering
+library loading and AI study, recorder audio-to-MIDI, vocal/mastering
 processing and editor imports that need full PCM such as comp rendering and
 stem separation) still decode whole files. The new readout makes their heap
 cost visible; moving those paths onto the streamer is the remaining work.

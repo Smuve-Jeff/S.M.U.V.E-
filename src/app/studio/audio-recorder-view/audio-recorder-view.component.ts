@@ -43,6 +43,7 @@ import {
   resolveInputDeviceId,
 } from "../input-device-prefs";
 import { Subscription } from "rxjs";
+import { measureWavSignalFromBlob } from "../waveform-peaks";
 import {
   TakeLevel,
   classifyTakeLevel,
@@ -1302,10 +1303,17 @@ export class AudioRecorderViewComponent
     }
   }
 
-  /** Decode one blob and classify it; `null` when there is nothing to judge. */
+  /** Measure one blob and classify it; `null` when there is nothing to judge. */
   private async measureBlob(
     blob: Blob,
   ): Promise<{ level: TakeLevel; peak?: number } | null> {
+    const summary = await measureWavSignalFromBlob(blob);
+    if (summary) {
+      const signal = { peak: summary.peak, rms: summary.rms };
+      const level = classifyTakeLevel(signal);
+      if (level === "unknown") return null;
+      return { level, peak: signal.peak };
+    }
     const decoded = await this.audioEngine.ctx.decodeAudioData(
       await blob.arrayBuffer(),
     );

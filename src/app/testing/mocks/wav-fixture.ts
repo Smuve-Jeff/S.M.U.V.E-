@@ -1,7 +1,8 @@
 /**
- * Test helper: a valid 16-bit PCM WAV blob stand-in with the `arrayBuffer()`
- * reader the recorder and streamer paths use. A plain jsdom Blob has no
- * `arrayBuffer()` in this test setup, so a stand-in keeps the fixture usable.
+ * Test helper: a valid 16-bit PCM WAV blob stand-in with the slice and
+ * arrayBuffer readers the recorder and streamer paths use. A plain jsdom Blob
+ * has no `arrayBuffer()` in this test setup, so a stand-in keeps the fixture
+ * usable.
  */
 export function makeWavBlob(
   seconds = 1,
@@ -11,8 +12,8 @@ export function makeWavBlob(
   const frames = Math.max(1, Math.round(seconds * sampleRate));
   const blockAlign = channels * 2;
   const dataBytes = frames * blockAlign;
-  const bytes = new ArrayBuffer(44 + dataBytes);
-  const view = new DataView(bytes);
+  const bytes = new Uint8Array(44 + dataBytes);
+  const view = new DataView(bytes.buffer);
   const tag = (offset: number, value: string) => {
     for (let i = 0; i < value.length; i++) {
       view.setUint8(offset + i, value.charCodeAt(i));
@@ -41,6 +42,16 @@ export function makeWavBlob(
   }
   return {
     size: bytes.byteLength,
-    arrayBuffer: async () => bytes.slice(0),
+    slice(start = 0, end = bytes.byteLength) {
+      const from = Math.max(0, Math.min(bytes.byteLength, start));
+      const to = Math.max(from, Math.min(bytes.byteLength, end));
+      const part = bytes.slice(from, to);
+      return {
+        size: part.byteLength,
+        arrayBuffer: async () =>
+          part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength),
+      };
+    },
+    arrayBuffer: async () => bytes.slice().buffer,
   } as unknown as Blob;
 }

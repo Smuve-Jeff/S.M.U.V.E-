@@ -82,6 +82,7 @@ interface WavPeakLayout {
   dataOffset: number;
   dataLength: number;
   channels: number;
+  sampleRate: number;
   blockAlign: number;
   bitsPerSample: number;
   format: number;
@@ -154,7 +155,15 @@ function parseWavPeakLayout(
     return null;
   }
 
-  return { dataOffset, dataLength, channels, blockAlign, bitsPerSample, format };
+  return {
+    dataOffset,
+    dataLength,
+    channels,
+    sampleRate,
+    blockAlign,
+    bitsPerSample,
+    format,
+  };
 }
 
 /**
@@ -298,4 +307,137 @@ export async function computeWavPeaksFromBlob(
     peaks[bucket] = Math.min(1, peaks[bucket]);
   }
   return peaks;
+}
+
+export interface WavSignalSummary {
+  durationSeconds: number;
+  sampleRate: number;
+  channels: number;
+  peak: number;
+  peakLeft: number;
+  peakRight: number;
+  rms: number;
+}
+
+function wavSampleAt(
+  view: DataView,
+  offset: number,
+  layout: WavPeakLayout,
+): number {
+  if (layout.format === 3) return view.getFloat32(offset, true);
+  if (layout.bitsPerSample === 8) {
+    return (view.getUint8(offset) - 128) / 128;
+  }
+  if (layout.bitsPerSample === 16) {
+    return view.getInt16(offset, true) / 32768;
+  }
+  if (layout.bitsPerSample === 24) {
+    let value =
+      view.getUint8(offset) |
+      (view.getUint8(offset + 1) << 8) |
+      (view.getUint8(offset + 2) << 16);
+    if (value & 0x800000) value |= 0xff000000;
+    return value / 8388608;
+  }
+  return view.getInt32(offset, true) / 2147483648;
+}
+
+/**
+ * Measure duration, channel peaks and RMS from a PCM/IEEE-float WAV through
+ * bounded Blob slices. Returns null for non-WAV or unsupported layouts so the
+ * caller can keep its full-decode fallback.
+ */
+export async function measureWavSignalFromBlob(
+  blob: Blob | null | undefined,
+  options?: { chunkBytes?: number },
+): Promise<WavSignalSummary | null> {
+  if (
+    !blob ||
+    !(blob.size >= 44) ||
+    typeof (blob as { slice?: unknown }).slice !== "function"
+  ) {
+    return null;
+  }
+
+  let head: Uint8Array;
+  try {
+    const headSize = Math.min(blob.size, 1024 * 1024);
+    head = new Uint8Array(await blob.slice(0, headSize).arrayBuffer());
+  } catch {
+    return null;
+  }
+  const layout = parseWavPeakLayout(head, blob.size);
+  if (!layout) return null;
+
+  const totalFrames = Math.floor(layout.dataLength / layout.blockAlign);
+  if (!(totalFrames > 0)) return null;
+
+  const bytesPerSample = layout.bitsPerSample / 8;
+  const requested = Math.max(1, Math.floor(options?.chunkBytes ?? 1024 * 1024));
+  const chunkBytes = Math.max(
+    layout.blockAlign,
+    requested - (requested % layout.blockAlign),
+  );
+  const totalDataBytes = totalFrames * layout.blockAlign;
+  const channelPeaks = new Array<number>(layout.channels).fill(0);
+  let bytePosition = 0;
+  let peak = 0;
+  let energy = 0;
+  let count = 0;
+
+  try {
+    while (bytePosition < totalDataBytes) {
+      const readBytes = Math.min(
+        chunkBytes,
+        totalDataBytes - bytePosition,
+      );
+      const part = new Uint8Array(
+        await blob
+          .slice(
+            layout.dataOffset + bytePosition,
+            layout.dataOffset + bytePosition + readBytes,
+          )
+          .arrayBuffer(),
+      );
+      const framesInChunk = Math.floor(part.byteLength / layout.blockAlign);
+      if (framesInChunk <= 0) return null;
+      const partView = new DataView(
+        part.buffer,
+        part.byteOffset,
+        framesInChunk * layout.blockAlign,
+      );
+
+      for (let frame = 0; frame < framesInChunk; frame++) {
+        const frameBase = frame * layout.blockAlign;
+        for (let channel = 0; channel < layout.channels; channel++) {
+          const sample = wavSampleAt(
+            partView,
+            frameBase + channel * bytesPerSample,
+            layout,
+          );
+          if (!Number.isFinite(sample)) continue;
+          const magnitude = Math.abs(sample);
+          if (magnitude > channelPeaks[channel]) channelPeaks[channel] = magnitude;
+          if (magnitude > peak) peak = magnitude;
+          energy += sample * sample;
+          count += 1;
+        }
+      }
+
+      bytePosition += framesInChunk * layout.blockAlign;
+    }
+  } catch {
+    return null;
+  }
+
+  if (!(count > 0)) return null;
+  return {
+    durationSeconds: totalFrames / layout.sampleRate,
+    sampleRate: layout.sampleRate,
+    channels: layout.channels,
+    peak,
+    peakLeft: channelPeaks[0] ?? 0,
+    peakRight: channelPeaks[1] ?? channelPeaks[0] ?? 0,
+    rms: Math.sqrt(energy / count),
+  };
 }

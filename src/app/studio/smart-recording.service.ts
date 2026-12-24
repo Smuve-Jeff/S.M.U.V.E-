@@ -6,6 +6,7 @@ import { LocalStorageService } from "../services/local-storage.service";
 import { StudioRecordingEngineService } from "./studio-recording-engine.service";
 import { WavEncoder } from "./wav-encoder.util";
 import { peakDbFs } from "./wav-stream-encoder.util";
+import { measureWavSignalFromBlob } from "./waveform-peaks";
 
 /** A single recorded take within a comp group */
 export interface CompTake {
@@ -705,14 +706,23 @@ export class SmartRecordingService {
   }
 
   /**
-   * Measure a take's real length + peaks by decoding it once. Falls back to the
-   * caller's wall-clock length (and silence) when the blob cannot be decoded.
+   * Measure a take's real length + peaks. Recorded WAV takes are read in
+   * bounded slices; other blobs fall back to one decode. Falls back to the
+   * caller's wall-clock length (and silence) when the blob cannot be measured.
    * The decoded buffer is not retained — only the derived numbers are.
    */
   private async measureTake(
     blob: Blob,
     fallbackDurationMs = 0,
   ): Promise<{ durationMs: number; peakDbL: number; peakDbR: number }> {
+    const summary = await measureWavSignalFromBlob(blob);
+    if (summary) {
+      return {
+        durationMs: Math.round(summary.durationSeconds * 1000),
+        peakDbL: peakDbFs(summary.peakLeft),
+        peakDbR: peakDbFs(summary.peakRight),
+      };
+    }
     const decoded = await this.decodeTake(blob);
     if (!decoded) {
       return {

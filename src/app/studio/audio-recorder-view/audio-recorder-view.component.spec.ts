@@ -29,6 +29,7 @@ describe("AudioRecorderViewComponent", () => {
     deleteOfflineRecording: jest.fn().mockResolvedValue(undefined),
     renameOfflineRecording: jest.fn().mockResolvedValue(undefined),
     revokeRecordingUrl: jest.fn(),
+    setRecordingLevel: jest.fn(),
   };
 
   const punchInBar = signal<number | null>(null);
@@ -735,6 +736,35 @@ describe("AudioRecorderViewComponent", () => {
     expect(mockRecordingStatus.endRecording).toHaveBeenCalledWith(
       "audio-recorder",
     );
+  });
+
+  it("measures a WAV take level from bounded slices without full decode", async () => {
+    const wav = makeWavBlob(2, 8000, 1);
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    const decodeAudioData = jest
+      .fn()
+      .mockRejectedValue(new Error("WAV level should not decode"));
+    (mockAudioEngine.ctx as any).decodeAudioData = decodeAudioData;
+    try {
+      (component as any).handleRecordingFinished({
+        id: "rec_wav_level",
+        blob: wav,
+        url: "blob:rec_wav_level",
+        name: "WAV Take",
+        durationSec: 2,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(decodeAudioData).not.toHaveBeenCalled();
+      expect(component.takeLevels()["rec_wav_level"]).toBe("ok");
+      expect(mockRecorder.setRecordingLevel).toHaveBeenCalledWith(
+        "rec_wav_level",
+        "ok",
+        expect.any(Number),
+      );
+    } finally {
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
   });
 
   it("feeds the banked take into the active comp group", () => {

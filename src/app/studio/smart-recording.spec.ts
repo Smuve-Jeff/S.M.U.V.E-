@@ -11,6 +11,7 @@ import { LoggingService } from "../services/logging.service";
 import { RecordingStatusService } from "./recording-status.service";
 import { LocalStorageService } from "../services/local-storage.service";
 import { StudioRecordingEngineService } from "./studio-recording-engine.service";
+import { makeWavBlob } from "../testing/mocks/wav-fixture";
 
 function createRecordingEngineMock() {
   const mock: any = {
@@ -503,6 +504,22 @@ describe("SmartRecordingService", () => {
       // 120 BPM in 6/8 is 1.5 s per bar; 5 s spans four bars, not three.
       expect(take!.regionStartBar).toBe(1);
       expect(take!.regionEndBar).toBe(5);
+    });
+
+    it("measures a WAV take in bounded slices without full decode", async () => {
+      const wav = makeWavBlob(2, 8000, 2);
+      const decodeAudioData = jest
+        .fn()
+        .mockRejectedValue(new Error("WAV measurement should not decode"));
+      (service as any).audioEngine.ctx.decodeAudioData = decodeAudioData;
+
+      const take = await service.addTakeFromRecording({ blob: wav });
+
+      expect(decodeAudioData).not.toHaveBeenCalled();
+      expect(take).toBeTruthy();
+      expect(take!.durationMs).toBe(2000);
+      expect(take!.peakDbL).toBeCloseTo(-10.5, 0);
+      expect(take!.peakDbR).toBeCloseTo(-12.4, 0);
     });
 
     it("measures a fed take from the decoded audio", async () => {

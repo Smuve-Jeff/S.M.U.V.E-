@@ -4250,3 +4250,34 @@ windows:
 | New tests | WAV transport take, recovered take, recorder add-to-arrangement (trim origin 0.25 s), component recording and flattened comp place as bounded clips with **0 `decodeAudioData` calls**; `placeRecordedTake` trims from the stream origin, keeps the resident window <= 2 s and reports the trimmed 3 s length |
 | Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 3.25 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 79. Recorder take stats read WAV in bounded slices
+
+### 79.1 Change
+
+Every finished recorder WAV was fully decoded twice on arrival: the comp lane
+measured duration and L/R peaks in `SmartRecordingService.measureTake()`, and
+the recorder bank classified the take level in
+`AudioRecorderViewComponent.measureBlob()`. A long take paid the full PCM heap
+cost twice just to show numbers.
+
+- `measureWavSignalFromBlob()` parses PCM/IEEE-float WAV headers and reads
+  1 MiB aligned Blob slices. It returns duration, sample rate, channel count,
+  overall/L/R peaks and RMS; mono mirrors its peak to both channels. Non-WAV or
+  malformed blobs return null.
+- `SmartRecordingService.measureTake()` uses the bounded summary for WAV takes;
+  other blobs keep the existing `decodeTake()` fallback.
+- `AudioRecorderViewComponent.measureBlob()` uses the same summary for WAV
+  takes; other blobs keep the `decodeAudioData` fallback.
+
+### 79.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`waveform-peaks`, `smart-recording`, `audio-recorder-view`, `take-level`) | **4 suites, 138/138 passed** |
+| New tests | Stereo and mono WAV summaries match expected peaks/RMS across forced 8-byte slices; fed comp takes and recorder take-level audit measure real WAV with **0 `decodeAudioData` calls**; non-WAV returns null for the fallback |
+| Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 3.25 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |
