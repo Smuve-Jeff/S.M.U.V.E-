@@ -516,6 +516,44 @@ test('Effects Rack modulation matrix saves several LFO routes', async ({ page })
   await expect(rows.nth(1)).toContainText('50%');
 });
 
+test('classic project menu stays inside short landscape viewports', async ({ page }) => {
+  for (const viewport of [
+    { width: 740, height: 360 },
+    { width: 667, height: 375 },
+    { width: 844, height: 390 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/studio-classic?view=arrangement');
+    await expect(page.locator('.comp-shell')).toBeVisible();
+    await page.evaluate(() => {
+      const studio = (window as any).ng.getComponent(
+        document.querySelector('app-studio'),
+      );
+      studio.headerCollapsed.set(false);
+    });
+    await page
+      .getByRole('button', { name: 'S.M.U.V.E. Stage — tap to open project menu', exact: true })
+      .click();
+    const menu = page.locator('.comp-project-menu');
+    await expect(menu).toBeVisible();
+    await expect
+      .poll(() =>
+        menu.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          return (
+            rect.left >= 0 &&
+            rect.right <= innerWidth &&
+            rect.top >= 0 &&
+            rect.bottom <= innerHeight &&
+            getComputedStyle(element).overflowY === 'auto'
+          );
+        }),
+      )
+      .toBe(true);
+  }
+});
+
 test('cloud version history lists saved versions for the current project', async ({ page }) => {
   await page.goto('/studio-classic?view=arrangement');
   await expect(page.locator('[data-studio-workspace]')).toHaveAttribute('data-studio-workspace', 'arrangement');

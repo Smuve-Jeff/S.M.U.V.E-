@@ -1089,12 +1089,19 @@ failures.
 
 ### 15.3 Known limitations
 
-- **The pre-existing failures are font-metric artefacts of this container.** The
+- ~~**The pre-existing failures are font-metric artefacts of this container.** The
   app pulls Inter from Google Fonts; with no network the DejaVu fallback renders
   wider, so `.comp-topbar-right` overflows 1280px, the shell-height ratio shifts,
   and the classic project menu no longer fits 390px of landscape height. Fixing
   those means either loading the real webfont or re-tuning the classic shell's
-  desktop top bar — out of scope for this pass.
+  desktop top bar — out of scope for this pass.~~ **Closed 2026-12-24 (§70).**
+  With Google Fonts blocked in preview Chromium, `.comp-topbar-right` had a
+  1–2 px horizontal scroll from the AI button's LED ring and notification pip,
+  and the project menu ended below the viewport at 740×360 (368 > 360) and
+  667×375 (383 > 375). The AI ring/pip now sit inside a 3 px cluster padding,
+  and the project menu caps at `calc(100dvh - 160px)` so it scrolls internally
+  and stays inside every tested viewport. Web fonts are still external, but the
+  fallback layout now fits without page overflow.
 - ~~**The landscape-phone rail labels are still word-clipped at the right edge.**~~
   **Closed 2026-12-24 (§55).** The two scrolling landscape-phone top-bar rows
   (transport and context tools) now fade only the edge that still hides more
@@ -3916,3 +3923,43 @@ naming the deleted spec. §15.3 is marked closed.
 | Production build | **passed**; no budget warning; `chatbot-component` **232.01 kB raw / 60.89 kB transfer**, knowledge data still a separate **51 kB** chunk, initial total **1.60 MB** |
 | Preview Chromium, knowledge chunk request aborted | `/knowledge mixing` replied `Knowledge library is unavailable right now`; after unblocking, the retry loaded the chunk and returned `Gain Staging Without Rituals`; a fresh offline question with the chunk blocked returned the soft offline message with `aria-busy=false` |
 | `git diff --check` | **clean** |
+
+
+## 70. Sixty-fourth pass — fallback-font Studio header and project-menu fit
+
+### 70.1 Verified gap
+
+With Google Fonts blocked in preview Chromium, the fallback font exposed two
+layout defects from §15.3:
+- At 1280×720, `.comp-topbar-right` was 422 px wide with 424 px of scrollable
+  content. The `.comp-ai-btn` LED ring used `inset: -1px` on its `::before` and
+  its notification pip sat at `top/right: -2px`, so the last button overflowed
+  its own box.
+- At short landscape widths the two-row top bar is 105 px tall. With the menu
+  at `top: 100%` (104 px) and the old `max-height: calc(100dvh - 96px)`, the
+  project menu ended at 368 px on a 360 px viewport and 383 px on a 375 px
+  viewport — below the screen edge.
+
+### 70.2 What changed
+
+- `.comp-project-menu` now uses `max-height: calc(100dvh - 160px)` while keeping
+  `overflow-y: auto`, so it scrolls inside the viewport instead of past it.
+- `.comp-topbar-right` gained `padding-right: 3px` to absorb the notification
+  pip, and `.comp-topbar-right .comp-ai-btn.led-strip::before` uses `inset: 0`
+  so the LED ring stays inside the button.
+- Added `classic project menu stays inside short landscape viewports` to
+  `tests/e2e/studio-quality-sweep.spec.ts`, covering 740×360, 667×375, 844×390
+  and 1440×900 with the menu rect inside the viewport and vertical scrolling.
+
+### 70.3 Checks
+
+| Check | Result |
+| --- | --- |
+| Production build | **passed**; no budget warning; initial total **1.60 MB** |
+| Preview Chromium with Google Fonts blocked | `.comp-topbar-right` client = scroll at 1025, 1152, 1280 and 1440 px (**425/425** at 1280; was 422/424); page overflow 0 |
+| Preview Chromium project menu with fonts blocked | inside viewport and `overflow-y: auto` at 740×360 (bottom 304), 667×375 (319), 844×390 (284) and 1440×900 (699); previously 368 and 383 at the two short sizes |
+| `npx playwright test tests/e2e/studio-quality-sweep.spec.ts --list` | **85 tests listed**, including the new project-menu test |
+| `git diff --check` | **clean** |
+
+The new browser test was not run through the local Playwright runner; its flow
+was run in preview Chromium against the production build.

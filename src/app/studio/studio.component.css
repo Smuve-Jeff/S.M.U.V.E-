@@ -227,7 +227,15 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  /* Absorb the AI notification pip, which sits 2px outside its button. */
+  padding-right: 3px;
   flex: 0 0 auto;
+}
+
+/* Keep the LED ring inside the AI button's box: its -1px pseudo inset was
+   enough to add a horizontal scroll to an exactly-fitting utility row. */
+.comp-topbar-right .comp-ai-btn.led-strip::before {
+  inset: 0;
 }
 
 /* The transport is the shell's primary control surface. Give its complete
@@ -4270,7 +4278,9 @@ button.comp-meta-state-pill:focus-visible {
   gap: 4px;
   min-width: 220px;
   max-width: calc(100vw - 80px);
-  max-height: calc(100dvh - 96px);
+  /* Reserve room for the top bar (up to 105px on the short-landscape grid)
+     and the app header above it, so the menu never ends below the viewport. */
+  max-height: calc(100dvh - 160px);
   overflow-y: auto;
   overscroll-behavior: contain;
   z-index: 9999;
