@@ -59,7 +59,7 @@
         (click)="phoneToolsOpen.set(!phoneToolsOpen())"
         [attr.aria-expanded]="phoneToolsOpen()"
         aria-controls="perf-secondary-tools"
-        aria-label="Toggle rack knobs, live meters and take waveform"
+        aria-label="Toggle instrument rack, knobs, live meters and take waveform"
       >
         <span class="material-symbols-outlined">tune</span>
         <span>Rack &amp; levels</span>
@@ -1169,6 +1169,7 @@
   <!-- ───────── TAKE CAROUSEL ───────── -->
   <footer
     class="take-carousel studio-safe-bottom performer-takes"
+    [class.perf-takes-empty]="perfRecording.takeCount() === 0"
     aria-label="Recorded takes"
   >
     <div class="tc-head">

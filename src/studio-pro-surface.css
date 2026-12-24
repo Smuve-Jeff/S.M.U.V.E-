@@ -1091,8 +1091,16 @@ carry the sentence. 341px and wider (360 included) keep the word. */
    ---------------------------------------------------------------------------- */
 @media (max-width: 932px) and (orientation: landscape) and (max-height: 480px) {
   body .comp-shell.comp-shell .playlist-header {
-    padding: 2px 8px;
+    padding: 2px 8px 0;
     gap: 4px;
+    /* The horizontal scrollbar cost 11px of header height on a 360px-tall
+       phone, clipping the first track's M/S/duplicate/delete row. The rail
+       still scrolls by touch and wheel; the lanes keep the strip. */
+    scrollbar-width: none;
+  }
+  body .comp-shell.comp-shell .playlist-header::-webkit-scrollbar {
+    display: none;
+    height: 0;
   }
   body .comp-shell.comp-shell .playlist-header .tool-selector {
     min-height: 0;

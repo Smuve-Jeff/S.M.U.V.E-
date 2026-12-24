@@ -643,6 +643,16 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           font-size: 17px;
         }
       }
+      /* Short landscape phones (740×360, 667×375): the compact starter strip
+         still took 66–75px of the canvas, which left the Arrangement with a
+         55–70px playlist host — only its header fit. The lane is an optional
+         onboarding shortcut, so the timeline keeps the height instead; Smart
+         Creation remains in the tools sheet. */
+      @media (max-width: 768px) and (orientation: landscape) and (max-height: 430px) {
+        .comp-mobile-start {
+          display: none;
+        }
+      }
       @media (max-width: 390px) {
         .comp-mobile-start {
           padding: 12px;

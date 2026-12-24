@@ -4756,6 +4756,50 @@ disclosure. Record arm, monitor and phantom stay visible. */
   }
 }
 
+/* Short landscape phones (844×390 with the 52px coach, 740×360 and 667×375):
+   the 53px header, 55px rack, 53px meter deck and 46px take rail added up to
+   207px inside a 129–167px host, so the keyboard viewport measured 0px and
+   every piano key sat below the fold. Keep the header and the instrument
+   viewport first; the instrument rack and record transport stay one tap away
+   behind the existing header Rack & levels toggle. The piano rail drops its
+   desktop padding so a full playable row fits in the 72px viewport floor. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  .performer-shell:not(.perf-tools-open) .performer-rack,
+  .performer-shell:not(.perf-tools-open) .performer-meter-deck {
+    display: none;
+  }
+
+  .performer-takes.perf-takes-empty {
+    display: none;
+  }
+
+  .performer-shell > .performer-viewport {
+    flex: 1 1 0;
+    min-height: 72px;
+  }
+
+  .performer-keyboard-rail {
+    flex: 0 0 auto;
+    height: 76px;
+    min-height: 76px;
+    padding: 4px 6px;
+  }
+
+  .performer-keyboard-rail .keyboard-row {
+    min-height: 68px;
+    height: 68px;
+  }
+
+  .performer-keyboard-rail .kb-key {
+    min-height: 44px;
+  }
+
+  .performer-keyboard-view .kb-expression {
+    min-height: 48px;
+    padding: 4px 8px;
+  }
+}
+
 /* ── Dark mode overrides ────────────────────────────────────
    These sit at the end of the sheet: the deck and view rules tie on
    specificity, so a copy higher up loses on source order. The key colours are

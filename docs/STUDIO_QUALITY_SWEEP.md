@@ -2811,3 +2811,61 @@ visible**. The row's `46vh` rule also lost to the earlier landscape
 - `piano-roll.component.spec.ts` and `surface-coach.component.spec.ts`:
   **88 tests / 2 suites passed**.
 - Development build passed. `git diff --check` clean.
+
+## 48. Forty-second pass — the short-landscape coach on three more surfaces
+
+### 48.1 Verified in the preview first
+
+The shared 52px coach at 844×390 reduced the surface host to 167px on
+Performer, Arrangement and Chord Editor. 740×360 and 667×375 hide the coach
+(max-height 380), so those sizes showed the view layouts without it.
+
+| Surface / viewport | Found before |
+| --- | --- |
+| Performer · 844×390 (coach) | Host 167px, but header 53 + rack 55 + meter deck 53 + take rail 46 = 207px. The `.performer-viewport` was **0px**, the keyboard started at y=371 inside a host ending at y=376, and **0 keys** were visible. |
+| Performer · 740×360 / 667×375 (coach hidden) | Host 129px / 144px. Viewport was still **0px**; the keyboard was entirely below the host. This was not only the coach — the fixed chrome alone exceeded both hosts. |
+| Arrangement · 844×390 (coach) | Host 167px, header 53 + mode status 28, leaving 86px of lanes (one compact lane, but no room for the 64px lane plus controls). |
+| Arrangement · 740×360 / 667×375 | The compact mobile start lane (`comp-mobile-start`) took 66–75px above the canvas, leaving a **55px / 70px** playlist host. The lanes began below the host, so **0px of the timeline** was visible on first paint. |
+| Chord Editor · all three | Host 167px / 129px / 144px. The editor is a bounded vertical scroll panel (`scrollHeight` 639): no horizontal overflow (0px) and all **24 controls** were reachable by scrolling and hit-tested. |
+
+### 48.2 What changed
+
+- **Short landscape only (`max-width: 932px`, `orientation: landscape`,
+  `max-height: 430px`)** — portrait and desktop layouts are unchanged.
+- **Performer**: closed state keeps the header and instrument viewport; the
+  instrument rack and record transport stay one tap away behind the existing
+  header **Rack & levels** toggle (aria-label updated to name the rack). The
+  empty take rail is hidden only while the take count is zero. The viewport has
+  a 72px minimum and the piano rail is a fixed 76px row with 68px white keys and
+  44px black keys, so a full playable keyboard row is on first paint even when
+  a take exists (the shell scrolls to the take rail).
+- **Arrangement**: the mobile quick-start strip is hidden on short landscape
+  (Smart Creation remains in the tools sheet), the read-only mode-status strip
+  is hidden (edit tools stay in the header scroll rail), and the header loses
+  its 11px horizontal scrollbar plus bottom padding so the first track row and
+  its M/S/duplicate/delete controls are fully visible.
+- **Chord Editor**: no change needed after verification.
+
+### 48.3 Measurements after the fix (preview Chromium)
+
+| Surface / viewport | Coach | Host | Result |
+| --- | --- | --- | --- |
+| Performer · 844×390 | 52px | 167px | Viewport **112px**, piano rail 76px, keys 68×64 white / 44×44 black, **25 keys** in host, tap hit-tests true. |
+| Performer · 740×360 | hidden | 129px | Viewport **72px**, keys start y=226 and end y=294 inside the viewport, **25 keys** visible, tap hit-tests true. |
+| Performer · 667×375 | hidden | 144px | Viewport **73px**, **25 keys** visible, tap hit-tests true. |
+| Arrangement · 844×390 | 52px | 167px | Header 41px, **124px** of lanes visible, first 64px lane fully visible, first lane control hit-tests true. |
+| Arrangement · 740×360 | hidden | 129px | Host **55→129px**, **86px** of lanes visible, first 64px lane fully visible, first control hit-tests true. |
+| Arrangement · 667×375 | hidden | 144px | Host **70→144px**, **101px** of lanes visible, first 64px lane fully visible, first control hit-tests true. |
+| Chord Editor · 844×390 | 52px | 167px | Editor scrolls vertically (639/165), horizontal overflow 0px, **24/24 controls** reachable and hit-tested. |
+| Chord Editor · 740×360 / 667×375 | hidden | 129px / 144px | Editor scrolls (639/127, 639/142), horizontal overflow 0px, **24/24 controls** reachable at both sizes. |
+
+- Page overflow: `document.documentElement.scrollWidth - clientWidth` = **0** on all three views at all three sizes.
+- Opening **Rack & levels** on Performer shows the rack (88–96px) and meter deck (90px); the shell scrolls to expose them, and the rack is visible before the meters.
+- Preview Chromium only, not a physical phone.
+
+### 48.4 Checks
+
+- `performer.component.spec.ts`, `arrangement-view.component.spec.ts`,
+  `studio.component.spec.ts`, `surface-coach.component.spec.ts`:
+  **263 tests / 4 suites passed**.
+- Development build passed. `git diff --check` clean.

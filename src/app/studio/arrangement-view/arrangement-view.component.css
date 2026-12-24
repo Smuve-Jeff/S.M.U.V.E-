@@ -2610,6 +2610,13 @@
     overflow-y: auto;
   }
 
+  /* The status strip is a readout, not a command. On a 360–430px landscape
+     phone its 28px row pushed the first lane below the 55–129px workspace.
+     The edit-mode tools stay in the header; the lanes get the strip. */
+  .arrangement-mode-status {
+    display: none;
+  }
+
   .playlist-content {
     flex: 0 0 auto;
     overflow-y: visible;
