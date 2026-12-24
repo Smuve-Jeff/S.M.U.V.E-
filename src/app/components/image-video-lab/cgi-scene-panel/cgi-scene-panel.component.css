@@ -47,6 +47,7 @@
 }
 
 .cgi-row {
+  flex-wrap: wrap;
   gap: 0.45rem;
 }
 
@@ -56,6 +57,7 @@
 
 .cgi-field {
   display: grid;
+  min-width: 0;
   gap: 0.28rem;
   color: #94a3b8;
   font-size: 0.58rem;
@@ -214,6 +216,7 @@
 }
 
 .cgi-object {
+  flex-wrap: wrap;
   gap: 0.4rem;
   padding: 0.28rem 0.4rem;
   border: 1px solid rgba(148, 163, 184, 0.16);
@@ -227,7 +230,9 @@
 }
 
 .cgi-object-pick {
-  flex: 1;
+  /* Grow from a 7rem basis so the row wraps the halo/remove controls instead
+     of squeezing the object name to an ellipsis at 320px. */
+  flex: 1 1 7rem;
   min-width: 0;
   padding: 0.16rem 0;
   overflow: hidden;
@@ -425,6 +430,7 @@
 
 .cgi-key-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
   color: #94a3b8;
@@ -465,26 +471,44 @@
   opacity: 0.6;
 }
 
-/* Touch targets: the row-sized controls in this panel are sized for a mouse at
-   desktop density; a phone needs a finger-sized box for the object name, the
-   halo toggle, the remove button, the finish chips and the key chips. */
-@media (hover: none) {
+/* Angular scopes the Lab's coarse-pointer rules to the parent template, so the
+   child panel carries its own 44px floor and 16px no-zoom rule. */
+@media (hover: none), (pointer: coarse) {
+  .cgi-button,
+  .cgi-select,
+  .cgi-number,
+  .cgi-field input[type='range'],
+  .cgi-preset,
   .cgi-object-pick,
   .cgi-object-halo,
   .cgi-object-remove,
   .cgi-object input[type='color'],
   .cgi-key,
-  .cgi-preset,
   .cgi-track-head button,
-  .cgi-key-actions button {
-    min-height: 1.9rem;
+  .cgi-key-actions button,
+  .cgi-toggles label,
+  .cgi-import {
+    min-height: 2.75rem;
+  }
+
+  .cgi-card button {
+    min-width: 2.75rem;
+  }
+
+  .cgi-button,
+  .cgi-object-halo,
+  .cgi-key,
+  .cgi-preset {
+    padding-block: 0.4rem;
   }
 
   .cgi-object-halo,
   .cgi-key,
-  .cgi-preset {
-    padding-block: 0.3rem;
-    font-size: 0.62rem;
+  .cgi-preset,
+  .cgi-object-pick,
+  .cgi-key-actions button,
+  .cgi-track-head button {
+    font-size: 0.72rem;
   }
 
   /* The name is the only way to open an object's inspector, so it needs the
@@ -492,22 +516,28 @@
   .cgi-object-pick {
     display: flex;
     align-items: center;
-    font-size: 0.68rem;
   }
 
-  .cgi-object input[type='color'] {
-    width: 2rem;
-    height: 1.9rem;
+  .cgi-object input[type='color'],
+  .cgi-object-remove {
+    width: 2.75rem;
+    height: 2.75rem;
   }
 
   .cgi-object-remove {
-    width: 2rem;
-    height: 2rem;
-    font-size: 1rem;
+    font-size: 1.2rem;
   }
 
   .cgi-key-actions button,
   .cgi-track-head button {
-    padding: 0.35rem 0.55rem;
+    padding: 0.4rem 0.6rem;
+  }
+
+  /* iOS zooms on focus below 16px; keep selects, numbers and text at 16px. */
+  .cgi-select,
+  .cgi-number,
+  .cgi-card input[type='text'],
+  .cgi-card textarea {
+    font-size: 16px;
   }
 }

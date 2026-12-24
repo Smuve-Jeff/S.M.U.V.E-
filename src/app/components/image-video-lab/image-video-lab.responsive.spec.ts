@@ -46,12 +46,14 @@ describe('ImageVideoLab device CSS', () => {
     );
   });
 
-  it('keeps the Academy close target at the 44px floor on touch', () => {
+  it('keeps the Academy controls at the 44px floor on touch', () => {
     const touch = blockAt(
       '@media (max-width: 900px), (max-height: 560px), (pointer: coarse)',
     );
 
     expect(touch).toContain('.learn-close');
+    expect(touch).toContain('.learn-show');
+    expect(touch).toContain('.learn-master');
     expect(touch).toContain('min-height: 2.75rem');
   });
 
@@ -118,5 +120,72 @@ describe('ImageVideoLab device CSS', () => {
   it('keeps the safe-zone and stop controls at the touch floor', () => {
     expect(blockAt('.safe-zone-toggle {')).toContain('min-height: 2.75rem');
     expect(blockAt('.export-queue-stop {')).toContain('min-width: 2.75rem');
+  });
+
+  it('keeps the compact director and clip rules on fine pointers only', () => {
+    // A landscape phone is wider than 768px: a width-only relaxation dropped
+    // its director buttons to 35px and its clips to 32px.
+    expect(
+      css.match(
+        /@media \(min-width: 768px\) and \(hover: hover\) and \(pointer: fine\) \{\n  \.director-button/
+      )
+    ).not.toBeNull();
+    expect(
+      css.match(
+        /@media \(min-width: 768px\) and \(hover: hover\) and \(pointer: fine\) \{\n  \.clip-block/
+      )
+    ).not.toBeNull();
+    expect(css).not.toContain('@media (min-width: 768px) {\n  .director-button');
+    expect(css).not.toContain('@media (min-width: 768px) {\n  .clip-block');
+  });
+
+  it('puts every Lab control on the 44px touch floor', () => {
+    const touch = blockAt('@media (pointer: coarse) {\n  .cinema-shell input');
+
+    expect(touch).toContain('.cinema-shell button');
+    expect(touch).toContain('.cinema-shell textarea');
+    expect(touch).toContain("input[type='file']");
+    expect(touch).toContain('button:not(.timeline-tick)');
+    expect(touch).toContain('.keyframe-editor label');
+    expect(touch).toContain('.film-maker-file input');
+    expect(touch).toContain('min-height: 2.75rem');
+    expect(touch).toContain('min-width: 2.75rem');
+  });
+
+  it('lets the Film Maker fields share a 320px phone panel', () => {
+    const narrow = blockAt(
+      '@media (max-width: 767.98px) {\n  .film-maker {\n    margin:'
+    );
+
+    expect(narrow).toContain('flex: 1 1 7.5rem');
+    expect(narrow).toContain('min-width: 0');
+    expect(narrow).toContain('width: 100%');
+  });
+
+  it('wraps the console headings instead of pushing a long name offscreen', () => {
+    expect(blockAt('.director-console-heading {')).toContain(
+      'flex-wrap: wrap'
+    );
+    expect(blockAt('.panel-head {')).toContain('flex-wrap: wrap');
+    expect(blockAt('.capture-deck-head {')).toContain('flex-wrap: wrap');
+    expect(blockAt('.film-maker-meta {')).toContain('flex-wrap: wrap');
+    const state = blockAt('.director-state {');
+    expect(state).toContain('text-overflow: ellipsis');
+    expect(state).toContain('min-width: 0');
+  });
+
+  it('keeps the Film Maker grid inside a portrait phone', () => {
+    expect(blockAt('.film-maker-grid {')).toContain(
+      'grid-template-columns: minmax(0, 1fr)'
+    );
+    expect(blockAt('.film-maker-panel {')).toContain('min-width: 0');
+    expect(blockAt('.film-maker-row {')).toContain('min-height: 2.75rem');
+    expect(blockAt('.film-maker-file {')).toContain('min-height: 2.75rem');
+  });
+
+  it('wraps long Academy chapter titles instead of ellipsizing them', () => {
+    const title = blockAt('.learn-chapter-copy strong {');
+    expect(title).toContain('overflow-wrap: anywhere');
+    expect(title).not.toContain('text-overflow: ellipsis');
   });
 });

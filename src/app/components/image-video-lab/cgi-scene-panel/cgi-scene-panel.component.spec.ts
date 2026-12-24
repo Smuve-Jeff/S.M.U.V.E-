@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CgiScenePanelComponent } from './cgi-scene-panel.component';
 import {
   MAX_CGI_MODEL_DATA_URL,
@@ -594,5 +596,36 @@ describe('CgiScenePanelComponent', () => {
 
     component.setKeyframeValue('-9999');
     expect(component.keyframeValue()).toBe(spec.min);
+  });
+});
+
+describe('CgiScenePanel touch CSS', () => {
+  const css = readFileSync(
+    join(__dirname, 'cgi-scene-panel.component.css'),
+    'utf8',
+  );
+
+  it('gives every control the 44px touch floor and 16px no-zoom size', () => {
+    const touch = css.slice(css.indexOf('@media (hover: none), (pointer: coarse)'));
+
+    expect(touch).toContain('.cgi-button');
+    expect(touch).toContain('.cgi-select');
+    expect(touch).toContain('.cgi-number');
+    expect(touch).toContain(".cgi-field input[type='range']");
+    expect(touch).toContain('.cgi-object-pick');
+    expect(touch).toContain('.cgi-card button');
+    expect(touch).toContain('.cgi-object-remove');
+    expect(touch).toContain('.cgi-toggles label');
+    expect(touch).toContain('min-height: 2.75rem');
+    expect(touch).toContain('font-size: 16px');
+  });
+
+  it('wraps the rows and lets fields shrink at 320px', () => {
+    expect(css).toMatch(/\.cgi-row \{[^}]*flex-wrap: wrap/s);
+    expect(css).toMatch(/\.cgi-object \{[^}]*flex-wrap: wrap/s);
+    expect(css).toMatch(/\.cgi-key-actions \{[^}]*flex-wrap: wrap/s);
+    expect(css).toMatch(/\.cgi-field \{[^}]*min-width: 0/s);
+    // A 7rem basis makes the object row wrap instead of ellipsizing the name.
+    expect(css).toMatch(/\.cgi-object-pick \{[^}]*flex: 1 1 7rem/s);
   });
 });
