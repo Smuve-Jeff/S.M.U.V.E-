@@ -139,6 +139,64 @@ describe("AudioImportService (stretch engine)", () => {
     return new File([bytes], name, { type: "audio/wav" });
   }
 
+  function makeSineWavBlob(
+    sampleRate: number,
+    segments: Array<{ frequency: number; seconds: number }>,
+  ): Blob {
+    const totalFrames = segments.reduce(
+      (sum, segment) => sum + Math.round(segment.seconds * sampleRate),
+      0,
+    );
+    const bytes = new Uint8Array(44 + totalFrames * 2);
+    const view = new DataView(bytes.buffer);
+    const tag = (offset: number, text: string) => {
+      for (let i = 0; i < text.length; i++) {
+        view.setUint8(offset + i, text.charCodeAt(i));
+      }
+    };
+    tag(0, "RIFF");
+    view.setUint32(4, 36 + totalFrames * 2, true);
+    tag(8, "WAVE");
+    tag(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    tag(36, "data");
+    view.setUint32(40, totalFrames * 2, true);
+    let frame = 0;
+    for (const segment of segments) {
+      const frames = Math.round(segment.seconds * sampleRate);
+      for (let i = 0; i < frames; i++) {
+        const sample =
+          Math.sin((2 * Math.PI * segment.frequency * i) / sampleRate) * 0.4;
+        const value = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+        view.setInt16(44 + frame * 2, value, true);
+        frame++;
+      }
+    }
+    return {
+      size: bytes.byteLength,
+      slice(start = 0, end = bytes.byteLength) {
+        const from = Math.max(0, Math.min(bytes.byteLength, start));
+        const to = Math.max(from, Math.min(bytes.byteLength, end));
+        const part = bytes.slice(from, to);
+        return {
+          size: part.byteLength,
+          arrayBuffer: async () =>
+            part.buffer.slice(
+              part.byteOffset,
+              part.byteOffset + part.byteLength,
+            ),
+        };
+      },
+      arrayBuffer: async () => bytes.slice().buffer,
+    } as unknown as Blob;
+  }
+
   beforeEach(() => {
     jest.clearAllMocks();
     (globalThis.URL as any).createObjectURL ??= jest.fn(() => "blob:mock");
@@ -470,6 +528,58 @@ describe("AudioImportService (stretch engine)", () => {
       expect.stringContaining("Transcribed 1 note to MIDI"),
     );
     expect(service.isTranscribing()).toBe(false);
+  });
+
+  it("transcribes a streamed trim region from bounded WAV slices without a decoded buffer", async () => {
+    const sampleRate = 48000;
+    const blob = makeSineWavBlob(sampleRate, [
+      { frequency: 440, seconds: 0.4 },
+      { frequency: 523.25, seconds: 0.4 },
+    ]);
+    const imported: any = {
+      id: "midi-long",
+      name: "streamed hook",
+      buffer: null,
+      blob,
+      url: "blob:streamed",
+      duration: 0.8,
+      sampleRate,
+      channels: 1,
+      trimStart: 0.5,
+      trimEnd: 1,
+      gain: 1,
+      stretchRatio: 1,
+      pitchSemitones: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      loopStart: 0,
+      loopEnd: 1,
+      normalize: false,
+      editedBlob: null,
+      editedUrl: null,
+      enhancedBuffer: null,
+      enhancedPreset: null,
+      sampleStreamer: null,
+    };
+    service.importedAudio.set([imported]);
+    service.selectedAudio.set(imported);
+    addTrackMock.mockClear();
+    replaceTrackNotesMock.mockClear();
+
+    await expect(service.transcribeSelectedToMidi()).resolves.toBe(1);
+
+    expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
+    expect(addTrackMock).toHaveBeenCalledWith(
+      "MIDI · streamed hook",
+      "grand-piano",
+      "midi",
+    );
+    const [, notes] = replaceTrackNotesMock.mock.calls[0];
+    expect(notes).toHaveLength(1);
+    expect(notes[0].midi).toBe(72);
+    expect(snackbarMock.success).toHaveBeenCalledWith(
+      expect.stringContaining("Transcribed 1 note to MIDI"),
+    );
   });
 
   it("does not create a MIDI track when the import has no clear pitch", async () => {

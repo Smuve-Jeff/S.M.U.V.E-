@@ -32,6 +32,13 @@ export interface TranscribeOptions {
   silenceThreshold?: number;
 }
 
+export interface TranscribeRange {
+  /** Start of the analysed region in seconds from the start of the source. */
+  startSeconds?: number;
+  /** End of the analysed region in seconds; defaults to the end of the source. */
+  endSeconds?: number;
+}
+
 const DEFAULT_OPTIONS: Required<TranscribeOptions> = {
   minMidi: 24,
   maxMidi: 96,
@@ -261,20 +268,38 @@ interface BoundedMonoSource {
 async function transcribeBoundedSource(
   source: BoundedMonoSource,
   options: TranscribeOptions,
+  range?: TranscribeRange,
 ): Promise<TranscribedNote[] | null> {
   const opts = { ...DEFAULT_OPTIONS, ...options };
   const sourceRate = source.sampleRate;
   if (!(sourceRate > 0)) return null;
   const decimation = Math.max(1, Math.round(sourceRate / 12_000));
   const sampleRate = sourceRate / decimation;
-  const downLength = Math.floor(source.totalFrames / decimation);
+  const rangeStart = Math.max(
+    0,
+    Math.min(
+      source.totalFrames,
+      Math.floor(Math.max(0, range?.startSeconds ?? 0) * sourceRate),
+    ),
+  );
+  const rangeEnd =
+    range?.endSeconds === undefined
+      ? source.totalFrames
+      : Math.max(
+          rangeStart,
+          Math.min(
+            source.totalFrames,
+            Math.floor(Math.max(0, range.endSeconds) * sourceRate),
+          ),
+        );
+  const downLength = Math.floor((rangeEnd - rangeStart) / decimation);
   if (!(downLength > 0)) return [];
 
   const frameSize = Math.max(256, Math.round(sampleRate * 0.043));
   const hop = Math.max(32, Math.round(sampleRate * 0.01));
   const frames: Array<{ midi: number; rms: number } | null> = [];
   const peaks = { value: 0 };
-  const totalUsableSource = downLength * decimation;
+  const totalUsableSource = rangeStart + downLength * decimation;
   const chunkFrames = Math.max(
     decimation,
     Math.floor(16384 / decimation) * decimation,
@@ -282,7 +307,7 @@ async function transcribeBoundedSource(
   let buffer = new Float32Array(0);
   let bufferStart = 0;
   let nextFrameStart = 0;
-  let sourceStart = 0;
+  let sourceStart = rangeStart;
 
   while (sourceStart < totalUsableSource) {
     const readCount = Math.min(
@@ -338,6 +363,7 @@ async function transcribeBoundedSource(
 export async function transcribeWavMonophonic(
   blob: Blob,
   options: TranscribeOptions = {},
+  range?: TranscribeRange,
 ): Promise<TranscribedNote[] | null> {
   const reader = await openWavPcmReader(blob);
   if (!reader) return null;
@@ -349,6 +375,7 @@ export async function transcribeWavMonophonic(
         (await reader.readFrames(startFrame, frameCount))?.left ?? null,
     },
     options,
+    range,
   );
 }
 
@@ -359,6 +386,7 @@ export async function transcribeWavMonophonic(
 export async function transcribeAiffMonophonic(
   blob: Blob,
   options: TranscribeOptions = {},
+  range?: TranscribeRange,
 ): Promise<TranscribedNote[] | null> {
   const reader = await openAiffPcmReader(blob);
   if (!reader) return null;
@@ -370,6 +398,7 @@ export async function transcribeAiffMonophonic(
         (await reader.readFrames(startFrame, frameCount))?.left ?? null,
     },
     options,
+    range,
   );
 }
 
@@ -381,6 +410,7 @@ export async function transcribeAiffMonophonic(
 export async function transcribeCompressedMonophonic(
   blob: Blob,
   options: TranscribeOptions = {},
+  range?: TranscribeRange,
 ): Promise<TranscribedNote[] | null> {
   let source: Awaited<ReturnType<typeof openCompressedAudioSource>>;
   try {
@@ -462,6 +492,7 @@ export async function transcribeCompressedMonophonic(
     return await transcribeBoundedSource(
       { sampleRate, totalFrames, readFrames },
       options,
+      range,
     );
   } finally {
     source.dispose?.();
@@ -476,10 +507,11 @@ export async function transcribeCompressedMonophonic(
 export async function transcribeBlobMonophonic(
   blob: Blob,
   options: TranscribeOptions = {},
+  range?: TranscribeRange,
 ): Promise<TranscribedNote[] | null> {
-  const wav = await transcribeWavMonophonic(blob, options);
+  const wav = await transcribeWavMonophonic(blob, options, range);
   if (wav) return wav;
-  const aiff = await transcribeAiffMonophonic(blob, options);
+  const aiff = await transcribeAiffMonophonic(blob, options, range);
   if (aiff) return aiff;
-  return transcribeCompressedMonophonic(blob, options);
+  return transcribeCompressedMonophonic(blob, options, range);
 }

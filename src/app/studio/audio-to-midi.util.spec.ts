@@ -108,6 +108,25 @@ describe("audio-to-midi", () => {
     expect(notes![0].durationSec).toBeGreaterThan(0.4);
   });
 
+  it("transcribes only the requested seconds range from a bounded blob", async () => {
+    const sampleRate = 48000;
+    const first = sineBuffer(440, 0.35, sampleRate).getChannelData(0);
+    const second = sineBuffer(523.25, 0.35, sampleRate).getChannelData(0);
+    const joined = new Float32Array(first.length + second.length);
+    joined.set(first, 0);
+    joined.set(second, first.length);
+    const wav = makeWavBlobFromChannels([Array.from(joined)], sampleRate);
+
+    const notes = await transcribeBlobMonophonic(
+      wav,
+      {},
+      { startSeconds: 0.35, endSeconds: 0.7 },
+    );
+
+    expect(notes).toHaveLength(1);
+    expect(notes![0].midi).toBe(72);
+  });
+
   it("returns null for non-WAV data so the caller can decode", async () => {
     const bytes = new Uint8Array(64).fill(0x44);
     const blob = {

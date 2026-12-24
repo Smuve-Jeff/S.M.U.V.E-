@@ -4663,3 +4663,33 @@ blobs and full-decoded every other take.
 | New tests | A compressed 440 Hz take split across 0.13 s packets transcribes to MIDI 69 with one bounded `buffers()` call and one `dispose()`; a 12 s compressed take reads only `[0,10]` and `[10,12]` windows and disposes once; the blob helper transcribes a 523.25 Hz compressed take to MIDI 72; the recorder view writes the MIDI notes with **0 `decodeAudioData` calls**; the existing unreadable-blob decode fallback still passes |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 93. Imported audio transcribes trimmed regions through bounded reads
+
+### 93.1 Change
+
+`transcribeSelectedToMidi()` needed a decoded buffer, so a long streamed import
+with no resident buffer reported no decoded audio, and trim selection was tied
+to the resident window.
+
+- `TranscribeRange` adds optional `startSeconds` and `endSeconds` to
+  `transcribeWavMonophonic()`, `transcribeAiffMonophonic()`,
+  `transcribeCompressedMonophonic()` and `transcribeBlobMonophonic()`. The
+  shared bounded loop starts reading at the range start and stops at its end, so
+  only the selected region is decoded and analysed.
+- `AudioImportService` transcribes unprocessed imports from their source blob
+  with the selected trim range capped to 30 s. Rendered, enhanced, stretched,
+  pitched or edited imports keep the existing buffer-based path.
+- The 30 s truncation notice uses the bounded window length as well.
+
+### 93.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`audio-import`, `audio-to-midi`) | **2 suites, 46/46 passed** |
+| New tests | A bounded range over a two-note WAV returns only the second note (MIDI 72); an imported long-take object with no decoded buffer and trim `0.5..1` transcribes the second half from bounded slices with **0 `decodeToAudioBuffer` calls** and writes one MIDI track |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |

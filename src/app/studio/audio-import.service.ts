@@ -153,7 +153,11 @@ type EditSnapshot = Pick<
 >;
 
 import { resampleToRate } from './audio-resample.util';
-import { transcribeMonophonic } from './audio-to-midi.util';
+import {
+  transcribeBlobMonophonic,
+  transcribeMonophonic,
+  type TranscribedNote,
+} from './audio-to-midi.util';
 import { detectTempoFromBuffer } from './tempo-detect.util';
 
 /** A phrase, not a whole song: keeps the pitch search responsive on a phone. */
@@ -690,15 +694,48 @@ export class AudioImportService {
       this.snackbar.warning("Select an imported audio file first");
       return 0;
     }
-    const prepared = this.transcriptionSource(audio);
-    if (!prepared) {
+    const boundedBlob = this.boundedTranscriptionBlob(audio);
+    const prepared = boundedBlob ? null : this.transcriptionSource(audio);
+    if (!boundedBlob && !prepared) {
       this.snackbar.info("No decoded audio is available to transcribe");
       return 0;
     }
 
     this.isTranscribing.set(true);
     try {
-      const notes = transcribeMonophonic(prepared.buffer);
+      let notes: TranscribedNote[];
+      let truncated = false;
+      if (boundedBlob) {
+        const trimStart = Math.max(0, Math.min(1, audio.trimStart ?? 0));
+        const trimEnd = Math.max(0, Math.min(1, audio.trimEnd ?? 1));
+        const startSeconds = trimStart * (audio.duration || 0);
+        const selectionEnd = trimEnd * (audio.duration || 0);
+        const endSeconds = Math.min(
+          selectionEnd,
+          startSeconds + MAX_TRANSCRIBE_SECONDS,
+        );
+        truncated =
+          selectionEnd - startSeconds > MAX_TRANSCRIBE_SECONDS + 1e-6;
+        const bounded = await transcribeBlobMonophonic(
+          boundedBlob,
+          {},
+          { startSeconds, endSeconds },
+        );
+        if (bounded) {
+          notes = bounded;
+        } else {
+          const fallback = this.transcriptionSource(audio);
+          if (!fallback) {
+            this.snackbar.info("No decoded audio is available to transcribe");
+            return 0;
+          }
+          notes = transcribeMonophonic(fallback.buffer);
+          truncated = fallback.truncated;
+        }
+      } else {
+        notes = transcribeMonophonic(prepared!.buffer);
+        truncated = prepared!.truncated;
+      }
       if (notes.length === 0) {
         this.snackbar.info("No clear pitch found in this audio");
         return 0;
@@ -731,7 +768,7 @@ export class AudioImportService {
       this.musicManager.replaceTrackNotes(trackId, mapped, "Transcribe Audio");
       this.snackbar.success(
         `Transcribed ${mapped.length} note${mapped.length === 1 ? "" : "s"} to MIDI${
-          prepared.truncated ? ` (first ${MAX_TRANSCRIBE_SECONDS}s)` : ""
+          truncated ? ` (first ${MAX_TRANSCRIBE_SECONDS}s)` : ""
         }`,
       );
       return mapped.length;
@@ -1409,6 +1446,19 @@ export class AudioImportService {
     this.importedAudio.update((prev) =>
       prev.map((a) => (a.id === current.id ? updated : a)),
     );
+  }
+
+  /**
+   * Source blob for bounded transcription when no rendered edits or pitch/time
+   * processing stands between the artist and the original audio. Null keeps
+   * the existing buffer-based path for enhanced, stretched, pitched, reversed
+   * or already edited imports.
+   */
+  private boundedTranscriptionBlob(audio: ImportedAudio): Blob | null {
+    if (audio.editedBlob || audio.enhancedBuffer) return null;
+    if (Math.abs((audio.stretchRatio ?? 1) - 1) > 0.001) return null;
+    if (Math.abs(audio.pitchSemitones ?? 0) > 0.001) return null;
+    return audio.blob && audio.blob.size > 0 ? audio.blob : null;
   }
 
   /**

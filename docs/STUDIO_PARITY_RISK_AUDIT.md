@@ -399,6 +399,13 @@ and compressed readers. `transcribeCompressedMonophonic()` decodes one bounded
 Blob, and `AudioRecorderViewComponent.latestTakeToMidi()` uses it before the
 fallback for unreadable blobs.
 
+**Closed 24 Dec 2026 — imported audio MIDI reads bounded ranges.**
+`transcribeBoundedSource()` accepts a start/end range in seconds, and
+`AudioImportService.transcribeSelectedToMidi()` uses it on the source blob for
+unprocessed imports. The selected trim region is read from bounded slices or
+compressed windows without needing a decoded buffer, capped at 30 s; rendered,
+enhanced, stretched, pitched or edited imports keep the existing buffer path.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 full-buffer vocal/mastering processing such as take edits and mastering
 reference analysis, and editor imports that need full PCM such as stem
