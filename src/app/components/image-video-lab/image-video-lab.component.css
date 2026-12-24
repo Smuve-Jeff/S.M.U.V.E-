@@ -3636,12 +3636,18 @@ canvas {
   At large text zoom 20em is a much wider pixel width: at 200% text a 360px
   phone crosses this line while a 1024px tablet does not. Stack the mode and
   blueprint grids so their cards stay inside the viewport instead of being
-  clipped by the page's overflow guard.
+  clipped by the page's overflow guard. The phone header's three narrow grid
+  columns also cannot hold FROM PLAYHEAD or ALPHA WEBM at this text size, so
+  let its export controls wrap as flex rows.
 */
 @media (max-width: 20em) {
   .production-mode-grid,
   .production-blueprint-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .header-actions {
+    display: flex;
   }
 }
 

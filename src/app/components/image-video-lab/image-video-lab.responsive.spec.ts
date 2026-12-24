@@ -216,6 +216,7 @@ describe('ImageVideoLab device CSS', () => {
     expect(zoom).toContain('.production-mode-grid');
     expect(zoom).toContain('.production-blueprint-grid');
     expect(zoom).toContain('grid-template-columns: minmax(0, 1fr)');
+    expect(zoom).toMatch(/\.header-actions\s*\{[^}]*display:\s*flex;/);
     // The monitor tabs, HUD tags and header must wrap rather than run off.
     expect(blockAt('.monitor-tabs {')).toContain('flex-wrap: wrap');
     expect(blockAt('.monitor-hud {')).toContain('flex-wrap: wrap');

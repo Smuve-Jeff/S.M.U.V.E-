@@ -6,8 +6,8 @@ import { mockAppApi, seedAuthenticatedSession } from './helpers';
  *
  * These checks exercise what jsdom cannot: the browser's text size override
  * doubles rem spacing and text, so the timeline title row, the clip label,
- * the selected-clip hint and every FX Rack dial hint must still fit without
- * horizontal overflow or clipped text.
+ * the selected-clip hint, every FX Rack dial hint and the Lab header's export
+ * controls must still fit without horizontal overflow or clipped text.
  */
 
 const ingestStill = async (page: Page, name: string) => {
@@ -84,7 +84,7 @@ for (const profile of zoomProfiles) {
   test.describe(`200% text zoom on ${profile.name}`, () => {
     test.use(profile.options);
 
-    test('keeps clip and dial hints readable at 200% text zoom', async ({
+    test('keeps hints, timeline and shell inside the viewport', async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -95,6 +95,26 @@ for (const profile of zoomProfiles) {
       await expect(page.locator('.project-console')).toBeVisible({
         timeout: 60_000,
       });
+
+      // Normal text keeps the phone header grid and the tablet flex row.
+      const normalLayout = await page.evaluate(() => {
+        const shell = document.querySelector('.cinema-shell')!;
+        const actions = document.querySelector('.header-actions')!;
+        return {
+          phoneWidth: matchMedia('(max-width: 767.98px)').matches,
+          zoomMedia: matchMedia('(max-width: 20em)').matches,
+          actionsDisplay: getComputedStyle(actions).display,
+          shellScrollWidth: shell.scrollWidth,
+          shellClientWidth: shell.clientWidth,
+        };
+      });
+      expect(normalLayout.zoomMedia).toBe(false);
+      expect(normalLayout.actionsDisplay).toBe(
+        normalLayout.phoneWidth ? 'grid' : 'flex'
+      );
+      expect(normalLayout.shellScrollWidth).toBeLessThanOrEqual(
+        normalLayout.shellClientWidth + 1
+      );
 
       // The FX Matrix starts folded on narrow layouts.
       const expandFx = page.getByRole('button', {
@@ -197,12 +217,22 @@ for (const profile of zoomProfiles) {
         });
         const head = document.querySelector('.timeline-head');
         const clipName = document.querySelector('.clip-block > .clip-name');
-        if (!head || !clipName) {
-          throw new Error('missing timeline layout element');
+        const shell = document.querySelector('.cinema-shell');
+        const headerActions = document.querySelector('.header-actions');
+        if (!head || !clipName || !shell || !headerActions) {
+          throw new Error('missing layout element');
         }
         return {
           viewportWidth: window.innerWidth,
           docScrollWidth: document.documentElement.scrollWidth,
+          shell: {
+            scrollWidth: shell.scrollWidth,
+            clientWidth: shell.clientWidth,
+          },
+          headerActions: {
+            scrollWidth: headerActions.scrollWidth,
+            clientWidth: headerActions.clientWidth,
+          },
           timelineHead: {
             scrollWidth: head.scrollWidth,
             clientWidth: head.clientWidth,
@@ -220,6 +250,12 @@ for (const profile of zoomProfiles) {
       // The page, the timeline head and the clip label must stay in their boxes.
       expect(layout.docScrollWidth).toBeLessThanOrEqual(
         layout.viewportWidth + 1
+      );
+      expect(layout.shell.scrollWidth).toBeLessThanOrEqual(
+        layout.shell.clientWidth + 1
+      );
+      expect(layout.headerActions.scrollWidth).toBeLessThanOrEqual(
+        layout.headerActions.clientWidth + 1
       );
       expect(layout.timelineHead.scrollWidth).toBeLessThanOrEqual(
         layout.timelineHead.clientWidth + 1
