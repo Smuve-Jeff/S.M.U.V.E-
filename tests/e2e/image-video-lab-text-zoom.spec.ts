@@ -6,8 +6,9 @@ import { mockAppApi, seedAuthenticatedSession } from './helpers';
  *
  * These checks exercise what jsdom cannot: the browser's text size override
  * doubles rem spacing and text, so the timeline title row, the clip label,
- * the selected-clip hint, every FX Rack dial hint and the Lab header's export
- * controls must still fit without horizontal overflow or clipped text.
+ * the selected-clip hint, every FX Rack dial hint, the Lab header's export
+ * states and the Film Maker section rows must still fit without horizontal
+ * overflow or clipped text.
  */
 
 const ingestStill = async (page: Page, name: string) => {
@@ -286,6 +287,346 @@ for (const profile of zoomProfiles) {
         expect(hint.scrollHeight, hint.label).toBeLessThanOrEqual(
           hint.clientHeight + 1
         );
+      }
+
+      expect(pageErrors).toEqual([]);
+    });
+
+    test('keeps export states and Film Maker sections inside the viewport', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+
+      const client = await page.context().newCDPSession(page);
+      await client.send('Page.setFontSizes', {
+        fontSizes: { standard: 32, fixed: 26 },
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => getComputedStyle(document.documentElement).fontSize
+          )
+        )
+        .toBe('32px');
+      const settle = () =>
+        page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+            )
+        );
+      await settle();
+
+      // Signal state drives the header's export branches without recording.
+      const setExportState = async (state: Record<string, unknown>) => {
+        await page.evaluate((next) => {
+          const host = document.querySelector('app-image-video-lab');
+          const component = (window as any).ng?.getComponent?.(host);
+          if (!component) throw new Error('Lab component not found');
+          for (const [key, value] of Object.entries(next)) {
+            const signal = component[key];
+            if (!signal || typeof signal.set !== 'function') {
+              throw new Error(`Lab signal ${key} cannot be set`);
+            }
+            signal.set(value);
+          }
+        }, state);
+        await settle();
+      };
+
+      const measureHeader = () =>
+        page.evaluate(() => {
+          const shell = document.querySelector('.cinema-shell')!;
+          const actions = document.querySelector('.header-actions')!;
+          const visible = (el: Element) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              style.opacity !== '0'
+            );
+          };
+          const boxes = [
+            ...actions.querySelectorAll(
+              'button, .export-window, .export-alpha-toggle, .export-summary, .export-alpha-note'
+            ),
+          ]
+            .filter(visible)
+            .map((el) => {
+              const rect = el.getBoundingClientRect();
+              return {
+                label: (el.className || el.tagName).toString(),
+                text: (el.textContent ?? '').trim().replace(/\s+/g, ' '),
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                bottom: rect.bottom,
+                scrollWidth: el.scrollWidth,
+                clientWidth: el.clientWidth,
+              };
+            });
+          const overlaps: string[] = [];
+          for (let i = 0; i < boxes.length; i += 1) {
+            for (let j = i + 1; j < boxes.length; j += 1) {
+              const a = boxes[i];
+              const b = boxes[j];
+              const overlapX =
+                Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const overlapY =
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (overlapX > 1 && overlapY > 1) {
+                overlaps.push(
+                  `${a.text || a.label} overlaps ${b.text || b.label}`
+                );
+              }
+            }
+          }
+          const alphaInput = actions.querySelector(
+            '.export-alpha-toggle input'
+          ) as HTMLInputElement | null;
+          const buttons = [...actions.querySelectorAll('button')].filter(
+            visible
+          );
+          return {
+            viewportWidth: window.innerWidth,
+            shellScrollWidth: shell.scrollWidth,
+            shellClientWidth: shell.clientWidth,
+            actionsScrollWidth: actions.scrollWidth,
+            actionsClientWidth: actions.clientWidth,
+            exportLabel: (
+              actions.querySelector('.export-primary')?.textContent ?? ''
+            )
+              .trim()
+              .replace(/\s+/g, ' '),
+            cancelVisible: buttons.some(
+              (button) => (button.textContent ?? '').trim() === 'CANCEL'
+            ),
+            stopVisible: buttons.some(
+              (button) => (button.textContent ?? '').trim() === 'STOP'
+            ),
+            alphaNote: (
+              actions.querySelector('.export-alpha-note')?.textContent ?? ''
+            ).trim(),
+            alphaDisabled: !!alphaInput?.disabled,
+            boxes: boxes.map((box) => ({
+              ...box,
+              clipped: box.scrollWidth > box.clientWidth + 1,
+            })),
+            overlaps,
+          };
+        });
+
+      const exportStates = [
+        {
+          name: 'exporting',
+          values: {
+            isExporting: true,
+            isQueueing: false,
+            exportProgress: 42,
+          },
+          exportLabel: 'RENDERING 42%',
+          cancelVisible: true,
+          stopVisible: false,
+          alphaNote: '',
+          alphaDisabled: true,
+        },
+        {
+          name: 'queueing',
+          values: {
+            isExporting: false,
+            isQueueing: true,
+            queueCompleted: 1,
+            queueTotal: 3,
+          },
+          exportLabel: 'EXPORT VIDEO',
+          cancelVisible: false,
+          stopVisible: true,
+          alphaNote: '',
+          alphaDisabled: true,
+        },
+        {
+          name: 'alpha unsupported',
+          values: {
+            isExporting: false,
+            isQueueing: false,
+            alphaExportSupport: 'unsupported',
+            transparentExport: false,
+          },
+          exportLabel: 'EXPORT VIDEO',
+          cancelVisible: false,
+          stopVisible: false,
+          alphaNote:
+            'ALPHA WEBM IS UNAVAILABLE HERE. SAFARI DROPS WEBM ALPHA; USE CHROME OR FIREFOX.',
+          alphaDisabled: true,
+        },
+      ];
+
+      for (const state of exportStates) {
+        await setExportState(state.values);
+        const header = await measureHeader();
+        expect(header.exportLabel, state.name).toBe(state.exportLabel);
+        expect(header.cancelVisible, state.name).toBe(state.cancelVisible);
+        expect(header.stopVisible, state.name).toBe(state.stopVisible);
+        expect(header.alphaNote, state.name).toBe(state.alphaNote);
+        expect(header.alphaDisabled, state.name).toBe(state.alphaDisabled);
+        expect(header.shellScrollWidth, state.name).toBeLessThanOrEqual(
+          header.shellClientWidth + 1
+        );
+        expect(header.actionsScrollWidth, state.name).toBeLessThanOrEqual(
+          header.actionsClientWidth + 1
+        );
+        expect(header.overlaps, state.name).toEqual([]);
+        for (const box of header.boxes) {
+          const label = `${state.name}: ${box.text || box.label}`;
+          expect(box.clipped, label).toBe(false);
+          expect(box.left, label).toBeGreaterThanOrEqual(-1);
+          expect(box.right, label).toBeLessThanOrEqual(
+            header.viewportWidth + 1
+          );
+        }
+      }
+
+      await setExportState({
+        isExporting: false,
+        isQueueing: false,
+        exportProgress: 0,
+        alphaExportSupport: 'real-time',
+        transparentExport: false,
+      });
+      const resetHeader = await measureHeader();
+      expect(resetHeader.alphaNote).toBe('');
+      expect(resetHeader.alphaDisabled).toBe(false);
+
+      await page.locator('.film-maker-launch').tap();
+      await expect(page.locator('.film-maker')).toBeVisible();
+      await expect(page.locator('.film-maker-row').first()).toBeVisible();
+
+      const filmMaker = await page.evaluate(() => {
+        const shell = document.querySelector('.cinema-shell')!;
+        const panel = document.querySelector('.film-maker')!;
+        const list = document.querySelector('.film-maker-list') as HTMLElement;
+        const visible = (el: Element) => {
+          const rect = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.opacity !== '0'
+          );
+        };
+        const rows = [...list.querySelectorAll('.film-maker-row')].map(
+          (row) => {
+            const rowRect = row.getBoundingClientRect();
+            const children = [...row.children].filter(visible).map((el) => {
+              const rect = el.getBoundingClientRect();
+              return {
+                label:
+                  el.className ||
+                  `${el.tagName.toLowerCase()} (${(el.textContent ?? '').trim()})`,
+                text: (el.textContent ?? '').trim().replace(/\s+/g, ' '),
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                bottom: rect.bottom,
+                width: rect.width,
+                scrollWidth: el.scrollWidth,
+                clientWidth: el.clientWidth,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+              };
+            });
+            const overlaps: string[] = [];
+            for (let i = 0; i < children.length; i += 1) {
+              for (let j = i + 1; j < children.length; j += 1) {
+                const a = children[i];
+                const b = children[j];
+                const overlapX =
+                  Math.min(a.right, b.right) - Math.max(a.left, b.left);
+                const overlapY =
+                  Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+                if (overlapX > 1 && overlapY > 1) {
+                  overlaps.push(
+                    `${a.text || a.label} overlaps ${b.text || b.label}`
+                  );
+                }
+              }
+            }
+            return {
+              rowScrollWidth: row.scrollWidth,
+              rowClientWidth: row.clientWidth,
+              rowText: children.map((child) => child.text).join(' | '),
+              children,
+              outside: children.filter(
+                (child) =>
+                  child.left < rowRect.left - 1 ||
+                  child.right > rowRect.right + 1
+              ),
+              overlaps,
+            };
+          }
+        );
+        return {
+          viewportWidth: window.innerWidth,
+          docScrollWidth: document.documentElement.scrollWidth,
+          shellScrollWidth: shell.scrollWidth,
+          shellClientWidth: shell.clientWidth,
+          panelScrollWidth: panel.scrollWidth,
+          panelClientWidth: panel.clientWidth,
+          listScrollWidth: list.scrollWidth,
+          listClientWidth: list.clientWidth,
+          rows,
+        };
+      });
+
+      expect(filmMaker.rows.length).toBeGreaterThan(0);
+      expect(filmMaker.docScrollWidth).toBeLessThanOrEqual(
+        filmMaker.viewportWidth + 1
+      );
+      expect(filmMaker.shellScrollWidth).toBeLessThanOrEqual(
+        filmMaker.shellClientWidth + 1
+      );
+      expect(filmMaker.panelScrollWidth).toBeLessThanOrEqual(
+        filmMaker.panelClientWidth + 1
+      );
+      expect(filmMaker.listScrollWidth).toBeLessThanOrEqual(
+        filmMaker.listClientWidth + 1
+      );
+      for (const row of filmMaker.rows) {
+        expect(row.rowScrollWidth, row.rowText).toBeLessThanOrEqual(
+          row.rowClientWidth + 1
+        );
+        expect(row.children, row.rowText).toHaveLength(4);
+        expect(row.outside, row.rowText).toEqual([]);
+        expect(row.overlaps, row.rowText).toEqual([]);
+        const time = row.children.find((child) =>
+          child.label.includes('film-maker-time')
+        );
+        expect(time, row.rowText).toBeDefined();
+        expect(time!.text, row.rowText).toMatch(
+          /^\d+:\d{2}(?::\d{2})?–\d+:\d{2}(?::\d{2})?$/
+        );
+        for (const child of row.children) {
+          const label = `${child.label} in ${row.rowText}`;
+          expect(child.width, label).toBeGreaterThan(0);
+          expect(child.scrollWidth, label).toBeLessThanOrEqual(
+            child.clientWidth + 1
+          );
+          expect(child.scrollHeight, label).toBeLessThanOrEqual(
+            child.clientHeight + 1
+          );
+        }
       }
 
       expect(pageErrors).toEqual([]);

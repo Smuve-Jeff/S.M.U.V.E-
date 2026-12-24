@@ -4772,3 +4772,37 @@ app-live-relay-strip {
     width: 100%;
   }
 }
+
+/*
+  At 200% text zoom a 360–412px phone matches 20em. The four fixed columns
+  squeezed each Film Maker row's time range to 0–28px: the range overlapped
+  the section length and the 360px list scrolled sideways. Put the time range
+  on its own line while the checkbox, part name and length share the first.
+*/
+@media (max-width: 20em) {
+  .film-maker-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'check part length'
+      'time time time';
+    row-gap: 0.35rem;
+  }
+
+  .film-maker-row input {
+    grid-area: check;
+  }
+
+  .film-maker-part {
+    grid-area: part;
+  }
+
+  .film-maker-time {
+    grid-area: time;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .film-maker-length {
+    grid-area: length;
+  }
+}

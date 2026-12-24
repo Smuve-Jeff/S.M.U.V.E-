@@ -223,6 +223,21 @@ describe('ImageVideoLab device CSS', () => {
     expect(blockAt('.section-head-row {')).toContain('flex-wrap: wrap');
   });
 
+  it('drops Film Maker section times to a second line at large text zoom', () => {
+    const zoom = blockAt('@media (max-width: 20em) {\n  .film-maker-row {');
+
+    expect(zoom).toContain('grid-template-areas');
+    expect(zoom).toContain("'check part length'");
+    expect(zoom).toContain("'time time time'");
+    expect(zoom).toMatch(/\.film-maker-row input\s*\{[^}]*grid-area:\s*check;/);
+    expect(zoom).toMatch(/\.film-maker-part\s*\{[^}]*grid-area:\s*part;/);
+    expect(zoom).toMatch(/\.film-maker-time\s*\{[^}]*grid-area:\s*time;/);
+    expect(zoom).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(zoom).toMatch(
+      /\.film-maker-length\s*\{[^}]*grid-area:\s*length;/,
+    );
+  });
+
   it('wraps the timeline title row and clip names at large text zoom', () => {
     expect(template).toContain(
       'class="timeline-head-title flex items-center gap-4 md:gap-6"'
