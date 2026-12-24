@@ -4433,3 +4433,92 @@ bounded, but the raw source copy was still full size.
 | New tests | A 60 s WAV opens through bounded slices with **0 full `arrayBuffer()` calls**, uses async windows, decodes a middle window, keeps the cache at 2 windows and captures the full source only when asked; a non-WAV Blob returns null with **0 full reads**; a long WAV import makes **0 full reads** and 0 decode calls; recorder export from a stored WAV blob makes **0 fetch, full-read or decode calls** |
 | Production build | **passed** (exit 0); existing budget warning (1.62 MB, over by 12.57 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 85. Non-WAV tracks study in bounded slices
+
+### 85.1 Change
+
+`AiService.studyTrackFromBlob()` only understood WAV, so every AIFF and
+compressed deck/library track fell back to a full `decodeAudioData()`.
+
+- `track-study.util.ts` now shares one streaming accumulator for peak, RMS,
+silence, clipping and the first-60-second onset envelope. `analyzeTrackFromBlob()`
+tries WAV (`openWavPcmReader`), AIFF/AIFF-C (`openAiffPcmReader`) and then
+compressed containers (`openCompressedAudioSource`).
+- `analyzeCompressedTrackFromBlob()` consumes MediaBunny packets one at a time
+and keeps only the statistics counters and the small energy envelope. The
+reader is disposed in `finally`.
+- `AiService.studyTrackFromBlob()` records the shared analysis for every
+supported format; unsupported or malformed Blobs still return null so
+`LibraryService.putOffline()` keeps its decode fallback.
+
+### 85.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`track-study.util`, `ai.service`, `library.service`) | **3 suites, 19/19 passed** |
+| New tests | AIFF Blob study measures duration, peak and clipping; compressed packets split across 4096-frame chunks report the same BPM as the decoded channel and dispose the source; `AiService.studyTrackFromBlob()` records an AIFF track in the knowledge base |
+| Production build | **passed** (exit 0); existing budget warning (1.62 MB, over by 14.11 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |
+
+---
+
+## 86. AIFF imports stream from Blob slices
+
+### 86.1 Change
+
+Long AIFF/AIFF-C imports copied the whole file into an `ArrayBuffer` for
+`attachAiffSource()` even though playback already used bounded windows.
+
+- `openAiffPcmReader()` in `aiff-format.util.ts` parses a bounded header slice
+and reads PCM frames in bounded Blob slices. `readAiffSample()` is shared with
+the in-memory AIFF window builder.
+- `SampleStreamer.attachAiffBlobSource()` uses the shared PCM Blob state so
+window 0 stays pinned plus the latest window, and `isAsyncWindowed()` is true.
+  Compressed AIFF-C codecs and >2-channel layouts return false for the byte
+  fallback.
+- `AudioImportService.prepareImportedAudio()` attaches long AIFF/AIFF-C imports
+from the File Blob first. AIFF-C `sowt` little-endian files stream through the
+  same reader.
+
+### 86.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`sample-streamer`, `audio-import`) | **2 suites, 55/55 passed** |
+| New tests | An 8 s AIFF Blob attaches with **0 full `arrayBuffer()` calls**, decodes a middle window to 0.375 and runs async-windowed; long AIFF and AIFF-C imports make **0 full reads** and 0 decode calls |
+| Production build | **passed** (exit 0); existing budget warning (1.62 MB, over by 14.11 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |
+
+---
+
+## 87. Comp renders decode matching-rate compressed takes in bounded windows
+
+### 87.1 Change
+
+`SmartRecordingService.openCompSource()` read matching-rate WAV takes from
+bounded slices but full-decoded every compressed take before rendering a comp.
+
+- `openCompressedCompSource()` opens a compressed take with
+  `openCompressedAudioSource()` when its sample rate matches the session rate.
+  `readFrames()` decodes only the requested 10 s windows, keeps at most two
+  windows in memory and disposes the MediaBunny source after the render.
+- `openCompSource()` order is matching-rate WAV, matching-rate compressed, then
+  decode fallback for mismatched sample rates, unsupported codecs or
+  unreadable files.
+- Comp source cleanup runs when no segment is playable and after the WAV writer
+  ends.
+
+### 87.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`smart-recording`, plus 5 shared suites) | **6 suites, 128/128 passed** |
+| New tests | A 4 s matching-rate compressed take renders to the expected stereo comp with **0 `decodeAudioData` calls**, bounded `buffers()` requests, a 0.5/0.25 stereo pass-through and one `dispose()` call; mismatched-rate WAV still falls back to decode |
+| Production build | **passed** (exit 0); existing budget warning (1.62 MB, over by 14.11 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |

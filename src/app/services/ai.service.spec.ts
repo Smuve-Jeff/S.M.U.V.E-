@@ -26,6 +26,7 @@ import { UserStoreService } from './user-store.service';
 import { TokenService } from './token.service';
 import { LoggingService } from './logging.service';
 import { makeWavBlobFromChannels } from '../testing/mocks/wav-fixture';
+import { makeAiffBlobFromChannels } from '../testing/mocks/aiff-fixture';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
@@ -311,6 +312,24 @@ describe('AiService growth brief', () => {
     );
     expect(TestBed.inject(NotificationService).show).toHaveBeenCalledWith(
       expect.stringContaining('TRACK STUDY COMPLETE — Deck Track'),
+      'info',
+      4000,
+    );
+  });
+
+  it('studies an AIFF track from bounded slices and records the analysis', async () => {
+    configure();
+    const samples = [0, 0, 0.5, -1, 0.25, 0, 0, 0];
+    const aiff = makeAiffBlobFromChannels([samples], 8000);
+
+    const analysis = await service.studyTrackFromBlob(aiff, 'AIFF Deck Track');
+
+    expect(analysis).not.toBeNull();
+    expect(analysis!.durationSeconds).toBeCloseTo(samples.length / 8000, 2);
+    expect(analysis!.sampleRate).toBe(8000);
+    expect(analysis!.clippedSamples).toBe(1);
+    expect(TestBed.inject(NotificationService).show).toHaveBeenCalledWith(
+      expect.stringContaining('TRACK STUDY COMPLETE — AIFF Deck Track'),
       'info',
       4000,
     );

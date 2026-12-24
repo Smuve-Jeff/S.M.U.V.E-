@@ -301,8 +301,9 @@ describe("AudioImportService (stretch engine)", () => {
     expect(seconds).toBeGreaterThan(10);
   });
 
-  it("adds a long dropped AIFF as a streamed clip without decoding the whole file", async () => {
+  it("adds a long dropped AIFF as a streamed clip without decoding or copying the whole file", async () => {
     const file = makeAiffFile("long-drop.aiff", 12, 8_000, 1);
+    const fullRead = jest.spyOn(file, "arrayBuffer");
     addAudioTrackMock.mockClear();
     decodeToAudioBufferMock.mockClear();
     openCompressedMock.mockClear();
@@ -310,6 +311,7 @@ describe("AudioImportService (stretch engine)", () => {
     const added = await service.addDroppedFilesToArrangement([file], 2);
 
     expect(added).toBe(1);
+    expect(fullRead).not.toHaveBeenCalled();
     expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
     expect(openCompressedMock).not.toHaveBeenCalled();
     expect(addAudioTrackMock).toHaveBeenCalledTimes(1);
@@ -318,7 +320,7 @@ describe("AudioImportService (stretch engine)", () => {
     expect(call.offset).toBe(2);
     expect(call.buffer?.duration).toBeCloseTo(12, 2);
     expect(call.clipStreamer).toBeTruthy();
-    expect(call.clipStreamer.isAsyncWindowed()).toBe(false);
+    expect(call.clipStreamer.isAsyncWindowed()).toBe(true);
     expect(call.clipOriginSeconds).toBe(0);
     expect(call.clipLengthSeconds).toBeCloseTo(12, 2);
     expect(call.clipSampleRate).toBe(8_000);
@@ -333,6 +335,7 @@ describe("AudioImportService (stretch engine)", () => {
       aifcCompression: "sowt",
     });
     const file = new File([await source.arrayBuffer()], name, { type });
+    const fullRead = jest.spyOn(file, "arrayBuffer");
     addAudioTrackMock.mockClear();
     decodeToAudioBufferMock.mockClear();
     openCompressedMock.mockClear();
@@ -342,11 +345,12 @@ describe("AudioImportService (stretch engine)", () => {
 
     expect(seconds).toBeCloseTo(12, 3);
     expect(added).toBe(1);
+    expect(fullRead).not.toHaveBeenCalled();
     expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
     expect(openCompressedMock).not.toHaveBeenCalled();
     const call = addAudioTrackMock.mock.calls[0][0];
     expect(call.clipStreamer).toBeTruthy();
-    expect(call.clipStreamer.isAsyncWindowed()).toBe(false);
+    expect(call.clipStreamer.isAsyncWindowed()).toBe(true);
     expect(call.clipLengthSeconds).toBeCloseTo(12, 2);
   });
 

@@ -351,11 +351,30 @@ and `AudioRecorderViewComponent.exportToArrangement()` reads a stored recording
 blob without fetching its URL. Non-WAV Blobs return null without a full read;
 3+ channel WAV layouts still use the full-byte attach fallback.
 
-**Still open:** the other `decodeAudioData` call sites (short one-shots, deck
-library AI study for non-WAV tracks, vocal/mastering processing, comp renders
-for non-WAV or mismatched-rate takes, and editor imports that need full PCM such
-as stem separation) still load whole files. Long AIFF imports also still copy
-the whole file for their header attach. The new readout makes their heap cost
+**Closed 24 Dec 2026 — non-WAV track study reads bounded slices.**
+`analyzeTrackFromBlob()` now studies WAV, AIFF/AIFF-C and compressed tracks
+(packet by packet through `openCompressedAudioSource`) with one shared
+streaming accumulator for peak, RMS, silence, clipping and BPM.
+`AiService.studyTrackFromBlob()` records all supported formats; malformed or
+unsupported data keeps the decode fallback.
+
+**Closed 24 Dec 2026 — AIFF imports stream from Blob slices.**
+`openAiffPcmReader()` parses a bounded header and reads PCM frames through Blob
+slices. `SampleStreamer.attachAiffBlobSource()` makes AIFF/AIFF-C tracks
+async-windowed, and `AudioImportService.prepareImportedAudio()` uses the Blob
+path before its byte fallback. Compressed AIFF-C codecs and >2-channel layouts
+still use the full-byte fallback.
+
+**Closed 24 Dec 2026 — matching-rate compressed comp renders.**
+`SmartRecordingService.openCompSource()` now opens compressed takes at the
+session sample rate through MediaBunny and decodes bounded 10 s windows during
+the render. Mismatched-rate takes and unsupported codecs still fall back to a
+full decode because the comp timeline needs resampling.
+
+**Still open:** the other `decodeAudioData` call sites (short one-shots,
+vocal/mastering processing, comp renders for mismatched-rate takes or
+unsupported containers, and editor imports that need full PCM such as stem
+separation) still load whole files. The new readout makes their heap cost
 visible; moving those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**

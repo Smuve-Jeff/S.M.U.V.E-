@@ -433,6 +433,49 @@ describe('SampleStreamer AIFF sources', () => {
     expect(window.getChannelData(0)[3]).toBeCloseTo(0.5625, 5);
   });
 
+  it('attaches an AIFF Blob and decodes bounded windows without a full copy', async () => {
+    const bytes = makeAiffBytes({
+      sampleRate: 8000,
+      channels: 1,
+      frames: 8 * 8000,
+      sampleAt: () => 0.375,
+    });
+    const slices: Array<[number, number]> = [];
+    const fullRead = jest.fn(async () => {
+      throw new Error('full AIFF read must not run');
+    });
+    const blob = {
+      size: bytes.byteLength,
+      slice(start = 0, end = bytes.byteLength) {
+        const from = Math.max(0, Math.min(bytes.byteLength, start));
+        const to = Math.max(from, Math.min(bytes.byteLength, end));
+        slices.push([from, to]);
+        const part = new Uint8Array(bytes, from, to - from);
+        return {
+          size: part.byteLength,
+          arrayBuffer: async () =>
+            part.buffer.slice(
+              part.byteOffset,
+              part.byteOffset + part.byteLength,
+            ),
+        };
+      },
+      arrayBuffer: fullRead,
+    } as unknown as Blob;
+    const streamer = new SampleStreamer({ maxResidentSeconds: 2 });
+
+    expect(await streamer.attachAiffBlobSource('blob:aiff', blob)).toBe(true);
+    expect(fullRead).not.toHaveBeenCalled();
+    expect(slices.length).toBeGreaterThan(0);
+    expect(streamer.isAsyncWindowed()).toBe(true);
+    expect(streamer.getDuration()).toBeCloseTo(8, 3);
+    const middle = await streamer.prepareWindowAt(2.5 * 8000);
+    expect(middle).toBeTruthy();
+    expect(streamer.getResidentStartSeconds()).toBeCloseTo(2, 3);
+    expect(middle!.getChannelData(0)[0]).toBeCloseTo(0.375, 3);
+    streamer.destroy();
+  });
+
   it('rejects a compressed AIFF-C file so the caller can fall back', () => {
     const bytes = makeAiffBytes({
       sampleRate: 4,
@@ -540,7 +583,7 @@ describe('SampleStreamer Blob-backed WAV windows', () => {
     expect(streamer!.getResidentStartSeconds()).toBeCloseTo(2, 3);
     expect(middle!.duration).toBeCloseTo(2, 2);
     expect(middle!.getChannelData(0)[0]).toBeCloseTo(0.25, 2);
-    expect((streamer as any).wavBlob.cache.size).toBeLessThanOrEqual(2);
+    expect((streamer as any).pcmBlob.cache.size).toBeLessThanOrEqual(2);
 
     const full = await streamer!.captureFullBuffer();
     expect(full?.duration).toBeCloseTo(60, 3);

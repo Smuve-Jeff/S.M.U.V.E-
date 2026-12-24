@@ -84,9 +84,10 @@ export class LibraryService {
   async putOffline(id: string, blob: Blob) {
     await this.writeOfflineBlob(id, blob);
 
-    // WAV tracks are studied in bounded slices. Other formats fall back to one
-    // decode on the shared analysis graph; opening a fresh AudioContext here
-    // left an interactive output stream open on every save.
+    // WAV, AIFF/AIFF-C and compressed tracks are studied in bounded slices.
+    // Unsupported formats fall back to one decode on the shared analysis
+    // graph; opening a fresh AudioContext here left an interactive output
+    // stream open on every save.
     const item = this.items().find((i) => i.id === id);
     if (!item) return;
     try {

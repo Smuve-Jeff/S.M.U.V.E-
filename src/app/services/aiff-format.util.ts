@@ -18,6 +18,22 @@ export interface AiffHeaderOptions {
   allowTruncated?: boolean;
 }
 
+export interface AiffPcmFrames {
+  left: Float32Array;
+  right: Float32Array;
+}
+
+export interface AiffPcmReader {
+  sampleRate: number;
+  channels: number;
+  totalFrames: number;
+  /** Read a frame range; returns null when the Blob cannot supply it. */
+  readFrames(
+    startFrame: number,
+    frameCount: number,
+  ): Promise<AiffPcmFrames | null>;
+}
+
 const INTEGER_BITS = [8, 16, 24, 32];
 const FLOAT_BITS = [32, 64];
 
@@ -51,6 +67,40 @@ function readExtended80(view: DataView, offset: number): number {
  * AIFF-C codecs and malformed files return null so callers fall back to full
  * decode.
  */
+/** Decode one sample from an AIFF/AIFF-C PCM frame. */
+export function readAiffSample(
+  view: DataView,
+  offset: number,
+  info: Pick<AiffFormatInfo, "format" | "littleEndian" | "bitsPerSample">,
+): number {
+  const little = info.littleEndian;
+  let sample: number;
+  if (info.format === "float") {
+    sample =
+      info.bitsPerSample === 64
+        ? view.getFloat64(offset, little)
+        : view.getFloat32(offset, little);
+  } else if (info.bitsPerSample === 8) {
+    // AIFF 8-bit PCM is signed, unlike WAV's unsigned bytes.
+    sample = view.getInt8(offset) / 128;
+  } else if (info.bitsPerSample === 16) {
+    sample = view.getInt16(offset, little) / 32768;
+  } else if (info.bitsPerSample === 24) {
+    let value = little
+      ? view.getUint8(offset) |
+        (view.getUint8(offset + 1) << 8) |
+        (view.getUint8(offset + 2) << 16)
+      : (view.getUint8(offset) << 16) |
+        (view.getUint8(offset + 1) << 8) |
+        view.getUint8(offset + 2);
+    if (value & 0x800000) value |= 0xff000000;
+    sample = value / 8388608;
+  } else {
+    sample = view.getInt32(offset, little) / 2147483648;
+  }
+  return Number.isFinite(sample) ? sample : 0;
+}
+
 export function parseAiffHeader(
   buffer: ArrayBuffer,
   options: AiffHeaderOptions = {},
@@ -161,4 +211,100 @@ export function parseAiffHeader(
     format,
     littleEndian,
   };
+}
+
+/**
+ * Open an uncompressed AIFF/AIFF-C Blob for on-demand frame reads. Header and
+ * PCM reads use bounded Blob slices, so import and playback never copy the
+ * whole file into an ArrayBuffer. Returns null for compressed AIFF-C codecs,
+ * malformed files, or non-AIFF Blobs so callers keep the full-byte fallback.
+ */
+export async function openAiffPcmReader(
+  blob: Blob | null | undefined,
+  options?: { chunkBytes?: number },
+): Promise<AiffPcmReader | null> {
+  if (
+    !blob ||
+    blob.size < 12 ||
+    typeof (blob as { slice?: unknown }).slice !== "function"
+  ) {
+    return null;
+  }
+  try {
+    const headSize = Math.min(blob.size, 1024 * 1024);
+    const head = new Uint8Array(await blob.slice(0, headSize).arrayBuffer());
+    const headBuffer = head.buffer.slice(
+      head.byteOffset,
+      head.byteOffset + head.byteLength,
+    ) as ArrayBuffer;
+    const info = parseAiffHeader(headBuffer, { allowTruncated: true });
+    if (!info) return null;
+    const availableFrames = Math.floor(
+      Math.max(0, blob.size - info.dataOffset) / info.blockAlign,
+    );
+    const totalFrames = Math.min(info.frameCount, availableFrames);
+    if (!(totalFrames > 0)) return null;
+
+    const bytesPerSample = info.bitsPerSample / 8;
+    const requested = Math.max(
+      1,
+      Math.floor(options?.chunkBytes ?? 1024 * 1024),
+    );
+    const sliceFrames = Math.max(1, Math.floor(requested / info.blockAlign));
+    const sourceBlob = blob;
+
+    return {
+      sampleRate: info.sampleRate,
+      channels: info.channels,
+      totalFrames,
+      async readFrames(startFrame, frameCount) {
+        const start = Math.max(0, Math.floor(startFrame));
+        const frames = Math.max(
+          0,
+          Math.min(totalFrames, start + Math.floor(frameCount)) - start,
+        );
+        if (frames <= 0) {
+          return { left: new Float32Array(0), right: new Float32Array(0) };
+        }
+        const left = new Float32Array(frames);
+        const right = info.channels > 1 ? new Float32Array(frames) : null;
+        try {
+          for (let read = 0; read < frames; read += sliceFrames) {
+            const count = Math.min(sliceFrames, frames - read);
+            const byteStart =
+              info.dataOffset + (start + read) * info.blockAlign;
+            const part = new Uint8Array(
+              await sourceBlob
+                .slice(byteStart, byteStart + count * info.blockAlign)
+                .arrayBuffer(),
+            );
+            const present = Math.floor(part.byteLength / info.blockAlign);
+            if (present <= 0) return null;
+            const view = new DataView(
+              part.buffer,
+              part.byteOffset,
+              present * info.blockAlign,
+            );
+            for (let frame = 0; frame < present; frame++) {
+              const base = frame * info.blockAlign;
+              left[read + frame] = readAiffSample(view, base, info);
+              if (right) {
+                right[read + frame] = readAiffSample(
+                  view,
+                  base + bytesPerSample,
+                  info,
+                );
+              }
+            }
+            if (present < count) return null;
+          }
+        } catch {
+          return null;
+        }
+        return { left, right: right ?? left };
+      },
+    };
+  } catch {
+    return null;
+  }
 }

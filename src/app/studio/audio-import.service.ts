@@ -293,8 +293,12 @@ export class AudioImportService {
           duration = ss.getDuration();
         }
       } else if (isAiff) {
-        const sourceBytes = await file.arrayBuffer();
-        if (ss.attachAiffSource(url, sourceBytes)) {
+        let attached = await ss.attachAiffBlobSource(url, file);
+        if (!attached) {
+          const sourceBytes = await file.arrayBuffer();
+          attached = ss.attachAiffSource(url, sourceBytes);
+        }
+        if (attached) {
           ss.setPlayhead(0);
           buffer = ss.getResidentBuffer();
           duration = ss.getDuration();

@@ -1,7 +1,12 @@
 import { Injectable } from '@angular/core';
 import type { CompressedAudioSource } from './compressed-audio-source';
-import { parseAiffHeader, type AiffFormatInfo } from './aiff-format.util';
-import { openWavPcmReader, type WavPcmReader } from '../studio/waveform-peaks';
+import {
+  openAiffPcmReader,
+  parseAiffHeader,
+  readAiffSample,
+  type AiffFormatInfo,
+} from './aiff-format.util';
+import { openWavPcmReader } from '../studio/waveform-peaks';
 import type {
   AuxAudioContextService,
   AuxContextLease,
@@ -28,8 +33,18 @@ interface CompressedStreamState {
   pending: Map<number, Promise<AudioBuffer | null>>;
 }
 
-interface WavBlobStreamState {
-  reader: WavPcmReader;
+interface PcmBlobReader {
+  sampleRate: number;
+  channels: number;
+  totalFrames: number;
+  readFrames(
+    startFrame: number,
+    frameCount: number,
+  ): Promise<{ left: Float32Array; right: Float32Array } | null>;
+}
+
+interface PcmBlobStreamState {
+  reader: PcmBlobReader;
   totalFrames: number;
   windowFrames: number;
   /** Bounded decoded-window cache: window 0 stays pinned plus the latest window. */
@@ -77,7 +92,7 @@ export class SampleStreamer {
   private sourceUrl: string | null = null;
   private sourceArrayBuffer: ArrayBuffer | null = null;
   private compressed: CompressedStreamState | null = null;
-  private wavBlob: WavBlobStreamState | null = null;
+  private pcmBlob: PcmBlobStreamState | null = null;
   private sourceSampleRate = 48000;
   private sourceChannels = 2;
   private wavPcm: {
@@ -143,7 +158,28 @@ export class SampleStreamer {
    * have to be copied into an ArrayBuffer. Returns false for non-WAV,
    * unsupported layouts, or Blobs without slice readers.
    */
-  async attachWavBlobSource(url: string, blob: Blob): Promise<boolean> {
+  attachWavBlobSource(url: string, blob: Blob): Promise<boolean> {
+    return this.attachPcmBlobSource(url, blob, (source) =>
+      openWavPcmReader(source),
+    );
+  }
+
+  /**
+   * Attach an uncompressed AIFF/AIFF-C Blob and decode only bounded windows.
+   * Compressed AIFF-C codecs, malformed files and >2-channel layouts return
+   * false so the caller can keep its full-byte attach fallback.
+   */
+  attachAiffBlobSource(url: string, blob: Blob): Promise<boolean> {
+    return this.attachPcmBlobSource(url, blob, (source) =>
+      openAiffPcmReader(source),
+    );
+  }
+
+  private async attachPcmBlobSource(
+    url: string,
+    blob: Blob,
+    openReader: (blob: Blob) => Promise<PcmBlobReader | null>,
+  ): Promise<boolean> {
     this.disposeCompressed();
     this.sourceArrayBuffer = null;
     this.sourceUrl = null;
@@ -158,7 +194,7 @@ export class SampleStreamer {
     this.sourceToken++;
     const token = this.sourceToken;
     try {
-      const reader = await openWavPcmReader(blob);
+      const reader = await openReader(blob);
       if (!reader || reader.channels > 2) return false;
       if (token !== this.sourceToken) return false;
       const totalFrames = reader.totalFrames;
@@ -169,7 +205,7 @@ export class SampleStreamer {
       this.sourceUrl = url;
       this.sourceSampleRate = reader.sampleRate;
       this.sourceChannels = reader.channels;
-      this.wavBlob = {
+      this.pcmBlob = {
         reader,
         totalFrames,
         windowFrames,
@@ -328,26 +364,26 @@ export class SampleStreamer {
 
   /** True when windows decode asynchronously (compressed or Blob-backed WAV). */
   isAsyncWindowed(): boolean {
-    return this.compressed !== null || this.wavBlob !== null;
+    return this.compressed !== null || this.pcmBlob !== null;
   }
 
   /**
    * Decode and make resident the window containing `frame`. Compressed and
-   * Blob-backed WAV sources decode only that bounded window; in-memory
+   * Blob-backed WAV/AIFF sources decode only that bounded window; in-memory
    * WAV/raw sources stay synchronous.
    */
   async prepareWindowAt(frame: number): Promise<AudioBuffer | null> {
-    const wavState = this.wavBlob;
-    if (wavState) {
+    const pcmState = this.pcmBlob;
+    if (pcmState) {
       const clamped = Math.max(
         0,
-        Math.min(Math.round(frame), wavState.totalFrames),
+        Math.min(Math.round(frame), pcmState.totalFrames),
       );
       const startFrame =
-        Math.floor(clamped / wavState.windowFrames) * wavState.windowFrames;
-      let buffer = wavState.cache.get(startFrame) ?? null;
-      if (!buffer) buffer = await this.decodeWavBlobWindow(startFrame);
-      if (!buffer || this.wavBlob !== wavState) return null;
+        Math.floor(clamped / pcmState.windowFrames) * pcmState.windowFrames;
+      let buffer = pcmState.cache.get(startFrame) ?? null;
+      if (!buffer) buffer = await this.decodePcmBlobWindow(startFrame);
+      if (!buffer || this.pcmBlob !== pcmState) return null;
       this.playheadFrame = clamped;
       this.residentBuffer = buffer;
       this.residentStartFrame = startFrame;
@@ -447,10 +483,10 @@ export class SampleStreamer {
     }
   }
 
-  private async decodeWavBlobWindow(
+  private async decodePcmBlobWindow(
     startFrame: number,
   ): Promise<AudioBuffer | null> {
-    const state = this.wavBlob;
+    const state = this.pcmBlob;
     if (!state) return null;
     const pending = state.pending.get(startFrame);
     if (pending) return pending;
@@ -460,7 +496,7 @@ export class SampleStreamer {
     if (!frameCount) return null;
     const decode = (async () => {
       const frames = await state.reader.readFrames(startFrame, frameCount);
-      if (!frames || token !== this.sourceToken || this.wavBlob !== state) {
+      if (!frames || token !== this.sourceToken || this.pcmBlob !== state) {
         return null;
       }
       const data = this.sourceChannels > 1
@@ -497,7 +533,7 @@ export class SampleStreamer {
       this.compressed.source.dispose();
       this.compressed = null;
     }
-    this.wavBlob = null;
+    this.pcmBlob = null;
     this.sourceToken++;
   }
 
@@ -539,14 +575,14 @@ export class SampleStreamer {
     ) {
       return resident;
     }
-    const wavBlobState = this.wavBlob;
-    if (wavBlobState) {
+    const pcmBlobState = this.pcmBlob;
+    if (pcmBlobState) {
       const token = this.sourceToken;
-      const frames = await wavBlobState.reader.readFrames(
+      const frames = await pcmBlobState.reader.readFrames(
         0,
-        wavBlobState.totalFrames,
+        pcmBlobState.totalFrames,
       );
-      if (!frames || token !== this.sourceToken || this.wavBlob !== wavBlobState) {
+      if (!frames || token !== this.sourceToken || this.pcmBlob !== pcmBlobState) {
         return null;
       }
       const data = this.sourceChannels > 1
@@ -611,7 +647,7 @@ export class SampleStreamer {
   /** Get the total duration of the source in seconds. Returns 0 if no source. */
   getDuration(): number {
     if (
-      (!this.sourceArrayBuffer && !this.compressed && !this.wavBlob) ||
+      (!this.sourceArrayBuffer && !this.compressed && !this.pcmBlob) ||
       !this.sourceSampleRate
     ) {
       return 0;
@@ -647,7 +683,7 @@ export class SampleStreamer {
   }
 
   private getTotalFrames(): number {
-    if (this.wavBlob) return this.wavBlob.totalFrames;
+    if (this.pcmBlob) return this.pcmBlob.totalFrames;
     if (this.compressed) return this.compressed.totalFrames;
     if (!this.sourceArrayBuffer) return 0;
     if (this.wavPcm) return Math.floor(this.wavPcm.dataLength / this.wavPcm.blockAlign);
@@ -729,30 +765,10 @@ export class SampleStreamer {
     const out = Array.from({ length: this.sourceChannels }, () => new Float32Array(frameCount));
     const bytesPerSample = aiff.bitsPerSample / 8;
     const baseOffset = aiff.dataOffset + start * aiff.blockAlign;
-    const little = aiff.littleEndian;
     for (let frame = 0; frame < frameCount; frame++) {
       for (let channel = 0; channel < this.sourceChannels; channel++) {
         const offset = baseOffset + frame * aiff.blockAlign + channel * bytesPerSample;
-        let sample: number;
-        if (aiff.format === 'float') {
-          sample = aiff.bitsPerSample === 64
-            ? view.getFloat64(offset, little)
-            : view.getFloat32(offset, little);
-        } else if (aiff.bitsPerSample === 8) {
-          // AIFF 8-bit PCM is signed, unlike WAV's unsigned bytes.
-          sample = view.getInt8(offset) / 128;
-        } else if (aiff.bitsPerSample === 16) {
-          sample = view.getInt16(offset, little) / 32768;
-        } else if (aiff.bitsPerSample === 24) {
-          let value = little
-            ? view.getUint8(offset) | (view.getUint8(offset + 1) << 8) | (view.getUint8(offset + 2) << 16)
-            : (view.getUint8(offset) << 16) | (view.getUint8(offset + 1) << 8) | view.getUint8(offset + 2);
-          if (value & 0x800000) value |= 0xff000000;
-          sample = value / 8388608;
-        } else {
-          sample = view.getInt32(offset, little) / 2147483648;
-        }
-        out[channel][frame] = Number.isFinite(sample) ? sample : 0;
+        out[channel][frame] = readAiffSample(view, offset, aiff);
       }
     }
     return this.createAudioBuffer(out, this.sourceSampleRate);
@@ -819,13 +835,13 @@ export class SampleStreamer {
 
   /** Advance the playhead by deltaFrames. Clamps to [0, duration]. After advancing, returns the new resident buffer so the caller can feed it to an AudioBufferSourceNode. */
   advancePlayhead(deltaFrames: number): AudioBuffer | null {
-    if (!this.sourceArrayBuffer && !this.compressed && !this.wavBlob) return null;
+    if (!this.sourceArrayBuffer && !this.compressed && !this.pcmBlob) return null;
 
     const totalFrames = this.getTotalFrames();
     const frameStep = Math.round(deltaFrames);
     this.playheadFrame = Math.max(0, Math.min(this.playheadFrame + frameStep, totalFrames));
 
-    const asyncState = this.wavBlob ?? this.compressed;
+    const asyncState = this.pcmBlob ?? this.compressed;
     if (asyncState) {
       const startFrame =
         Math.floor(this.playheadFrame / asyncState.windowFrames) *
@@ -930,10 +946,10 @@ export class SampleStreamer {
 
   /** Set the playhead to an absolute frame position. Clamps to [0, totalFrames]. */
   setPlayhead(frame: number): void {
-    if (!this.sourceArrayBuffer && !this.compressed && !this.wavBlob) return;
+    if (!this.sourceArrayBuffer && !this.compressed && !this.pcmBlob) return;
     const totalFrames = this.getTotalFrames();
     this.playheadFrame = Math.max(0, Math.min(frame, totalFrames));
-    const asyncState = this.wavBlob ?? this.compressed;
+    const asyncState = this.pcmBlob ?? this.compressed;
     if (asyncState) {
       const startFrame =
         Math.floor(this.playheadFrame / asyncState.windowFrames) *
@@ -960,7 +976,7 @@ export class SampleStreamer {
 
   /** Get the total duration of the source in seconds, or 0 if no source. */
   getTotalSeconds(): number {
-    if (!this.sourceArrayBuffer && !this.compressed && !this.wavBlob) return 0;
+    if (!this.sourceArrayBuffer && !this.compressed && !this.pcmBlob) return 0;
     return this.getDuration();
   }
 

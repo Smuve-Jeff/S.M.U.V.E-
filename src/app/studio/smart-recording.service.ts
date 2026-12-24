@@ -7,6 +7,7 @@ import { StudioRecordingEngineService } from "./studio-recording-engine.service"
 import { WavEncoder } from "./wav-encoder.util";
 import { WavStreamWriter, peakDbFs } from "./wav-stream-encoder.util";
 import { measureWavSignalFromBlob, openWavPcmReader } from "./waveform-peaks";
+import { openCompressedAudioSource } from "../services/compressed-audio-source";
 
 /** A single recorded take within a comp group */
 export interface CompTake {
@@ -74,6 +75,7 @@ interface CompAudioSource {
     startFrame: number,
     frameCount: number,
   ): Promise<{ left: Float32Array; right: Float32Array } | null>;
+  dispose?: () => void;
 }
 
 @Injectable({ providedIn: "root" })
@@ -748,8 +750,9 @@ export class SmartRecordingService {
 
   /**
    * Open a take for comp rendering. Matching-rate WAV blobs read frames from
-   * bounded slices; other blobs fall back to a full decode because they need
-   * resampling or container parsing.
+   * bounded slices; matching-rate compressed takes read bounded MediaBunny
+   * windows. Other blobs fall back to a full decode because they need
+   * resampling or a container the bounded readers cannot parse.
    */
   private async openCompSource(
     blob: Blob,
@@ -762,6 +765,9 @@ export class SmartRecordingService {
         readFrames: (start, count) => reader.readFrames(start, count),
       };
     }
+
+    const compressed = await this.openCompressedCompSource(blob, sampleRate);
+    if (compressed) return compressed;
 
     const decoded = await this.decodeTake(blob);
     if (!decoded) return null;
@@ -780,6 +786,147 @@ export class SmartRecordingService {
           left: decoded.left.subarray(from, to),
           right: decoded.right.subarray(from, to),
         };
+      },
+    };
+  }
+
+  /**
+   * Open a compressed comp take at the session sample rate. Only the current
+   * 10 s window is decoded; adjacent blocks reuse it so the render never holds
+   * the full decoded take. Other sample rates return null because the comp
+   * timeline would need resampling.
+   */
+  private async openCompressedCompSource(
+    blob: Blob,
+    sampleRate: number,
+  ): Promise<CompAudioSource | null> {
+    let source: Awaited<ReturnType<typeof openCompressedAudioSource>>;
+    try {
+      source = await openCompressedAudioSource(blob);
+    } catch {
+      return null;
+    }
+    if (!source) return null;
+    if (source.sampleRate !== sampleRate || !(source.duration > 0)) {
+      source.dispose();
+      return null;
+    }
+    const totalFrames = Math.max(
+      1,
+      Math.round(source.duration * source.sampleRate),
+    );
+    const windowFrames = Math.max(1, Math.floor(10 * sampleRate));
+    const cache = new Map<
+      number,
+      { left: Float32Array; right: Float32Array }
+    >();
+    const pending = new Map<
+      number,
+      Promise<{ left: Float32Array; right: Float32Array } | null>
+    >();
+    let disposed = false;
+
+    const loadWindow = (
+      startFrame: number,
+    ): Promise<{ left: Float32Array; right: Float32Array } | null> => {
+      const cached = cache.get(startFrame);
+      if (cached) return Promise.resolve(cached);
+      const waiting = pending.get(startFrame);
+      if (waiting) return waiting;
+      const windowPromise = (async () => {
+        try {
+          const endFrame = Math.min(totalFrames, startFrame + windowFrames);
+          const frameCount = Math.max(0, endFrame - startFrame);
+          if (!frameCount) return null;
+          const left = new Float32Array(frameCount);
+          const right = new Float32Array(frameCount);
+          const startSeconds = startFrame / sampleRate;
+          const endSeconds = endFrame / sampleRate;
+          let received = false;
+          for await (const item of source.buffers(startSeconds, endSeconds)) {
+            if (disposed) return null;
+            const itemBuffer = item.buffer;
+            if (!itemBuffer || itemBuffer.numberOfChannels <= 0) continue;
+            const itemRate = itemBuffer.sampleRate || sampleRate;
+            const offset = Math.round((item.timestamp - startSeconds) * itemRate);
+            const sourceChannelL = itemBuffer.getChannelData(0);
+            const sourceChannelR =
+              itemBuffer.numberOfChannels > 1
+                ? itemBuffer.getChannelData(1)
+                : sourceChannelL;
+            const copyStart = Math.max(0, -offset);
+            const outStart = Math.max(0, offset);
+            const count = Math.min(
+              sourceChannelL.length - copyStart,
+              frameCount - outStart,
+            );
+            if (count <= 0) continue;
+            left.set(sourceChannelL.subarray(copyStart, copyStart + count), outStart);
+            right.set(
+              sourceChannelR.subarray(copyStart, copyStart + count),
+              outStart,
+            );
+            received = true;
+          }
+          if (!received || disposed) return null;
+          const window = { left, right };
+          cache.set(startFrame, window);
+          while (cache.size > 2) {
+            let removed = false;
+            for (const key of cache.keys()) {
+              if (key !== startFrame) {
+                cache.delete(key);
+                removed = true;
+                break;
+              }
+            }
+            if (!removed) break;
+          }
+          return window;
+        } catch {
+          return null;
+        }
+      })();
+      pending.set(startFrame, windowPromise);
+      return windowPromise.finally(() => {
+        if (pending.get(startFrame) === windowPromise) {
+          pending.delete(startFrame);
+        }
+      });
+    };
+
+    return {
+      length: totalFrames,
+      async readFrames(start, count) {
+        const from = Math.max(0, Math.floor(start));
+        const to = Math.min(totalFrames, from + Math.max(0, Math.floor(count)));
+        if (to <= from) {
+          return { left: new Float32Array(0), right: new Float32Array(0) };
+        }
+        const left = new Float32Array(to - from);
+        const right = new Float32Array(to - from);
+        let position = from;
+        while (position < to) {
+          const windowStart =
+            Math.floor(position / windowFrames) * windowFrames;
+          const window = await loadWindow(windowStart);
+          if (!window) return null;
+          const copyStart = position - windowStart;
+          const frames = Math.min(to - position, window.left.length - copyStart);
+          if (frames <= 0) return null;
+          const outStart = position - from;
+          left.set(window.left.subarray(copyStart, copyStart + frames), outStart);
+          right.set(window.right.subarray(copyStart, copyStart + frames), outStart);
+          position += frames;
+        }
+        return { left, right };
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        cache.clear();
+        pending.clear();
+        source.dispose();
       },
     };
   }
@@ -1264,7 +1411,10 @@ export class SmartRecordingService {
         coversSegment: base >= 0 && srcRangeEnd - srcRangeStart >= end - start,
       });
     }
-    if (segments.length === 0) return null;
+    if (segments.length === 0) {
+      for (const source of sources.values()) source.dispose?.();
+      return null;
+    }
 
     // Pick the join strategy between each pair from the material the two takes
     // really carry at the boundary:
@@ -1396,6 +1546,7 @@ export class SmartRecordingService {
     }
 
     const { blob } = writer.end();
+    for (const source of sources.values()) source.dispose?.();
     this.logger.info(
       `SmartRecording: rendered comp "${group.sectionLabel}" from ${plan.length} segment${
         plan.length === 1 ? "" : "s"

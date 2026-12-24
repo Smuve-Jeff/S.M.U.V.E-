@@ -58,7 +58,7 @@ import { UserStoreService } from './user-store.service';
 import { GUEST_AI_LOCK_NOTICE, mayUseAi } from './guest-access';
 import { buildMarketAlerts } from './market-alerts.util';
 import {
-  analyzeWavTrackFromBlob,
+  analyzeTrackFromBlob,
   estimateBpmFromChannel,
   formatTrackStudyAnalysis,
   type TrackStudyAnalysis,
@@ -1741,11 +1741,12 @@ Remember: sharpen the artist's decisions, sign the work with a GOD's signature, 
   }
 
   /**
-   * Study a WAV track straight from bounded Blob slices. Other formats return
-   * null so the caller can keep the decoded-buffer path.
+   * Study a WAV, AIFF/AIFF-C or compressed track from bounded Blob slices.
+   * Unsupported formats return null so the caller can keep the decoded-buffer
+   * path.
    */
   async studyTrackFromBlob(blob: Blob, name: string) {
-    const analysis = await analyzeWavTrackFromBlob(blob);
+    const analysis = await analyzeTrackFromBlob(blob);
     if (!analysis) return null;
     return this.recordTrackStudy(analysis, name);
   }

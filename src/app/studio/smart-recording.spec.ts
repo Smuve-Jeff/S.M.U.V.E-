@@ -16,6 +16,13 @@ import {
   makeWavBlob,
   makeWavBlobFromChannels,
 } from "../testing/mocks/wav-fixture";
+import { openCompressedAudioSource } from "../services/compressed-audio-source";
+
+jest.mock("../services/compressed-audio-source", () => ({
+  openCompressedAudioSource: jest.fn(),
+}));
+
+const openCompressedMock = openCompressedAudioSource as jest.Mock;
 
 function createRecordingEngineMock() {
   const mock: any = {
@@ -1042,6 +1049,60 @@ describe("SmartRecordingService", () => {
       expect(blob.size).toBe(44 + frames * 2 * 2);
       expect(sliceSizes.length).toBeGreaterThan(1);
       expect(Math.max(...sliceSizes)).toBeLessThanOrEqual(1024 * 1024);
+    });
+
+    it("renders a matching-rate compressed take from bounded decode windows", async () => {
+      const compressedTake = makeTake("c", 7, 1, 3, {
+        blob: new Blob(["compressed-c"]),
+      });
+      const frames = 2 * framesPerBar;
+      const sourceFrames = new Float32Array(frames).fill(0.5);
+      const buffers = jest.fn(async function* (startSeconds: number, endSeconds: number) {
+        const start = Math.round(startSeconds * 48000);
+        const end = Math.min(frames, Math.round(endSeconds * 48000));
+        if (end <= start) return;
+        const part = sourceFrames.slice(start, end);
+        yield {
+          timestamp: start / 48000,
+          duration: part.length / 48000,
+          buffer: {
+            numberOfChannels: 2,
+            sampleRate: 48000,
+            length: part.length,
+            duration: part.length / 48000,
+            getChannelData: (channel: number) =>
+              channel === 0 ? part : new Float32Array(part.length).fill(0.25),
+          } as unknown as AudioBuffer,
+        };
+      });
+      const dispose = jest.fn();
+      openCompressedMock.mockResolvedValue({
+        duration: frames / 48000,
+        sampleRate: 48000,
+        channels: 2,
+        buffers,
+        dispose,
+      });
+      const decode = installDecoder({ 7: 0 });
+      service.compGroups.set([
+        makeGroup(
+          [compressedTake],
+          [{ id: "s1", startBar: 1, endBar: 3, takeId: "c" }],
+        ),
+      ]);
+
+      const { channels } = await renderChannels();
+
+      expect(decode).not.toHaveBeenCalled();
+      expect(buffers).toHaveBeenCalled();
+      for (const [start, end] of buffers.mock.calls) {
+        expect(end - start).toBeLessThanOrEqual(10);
+      }
+      expect(channels[0][0]).toBeCloseTo(0.5, 3);
+      expect(channels[1][0]).toBeCloseTo(0.25, 3);
+      expect(channels[0][frames - 1]).toBeCloseTo(0.5, 3);
+      expect(dispose).toHaveBeenCalledTimes(1);
+      openCompressedMock.mockReset();
     });
 
     it("falls back to decode for a WAV take at another sample rate", async () => {
