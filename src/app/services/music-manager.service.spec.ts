@@ -4377,6 +4377,88 @@ describe('MusicManagerService per-scene follow rules', () => {
   });
 });
 
+describe('MusicManagerService chord stamp objects', () => {
+  let service: MusicManagerService;
+  let history: HistoryService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        MusicManagerService,
+        HistoryService,
+        { provide: AudioEngineService, useValue: { tempo: signal(120), visualStep: signal(0) } },
+        { provide: ProjectService, useValue: { currentProject: signal(null) } },
+        { provide: PluginStoreService, useValue: { preload: jest.fn() } },
+        { provide: InstrumentsService, useValue: { getPresets: () => [] } },
+        { provide: StemSeparationService, useValue: {} },
+        { provide: StudioRecordingEngineService, useValue: {} },
+        { provide: LoggingService, useValue: { info: jest.fn(), warn: jest.fn(), error: jest.fn() } },
+        { provide: TakeManagerService, useValue: { getCompNotesForStepNow: () => [] } },
+      ],
+    });
+    service = TestBed.inject(MusicManagerService);
+    history = TestBed.inject(HistoryService);
+    service.tracks.set([
+      {
+        id: 'track-1',
+        name: 'Keys',
+        type: 'midi',
+        instrumentId: 'grand-piano',
+        muted: false,
+        soloed: false,
+        volume: 0.8,
+        gain: 0.8,
+        pan: 0,
+        clips: [],
+        notes: [],
+        chordStamps: [],
+        steps: new Array(64).fill(false),
+        fxSlots: [],
+        sendA: 0,
+        sendB: 0,
+        effects: [],
+        patternSlots: [],
+        activePatternSlotId: null,
+      } as any,
+    ]);
+  });
+
+  it('stores a chord object and tags each played note with its chordId', () => {
+    const chordId = service.applyChordStamp('track-1', 60, 4, 'major', 2, 0.9);
+    expect(chordId).toBeTruthy();
+    const track = service.tracks()[0];
+    expect(track.chordStamps).toEqual([
+      { id: chordId, rootMidi: 60, step: 4, length: 2, quality: 'major', velocity: 0.9 },
+    ]);
+    expect(track.notes.map((n) => n.midi)).toEqual([60, 64, 67]);
+    expect(track.notes.every((n) => n.chordId === chordId)).toBe(true);
+    expect(track.notes.every((n) => n.step === 4 && n.length === 2)).toBe(true);
+  });
+
+  it('re-voices a stamped chord in place and restores it on undo', () => {
+    const chordId = service.applyChordStamp('track-1', 60, 0, 'major')!;
+    expect(service.updateChordStampQuality('track-1', chordId, 'min7')).toBe(true);
+    let track = service.tracks()[0];
+    expect(track.chordStamps?.[0].quality).toBe('min7');
+    expect(track.notes.map((n) => n.midi)).toEqual([60, 63, 67, 70]);
+    expect(track.notes.every((n) => n.chordId === chordId && n.step === 0)).toBe(true);
+
+    history.undo();
+    track = service.tracks()[0];
+    expect(track.chordStamps?.[0].quality).toBe('major');
+    expect(track.notes.map((n) => n.midi)).toEqual([60, 64, 67]);
+
+    history.redo();
+    expect(service.tracks()[0].notes.map((n) => n.midi)).toEqual([60, 63, 67, 70]);
+  });
+
+  it('ignores an unknown chord quality and leaves the notes unchanged', () => {
+    const chordId = service.applyChordStamp('track-1', 60, 0, 'major')!;
+    expect(service.updateChordStampQuality('track-1', chordId, 'nope')).toBe(false);
+    expect(service.tracks()[0].notes.map((n) => n.midi)).toEqual([60, 64, 67]);
+  });
+});
+
 describe('MusicManagerService slide glide + pad tune', () => {
   let service: MusicManagerService;
   const engineMock = {

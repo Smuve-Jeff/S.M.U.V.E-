@@ -1999,14 +1999,16 @@ the keyboard.
 
 ### 30.6 Still open
 
-- **Chord clips are still baked notes.** Changing a stamped chord's quality
-  rewrites pitches; non-destructive chord objects are a data-model change.
+- ~~**Chord clips are still baked notes.**~~ **Closed 2026-12-24 (§45)** —
+  stamped chords are chord objects (`track.chordStamps`) with generated notes
+  tagged by `chordId`; the piano-roll chord tool changes the quality of the
+  existing chord in place, with undo/redo.
 - ~~**No offline-audio render.**~~ **Closed 2026-12-24 (§44)** — the browser
   e2e suite now renders an audible sawtooth patch on a real
   `OfflineAudioContext` and checks that closing its low-pass filter changes the
   measured high-frequency energy.
-- **Repeat still samples tempo per tick** rather than scheduling against the
-  audio clock, and has no velocity humanization.
+- ~~**Repeat still samples tempo per tick**~~ **Closed 2026-12-24 (§43)** —
+  repeat is queued on the audio clock; velocity humanization shipped in §31.
 - **The onboarding card still overlays the surface on a phone**, and the
   classic shell can leave the Piano Roll ~190 px tall at 360×640.
 
@@ -2074,7 +2076,8 @@ overflow, and the row reads `STEP 1 OF 6 · Pick a Beat · ↩ Steps`. Taller ph
 
 ### 31.5 Still open
 
-- **Chord clips are still baked notes** (see 30.6).
+- ~~**Chord clips are still baked notes**~~ **closed 2026-12-24 (§45)** —
+  stamped chords keep a chord object and re-voice in place.
 - ~~**No offline-audio render**~~ **closed 2026-12-24 (§44)** — real offline
   render check added to the quality-sweep e2e spec.
 - ~~Repeat is still wall-clock, not audio-clock scheduled~~ **closed
@@ -2646,3 +2649,36 @@ before re-running.
   `npx playwright test` command was not run here.
 - Phone layout at 390×844, 360×640, 320×568 and 844×390 on the Tuner surface:
   0 page overflow; root `scrollWidth === clientWidth`.
+
+## 45. Thirty-ninth pass — live Tone audio test and non-destructive chord stamps
+
+### 45.1 What changed
+
+- **Live Tone audio test.** `tests/e2e/studio-quality-sweep.spec.ts` now opens
+  the Performer, initializes the real `analog-warmth` Tone synth, taps the live
+  engine output (`live.outputNode`) with an `AnalyserNode`, triggers MIDI 57
+  and asserts the output is silent, then audible, then released. The same body
+  ran in the preview Chromium session: state `running`, silence RMS/peak `0`,
+  during RMS **0.2804** / peak **0.6851**, after RMS **0.000389**.
+- **Non-destructive chord objects.** `TrackNote.chordId` and
+  `TrackModel.chordStamps` store each stamped chord with its root, step,
+  length, quality and velocity. `MusicManagerService.applyChordStamp()` writes
+  the chord object and its generated notes in one undoable command;
+  `updateChordStampQuality()` re-voices that same chord in place. The
+  piano-roll chord tool now creates chords through `applyChordStamp()` and,
+  when a note of an existing stamped chord is tapped with a new quality,
+  updates the chord instead of adding baked notes. Unknown qualities are
+  rejected.
+
+### 45.2 Checks
+
+- `music-manager.service.spec.ts` and `piano-roll.component.spec.ts`:
+  **251 tests passed** (includes chord creation, quality change, undo/redo and
+  unknown-quality coverage).
+- Development build passed. `npx playwright test
+  tests/e2e/studio-quality-sweep.spec.ts --list` lists **38 tests**; the live
+  Tone test body ran directly in preview Chromium, as the local Playwright
+  browser binary is not installed in this VM.
+- Phone layout after this pass on Piano Roll and Performer at 390×844, 360×640,
+  320×568 and 844×390: **0 page overflow**; host `scrollWidth === clientWidth`
+  at every size. Preview browser only, not a physical phone.

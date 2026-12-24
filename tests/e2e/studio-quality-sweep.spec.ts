@@ -205,6 +205,65 @@ test('real offline render voices an audible synth patch and applies its filter c
   expect(result.dark.rms).toBeGreaterThan(0);
 });
 
+test('live Tone synth produces audible audio through the live engine graph', async ({ page }) => {
+  await page.goto('/studio?view=performer');
+  await expect(page.locator('app-performer')).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const performer = (window as any).ng.getComponent(
+      document.querySelector('app-performer'),
+    );
+    const live = performer.liveEngine;
+    await live.resumeContext();
+    await live.initialize();
+    await live.setInstrument('analog-warmth');
+    const ctx = live.audioEngine.ctx as AudioContext;
+    if (ctx.state === 'suspended') await ctx.resume();
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    // Tap after the Tone filter and panner so this measures the real synth.
+    live.outputNode.connect(analyser);
+    const sample = () => {
+      const buffer = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(buffer);
+      let sum = 0;
+      let peak = 0;
+      for (const value of buffer) {
+        sum += value * value;
+        peak = Math.max(peak, Math.abs(value));
+      }
+      return { rms: Math.sqrt(sum / buffer.length), peak };
+    };
+
+    const silence = sample();
+    live.triggerNoteStart(57, 0.9);
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    const during = sample();
+    live.triggerNoteEnd(57);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const after = sample();
+    try {
+      live.outputNode.disconnect(analyser);
+    } catch {
+      /* already detached */
+    }
+    return {
+      state: ctx.state,
+      preset: live.activeInstrument(),
+      silence,
+      during,
+      after,
+    };
+  });
+
+  expect(result.state).toBe('running');
+  expect(result.preset).toBe('analog-warmth');
+  expect(result.silence.peak).toBeLessThan(0.01);
+  expect(result.during.rms).toBeGreaterThan(0.02);
+  expect(result.during.peak).toBeGreaterThan(0.05);
+  expect(result.after.rms).toBeLessThan(result.during.rms * 0.25);
+});
+
 test('engine loop schedules the selected region and meter sweep reports representative timing', async ({ page }) => {
   await page.goto('/studio-classic?view=mixer');
   await expect(page.locator('app-mixer')).toBeVisible();

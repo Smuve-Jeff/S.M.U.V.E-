@@ -2063,26 +2063,37 @@ export class PianoRollComponent implements OnInit, AfterViewInit, OnDestroy {
       ? this.constrainMidiToScale(midi)
       : midi;
     if (this.editMode() === "chord") {
-      const intervals = this.getChordIntervals();
-      intervals.forEach((interval, idx) => {
-        const noteMidi = constrainedMidi + interval;
-        if (noteMidi >= 0 && noteMidi <= 127) {
-          this.musicManager.addNoteToTrack(track.id, {
-            id:
-              "chord-" +
-              Date.now() +
-              "-" +
-              idx +
-              "-" +
-              Math.floor(Math.random() * 1000),
-            midi: noteMidi,
-            step: snappedStep,
-            length: this.lengthFromSnap(),
-            velocity: idx === 0 ? 0.9 : 0.75,
+      const existing = track.notes.find(
+        (n) =>
+          !!n.chordId &&
+          Math.abs(n.step - snappedStep) < 0.01 &&
+          n.midi === constrainedMidi,
+      );
+      if (existing?.chordId) {
+        this.musicManager.updateChordStampQuality(
+          track.id,
+          existing.chordId,
+          this.selectedChordType(),
+        );
+      } else {
+        const chordId = this.musicManager.applyChordStamp(
+          track.id,
+          constrainedMidi,
+          snappedStep,
+          this.selectedChordType(),
+          this.lengthFromSnap(),
+          0.9,
+        );
+        if (chordId) {
+          const intervals = this.getChordIntervals();
+          intervals.forEach((interval, idx) => {
+            const noteMidi = constrainedMidi + interval;
+            if (noteMidi >= 0 && noteMidi <= 127) {
+              this.previewNoteOn(noteMidi, idx === 0 ? 0.9 : 0.76);
+            }
           });
-          this.previewNoteOn(noteMidi, idx === 0 ? 0.9 : 0.75);
         }
-      });
+      }
       this.haptic.medium();
     } else {
       this.musicManager.addNoteToTrack(track.id, {

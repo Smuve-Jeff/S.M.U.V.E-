@@ -100,6 +100,70 @@ describe("PianoRollComponent", () => {
       },
     ),
     addNoteToTrack: jest.fn(),
+    applyChordStamp: jest.fn(
+      (
+        _trackId: string,
+        baseMidi: number,
+        step: number,
+        chordType: string,
+        length: number,
+        velocity: number,
+      ) => {
+        const id = `qa-chord-${chordType}`;
+        const intervals =
+          component?.getChordIntervals?.() ?? [0, 4, 7];
+        mockTracks.update((list) =>
+          list.map((t: any) => ({
+            ...t,
+            notes: [
+              ...t.notes,
+              ...intervals.map((interval, index) => ({
+                id: `${id}_${index}`,
+                midi: baseMidi + interval,
+                step,
+                length,
+                velocity: index === 0 ? velocity : Math.round(velocity * 0.84 * 100) / 100,
+                chordId: id,
+              })),
+            ],
+            chordStamps: [
+              ...(t.chordStamps ?? []),
+              { id, rootMidi: baseMidi, step, length, quality: chordType, velocity },
+            ],
+          })) as any,
+        );
+        return id;
+      },
+    ),
+    updateChordStampQuality: jest.fn(
+      (_trackId: string, chordId: string, chordType: string) => {
+        const intervals = component?.getChordIntervals?.() ?? [0, 4, 7];
+        mockTracks.update((list) =>
+          list.map((t: any) => {
+            const stamp = t.chordStamps?.find((s: any) => s.id === chordId);
+            if (!stamp) return t;
+            return {
+              ...t,
+              chordStamps: t.chordStamps?.map((s: any) =>
+                s.id === chordId ? { ...s, quality: chordType } : s,
+              ),
+              notes: [
+                ...t.notes.filter((n: any) => n.chordId !== chordId),
+                ...intervals.map((interval, index) => ({
+                  id: `${chordId}_${index}`,
+                  midi: stamp.rootMidi + interval,
+                  step: stamp.step,
+                  length: stamp.length,
+                  velocity: stamp.velocity,
+                  chordId,
+                })),
+              ],
+            };
+          }) as any,
+        );
+        return true;
+      },
+    ),
     removeNotes: jest.fn(),
     quantizeTrack: jest.fn(),
     duplicateNotes: jest.fn(),
@@ -338,6 +402,46 @@ describe("PianoRollComponent", () => {
 
     expect(component.selectedChordType()).toBe("maj7");
     expect(component.getChordIntervals()).toEqual([0, 4, 7, 11]);
+  });
+
+  it("stamps a chord as one chord object and changes its quality in place", () => {
+    const original = mockTracks();
+    mockTracks.set([{ ...original[0], notes: [], chordStamps: [] } as any]);
+    try {
+      component.setEditMode("chord");
+      component.selectedChordType.set("major");
+      (component as any).createNoteAt(0, 60);
+
+      expect(mockMusicManager.applyChordStamp).toHaveBeenCalledWith(
+        "1",
+        60,
+        0,
+        "major",
+        expect.any(Number),
+        0.9,
+      );
+      expect(mockMusicManager.addNoteToTrack).not.toHaveBeenCalled();
+      let track = mockTracks()[0] as any;
+      expect(track.notes.map((n: any) => n.midi)).toEqual([60, 64, 67]);
+      expect(track.notes.every((n: any) => n.chordId === "qa-chord-major")).toBe(
+        true,
+      );
+      expect(track.chordStamps[0].quality).toBe("major");
+
+      component.selectedChordType.set("min7");
+      (component as any).createNoteAt(0, 60);
+
+      expect(mockMusicManager.updateChordStampQuality).toHaveBeenCalledWith(
+        "1",
+        "qa-chord-major",
+        "min7",
+      );
+      track = mockTracks()[0] as any;
+      expect(track.notes.map((n: any) => n.midi)).toEqual([60, 63, 67, 70]);
+      expect(track.chordStamps[0].quality).toBe("min7");
+    } finally {
+      mockTracks.set(original);
+    }
   });
 
   it("records a tempo preset or nudge as one undoable step", () => {

@@ -79,7 +79,32 @@ export interface TrackNote {
     | 'accent';
   /** Pro Precision: note pan override (-1..1) */
   notePan?: number;
+  /** Stamped chord that owns this note; absent on free notes. */
+  chordId?: string;
 }
+
+/** A non-destructive chord stamped in the piano roll. */
+export interface ChordStamp {
+  id: string;
+  rootMidi: number;
+  step: number;
+  length: number;
+  quality: string;
+  velocity: number;
+}
+
+/** Semitone offsets for chord qualities accepted by the stamp tool. */
+export const CHORD_STAMP_INTERVALS: Record<string, number[]> = {
+  major: [0, 4, 7],
+  minor: [0, 3, 7],
+  maj: [0, 4, 7],
+  min: [0, 3, 7],
+  min7: [0, 3, 7, 10],
+  maj7: [0, 4, 7, 11],
+  dom7: [0, 4, 7, 10],
+  sus4: [0, 5, 7],
+  dim: [0, 3, 6],
+};
 
 export interface RandomizeTrackOptions {
   /** First step of the window to regenerate. */
@@ -287,6 +312,8 @@ export interface TrackModel extends StudioTrack {
   /** Extra instrument layers played with the main preset; absent on old projects. */
   instrumentLayers?: InstrumentLayer[];
   notes: TrackNote[];
+  /** Chord objects stamped in the piano roll; notes reference them by chordId. */
+  chordStamps?: ChordStamp[];
   steps: boolean[];
   fxSlots: FxSlot[];
   /** Sprint B1 Phase 2 — WASM plugin inserts on this track's live chain. */
@@ -410,6 +437,8 @@ export class MusicManagerService {
 
   tracks = signal<TrackModel[]>([]);
   selectedTrackId = signal<string | null>(null);
+  /** Keeps chord ids unique when several chords are stamped in one tick. */
+  private chordStampNonce = 0;
 
   /**
    * Device ceilings are enforced at the authoring boundary. Restored projects
@@ -2650,55 +2679,107 @@ export class MusicManagerService {
   }
 
 
+  /**
+   * Stamp a chord as a non-destructive chord object plus its played notes.
+   * The notes carry `chordId`; changing the quality later re-voices this same
+   * object without losing the root, step or undo history.
+   */
   applyChordStamp(
     trackId: string,
     baseMidi: number,
     step: number,
-    chordType: string
-  ) {
-    const intervals: Record<string, number[]> = {
-      maj: [0, 4, 7],
-      min: [0, 3, 7],
-      maj7: [0, 4, 7, 11],
-      min7: [0, 3, 7, 10],
-      dom7: [0, 4, 7, 10],
-      sus4: [0, 5, 7],
-    };
-    const offsets = intervals[chordType] || [0];
-    const stamped: TrackNote[] = offsets.map((interval) => ({
-      id: 'chord_' + Date.now() + '_' + interval,
-      midi: baseMidi + interval,
+    chordType: string,
+    length = 1,
+    velocity = 0.8
+  ): string | null {
+    const track = this.tracks().find((t) => t.id === trackId);
+    const intervals = CHORD_STAMP_INTERVALS[chordType];
+    if (!track || !intervals) return null;
+    const id = `chord-${Date.now()}-${this.chordStampNonce++}`;
+    const stamp: ChordStamp = {
+      id,
+      rootMidi: baseMidi,
       step,
-      length: 1,
-      velocity: 0.8,
-    }));
+      length: Math.max(0.01, length),
+      quality: chordType,
+      velocity: Math.max(0.05, Math.min(1, velocity)),
+    };
+    const notes = this.notesForChordStamp(stamp, intervals);
+    const beforeNotes = track.notes.map((n) => this.clone(n));
+    const beforeStamps = (track.chordStamps ?? []).map((s) => this.clone(s));
+    const afterNotes = [...beforeNotes, ...notes];
+    const afterStamps = [...beforeStamps, this.clone(stamp)];
     this.runCommand(
       'Stamp Chord · ' + chordType,
-      () => {
-        this.tracks.update((ts) =>
-          ts.map((t) =>
-            t.id === trackId
-              ? {
-                  ...t,
-                  notes: [...t.notes, ...stamped.map((n) => this.clone(n))],
-                }
-              : t
-          )
-        );
-      },
-      () => {
-        const stampedIds = new Set(stamped.map((n) => n.id));
-        this.tracks.update((ts) =>
-          ts.map((t) =>
-            t.id === trackId
-              ? {
-                  ...t,
-                  notes: t.notes.filter((n) => !stampedIds.has(n.id)),
-                }
-              : t
-          )
-        );
-      }
+      () => this.applyChordState(trackId, afterNotes, afterStamps),
+      () => this.applyChordState(trackId, beforeNotes, beforeStamps)
+    );
+    return id;
+  }
+
+  /** Change a stamped chord's quality and re-voice its notes in place. */
+  updateChordStampQuality(
+    trackId: string,
+    chordId: string,
+    chordType: string
+  ): boolean {
+    const track = this.tracks().find((t) => t.id === trackId);
+    const stamp = track?.chordStamps?.find((s) => s.id === chordId);
+    const intervals = CHORD_STAMP_INTERVALS[chordType];
+    if (!track || !stamp || !intervals || stamp.quality === chordType) return false;
+    const previousStamps = (track.chordStamps ?? []).map((s) => this.clone(s));
+    const previousNotes = track.notes.map((n) => this.clone(n));
+    const nextStamp: ChordStamp = { ...stamp, quality: chordType };
+    const nextNotes = this.notesForChordStamp(nextStamp, intervals);
+    const afterNotes = [
+      ...previousNotes.filter((n) => n.chordId !== chordId),
+      ...nextNotes,
+    ];
+    const afterStamps = previousStamps.map((s) =>
+      s.id === chordId ? this.clone(nextStamp) : s
+    );
+    this.runCommand(
+      'Change Chord · ' + chordType,
+      () => this.applyChordState(trackId, afterNotes, afterStamps),
+      () => this.applyChordState(trackId, previousNotes, previousStamps)
+    );
+    return true;
+  }
+
+  private notesForChordStamp(stamp: ChordStamp, intervals: number[]): TrackNote[] {
+    const rootVelocity = Math.max(0.05, Math.min(1, stamp.velocity));
+    const toneVelocity = Math.round(rootVelocity * 0.84 * 100) / 100;
+    return intervals
+      .map((interval, index) => ({ interval, index }))
+      .filter(({ interval }) => {
+        const midi = stamp.rootMidi + interval;
+        return midi >= 0 && midi <= 127;
+      })
+      .map(({ interval, index }) => ({
+        id: `${stamp.id}_${index}`,
+        midi: stamp.rootMidi + interval,
+        step: stamp.step,
+        length: stamp.length,
+        velocity: index === 0 ? rootVelocity : toneVelocity,
+        chordId: stamp.id,
+      }));
+  }
+
+  private applyChordState(
+    trackId: string,
+    notes: TrackNote[],
+    chordStamps: ChordStamp[]
+  ): void {
+    this.tracks.update((ts) =>
+      ts.map((t) =>
+        t.id === trackId
+          ? {
+              ...t,
+              notes: notes.map((n) => this.clone(n)),
+              chordStamps: chordStamps.map((s) => this.clone(s)),
+            }
+          : t
+      )
     );
   }
 
