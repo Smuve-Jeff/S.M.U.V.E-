@@ -178,6 +178,16 @@
   color: #e0f2fe;
 }
 
+/* Visible help line under a preset group. Touch has no hover, and a keyboard
+   focus must reveal the same explanation a mouse tooltip used to give. */
+.cgi-hint {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.58rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .cgi-preset.is-active {
   border-color: rgba(125, 211, 252, 0.9);
   background: rgba(56, 189, 248, 0.28);

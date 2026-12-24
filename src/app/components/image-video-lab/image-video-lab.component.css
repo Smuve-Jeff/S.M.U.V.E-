@@ -934,6 +934,16 @@ canvas {
   color: #64748b;
 }
 
+/* Visible help for terse clip tools; replaces hover-only title text. */
+.clip-tool-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.58rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .selected-clip-name {
   max-width: 13rem;
   overflow: hidden;
@@ -1976,6 +1986,7 @@ canvas {
 
 .monitor-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 0.2rem;
   padding: 0.2rem;
   border-radius: 999px;
@@ -2424,6 +2435,7 @@ canvas {
   z-index: 3;
   inset: auto 0.85rem 0.85rem 0.85rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -3198,6 +3210,7 @@ canvas {
 */
 .section-head-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -3306,6 +3319,15 @@ canvas {
 .fx-dial-value {
   font-variant-numeric: tabular-nums;
   color: rgba(16, 185, 129, 0.9);
+}
+
+.fx-dial-hint {
+  color: #94a3b8;
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  text-transform: none;
 }
 
 /* Every dial and picker holds the module's touch floor. */
@@ -3590,6 +3612,19 @@ canvas {
 @media (max-height: 560px) {
   .export-window-label {
     display: none;
+  }
+}
+
+/*
+  At large text zoom 20em is a much wider pixel width: at 200% text a 360px
+  phone crosses this line while a 1024px tablet does not. Stack the mode and
+  blueprint grids so their cards stay inside the viewport instead of being
+  clipped by the page's overflow guard.
+*/
+@media (max-width: 20em) {
+  .production-mode-grid,
+  .production-blueprint-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -1,0 +1,413 @@
+import {
+  test,
+  expect,
+  devices,
+  type CDPSession,
+  type Page,
+} from '@playwright/test';
+import { mockAppApi, seedAuthenticatedSession } from './helpers';
+
+/**
+ * Real touch coverage for the Image & Video Lab on tablets and a phone.
+ *
+ * These checks exercise what jsdom cannot: coarse-pointer layout, the 44px
+ * touch floor, the object list no longer trapping rows in an 8rem scroller,
+ * and the ruler scrub driven through Chrome DevTools touch events. The marker
+ * tap after a scrub is the regression guard for Android omitting the synthetic
+ * release click: a marker press must clear the stale click suppression so the
+ * jump still lands.
+ */
+
+type Point = { x: number; y: number };
+
+async function sendTouch(
+  client: CDPSession,
+  type: 'touchStart' | 'touchMove' | 'touchEnd',
+  point?: Point
+) {
+  await client.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: point ? [{ x: Math.round(point.x), y: Math.round(point.y) }] : [],
+  });
+}
+
+const readPlayhead = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const host = document.querySelector('app-image-video-lab') as any;
+    const component = (window as any).ng?.getComponent?.(host);
+    return component?.videoEngine?.currentTime?.() ?? -1;
+  });
+
+const expectNoPageOverflow = async (page: Page) => {
+  const metrics = await page.evaluate(() => {
+    const doc = document.documentElement;
+    const shell = document.querySelector('.cinema-shell') as HTMLElement | null;
+    return {
+      innerWidth: window.innerWidth,
+      docScrollWidth: doc.scrollWidth,
+      shellScrollWidth: shell?.scrollWidth ?? 0,
+      shellClientWidth: shell?.clientWidth ?? 0,
+    };
+  });
+  expect(metrics.docScrollWidth).toBeLessThanOrEqual(metrics.innerWidth + 1);
+  expect(metrics.shellScrollWidth).toBeLessThanOrEqual(metrics.shellClientWidth + 1);
+};
+
+// `defaultBrowserType` belongs at file/config scope, not inside a describe.
+const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
+delete pixel7.defaultBrowserType;
+
+const touchProfiles = [
+  {
+    name: 'touch tablet 1024×768',
+    options: { viewport: { width: 1024, height: 768 }, hasTouch: true },
+  },
+  {
+    name: 'touch tablet 1280×800',
+    options: { viewport: { width: 1280, height: 800 }, hasTouch: true },
+  },
+  {
+    name: 'Pixel 7 Android phone',
+    options: pixel7,
+  },
+];
+
+test.beforeEach(async ({ page }) => {
+  await seedAuthenticatedSession(page);
+  await mockAppApi(page);
+  await page.route('**/api/ai/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true }),
+    })
+  );
+});
+
+for (const profile of touchProfiles) {
+  test.describe(profile.name, () => {
+    test.use(profile.options);
+
+    test('keeps the Lab, CGI list, ruler scrub and marker tap usable by touch', async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+
+      // On the phone the setup and FX groups start folded. Open the two that
+      // hold the blueprint and the CGI stage before measuring their layout.
+      for (const name of [
+        'Show the production setup',
+        'Expand the FX matrix',
+      ]) {
+        const toggle = page.getByRole('button', { name, exact: true });
+        if ((await toggle.count()) > 0) {
+          await toggle.first().tap();
+          await expect(toggle).toHaveCount(0);
+        }
+      }
+
+      await expectNoPageOverflow(page);
+
+      // ── CGI: three object rows stay on the page, not in an inner scroller.
+      const addLayer = page.getByRole('button', { name: 'ADD CGI LAYER' });
+      await addLayer.tap();
+      const addObject = page.getByRole('button', { name: 'ADD OBJECT' });
+      await addObject.tap();
+      await expect(page.locator('app-cgi-scene-panel .cgi-object')).toHaveCount(2);
+      await addObject.tap();
+      await expect(page.locator('app-cgi-scene-panel .cgi-object')).toHaveCount(3);
+
+      const objectList = await page.evaluate(() => {
+        const list = document.querySelector(
+          'app-cgi-scene-panel .cgi-objects'
+        ) as HTMLElement | null;
+        if (!list) return null;
+        const style = getComputedStyle(list);
+        const listRect = list.getBoundingClientRect();
+        const rows = [...list.querySelectorAll('.cgi-object')].map((row) => {
+          const rect = row.getBoundingClientRect();
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+        });
+        return {
+          overflowY: style.overflowY,
+          maxHeight: style.maxHeight,
+          scrollHeight: list.scrollHeight,
+          clientHeight: list.clientHeight,
+          scrollWidth: list.scrollWidth,
+          clientWidth: list.clientWidth,
+          list: {
+            left: listRect.left,
+            right: listRect.right,
+            top: listRect.top,
+            bottom: listRect.bottom,
+          },
+          rows,
+          viewportWidth: window.innerWidth,
+        };
+      });
+      expect(objectList).not.toBeNull();
+      expect(objectList!.rows).toHaveLength(3);
+      expect(objectList!.overflowY).toBe('visible');
+      expect(objectList!.maxHeight).toBe('none');
+      expect(objectList!.scrollHeight).toBeLessThanOrEqual(
+        objectList!.clientHeight + 1
+      );
+      expect(objectList!.scrollWidth).toBeLessThanOrEqual(
+        objectList!.clientWidth + 1
+      );
+      for (const row of objectList!.rows) {
+        expect(row.left).toBeGreaterThanOrEqual(objectList!.list.left - 1);
+        expect(row.right).toBeLessThanOrEqual(objectList!.list.right + 1);
+        expect(row.top).toBeGreaterThanOrEqual(objectList!.list.top - 1);
+        expect(row.bottom).toBeLessThanOrEqual(objectList!.list.bottom + 1);
+        expect(row.right).toBeLessThanOrEqual(objectList!.viewportWidth + 1);
+      }
+
+      // Hover-only help is gone; the visible helpers describe the focused or
+      // tapped preset without a title tooltip.
+      expect(
+        await page.locator('app-cgi-scene-panel [title]').count()
+      ).toBe(0);
+      const stageHint = page.locator('#cgi-stage-hint');
+      const finishHint = page.locator('#cgi-finish-hint');
+      await expect(stageHint).toBeVisible();
+      await expect(stageHint).toContainText(
+        'Stage looks set the lights, camera, finish and motion together.'
+      );
+      await expect(page.locator('#cgi-halo-hint')).toContainText(
+        'HALO turns each object’s bloom glow on or off.'
+      );
+      const stagePreset = page
+        .getByRole('group', { name: 'CGI stage looks' })
+        .getByRole('button', { name: 'Neon Noir', exact: true });
+      await expect(stagePreset).toHaveAttribute(
+        'aria-describedby',
+        'cgi-stage-hint'
+      );
+      await stagePreset.focus();
+      await expect(stageHint).toContainText('Neon Noir:');
+      await stagePreset.tap();
+
+      const mattePreset = page
+        .getByRole('group', { name: 'CGI scene finishes' })
+        .getByRole('button', { name: 'Matte', exact: true });
+      await expect(mattePreset).toHaveAttribute(
+        'aria-describedby',
+        'cgi-finish-hint'
+      );
+      await mattePreset.focus();
+      await expect(finishHint).toContainText('Matte:');
+      await mattePreset.tap();
+      await expect(
+        page.locator('app-cgi-scene-panel .cgi-object-halo').first()
+      ).toHaveAttribute('aria-describedby', 'cgi-halo-hint');
+
+      await expectNoPageOverflow(page);
+
+      // ── Timeline: keyboard slider, marker drop, touch scrub and marker tap.
+      const slider = page.getByRole('slider', { name: 'Playhead time' });
+      await expect(slider).toBeVisible();
+      await slider.evaluate((el) =>
+        el.scrollIntoView({ block: 'center', inline: 'nearest' })
+      );
+      await page.waitForTimeout(120);
+
+      await slider.focus();
+      await expect(slider).toBeFocused();
+      const startTime = Number(await slider.getAttribute('aria-valuenow'));
+      await page.keyboard.press('ArrowRight');
+      await expect
+        .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
+        .toBeGreaterThan(startTime);
+      const frameTime = Number(await slider.getAttribute('aria-valuenow'));
+      expect(frameTime - startTime).toBeCloseTo(1 / 30, 2);
+      await page.keyboard.press('Shift+ArrowRight');
+      await expect
+        .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
+        .toBeGreaterThan(frameTime + 0.5);
+      const secondTime = Number(await slider.getAttribute('aria-valuenow'));
+      expect(secondTime - frameTime).toBeCloseTo(1, 1);
+      await expect(slider).not.toHaveAttribute('aria-valuetext', '');
+
+      await page.getByLabel('Marker label').fill('Touch marker');
+      await page
+        .locator('.timeline-tool')
+        .filter({ hasText: /^MARK$/ })
+        .tap();
+      const markerJump = page.getByRole('button', {
+        name: 'Jump to marker Touch marker',
+      });
+      await expect(markerJump).toBeVisible();
+      const markerTime = await readPlayhead(page);
+      expect(markerTime).toBeCloseTo(secondTime, 1);
+
+      // Filling the marker label scrolled the toolbar into view; bring the
+      // ruler back to the middle before aiming real touches at it.
+      await slider.evaluate((el) =>
+        el.scrollIntoView({ block: 'center', inline: 'nearest' })
+      );
+      await page.waitForTimeout(120);
+
+      // Touch controls keep the 44px floor. Run this after adding the CGI
+      // objects and marker so the object-row, halo, colour, remove and marker
+      // buttons are present and measured. Range/select inputs only need the
+      // height; every button and colour swatch needs both dimensions.
+      const smallTargets = await page.evaluate(() => {
+        const selectors = [
+          '.monitor-tab',
+          '.section-toggle',
+          '.timeline-ruler',
+          '.timeline-tool',
+          '.marker-input',
+          '.timeline-marker-jump',
+          '.timeline-marker-remove',
+          'app-cgi-scene-panel .cgi-card button',
+          'app-cgi-scene-panel .cgi-card select',
+          'app-cgi-scene-panel .cgi-card input[type="range"]',
+          'app-cgi-scene-panel .cgi-card input[type="color"]',
+        ];
+        return [...document.querySelectorAll(selectors.join(','))]
+          .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            const style = getComputedStyle(el);
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== 'none' &&
+              style.visibility !== 'hidden'
+            );
+          })
+          .map((el) => {
+            const rect = el.getBoundingClientRect();
+            return {
+              label:
+                (el.getAttribute('aria-label') || el.textContent || '')
+                  .trim()
+                  .replace(/\s+/g, ' ')
+                  .slice(0, 40) +
+                ` (${el.tagName.toLowerCase()}.${el.className})`,
+              width: rect.width,
+              height: rect.height,
+            };
+          })
+          .filter((target) => target.width < 43.5 || target.height < 43.5);
+      });
+      expect(smallTargets).toEqual([]);
+
+      // Visible section of the ruler inside the scroller and the viewport.
+      const range = await page.evaluate(() => {
+        const track = document.querySelector(
+          '.timeline-ruler-track'
+        ) as HTMLElement | null;
+        const scroller = document.querySelector(
+          '.timeline-scroller-touch'
+        ) as HTMLElement | null;
+        if (!track || !scroller) return null;
+        const t = track.getBoundingClientRect();
+        const s = scroller.getBoundingClientRect();
+        const left = Math.max(t.left, s.left, 0);
+        const right = Math.min(t.right, s.right, window.innerWidth);
+        const top = Math.max(t.top, s.top, 0);
+        const bottom = Math.min(t.bottom, s.bottom, window.innerHeight);
+        const inset = 16;
+        const usable = right - left - inset * 2;
+        // Start past the midpoint so the marker chip near the ruler's left
+        // edge never sits under the finger that begins the scrub.
+        const startX = left + inset + usable * 0.55;
+        const endX = left + inset + usable * 0.9;
+        const y = (top + bottom) / 2;
+        const hit = document.elementFromPoint(startX, y);
+        return {
+          left,
+          right,
+          top,
+          bottom,
+          startX,
+          endX,
+          y,
+          hitClass: typeof hit?.className === 'string' ? hit.className : '',
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        };
+      });
+      expect(range).not.toBeNull();
+      expect(range!.right - range!.left).toBeGreaterThan(120);
+      expect(range!.bottom - range!.top).toBeGreaterThan(20);
+      expect(range!.y).toBeGreaterThan(0);
+      expect(range!.y).toBeLessThan(range!.viewportHeight);
+      expect(range!.endX - range!.startX).toBeGreaterThan(60);
+      expect(range!.hitClass).toContain('timeline-ruler-track');
+
+      const client = await page.context().newCDPSession(page);
+      const bubble = page.locator('.timeline-scrub-bubble');
+      await expect(bubble).toHaveCount(0);
+      const beforeScrubTime = Number(await slider.getAttribute('aria-valuenow'));
+
+      await sendTouch(client, 'touchStart', { x: range!.startX, y: range!.y });
+      await expect(bubble).toBeVisible();
+      const bubbleStart = (await bubble.textContent())?.trim() ?? '';
+      expect(bubbleStart).toMatch(/\d+:\d{2}/);
+      const scrubStartTime = Number(await slider.getAttribute('aria-valuenow'));
+
+      const steps = 8;
+      for (let step = 1; step <= steps; step += 1) {
+        const ratio = step / steps;
+        await sendTouch(client, 'touchMove', {
+          x: range!.startX + (range!.endX - range!.startX) * ratio,
+          y: range!.y,
+        });
+        await page.waitForTimeout(16);
+      }
+      await expect(bubble).not.toHaveText(bubbleStart);
+      const bubbleEnd = (await bubble.textContent())?.trim() ?? '';
+      expect(bubbleEnd).not.toBe(bubbleStart);
+      const bubbleBox = await bubble.boundingBox();
+      expect(bubbleBox).not.toBeNull();
+      expect(bubbleBox!.x).toBeGreaterThanOrEqual(-0.5);
+      expect(bubbleBox!.x + bubbleBox!.width).toBeLessThanOrEqual(
+        range!.viewportWidth + 0.5
+      );
+      // The pill follows the finger rather than staying at its press point.
+      expect(
+        Math.abs(bubbleBox!.x + bubbleBox!.width / 2 - range!.endX)
+      ).toBeLessThan(36);
+
+      await expect
+        .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
+        .toBeGreaterThan(scrubStartTime + 0.2);
+      const scrubEndTime = Number(await slider.getAttribute('aria-valuenow'));
+      expect(scrubEndTime).toBeGreaterThan(beforeScrubTime + 0.2);
+
+      await sendTouch(client, 'touchEnd');
+      await expect(bubble).toHaveCount(0);
+      await page.waitForTimeout(180);
+      expect(await readPlayhead(page)).toBeCloseTo(scrubEndTime, 1);
+      expect(Math.abs(scrubEndTime - markerTime)).toBeGreaterThan(0.3);
+
+      // A real marker press after the scrub: the press must clear any stale
+      // drag-click suppression, so the jump reaches the marker.
+      await markerJump.scrollIntoViewIfNeeded();
+      const markerBox = await markerJump.boundingBox();
+      expect(markerBox).not.toBeNull();
+      expect(markerBox!.x).toBeGreaterThanOrEqual(0);
+      expect(markerBox!.x + markerBox!.width).toBeLessThanOrEqual(
+        range!.viewportWidth
+      );
+      await markerJump.tap();
+      await expect
+        .poll(async () => Math.abs((await readPlayhead(page)) - markerTime), {
+          timeout: 5_000,
+        })
+        .toBeLessThan(0.06);
+
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}

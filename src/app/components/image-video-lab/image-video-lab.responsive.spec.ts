@@ -206,4 +206,15 @@ describe('ImageVideoLab device CSS', () => {
     expect(bubble).toContain('position: fixed');
     expect(bubble).toContain('pointer-events: none');
   });
+
+  it('stacks the blueprint and mode grids when text zoom leaves too little width', () => {
+    const zoom = blockAt('@media (max-width: 20em) {');
+    expect(zoom).toContain('.production-mode-grid');
+    expect(zoom).toContain('.production-blueprint-grid');
+    expect(zoom).toContain('grid-template-columns: minmax(0, 1fr)');
+    // The monitor tabs, HUD tags and header must wrap rather than run off.
+    expect(blockAt('.monitor-tabs {')).toContain('flex-wrap: wrap');
+    expect(blockAt('.monitor-hud {')).toContain('flex-wrap: wrap');
+    expect(blockAt('.section-head-row {')).toContain('flex-wrap: wrap');
+  });
 });

@@ -49,7 +49,7 @@
       <h1
         class="text-2xl md:text-4xl font-black tracking-tighter text-text-main uppercase italic leading-none"
       >
-        CINEMA<span class="text-brand-primary">ENGINE</span>
+        CINEMA<wbr /><span class="text-brand-primary">ENGINE</span>
       </h1>
       <p class="text-[10px] md:text-xs text-text-dim mt-1 md:mt-2 font-medium">
         Professional multi-track video orchestration & neural visual synthesis.
@@ -1088,11 +1088,6 @@
                 [class.firing]="camera.torchLit()"
                 [attr.aria-pressed]="camera.flash()"
                 [disabled]="!camera.torchAvailable()"
-                [attr.title]="
-                  camera.torchAvailable()
-                    ? 'Light the hardware torch for photos and takes'
-                    : 'This camera exposes no torch'
-                "
                 (click)="toggleCameraFlash()"
               >
                 FLASH
@@ -1119,6 +1114,11 @@
                 SCREEN
               </button>
             </div>
+            @if (!camera.torchAvailable()) {
+              <p class="capture-detail">
+                FLASH is available when a camera with a torch is on.
+              </p>
+            }
           </div>
 
           <div class="capture-tray" aria-label="Captured photos and takes">
@@ -1341,7 +1341,7 @@
               <label><input type="checkbox" [ngModel]="maskInvert()" (ngModelChange)="maskInvert.set($event)" /> Invert</label>
               <button type="button" (click)="applyMaskToSelected()">MASK</button>
               <button type="button" (click)="clearMaskFromSelected()">NO MASK</button>
-              <button type="button" (click)="startPathDraw()" title="Click the monitor to drop Bezier anchors">DRAW PATH</button>
+              <button type="button" (click)="startPathDraw()" aria-describedby="clip-tool-hint" (focus)="showClipToolHint('path')">DRAW PATH</button>
               @if (drawingPath()) {
                 <button type="button" (click)="endPathDraw()">DONE PATH</button>
               }
@@ -1357,7 +1357,7 @@
               <button type="button" (click)="togglePip(false)">FULL</button>
             </span>
             <span class="keyframe-editor" aria-label="Speed ramp and stabilization controls">
-              <button type="button" (click)="applySpeedRamp('swoosh')" title="Velocity ramp: hold, swoosh to 4x, settle">VELOCITY</button>
+              <button type="button" (click)="applySpeedRamp('swoosh')" aria-describedby="clip-tool-hint" (focus)="showClipToolHint('velocity')">VELOCITY</button>
               <button type="button" (click)="applySpeedRamp('slow-mo')" title="Slow-motion middle section">SLOW-MO</button>
               <button type="button" (click)="applySpeedRamp('clear')">CONSTANT</button>
               <button type="button" (click)="toggleStabilization(true)" title="Smooth handheld shake on this clip">STABILIZE</button>
@@ -1366,9 +1366,9 @@
             <span class="keyframe-editor" aria-label="Caption controls">
               <input type="text" placeholder="Caption text" aria-label="Caption text" [ngModel]="captionText()" (ngModelChange)="captionText.set($event)" (keyup.enter)="addCaptionAtPlayhead()" />
               <button type="button" (click)="addCaptionAtPlayhead()">+ CAPTION</button>
-              <button type="button" (click)="generateCaptionsFromVoiceover()" title="Generate cues from every voiceover line">AUTO (VO)</button>
+              <button type="button" (click)="generateCaptionsFromVoiceover()" aria-describedby="clip-tool-hint" (focus)="showClipToolHint('autoVo')">AUTO (VO)</button>
               <button type="button" (click)="toggleAutoCaptionCapture()" [attr.aria-pressed]="autoCaptionListening()">{{ autoCaptionListening() ? 'STOP CAPTURING' : 'LIVE CAPTIONS' }}</button>
-              <button type="button" (click)="transcribeSelectedClip()" [disabled]="transcribing()" title="Transcribe this clip's audio on-device with Whisper">{{ transcribing() ? 'TRANSCRIBING…' : 'WHISPER CLIP' }}</button>
+              <button type="button" (click)="transcribeSelectedClip()" [disabled]="transcribing()" aria-describedby="clip-tool-hint" (focus)="showClipToolHint('whisper')">{{ transcribing() ? 'TRANSCRIBING…' : 'WHISPER CLIP' }}</button>
               <span>{{ captionCount() }} cue(s)</span>
             </span>
             <span class="keyframe-editor" aria-label="Template and LUT controls">
@@ -1404,6 +1404,9 @@
             </span>
           </div>
           </div>
+          <p id="clip-tool-hint" class="clip-tool-hint" role="status">
+            {{ clipToolHint() || 'Focus or tap a clip tool to see what it does.' }}
+          </p>
         </div>
 
         <!--
@@ -1493,7 +1496,7 @@
                 <span
                   class="timeline-marker"
                   [style.left.px]="marker.time * pxPerSecond()"
-                  (pointerdown)="$event.stopPropagation()"
+                  (pointerdown)="onMarkerPointerDown($event)"
                 >
                   <button
                     type="button"
@@ -2000,7 +2003,6 @@
                 director.shotMediaBusy() !== null
               "
               (click)="autoDirect()"
-              title="Plan, stage, style, animate and perform the whole video as one job — needs the audio bed loaded"
             >
               {{
                 autoDirectProgress()
@@ -2036,6 +2038,10 @@
               CLEAR SHOT LIST
             </button>
           </div>
+          <p class="command-hint">
+            AUTO-DIRECT plans, stages, styles, animates and performs the whole
+            video; load the audio bed first.
+          </p>
           @if (autoDirectProgress(); as progress) {
             <p class="director-plan-runtime" aria-live="polite">
               <span>{{ progress.label | uppercase }}</span>
@@ -2309,8 +2315,8 @@
               </div>
               <div class="broadcast-source-row" role="group" aria-label="Broadcast source">
                 <button type="button" class="director-button" [class.active]="social.videoSource() === 'camera'" [disabled]="social.switchingSource() || social.previewStarting()" (click)="selectBroadcastSource('camera')">CAMERA</button>
-                <button type="button" class="director-button" [class.active]="social.videoSource() === 'screen'" [disabled]="social.switchingSource() || social.previewStarting() || !social.screenShareSupported()" [title]="social.screenShareUnavailableReason() || 'Share a tab, window or display'" (click)="selectBroadcastSource('screen')">SCREEN</button>
-                <button type="button" class="director-button" [class.active]="social.videoSource() === 'camera-pip'" [disabled]="social.switchingSource() || social.previewStarting() || !social.screenShareSupported()" [title]="social.screenShareUnavailableReason() || 'Share a screen with your camera inset'" (click)="selectBroadcastSource('camera-pip')">CAM + SCREEN</button>
+                <button type="button" class="director-button" [class.active]="social.videoSource() === 'screen'" [disabled]="social.switchingSource() || social.previewStarting() || !social.screenShareSupported()" (click)="selectBroadcastSource('screen')">SCREEN</button>
+                <button type="button" class="director-button" [class.active]="social.videoSource() === 'camera-pip'" [disabled]="social.switchingSource() || social.previewStarting() || !social.screenShareSupported()" (click)="selectBroadcastSource('camera-pip')">CAM + SCREEN</button>
                 @if (social.videoSource() === 'camera-pip') {
                   <button type="button" class="director-button" (click)="cycleCompositeCorner()">PIP {{ social.compositeLayout().corner | uppercase }}</button>
                 }
@@ -2323,6 +2329,13 @@
                   {{ social.previewStarting() ? 'CANCEL' : 'STOP PREVIEW' }}
                 </button>
               </div>
+              <p class="broadcast-preview-note">
+                SCREEN shares a tab, window or display. CAM + SCREEN adds your
+                camera as an inset.
+              </p>
+              @if (social.screenShareUnavailableReason(); as reason) {
+                <p class="broadcast-preview-warning">{{ reason }}</p>
+              }
               @if (social.localStream() && (social.previewActive() || social.previewStarting() || broadcastStream())) {
                 <video class="broadcast-preview-video" [srcObject]="social.localStream()" autoplay muted playsinline></video>
                 <p class="broadcast-preview-note" role="status">
@@ -2616,11 +2629,6 @@
               (click)="generateImage()"
               [disabled]="!imagePrompt().trim() || isGenerating()"
               [attr.aria-busy]="isGenerating()"
-              [attr.title]="
-                imagePrompt().trim()
-                  ? 'Synthesize a concept frame from the prompt'
-                  : 'Describe the concept below before synthesizing'
-              "
               class="h-20 md:h-24 rounded-xl bg-surface border border-border hover:border-brand-primary/40 transition-all flex flex-col items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-border"
             >
               @if (isGenerating()) {
@@ -2658,6 +2666,11 @@
               >
             </div>
           </div>
+          @if (!imagePrompt().trim() && !isGenerating()) {
+            <p class="command-hint">
+              Describe the concept below, then tap Synthesize.
+            </p>
+          }
 
           <label
             class="mt-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5"
@@ -2812,11 +2825,16 @@
               class="w-full rounded-lg bg-background border border-border px-3 py-2 text-[11px] font-bold text-text-main outline-none focus:border-brand-primary"
             />
 
-            <div class="flex flex-wrap gap-1.5">
+            <div
+              class="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="AI special effects presets"
+            >
               @for (preset of aiVfxPresetsForStyle(); track preset.id) {
                 <button
                   type="button"
-                  [attr.title]="preset.description"
+                  aria-describedby="ai-vfx-preset-hint"
+                  (focus)="showAiVfxPresetHint(preset)"
                   (click)="applyAiVfxPreset(preset.id)"
                   class="rounded-full border border-border px-2.5 py-1 text-[8px] font-black uppercase tracking-[0.14em] text-text-dim hover:text-brand-primary hover:border-brand-primary/40 transition-all"
                 >
@@ -2824,6 +2842,12 @@
                 </button>
               }
             </div>
+            <p id="ai-vfx-preset-hint" class="text-[8px] text-text-dim">
+              {{
+                aiVfxPresetHint() ||
+                  'Focus or tap a preset to read what it adds.'
+              }}
+            </p>
 
             <button
               type="button"
@@ -3345,13 +3369,16 @@
           <div class="fx-rack" aria-labelledby="fx-rack-title">
             <h4 id="fx-rack-title" class="fx-rack-title">FX Rack</h4>
             @for (effect of clipEffects; track effect.id) {
-              <label class="fx-dial" [attr.title]="effect.hint">
+              <label class="fx-dial">
                 <span class="fx-dial-head">
                   <span>{{ effect.label }}</span>
                   <span class="fx-dial-value"
                     >{{ fxRack()[effect.id] * 100 | number: '1.0-0' }}%</span
                   >
                 </span>
+                <span class="fx-dial-hint" [id]="'fx-dial-hint-' + effect.id">{{
+                  effect.hint
+                }}</span>
                 <input
                   type="range"
                   min="0"
@@ -3359,6 +3386,7 @@
                   step="0.05"
                   class="w-full accent-brand-primary"
                   [attr.aria-label]="effect.label"
+                  [attr.aria-describedby]="'fx-dial-hint-' + effect.id"
                   [ngModel]="fxRack()[effect.id]"
                   (ngModelChange)="setFxValue(effect.id, +$event)"
                 />

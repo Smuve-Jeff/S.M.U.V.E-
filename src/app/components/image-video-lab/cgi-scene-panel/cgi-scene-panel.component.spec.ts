@@ -641,3 +641,72 @@ describe('CgiScenePanel touch CSS', () => {
     expect(list).toContain('overflow: visible');
   });
 });
+
+describe('CgiScenePanel visible hints', () => {
+  const template = readFileSync(
+    join(__dirname, 'cgi-scene-panel.component.html'),
+    'utf8',
+  );
+
+  const create = (scene: CgiSceneSettings, clipId: string | null = null) => {
+    TestBed.configureTestingModule({ imports: [CgiScenePanelComponent] });
+    const fixture = TestBed.createComponent(CgiScenePanelComponent);
+    fixture.componentRef.setInput('scene', scene);
+    fixture.componentRef.setInput('clipId', clipId);
+    fixture.detectChanges();
+    return { component: fixture.componentInstance, fixture };
+  };
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('replaces hover-only titles with focus and tap help lines', () => {
+    expect(template).not.toMatch(/\[title\]=|\stitle="/);
+    expect(template).toContain('id="cgi-stage-hint"');
+    expect(template).toContain('id="cgi-finish-hint"');
+    expect(template).toContain('id="cgi-object-finish-hint"');
+    expect(template).toContain('id="cgi-primitive-finish-hint"');
+    expect(template).toContain('id="cgi-halo-hint"');
+    expect(template).toContain('(focus)="showPresetHint(\'stage\', preset)"');
+    expect(template).toContain('(focus)="showClearFinishHint()"');
+    expect(template).toContain('(focus)="showOwnFinishHint()"');
+    expect(template).toContain('aria-describedby="cgi-halo-hint"');
+  });
+
+  it('updates only the hint group whose preset was used', () => {
+    const { component } = create(createDefaultCgiScene());
+
+    expect(component.hintFor('stage', 'fallback')).toBe('fallback');
+    component.showHint('stage', 'Neon Noir: dark plate.');
+    expect(component.hintFor('stage', 'fallback')).toBe(
+      'Neon Noir: dark plate.',
+    );
+    expect(component.hintFor('finish', 'finish fallback')).toBe(
+      'finish fallback',
+    );
+
+    component.applyPreset('product-turntable');
+    expect(component.hintFor('stage', '')).toContain('Product Turntable:');
+    component.applyMaterialPreset('cgi-torus', 'neon');
+    expect(component.hintFor('object', '')).toContain('Neon:');
+    component.clearSceneMaterialPreset();
+    expect(component.hintFor('finish', '')).toContain('Clear:');
+  });
+
+  it('clears stale help when the object or layer changes', () => {
+    const { component, fixture } = create(createDefaultCgiScene(), 'clip-a');
+
+    component.applyMaterialPreset('cgi-torus', 'neon');
+    component.selectObject('cgi-other');
+    expect(component.hintFor('object', 'fallback')).toBe('fallback');
+
+    component.applyPreset('neon-noir');
+    fixture.componentRef.setInput('clipId', 'clip-b');
+    fixture.detectChanges();
+    expect(component.hintFor('stage', 'fallback')).toBe('fallback');
+
+    component.applyMaterialPreset('cgi-torus', 'neon');
+    fixture.componentRef.setInput('scene', null);
+    fixture.detectChanges();
+    expect(component.hints()).toEqual({});
+  });
+});

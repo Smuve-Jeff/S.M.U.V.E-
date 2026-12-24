@@ -293,6 +293,15 @@ const PINCH_START_DISTANCE_PX = 24;
 /** One 30fps frame — the step the arrow keys scrub by. */
 const FRAME_STEP_SECONDS = 1 / 30;
 
+/** Short explanations for clip toolbar actions whose labels are terse. */
+type ClipToolHint = 'path' | 'velocity' | 'autoVo' | 'whisper';
+const CLIP_TOOL_HINTS: Record<ClipToolHint, string> = {
+  path: 'DRAW PATH: click the monitor to drop Bezier anchors, then choose DONE PATH.',
+  velocity: 'VELOCITY: hold, swoosh to 4x, then settle.',
+  autoVo: 'AUTO (VO): generate captions from every voiceover line.',
+  whisper: 'WHISPER CLIP: transcribe this clip’s audio on-device.',
+};
+
 /**
  * Narrowest clip (in timeline pixels) that still shows both trim handles.
  *
@@ -471,6 +480,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   aiVfxRecipe = signal<AiVfxRecipe | null>(null);
   aiVfxIntensity = signal(0.75);
   aiVfxStatus = signal<string | null>(null);
+  /** Visible description of the focused or tapped AI VFX preset. */
+  aiVfxPresetHint = signal<string | null>(null);
   readonly aiVfxStyles = AI_VFX_STYLES;
   readonly aiVfxPresets = AI_VFX_PRESETS;
   aiVfxPresetsForStyle = computed(() =>
@@ -622,6 +633,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   lutName = signal<string | null>(null);
   /** Freehand path drawing mode: clicks on the monitor add mask anchors. */
   drawingPath = signal(false);
+  /** Visible help for the terse selected-clip tools. */
+  clipToolHint = signal<string | null>(null);
   @ViewChild('lutFileInput') lutFileInput?: ElementRef<HTMLInputElement>;
   multicamGroups = computed(() => {
     const groups = new Map<string, { id: string; clips: VideoClip[] }>();
@@ -1997,6 +2010,17 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       );
       this.centerOnPlayhead();
     }
+  }
+
+  /**
+   * Marker press: stop the timeline/pinch handlers from seeing the gesture and
+   * clear any stale drag-click suppression. A ruler drag can end without its
+   * synthetic click on Android, and without this guard the next marker tap
+   * would be swallowed as if it were that missing click.
+   */
+  onMarkerPointerDown(event: Event): void {
+    event.stopPropagation();
+    this.suppressedClickPointerId = null;
   }
 
   /** Marker tap — same suppression contract as the ruler. */
@@ -6201,8 +6225,17 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.aiFeedback.set(enabled ? `PIP ON (${this.pipPreset().toUpperCase()} ${Math.round(this.pipSize() * 100)}%) FOR ${clip.name.toUpperCase()}.` : 'PIP OFF.');
   }
 
+  showClipToolHint(tool: ClipToolHint): void {
+    this.clipToolHint.set(CLIP_TOOL_HINTS[tool]);
+  }
+
+  showAiVfxPresetHint(preset: { name: string; description: string }): void {
+    this.aiVfxPresetHint.set(`${preset.name}: ${preset.description}`);
+  }
+
   /** Apply a preset speed ramp to the selected clip. */
   applySpeedRamp(preset: 'swoosh' | 'slow-mo' | 'clear'): void {
+    if (preset === 'swoosh') this.showClipToolHint('velocity');
     const clip = this.selectedClip();
     if (!clip) return;
     const d = Math.max(1, clip.duration);
@@ -6261,6 +6294,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Auto captions from the voiceover lane (deterministic, offline). */
   generateCaptionsFromVoiceover(): void {
+    this.showClipToolHint('autoVo');
     const count = this.videoEngine.generateCaptionsFromVoiceovers();
     this.aiFeedback.set(
       count
@@ -6394,6 +6428,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Start freehand path drawing on the selected clip. */
   startPathDraw(): void {
+    this.showClipToolHint('path');
     const clip = this.selectedClip();
     if (!clip) return;
     this.videoEngine.updateClip(clip.id, {
@@ -6457,6 +6492,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * (~75 MB); afterwards it runs on-device.
    */
   async transcribeSelectedClip(): Promise<void> {
+    this.showClipToolHint('whisper');
     const clip = this.selectedClip();
     if (!clip || !this.whisper || this.transcribing()) return;
     if (!clip.url) {
@@ -9420,12 +9456,14 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.aiVfxStyle.set(style);
     this.aiVfxRecipe.set(null);
     this.aiVfxStatus.set(null);
+    this.aiVfxPresetHint.set(null);
   }
 
   /** Load one shelf look — the offline path when the provider is unavailable. */
   applyAiVfxPreset(presetId: string): void {
     const preset = presetById(presetId);
     if (!preset) return;
+    this.showAiVfxPresetHint(preset);
     this.aiVfxStyle.set(preset.style);
     this.aiVfxRecipe.set({
       ...preset.recipe,

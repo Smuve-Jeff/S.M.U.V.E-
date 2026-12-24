@@ -39,6 +39,12 @@ import {
   type CgiSceneSettings,
 } from '../../../services/cgi-scene';
 
+export type CgiHintGroup = 'stage' | 'finish' | 'object';
+
+const CLEAR_FINISH_HINT = 'Clear: remove the shared finish for new primitives.';
+const OWN_MATERIAL_HINT =
+  'Own: keep the model’s own metalness, roughness and glow.';
+
 /**
  * Authoring surface for the Lab's Three.js overlay.
  *
@@ -92,6 +98,9 @@ export class CgiScenePanelComponent {
   ];
   readonly sceneError = signal<string | null>(null);
   readonly selectedObjectId = signal<string | null>(null);
+  /** Visible help for touch and keyboard users; hover titles cannot open on a
+   *  finger or a Tab stop. Keyed by group so each hint sits beside its buttons. */
+  readonly hints = signal<Readonly<Partial<Record<CgiHintGroup, string>>>>({});
   primitive: Exclude<CgiPrimitive, 'model'> = 'cube';
 
   /** '' authors the scene (camera/light); otherwise an object id. */
@@ -134,6 +143,11 @@ export class CgiScenePanelComponent {
       this.selectedKeyRef.set(null);
       this.selectedObjectId.set(null);
       this.sceneError.set(null);
+      this.hints.set({});
+    });
+    // A removed layer hides its hints; the next layer must start from defaults.
+    effect(() => {
+      if (!this.scene()) this.hints.set({});
     });
   }
   /** A value typed for the next key, or null to follow the playhead value. */
@@ -224,17 +238,57 @@ export class CgiScenePanelComponent {
       position: this.slot(scene.objects),
     };
     this.selectedObjectId.set(object.id);
+    this.clearHint('object');
     this.sceneChange.emit({ ...scene, objects: [...scene.objects, object] });
   }
 
   selectObject(id: string): void {
+    if (this.selectedObjectId() === id) return;
     this.selectedObjectId.set(id);
+    this.clearHint('object');
+  }
+
+  /** Show one group's help line when its controls gain focus or are tapped. */
+  showHint(group: CgiHintGroup, text: string): void {
+    this.hints.update((all) => ({ ...all, [group]: text }));
+  }
+
+  /** Current help line for a group, or its short default before first use. */
+  hintFor(group: CgiHintGroup, fallback: string): string {
+    return this.hints()[group] ?? fallback;
+  }
+
+  /** Describe one preset in the group that owns its buttons. */
+  showPresetHint(
+    group: CgiHintGroup,
+    preset: { label: string; description: string },
+  ): void {
+    this.showHint(group, `${preset.label}: ${preset.description}`);
+  }
+
+  showClearFinishHint(): void {
+    this.showHint('finish', CLEAR_FINISH_HINT);
+  }
+
+  showOwnFinishHint(): void {
+    this.showHint('object', OWN_MATERIAL_HINT);
+  }
+
+  /** Clear one group's help so a new object or layer shows its default again. */
+  private clearHint(group: CgiHintGroup): void {
+    this.hints.update((all) => {
+      const next = { ...all };
+      delete next[group];
+      return next;
+    });
   }
 
   /** Apply a stage look while preserving objects, colours and keyframes. */
   applyPreset(presetId: string): void {
     const scene = this.scene();
     if (!scene) return;
+    const preset = this.presets.find((entry) => entry.id === presetId);
+    if (preset) this.showPresetHint('stage', preset);
     this.sceneChange.emit(
       applyCgiScenePreset(scene, presetId as CgiScenePresetId),
     );
@@ -244,7 +298,10 @@ export class CgiScenePanelComponent {
     const scene = this.scene();
     if (!scene) return;
     this.sceneError.set(null);
-    if (this.selectedObjectId() === id) this.selectedObjectId.set(null);
+    if (this.selectedObjectId() === id) {
+      this.selectedObjectId.set(null);
+      this.clearHint('object');
+    }
     // The sanitizer drops tracks whose object no longer exists, so deleting an
     // object cannot leave orphan animation behind in the project.
     const next = sanitizeCgiScene({
@@ -300,6 +357,7 @@ export class CgiScenePanelComponent {
         modelDataUrl,
       };
       this.selectedObjectId.set(object.id);
+      this.clearHint('object');
       this.sceneChange.emit({ ...scene, objects: [...scene.objects, object] });
     };
     reader.onerror = () => this.sceneError.set('That model could not be read.');
@@ -374,24 +432,30 @@ export class CgiScenePanelComponent {
   applyMaterialPreset(objectId: string, presetId: string): void {
     const scene = this.scene();
     if (!scene) return;
+    const preset = this.materialPresets.find((entry) => entry.id === presetId);
+    if (preset) this.showPresetHint('object', preset);
     this.sceneChange.emit(applyCgiMaterialPreset(scene, objectId, presetId));
   }
 
   applySceneMaterialPreset(presetId: string): void {
     const scene = this.scene();
     if (!scene) return;
+    const preset = this.materialPresets.find((entry) => entry.id === presetId);
+    if (preset) this.showPresetHint('finish', preset);
     this.sceneChange.emit(applyCgiMaterialPresetToAll(scene, presetId));
   }
 
   clearSceneMaterialPreset(): void {
     const scene = this.scene();
     if (!scene) return;
+    this.showClearFinishHint();
     this.sceneChange.emit(clearCgiMaterialPreset(scene));
   }
 
   clearObjectMaterialPreset(id: string): void {
     const scene = this.scene();
     if (!scene) return;
+    this.showOwnFinishHint();
     this.sceneChange.emit(clearCgiMaterialPreset(scene, id));
   }
 

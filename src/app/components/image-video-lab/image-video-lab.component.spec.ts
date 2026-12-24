@@ -1754,6 +1754,26 @@ describe('ImageVideoLabComponent', () => {
       }
     });
 
+    it('lets a marker press clear stale scrub suppression before its tap', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(900);
+
+      // A ruler drag arms suppression for the synthetic click. Android Chrome
+      // can omit that click; the next marker press must not pay for it.
+      component.onRulerPointerDown(onRuler(300));
+      component.onRulerPointerMove(onRuler(500));
+      component.onRulerPointerUp(onRuler(500));
+
+      const pointerDown = {
+        stopPropagation: jest.fn(),
+      } as unknown as PointerEvent;
+      component.onMarkerPointerDown(pointerDown);
+      expect(pointerDown.stopPropagation).toHaveBeenCalled();
+
+      component.onMarkerClick(click(), 'mk-1');
+      expect(videoEngine.seekToMarker).toHaveBeenCalledWith('mk-1');
+    });
+
     it('a post-drag synthetic click on a marker seeks nowhere', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(900);
@@ -2742,11 +2762,12 @@ describe('ImageVideoLabComponent', () => {
     });
 
     it('keeps ruler marker controls pressable under the scrub pointer capture', () => {
-      // The ruler captures the pointer on pointerdown, so marker presses stop
-      // the pointerdown or the browser would send the click to the ruler.
+      // Marker presses stop their own pointerdown so the ruler and pinch
+      // handlers never see them, and clear stale post-drag click suppression.
       const ruler = template.slice(template.indexOf('class="timeline-ruler"'));
       const controls = ruler.slice(0, ruler.indexOf('director'));
-      expect(controls.split('(pointerdown)="$event.stopPropagation()"').length - 1).toBe(1);
+      expect(controls.split('(pointerdown)="onMarkerPointerDown($event)"').length - 1).toBe(1);
+      expect(controls).not.toContain('(pointerdown)="$event.stopPropagation()"');
     });
 
     it('keeps ruler ticks non-interactive and exposes one slider focus stop', () => {
@@ -2850,6 +2871,41 @@ describe('ImageVideoLabComponent', () => {
       // The deck rail and the on-picture flip are the angle controls themselves.
       expect(template).toContain('class="capture-angle"');
       expect(template).toContain('class="monitor-flip"');
+    });
+
+    it('replaces the remaining hover-only hints with visible help', () => {
+      expect(template).not.toContain(
+        'title="Click the monitor to drop Bezier anchors"'
+      );
+      expect(template).not.toContain('title="Velocity ramp:');
+      expect(template).not.toContain(
+        'title="Generate cues from every voiceover line"'
+      );
+      expect(template).not.toContain('title="Transcribe this clip');
+      expect(template).not.toContain('needs the audio bed loaded');
+      expect(template).not.toContain('Share a tab, window or display');
+      expect(template).not.toContain(
+        'Describe the concept below before synthesizing'
+      );
+      expect(template).not.toContain('[attr.title]="preset.description"');
+      expect(template).not.toContain('[attr.title]="effect.hint"');
+
+      expect(template).toContain('id="clip-tool-hint"');
+      expect(template).toContain('id="ai-vfx-preset-hint"');
+      expect(template).toContain('class="fx-dial-hint"');
+      expect(template).toContain(
+        'FLASH is available when a camera with a torch is on.'
+      );
+      expect(template).toContain(
+        'Describe the concept below, then tap Synthesize.'
+      );
+      expect(template).toContain(
+        'AUTO-DIRECT plans, stages, styles, animates and performs the whole'
+      );
+      expect(template).toContain('SCREEN shares a tab, window or display.');
+      expect(template).toContain(
+        'social.screenShareUnavailableReason(); as reason'
+      );
     });
   });
 
@@ -8019,6 +8075,20 @@ describe('ImageVideoLabComponent', () => {
       expect(ai.generateImage).not.toHaveBeenCalled();
       expect(component.aiFeedback()).toContain('DESCRIBE THE CONCEPT');
       expect(component.isGenerating()).toBe(false);
+    });
+
+    it('shows visible help for AI VFX presets and terse clip tools', async () => {
+      const { component } = await createComponent();
+      const preset = component.aiVfxPresetsForStyle()[0];
+      component.showAiVfxPresetHint(preset);
+      expect(component.aiVfxPresetHint()).toContain(`${preset.name}:`);
+      component.selectAiVfxStyle(component.aiVfxStyles[0].id);
+      expect(component.aiVfxPresetHint()).toBeNull();
+
+      component.showClipToolHint('path');
+      expect(component.clipToolHint()).toContain('DRAW PATH');
+      component.showClipToolHint('whisper');
+      expect(component.clipToolHint()).toContain('WHISPER CLIP');
     });
 
     const stageablePlan = () => ({
