@@ -29,6 +29,7 @@ import { AudioEngineLatencyService } from "../../services/audio-engine-latency.s
 import { LoggingService } from "../../services/logging.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { AudioEngineService } from "../../services/audio-engine.service";
+import { createBlobSampleStreamer } from "../../services/sample-streamer.service";
 import { WavEncoder } from "../wav-encoder.util";
 import { StudioVisualSchedulerService } from "../shared/studio-visual-scheduler.service";
 import {
@@ -827,13 +828,14 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
 
   /** Commit the current take to the arrangement as its own audio track. */
   async routeTakeToArrangement(): Promise<void> {
+    const take = this.takeNumber() + 1;
+    if (await this.tryRouteStreamedTake(take)) return;
     const buffer = await this.resolveTakeBuffer();
     if (!buffer) {
       this.snackbar.error("Record a take first");
       return;
     }
 
-    const take = this.takeNumber() + 1;
     // Commit only the kept region. The recording itself is untouched, so
     // widening the handles again still recovers the whole take.
     const region = this.takeRegion(buffer);
@@ -853,6 +855,69 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       buffer: compensated,
       offset: startBar,
     });
+    this.markTakeRouted(take);
+  }
+
+  /** Add an untouched take with a bounded streamer so the whole blob is not decoded. */
+  private async tryRouteStreamedTake(take: number): Promise<boolean> {
+    if (this.editedTake) return false;
+    const blob = this.takeBlob();
+    if (!blob) return false;
+    const compensationSeconds = (
+      this.engineLatency as Partial<AudioEngineLatencyService>
+    ).compensationSeconds;
+    if (typeof compensationSeconds !== "function") return false;
+    let streamer: Awaited<ReturnType<typeof createBlobSampleStreamer>> = null;
+    let resident: AudioBuffer | null = null;
+    let sampleRate = 0;
+    let visualStart = 0;
+    let originSeconds = 0;
+    let remaining = 0;
+    try {
+      streamer = await createBlobSampleStreamer(blob);
+      if (!streamer) return false;
+      resident = streamer.getResidentBuffer();
+      const duration = streamer.getDuration();
+      sampleRate = streamer.getSampleRate();
+      const trim = this.takeTrim();
+      visualStart = (trim.start / 100) * duration;
+      const visualEnd = (trim.end / 100) * duration;
+      const latencySeconds = Math.max(
+        0,
+        Number(compensationSeconds.call(this.engineLatency, sampleRate)) || 0,
+      );
+      originSeconds = Math.min(
+        duration,
+        Math.max(0, visualStart + latencySeconds),
+      );
+      remaining = visualEnd - originSeconds;
+    } catch (error) {
+      streamer?.destroy();
+      this.logger.warn("VocalSuite: could not stream the take", error);
+      return false;
+    }
+    if (!streamer || !resident || remaining <= 0.001) {
+      streamer?.destroy();
+      return false;
+    }
+    const startBar = this.takeStartBar(this.headTrimSeconds() + visualStart);
+    this.musicManager.addAudioTrack({
+      id: `vocal_take_${Date.now()}`,
+      name: `Vocal Take ${take}`,
+      color: "#a855f7",
+      buffer: resident,
+      offset: startBar,
+      clipStreamer: streamer,
+      clipOriginSeconds: originSeconds,
+      clipLengthSeconds: remaining,
+      clipSampleRate: sampleRate,
+      clipChannels: streamer.getChannelCount(),
+    });
+    this.markTakeRouted(take);
+    return true;
+  }
+
+  private markTakeRouted(take: number): void {
     this.takeNumber.set(take);
     this.takeStatus.set(`Vocal Take ${take} added to the arrangement`);
     this.snackbar.success(`Vocal Take ${take} added to the arrangement`);

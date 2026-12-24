@@ -4720,3 +4720,29 @@ whole and called `decodeAudioData` to resample it before adding the track.
 | New test | Adding a half-trimmed import creates an async streamed clip at origin 0, with 0.4 s length, 44.1 kHz, mono and **0 `decodeAudioData` calls** |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 95. Untouched vocal takes stream into the arrangement
+
+### 95.1 Change
+
+Routing a recorded vocal take always decoded the whole blob. Even a take with
+no edits paid for a full `decodeAudioData` pass and held the full PCM buffer.
+
+- `VocalSuiteComponent.routeTakeToArrangement()` now tries
+  `createBlobSampleStreamer()` for an untouched take. The clip starts at the
+trimmed head plus the latency compensation offset and lasts to the trimmed tail.
+- The streamed clip carries the streamer, origin, length, sample rate and
+  channel count. Edited takes, unsupported blobs and cases where the offset
+  leaves no audio still use the existing decode and buffer-trim path.
+
+### 95.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suite (`vocal-suite`) | **1 suite, 50/50 passed** |
+| New test | A 2 s WAV take trimmed to 25–75% with 0.1 s latency routes as a streamed clip at origin 0.6 s, length 0.9 s, 8 kHz mono, offset 0.25 bar, with **0 `decodeAudioData` calls** |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |

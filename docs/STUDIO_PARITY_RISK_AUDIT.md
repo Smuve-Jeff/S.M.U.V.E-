@@ -412,6 +412,12 @@ enhanced, stretched, pitched or edited imports keep the existing buffer path.
 streamer sample rate and channel count. Unsupported blobs still use the decode
 fallback.
 
+**Closed 24 Dec 2026 — untouched vocal takes stream into the arrangement.**
+`VocalSuiteComponent.routeTakeToArrangement()` opens an untouched take with
+`createBlobSampleStreamer()` and places it with the trimmed head, latency
+offset and kept length as streamed clip fields. Edited takes and unsupported
+blobs keep the full decode path.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 full-buffer vocal/mastering processing such as take edits and mastering
 reference analysis, and editor imports that need full PCM such as stem

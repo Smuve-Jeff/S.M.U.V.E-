@@ -19,6 +19,7 @@ import { SnackbarService } from "../../services/snackbar.service";
 import { SmartRecordingService } from "../smart-recording.service";
 import { VocalBackingTrackService } from "../backing-track.service";
 import { AUDITION_PREFS_KEY } from "./audition-settings.util";
+import { makeWavBlob } from "../../testing/mocks/wav-fixture";
 
 describe("VocalSuiteComponent", () => {
   let component: VocalSuiteComponent;
@@ -29,6 +30,7 @@ describe("VocalSuiteComponent", () => {
   let audioEngineMock: any;
   let backingMock: any;
   let recordingEngineMock: any;
+  let latencyMock: any;
   /** Providers built per test, reused by the mounted-template check. */
   let testProviders: any[] = [];
   const masteringOutput = { id: "mastering-output" };
@@ -177,9 +179,10 @@ describe("VocalSuiteComponent", () => {
         { provide: VocalBackingTrackService, useValue: backingMock },
         {
           provide: AudioEngineLatencyService,
-          useValue: {
+          useValue: (latencyMock = {
             trimAudioBuffer: jest.fn((buffer: AudioBuffer) => buffer),
-          },
+            compensationSeconds: jest.fn(() => 0),
+          }),
         },
         { provide: AudioEngineService, useValue: audioEngineMock },
         {
@@ -905,6 +908,35 @@ describe("VocalSuiteComponent", () => {
     // would double it.
     expect(backingMock.play).not.toHaveBeenCalled();
     expect(audioEngineMock.start).toHaveBeenCalled();
+  });
+
+  it("streams an untouched WAV take with trim and latency offsets instead of full-decoding", async () => {
+    microphoneServiceMock.recordedBlob.set(makeWavBlob(2, 8000, 1));
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("untouched take should not decode"));
+    audioEngineMock.ctx.decodeAudioData = decode;
+    latencyMock.compensationSeconds.mockReturnValue(0.1);
+    component.takeTrim.set({ start: 25, end: 75 });
+
+    await component.routeTakeToArrangement();
+
+    expect(decode).not.toHaveBeenCalled();
+    expect(musicManagerMock.addAudioTrack).toHaveBeenCalledTimes(1);
+    const routed = musicManagerMock.addAudioTrack.mock.calls[0][0];
+    expect(routed.name).toBe("Vocal Take 1");
+    expect(routed.clipStreamer).toBeTruthy();
+    expect(routed.clipStreamer.isAsyncWindowed()).toBe(true);
+    // 25% of 2 s is 0.5 s; plus 0.1 s latency gives a 0.6 s origin.
+    expect(routed.clipOriginSeconds).toBeCloseTo(0.6, 3);
+    // 75% of 2 s is 1.5 s; 1.5 - 0.6 leaves 0.9 s.
+    expect(routed.clipLengthSeconds).toBeCloseTo(0.9, 3);
+    expect(routed.clipSampleRate).toBe(8000);
+    expect(routed.clipChannels).toBe(1);
+    // The trimmed head shifts the clip to 0.5 s = 0.25 bar at 120 BPM.
+    expect(routed.offset).toBeCloseTo(0.25, 3);
+    expect(component.takeNumber()).toBe(1);
+    routed.clipStreamer.destroy();
   });
 
   it("routes only the kept region of a trimmed take", async () => {
