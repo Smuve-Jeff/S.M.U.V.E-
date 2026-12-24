@@ -682,6 +682,18 @@ h1 {
     flex: 1 1 auto;
     height: auto;
     min-height: 0;
+    /* `margin: 0 auto` made the flex item size to max-content instead of
+       stretching, so in a 736px shell the 898px scrolling surface was
+       clipped by `.score-shell { overflow: hidden }` with no scroll range. */
+    width: 100%;
+    margin-inline: 0;
+  }
+
+  .score-staff-card {
+    /* The staff canvas is zoomed 1.4, so the card must take the zoomed width
+       while the scroll surface above owns the horizontal scroll. */
+    width: max-content;
+    min-width: 100%;
   }
 
   /* A 740x360 window leaves the notation 90px, and at the desktop engraving
@@ -697,6 +709,10 @@ h1 {
      visible width drops from ~5 bars to ~3.6, which the score already scrolls. */
   .score-staff-canvas {
     zoom: 1.4;
+    /* Low ledger notes (E1/E2) sit at staffTop 194px-140px before zoom;
+       grow the canvas with the staff so the now height: auto viewport does
+       not clip them against the card. */
+    height: var(--staff-canvas-height, 116px);
   }
 
   /* The per-staff heading is a label, not a control: at 740x360 its 32px band

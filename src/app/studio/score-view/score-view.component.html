@@ -149,6 +149,7 @@
       *ngFor="let staff of staves()"
       class="score-staff-card"
       [style.--staff-color]="staff.color"
+      [style.--staff-canvas-height]="staff.canvasHeight + 'px'"
       [attr.data-track-id]="staff.id"
     >
       <header class="score-staff-heading">

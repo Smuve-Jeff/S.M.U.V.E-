@@ -2602,10 +2602,7 @@ which parameter the step graph edits and needs a real thumb target. */
 
   .dm-body {
     flex: 1 1 auto;
-    /* The pads keep their 48px touch size; when the chrome above needs more than the
-       shell has, the shell overflows into the view scroller instead of crushing the
-       body to 6px. */
-    min-height: 96px;
+    min-height: 0;
   }
 
   .dm-header {
@@ -3096,11 +3093,39 @@ which parameter the step graph edits and needs a real thumb target. */
 
 /* Landscape phones keep the one-line strip; Play stays in the bottom bar. */
 @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  /* `.dm-shell` is height: 100% with overflow hidden, so its bands must fit
+     the host instead of relying on a view scroller that is not there: the
+     96px body minimum plus 50px tablet header, 46px context and 57px nav
+     pushed the nav bar 41-56px below the shell at 667x375-740x360 and its
+     buttons below the host on every size. Body now takes the remainder and
+     scrolls; chrome keeps its controls on 32px rows. */
+  .dm-shell {
+    gap: 2px;
+    padding-bottom: 0;
+  }
+  .dm-header {
+    min-height: 0;
+  }
+  .dm-header .dm-home-link {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+  }
+  .dm-header .dm-home-label,
+  .dm-header-eyebrow {
+    display: none;
+  }
   .dm-pattern-context {
     display: flex;
     grid-template-areas: none;
     flex-wrap: nowrap;
     overflow-x: auto;
+    min-height: 0;
+    padding: 1px 8px;
+  }
+  .dm-body {
     min-height: 0;
   }
   .dm-play-toggle {
@@ -3120,21 +3145,21 @@ which parameter the step graph edits and needs a real thumb target. */
   .dm-mobile-actions {
     display: flex;
     gap: 4px;
-    min-height: 56px;
-    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    min-height: 40px;
+    padding: 2px 8px calc(2px + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--ivory-line);
     background: var(--ivory-panel);
   }
   .dm-mobile-action {
     flex: 1 1 0;
     min-width: 0;
-    min-height: 48px;
+    min-height: 36px;
     display: inline-flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 2px;
-    padding: 2px;
+    padding: 1px 2px;
     border: 1px solid var(--ivory-line);
     border-radius: 9px;
     background: var(--ivory-paper);

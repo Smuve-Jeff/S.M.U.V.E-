@@ -1208,6 +1208,19 @@
     scrollbar-width: thin;
   }
 
+  .sl-cats {
+    /* The <=700px portrait rule pins this row sticky with -12px full-bleed
+       margins. Inside the 156px-wide, 40px-tall `.sl-nav` scroll pane at
+       667x375 the sticky box then stayed at the scrollport top, so only the
+       first category was reachable. Flow it normally in the rail. */
+    position: static;
+    top: auto;
+    z-index: auto;
+    margin: 0;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   .sl-cats,
   .sl-packs {
     flex-direction: column;

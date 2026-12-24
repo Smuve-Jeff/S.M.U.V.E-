@@ -1714,11 +1714,29 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
     display: contents;
   }
 
+  /* The 140px title column cannot hold the heading and its actions: the
+     actions (82px Filters + 8px gap + 92px AI at <=760, or 92px AI above)
+     spilled into the search cell and the search input painted over the AI
+     button. Lift the actions into the search row, right-aligned, and reserve
+     their width on the search so both controls stay clickable. */
   .sb-title {
+    display: contents;
+  }
+
+  .sb-title > div:first-child {
     grid-column: 1;
     grid-row: 1;
     min-width: 0;
-    gap: 4px;
+    align-self: center;
+  }
+
+  .sb-title-actions {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: center;
+    z-index: 2;
+    gap: 8px;
   }
 
   .sb-title h1 {
@@ -1730,6 +1748,7 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
     grid-column: 2;
     grid-row: 1;
     min-width: 0;
+    margin-right: 120px;
   }
 
   .sb-search input {
@@ -1822,6 +1841,12 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
 
   .sb-card .sb-card-similar {
     flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 760px) and (orientation: landscape) and (max-height: 430px) {
+  .sb-search {
+    margin-right: 192px;
   }
 }
 

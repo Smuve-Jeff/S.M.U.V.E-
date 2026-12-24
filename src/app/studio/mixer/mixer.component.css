@@ -3563,9 +3563,15 @@ the workspace. */
     padding: 0;
   }
 
-  .mix-msr-btn {
+  /* styles.css pins these keys to a 44px square with !important on phones;
+     five 44px keys need 220px inside a 144px strip, so the SS and R keys
+     were clipped by `.mix-strip { overflow: hidden }`. The compact row
+     deliberately trades key width for height, so outrank that floor here. */
+  .mix-shell .mix-msr-btn {
     width: 100%;
-    min-height: 30px;
+    min-width: 0 !important;
+    height: 30px;
+    min-height: 30px !important;
     font-size: 10px;
   }
 

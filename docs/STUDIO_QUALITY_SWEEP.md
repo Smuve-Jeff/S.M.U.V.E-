@@ -2869,3 +2869,100 @@ Performer, Arrangement and Chord Editor. 740×360 and 667×375 hide the coach
   `studio.component.spec.ts`, `surface-coach.component.spec.ts`:
   **263 tests / 4 suites passed**.
 - Development build passed. `git diff --check` clean.
+
+## 49. Forty-third pass — all remaining surfaces at 844×390, 740×360 and 667×375
+
+### 49.1 Verified in code first
+
+With the shared short-landscape coach shown (`surfaceCoachSeen = {}`), Pro
+mode (`beginnerMode = false`) and the header expanded, every one of the 21
+remaining Studio surfaces was measured at 844×390, 740×360 and 667×375. The
+coach is 52px at 844×390 and hidden at the two heights under 380px. Host
+heights were 166–167px at 844×390, 129px at 740×360 and 144px at 667×375,
+except Drum Machine which had expanded rows at 192px (740×360) and 207px
+(667×375).
+
+The first scroll-into-view pass covered all visible buttons, inputs, selects,
+sliders, tabs and Sound Browser cards. It found clipping or covering on eight
+surfaces; the code for each was checked before editing:
+
+| Surface | Root found in code / measurement |
+| --- | --- |
+| Drum Machine | `.dm-body` forced `min-height: 96px`; at the short tiers the header plus 44px nav left less than that, clipping the bottom rows. |
+| Mixer | The global touch floor pinned `.mix-msr-btn` to 44px `!important`; the landscape MSR strip is 30px high and scrolled horizontally at all three sizes. |
+| Score | `.score-scroll` kept a max-content width with `margin: 0 auto`, and `.score-staff-canvas` stayed at a fixed 116px while zoomed 1.4; notes clipped horizontally and vertically. |
+| Sound Pad | `.spg-shell` let the grid grow instead of shrink; the last pad row was clipped at 740×360 and 667×375. |
+| DJ Deck | `.filter-switch button` kept a 44px floor and overflowed `.tone-stack` at 667×375. Separately, the pointer-fine short landscape still put the three 44px master trim keys in a 66px VU column, so Channel B covered the `−` key and `＋` stuck out past the console. |
+| Sampler | In the Sampler host, `.wr-shell` and `.wr-canvas` kept a larger height than `.sampler-waveform-container`, clipping the waveform. |
+| Sample Library | At 667×375 the `max-width: 700px` rule made `.sl-cats` sticky with `-12px` margins; inside the 156px-wide, 40px-tall `.sl-nav` scroller the sticky box stayed at the top, so only the first category was reachable. |
+| Sound Browser | The 140px title column could not hold the title plus the Filters and AI buttons. The actions spilled into the search column and the search input painted over the AI button at 740×360 and 667×375. |
+
+### 49.2 What changed
+
+- **Drum Machine**: removed the body minimum height; the 932×430 landscape
+  block now uses a 2px shell gap, no bottom padding, a 0 minimum header
+  height, a 32px home link, hidden eyebrow, compact context padding and
+  0 body minimum height. Mobile actions are 40px with 36px buttons.
+- **Mixer**: the landscape MSR rule is scoped as `.mix-shell .mix-msr-btn`
+  with `min-width: 0 !important; height: 30px; min-height: 30px !important`.
+- **Score**: `ScoreStaff` now carries a computed `canvasHeight`
+  (`max(116, ceil(maxStaffTop + 20))`), bound to `--staff-canvas-height`.
+  The landscape tier stretches `.score-scroll` to 100% with no auto
+  margins, sizes the staff card to `max-content` with a 100% minimum, and
+  uses the computed canvas height.
+- **Sound Pad**: in the landscape tier the grid gets `flex: 1 1 0` and the
+  other shell bands get `flex: 0 0 auto`, so the grid scrolls inside the host.
+- **DJ Deck**: at `max-width: 900px` and landscape height at most 560px the
+  filter pair uses a 0 gap and 32px minimum-width buttons with tighter padding.
+  The master preset stack is now applied at every pointer type, not only
+  `pointer: coarse`, so all three trim keys stay inside the 66px VU column on
+  a pointer-fine short landscape window.
+- **Sampler**: `:host-context(.sampler-waveform-container)` constrains
+  `.wr-shell` to 100% height with `min-height: 0` and hides overflow;
+  `.wr-canvas` takes 100% height with border-box sizing.
+- **Sample Library**: in the short landscape block `.sl-cats` is reset from
+  the portrait sticky rule to `position: static`, `top: auto`, `z-index: auto`,
+  `margin: 0` and no backdrop filter, so the rail scrolls normally.
+- **Sound Browser**: `.sb-title` becomes `display: contents`; the heading is
+  the first grid cell in column 1, `.sb-title-actions` sits right-aligned in
+  the search row's column 2, and `.sb-search` reserves space for it with
+  `margin-right: 120px` (192px when both Filters and AI are shown under 760px).
+
+### 49.3 Measurements after the fixes (preview Chromium)
+
+| Surface / check | 844×390 | 740×360 | 667×375 |
+| --- | --- | --- | --- |
+| Lists checked | 21 surfaces | 21 surfaces | 21 surfaces |
+| Page horizontal overflow | 0px | 0px | 0px |
+| Static clipping findings | 0 | 0 | 0 |
+| Reachability / hit cover findings | 0 | 0 | 0 |
+| Drum Machine controls reachable | 321 | 321 | 321 |
+| Mixer MSR keys (inside host) | 18 keys, 29×30px, 0 clipped | same | same |
+| Score notes / scroll range | 62 notes, scroll 898 > 726 | 62 notes, 898 > 698 | 62 notes, 898 > 625 |
+| Sound Pad grid | 100/107 client/scroll, last pad in grid and hit | 62/107, hit | 64/107, hit |
+| DJ LPF / HPF inside tone stack | 32×44px, both inside | 32×44px, both inside | 32×44px, both inside |
+| DJ master trim keys | 54×44px, all inside 66px meter | same | same |
+| Sampler waveform shell / container | 62 / 64px | 62 / 64px | 62 / 64px |
+| Sample Library rail (9 cats + 4 packs) | 240 controls reachable | 240 | 240; nav 40px, scroll 982px |
+| Sound Browser input→actions gap / hit | 15px, AI/search hit | 11px, filters/AI/search hit | 11px, filters/AI/search hit |
+| Sound Browser controls/cards reachable | 117 (79 cards) | 89 (79 cards) | 89 (79 cards) |
+
+- Sound Pad's last pad was hit-tested after scrolling `.spg-grid` to its end
+  at all three sizes. Sample Library's categories and packs scroll inside
+  `.sl-nav` (client height 40px, scroll height 982px at 667×375), and the
+  category row's computed position is `static` with `margin: 0`.
+- Sampler's `.wr-shell` (62px) fits its 64px `.sampler-waveform-container`
+  and the 60px canvas fits the shell; the panel still scrolls inside
+  `.sampler-main` (client 26px / scroll 350px at 740×360).
+- Score's 62 notation buttons are all visible and reachable by scrolling, but
+  adjacent chord/beat notes still share overlapping 44px hit layers (a
+  pre-existing touch-layer trade-off, not a clipping change from this pass).
+- Preview Chromium only, not a physical phone.
+
+### 49.4 Checks
+
+- Focused Jest specs changed in this pass (`score-view`, `sound-pad-grid`,
+  `sampler`, `mixer`, `drum-machine`, `dj-deck`, `sample-library`,
+  `sound-browser`) all pass.
+- Development build passed after the final CSS adjustment. `git diff --check`
+  clean.

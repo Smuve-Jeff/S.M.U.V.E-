@@ -55,6 +55,8 @@ export interface ScoreStaff {
   rests: ScoreRest[];
   noteCount: number;
   range: string;
+  /** Tall enough for the lowest note's 32px touch button at the landscape zoom. */
+  canvasHeight: number;
 }
 
 const NOTE_NAMES = [
@@ -187,6 +189,10 @@ export class ScoreViewComponent {
           .map((note) => this.toScoreNote(note));
         const lowest = notes.at(-1);
         const highest = notes[0];
+        const maxStaffTop = notes.reduce(
+          (max, note) => Math.max(max, note.staffTop),
+          0,
+        );
         return {
           id: track.id,
           name: track.name || "Untitled track",
@@ -198,6 +204,10 @@ export class ScoreViewComponent {
             notes.length > 0
               ? `${highest?.name}${highest?.octave} – ${lowest?.name}${lowest?.octave}`
               : "Empty staff",
+          // The landscape tier puts a 32px touch button on each note; without
+          // this, low ledger notes sat below the 116px canvas and the card's
+          // overflow: hidden clipped them (47 of 64 note buttons at 844x390).
+          canvasHeight: Math.max(116, Math.ceil(maxStaffTop + 20)),
         };
       }),
   );

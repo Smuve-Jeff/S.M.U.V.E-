@@ -294,18 +294,20 @@
 
 /* The VU bridge column is only 66px wide; the −/0/＋ trim keys spilled
    14–32px over the channel strip at every touch width (measured at 360,
-   640, 800 and 844). Stack them full-width so they stay inside the meter. */
-@media (pointer: coarse) {
-  .dj-booth .master-presets {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    width: 100%;
-  }
-  .dj-booth .master-presets button {
-    width: 100%;
-    min-width: 0;
-  }
+   640, 800 and 844). The spill does not depend on the pointer type: on a
+   desktop pointer-fine short-landscape window the 44px floor still applied
+   while this stack rule did not, so Channel B covered the − key and the ＋
+   key stuck out past the console. Stack them full-width at every width so
+   they stay inside the meter. */
+.dj-booth .master-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.dj-booth .master-presets button {
+  width: 100%;
+  min-width: 0;
 }
 @media (pointer: coarse) and (max-width: 1023px) {
   .dj-booth .master-presets button {
@@ -325,6 +327,17 @@
   .dj-booth .tone-stack {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     overflow: visible;
+  }
+  /* On a pointer-fine narrow window the filter pair stays side by side; the
+     44px keys set below do not fit the 127px two-column tone stack at
+     667x375 and HPF was clipped by `.tone-stack { overflow: clip }`. */
+  .dj-booth.mobile-mode .filter-switch {
+    gap: 0;
+  }
+  .dj-booth.mobile-mode .filter-switch button {
+    min-width: 32px;
+    padding-inline: 4px;
+    font-size: 10px;
   }
   .dj-booth .hotcue-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));

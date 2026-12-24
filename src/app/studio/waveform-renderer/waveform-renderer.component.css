@@ -19,6 +19,22 @@
   border: 1px solid var(--espresso-line, rgba(61, 53, 42, 0.15));
 }
 
+/* The sampler's short landscape band fixes the container at 64px and the
+   renderer host at 62px; the canvas kept its 800x160 ratio (83px) inside
+   .wr-shell (85px) and the container clipped the bottom fifth. Fill the
+   renderer host when it is hosted by the sampler waveform panel. */
+:host-context(.sampler-waveform-container) .wr-shell {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+:host-context(.sampler-waveform-container) .wr-canvas {
+  height: 100%;
+  box-sizing: border-box;
+}
+
 .wr-canvas {
   display: block;
   width: 100%;
