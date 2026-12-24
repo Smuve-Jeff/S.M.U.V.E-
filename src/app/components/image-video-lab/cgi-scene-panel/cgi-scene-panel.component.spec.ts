@@ -628,4 +628,8 @@ describe('CgiScenePanel touch CSS', () => {
     // A 7rem basis makes the object row wrap instead of ellipsizing the name.
     expect(css).toMatch(/\.cgi-object-pick \{[^}]*flex: 1 1 7rem/s);
   });
+
+  it('aligns wrapped Halo and remove across the second row', () => {
+    expect(css).toMatch(/\.cgi-object-halo \{[^}]*margin-right: auto/s);
+  });
 });

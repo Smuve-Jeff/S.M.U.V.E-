@@ -258,7 +258,10 @@
   letter-spacing: 0.1em;
 }
 
+/* On a wrapped narrow row, keep Halo left and push remove under the color
+   swatch. On a single line the growing name already fills the free space. */
 .cgi-object-halo {
+  margin-right: auto;
   padding: 0.08rem 0.24rem;
   border: 1px solid rgba(56, 189, 248, 0.24);
   border-radius: 999px;
