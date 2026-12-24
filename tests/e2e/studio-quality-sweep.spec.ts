@@ -458,6 +458,31 @@ test('MIDI import creates a Studio track from a Standard MIDI File', async ({ pa
   expect(after.firstStep).toBe(0);
 });
 
+test('Performance pad MIDI mapping panel edits and stores a pad note', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/studio-classic?view=performance');
+  const perf = page.locator('app-performance-mode');
+  await expect(perf).toBeVisible();
+
+  await perf.locator('.performance-midi-toggle').click();
+  await expect(perf.locator('.perf-midi-panel')).toBeVisible();
+  await expect(perf.locator('.perf-midi-title')).toHaveText('MIDI NOTE MAP');
+  await expect(perf.locator('.perf-midi-row')).toHaveCount(8);
+
+  const firstSlider = perf.locator('.perf-midi-slider').first();
+  await firstSlider.evaluate((element: HTMLInputElement) => {
+    element.value = '42';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(perf.locator('.perf-midi-row').first().locator('.perf-midi-number')).toHaveText('42');
+  const stored = await page.evaluate(() => {
+    const raw = localStorage.getItem('smuve_performance_pad_midi_map_v1');
+    return raw ? JSON.parse(raw) : null;
+  });
+  expect(stored).not.toBeNull();
+  expect(Object.values(stored.pads as Record<string, number>)).toContain(42);
+});
+
 test('cloud version history lists saved versions for the current project', async ({ page }) => {
   await page.goto('/studio-classic?view=arrangement');
   await expect(page.locator('[data-studio-workspace]')).toHaveAttribute('data-studio-workspace', 'arrangement');

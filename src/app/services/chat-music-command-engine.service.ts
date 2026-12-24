@@ -280,6 +280,251 @@ const NUMERAL_DEGREE: Record<string, number> = {
   VII: 6,
 };
 
+export interface BeatArgs {
+  bpm?: number;
+  key?: string;
+  genre?: string;
+  feel?: string;
+}
+
+/** Pure result of matching one chat message against the music command surface. */
+export type MusicRequestIntent =
+  | { kind: 'help' }
+  | { kind: 'beat'; args: BeatArgs }
+  | { kind: 'drums'; args: BeatArgs }
+  | { kind: 'bass'; args: BeatArgs }
+  | { kind: 'chords'; args: BeatArgs; progression?: string }
+  | { kind: 'melody'; args: BeatArgs }
+  | { kind: 'chordProgression'; raw: string }
+  | { kind: 'tempo'; bpm: number | null }
+  | { kind: 'preview' }
+  | { kind: 'stop' }
+  | { kind: 'undo' }
+  | { kind: 'clear' };
+
+function parseChordToken(token: string): ParsedChord | null {
+  const match = token.match(/^([a-gA-G])([#b]?)(.*)$/);
+  if (!match) return null;
+  const root = NOTE_INDEX[match[1].toUpperCase() + (match[2] || '')];
+  if (root === undefined) return null;
+  const qualityToken = match[3].trim().toLowerCase();
+  let quality = qualityToken;
+  if (quality === 'major') quality = 'maj';
+  if (quality === 'minor') quality = 'm';
+  if (quality === 'min') quality = 'm';
+  const intervals = CHORD_INTERVALS[quality];
+  if (!intervals) return null;
+  const label =
+    match[1].toUpperCase() + (match[2] || '') + (quality ? quality : '');
+  return { root, intervals, label };
+}
+
+function parseProgressionText(input: string): ParsedChord[] {
+  const cleaned = input
+    .replace(/[♭]/g, 'b')
+    .replace(/[♯#]/g, '#')
+    .replace(/[–—]/g, '-')
+    .replace(/\s*-\s*/g, '-');
+  const tokens = cleaned.split(/-|,/).map((s) => s.trim()).filter(Boolean);
+  const chords: ParsedChord[] = [];
+  for (const token of tokens) {
+    const chord = parseChordToken(token);
+    if (chord) chords.push(chord);
+  }
+  return chords;
+}
+
+function parseBeatArgsText(raw: string): BeatArgs {
+  const args: BeatArgs = {};
+
+  const bpmMatch = raw.match(/(\d{2,3})\s*(?:bpm)?/);
+  if (bpmMatch) args.bpm = Math.max(40, Math.min(240, Number(bpmMatch[1])));
+
+  const keyMatch = raw.match(
+    /\bin\s+([a-g](?:#|b)?(?:\s*(?:major|maj|minor|min|m))?)(?=\s*(?:$|[,;]|at\b|\d{2,3}\s*(?:bpm\b)?))/i
+  );
+  if (keyMatch) args.key = keyMatch[1];
+
+  const normalized = raw.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const feelMatch = normalized.match(/\b(swing|shuffle|triplet|straight|sparse|spacious|breathing|minimal|four on the floor|driving four)\b/i);
+  if (feelMatch) args.feel = feelMatch[1];
+  for (const { alias, genre } of GENRE_ALIASES) {
+    const phrase = alias.replace(/[-_]+/g, ' ').split(/\s+/).join('\\s+');
+    if (new RegExp(`(?:^|[^a-z0-9])${phrase}(?:$|[^a-z0-9])`, 'i').test(normalized)) {
+      args.genre = genre;
+      break;
+    }
+  }
+
+  if (!args.genre) {
+    const freeform = normalized.match(
+      /\bin\s+(?![a-g](?:#|b)?(?:\s*(?:major|maj|minor|min|m))?(?=\s*(?:$|[,;]|at\b|\d{2,3}\s*(?:bpm\b)?)))([a-z][a-z0-9 &'/-]{1,28}?)(?=\s+(?:at\b|\d{2,3}\s*(?:bpm\b)|with\b)|$)/i
+    );
+    const styledRequest = normalized.match(
+      /^(?:\/?make|create|build|play|drop|cook up|give me)\s+(?:(?:me|us)\s+)?(?:a|an|some)?\s*(.*?)\s+(?:beat|beats|banger|loop|instrumental)\b/i
+    );
+    const customGenre = (freeform?.[1] || styledRequest?.[1] || '')
+      .replace(/^(?:a|an|some|the)\s+/i, '')
+      .trim();
+    if (
+      customGenre &&
+      !/^(?:style|the style of|key|major|minor|beat|beats|track|loop|swing|shuffle|triplet|straight|sparse|spacious|breathing|minimal)$/i.test(customGenre)
+    ) {
+      args.genre = customGenre;
+    }
+  }
+  return args;
+}
+
+function keyInPhrase(lower: string): string | undefined {
+  return lower.match(/in\s+([a-g](#|b)?(\s*(major|maj|minor|min|m))?)/)?.[1];
+}
+
+/**
+ * The single pure classifier shared by the music router and interview capture.
+ * It matches a trimmed chat message to a music intent without reading or
+ * changing session state.
+ */
+export function classifyMusicRequest(input: string): MusicRequestIntent | null {
+  const trimmed = (input || '').trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase().replace(/\s+/g, ' ');
+
+  // A question or discussion is never authorization to edit a session.
+  if (
+    !lower.startsWith('/') &&
+    /^(?:what|why|how|when|where|which|who|explain|teach|tell|discuss|should|could|can|do|does|is|are|i\s+(?:want to know|wonder)|don['’]?t|do not)\b/.test(
+      lower
+    )
+  ) {
+    return null;
+  }
+  if (
+    /^(?:play|make|drop|give me)\s+(?:the\s+)?(?:mixer|console|studio|master|track list)\b/.test(
+      lower
+    )
+  ) {
+    return null;
+  }
+
+  // Slash commands keep their explicit forms.
+  if (lower.startsWith('/')) {
+    if (lower === '/music' || lower === '/music help' || lower === '/music ?') {
+      return { kind: 'help' };
+    }
+    if (lower === '/make') return { kind: 'beat', args: {} };
+    if (lower.startsWith('/make ')) {
+      return { kind: 'beat', args: parseBeatArgsText(lower.slice(6)) };
+    }
+    if (lower === '/drums' || lower === '/drum') return { kind: 'drums', args: {} };
+    if (lower.startsWith('/drums ') || lower.startsWith('/drum ')) {
+      return { kind: 'drums', args: { genre: lower.split(' ')[1] } };
+    }
+    if (lower === '/bass' || lower === '/bassline') return { kind: 'bass', args: {} };
+    if (lower.startsWith('/bass ') || lower.startsWith('/bassline ')) {
+      return {
+        kind: 'bass',
+        args: { key: lower.split(' ').slice(1).join(' ') },
+      };
+    }
+    if (lower === '/chords') return { kind: 'chords', args: {} };
+    if (lower.startsWith('/chords ')) {
+      return { kind: 'chords', args: {}, progression: lower.slice(8) };
+    }
+    if (lower === '/melody') return { kind: 'melody', args: {} };
+    if (lower.startsWith('/melody ')) {
+      return { kind: 'melody', args: { key: lower.slice(8) } };
+    }
+    if (lower === '/tempo' || lower === '/bpm') return { kind: 'tempo', bpm: null };
+    const tempoMatch = lower.match(/^\/(?:tempo|bpm)\s+(\d+(?:\.\d+)?)$/);
+    if (tempoMatch) return { kind: 'tempo', bpm: Number(tempoMatch[1]) };
+    if (lower === '/preview' || lower === '/play' || lower === '/play it') {
+      return { kind: 'preview' };
+    }
+    if (lower === '/stop' || lower === '/stop music') return { kind: 'stop' };
+    if (lower === '/undo') return { kind: 'undo' };
+    if (/^\/clear[- ]music(?:\s|$)/.test(lower)) return { kind: 'clear' };
+    return null;
+  }
+
+  // Natural-language commands start with one of these leads.
+  if (
+    !/^(?:undo|take that back|stop|cut the sound|preview|play|let me hear|hear it|make|create|build|give me|drop|cook up|add|write|set|tempo|chords|progression|drums|bassline|bass line|bass|melody|lead line|riff|clear|wipe|erase)\b/.test(
+      lower
+    )
+  ) {
+    return null;
+  }
+  if (/^(?:undo|undo that|undo last|undo it|take that back)$/.test(lower)) {
+    return { kind: 'undo' };
+  }
+  if (/^(?:stop|stop the music|stop playback|stop the beat|cut the sound)$/.test(lower)) {
+    return { kind: 'stop' };
+  }
+  if (
+    /^(?:preview|preview it|play it|play that|play the beat|play my beat|let me hear it|hear it|play the track|play the music)$/.test(
+      lower
+    )
+  ) {
+    return { kind: 'preview' };
+  }
+
+  // "play a beat" / "play some drums" / "play bass" / "play some lofi
+  // beats" — a request to create something, not to navigate or parse harmony.
+  const playRequest = lower.match(/^(?:play|make|drop|cook up|give me)\s+(.+)$/);
+  if (
+    playRequest &&
+    !/^(?:the\s+)?(?:mixer|console|studio|master|track list)/.test(playRequest[1])
+  ) {
+    const rest = playRequest[1];
+    const args = parseBeatArgsText(rest);
+    const isDrumAndBass = /\b(?:drum and bass|d&b)\b/.test(rest);
+    if (/\bbass\b/.test(rest) && !isDrumAndBass) return { kind: 'bass', args };
+    if (/\bmelod|lead line|riff\b/.test(rest)) return { kind: 'melody', args };
+    if (/\bchord|progression\b/.test(rest)) return { kind: 'chords', args };
+    if (/\bdrum/.test(rest) && !isDrumAndBass) return { kind: 'drums', args };
+    if (/\b(beat|beats|banger|loop|track|vibe|instrumental)/.test(rest)) {
+      return { kind: 'beat', args };
+    }
+  }
+
+  // Chord progression playback: "play C - Am - F - G" / "play C major".
+  const chordPlay = lower.match(/^(?:play|play the chords|give me)\s+(.+)$/);
+  if (chordPlay && parseProgressionText(chordPlay[1]).length > 0) {
+    return { kind: 'chordProgression', raw: chordPlay[1] };
+  }
+
+  // Tempo: "set tempo to 128" / "set the tempo 90" / "tempo 128".
+  const tempoMatch = lower.match(
+    /^(?:set\s+)?(?:the\s+)?tempo\s+(?:to\s+)?(\d{2,3})$/
+  );
+  if (tempoMatch) return { kind: 'tempo', bpm: Number(tempoMatch[1]) };
+
+  if (
+    /^(make|create|build|give me|drop)\s+(me\s+)?(us\s+)?(a\s+|an\s+|some\s+)?(beat|track|banger|loop|idea)/.test(
+      lower
+    )
+  ) {
+    return { kind: 'beat', args: parseBeatArgsText(lower) };
+  }
+  if (/(chords|progression)/.test(lower)) {
+    return { kind: 'chords', args: { key: keyInPhrase(lower) } };
+  }
+  if (/(drums|drum pattern|a beat drop)/.test(lower)) {
+    return { kind: 'drums', args: parseBeatArgsText(lower) };
+  }
+  if (/(bassline|bass line|bass\b)/.test(lower)) {
+    return { kind: 'bass', args: { key: keyInPhrase(lower) } };
+  }
+  if (/(melody|lead line|riff)/.test(lower)) {
+    return { kind: 'melody', args: { key: keyInPhrase(lower) } };
+  }
+  if (/(clear|wipe|erase)\s+(the\s+)?(music|pattern|tracks|notes)/.test(lower)) {
+    return { kind: 'clear' };
+  }
+  return null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ChatMusicCommandEngineService {
   private injector = inject(Injector);
@@ -319,14 +564,13 @@ export class ChatMusicCommandEngineService {
 
   /**
    * Pure screen for whether the music router would claim this text: the
-   * composition intents or the slash/natural command families. It never
+   * composition intents or the shared music-request classifier. It never
    * mutates the session and ignores pending confirmations, so the chatbot can
    * keep music requests out of interview answer capture.
    */
   isMusicRequest(input: string): boolean {
     const trimmed = (input || '').trim();
     if (!trimmed) return false;
-    const lower = trimmed.toLowerCase().replace(/\s+/g, ' ');
     if (
       this.detectCompositionCompareIntent(trimmed) ||
       this.detectCompositionHistoryIntent(trimmed) ||
@@ -334,62 +578,7 @@ export class ChatMusicCommandEngineService {
     ) {
       return true;
     }
-    if (
-      !lower.startsWith('/') &&
-      /^(?:what|why|how|when|where|which|who|explain|teach|tell|discuss|should|could|can|do|does|is|are|i\s+(?:want to know|wonder)|don['’]?t|do not)\b/.test(
-        lower
-      )
-    ) {
-      return false;
-    }
-    if (
-      /^(?:play|make|drop|give me)\s+(?:the\s+)?(?:mixer|console|studio|master|track list)\b/.test(
-        lower
-      )
-    ) {
-      return false;
-    }
-    if (
-      /^\/(?:music|make|drums?|bass(?:line)?|chords|melody|tempo|bpm)(?:\s|$)/.test(
-        lower
-      )
-    ) {
-      return true;
-    }
-    if (
-      /^\/(?:preview|play|stop|undo)(?:\s+(?:it|music))?$/.test(lower) ||
-      /^\/clear[- ]music$/.test(lower)
-    ) {
-      return true;
-    }
-    if (
-      /^(?:preview(?: it)?|play (?:it|that|the beat|my beat|the track|the music)|let me hear it|hear it|stop(?: the music| playback| the beat)?|cut the sound)$/.test(
-        lower
-      ) ||
-      /^(?:undo(?: that| last| it)?|take that back)$/.test(lower)
-    ) {
-      return true;
-    }
-    const creationLead =
-      /^(?:make|create|build|play|drop|cook up|give me|add|write|set|tempo|bass(?:line)?|bass line|chords?|progression|melody|lead line|riff|drums?|clear|wipe|erase)\b/.test(
-        lower
-      );
-    const musicNoun =
-      /\b(?:beat|beats|banger|loop|track|idea|vibe|instrumental|drums?|bass|bassline|bass line|chords?|progression|melody|lead line|riff|tempo|bpm|music|pattern|notes)\b/.test(
-        lower
-      );
-    if (creationLead && musicNoun) return true;
-    if (
-      /^(?:play|play the chords|give me)\s+/.test(lower) &&
-      /(?:^|\s)[a-g](?:#|b)?(?:\s*(?:major|maj|minor|min|m))?(?:\s|$)/.test(
-        lower
-      )
-    ) {
-      return true;
-    }
-    return /(?:clear|wipe|erase)\s+(?:the\s+)?(?:music|pattern|tracks|notes)/.test(
-      lower
-    );
+    return classifyMusicRequest(trimmed) !== null;
   }
 
   /**
@@ -414,31 +603,66 @@ export class ChatMusicCommandEngineService {
       return this.clearMusic();
     }
     this.pendingClear = null;
-    // A question or discussion is never authorization to edit a session.
-    if (!lower.startsWith('/') && /^(?:what|why|how|when|where|which|who|explain|teach|tell|discuss|should|could|can|do|does|is|are|i\s+(?:want to know|wonder)|don['’]?t|do not)\b/.test(lower)) return null;
-    if (/^(?:play|make|drop|give me)\s+(?:the\s+)?(?:mixer|console|studio|master|track list)\b/.test(lower)) return null;
-    const musicIntent = /^\/(?:make|drums?|bass(?:line)?|chords|melody|tempo|bpm|clear[- ]music)(?:\s|$)/.test(lower)
-      || (/^(?:make|create|build|play|drop|cook up|give me|add|write|set|tempo|bass(?:line)?|chords|melody|drums|clear|wipe|erase)\b/.test(lower) && /\b(?:beat|beats|drums?|bass|bassline|chords?|progression|melody|riff|tempo|bpm|music|pattern|notes)\b/.test(lower));
-    const observational = /^(?:\/)?(?:preview(?: it)?|play (?:it|that|the beat|my beat|the track|the music)|let me hear it|hear it|stop(?: the music| playback| the beat| music)?|cut the sound|music(?: help| \?)?)$/.test(lower);
-    if (musicIntent && !observational && this.currentProfile()?.settings?.ai?.aiTotalControlEnabled !== true) {
-      return { content: 'Full-Control Mode is off. Enable it in Settings → AI before I change music. Ask a question for advice instead.', actions: [] };
+    const intent = classifyMusicRequest(trimmed);
+    if (!intent) return null;
+    const observational =
+      intent.kind === 'help' ||
+      intent.kind === 'preview' ||
+      intent.kind === 'stop' ||
+      intent.kind === 'undo';
+    if (
+      !observational &&
+      this.currentProfile()?.settings?.ai?.aiTotalControlEnabled !== true
+    ) {
+      return {
+        content:
+          intent.kind === 'chordProgression'
+            ? 'Full-Control Mode is off. Enable it before changing chords.'
+            : 'Full-Control Mode is off. Enable it in Settings → AI before I change music. Ask a question for advice instead.',
+        actions: [],
+      };
     }
-    if (/^(?:\/clear[- ]music|(?:clear|wipe|erase)\s+(?:the\s+)?(?:music|pattern|tracks|notes))(?:\s|$)/.test(lower)) {
+    if (intent.kind === 'clear') {
       this.pendingClear = { input: trimmed, state: this.mutationState(), expires: Date.now() + 60_000 };
       return { content: 'Clear the music-track notes? Type /confirm within 60 seconds or /cancel. No notes changed yet.', actions: [] };
     }
-    const slash = this.trySlashCommand(trimmed);
-    if (slash) {
-      if (options?.speak) this.announce(slash.content);
-      return slash;
-    }
+    const result = this.executeMusicRequest(intent);
+    if (options?.speak) this.announce(result.content);
+    return result;
+  }
 
-    const natural = this.tryNaturalCommand(trimmed);
-    if (natural) {
-      if (options?.speak) this.announce(natural.content);
-      return natural;
+  /** Executes a classified music intent; all matching lives in the pure classifier. */
+  private executeMusicRequest(intent: MusicRequestIntent): ChatMusicResult {
+    switch (intent.kind) {
+      case 'help':
+        return this.help();
+      case 'preview':
+        return this.preview();
+      case 'stop':
+        return this.stop();
+      case 'undo':
+        return this.undo();
+      case 'beat':
+        return this.createBeat(intent.args);
+      case 'drums':
+        return this.createDrums(intent.args);
+      case 'bass':
+        return this.createBass(intent.args);
+      case 'chords':
+        return intent.progression !== undefined
+          ? this.createChords({ progression: intent.progression })
+          : this.createChords(intent.args);
+      case 'melody':
+        return this.createMelody(intent.args);
+      case 'chordProgression':
+        return this.createChords({ progression: intent.raw });
+      case 'tempo':
+        return intent.bpm === null
+          ? { content: 'Use /tempo [40–240 BPM]. No tempo changed.', actions: [] }
+          : this.setTempo(intent.bpm);
+      case 'clear':
+        return this.clearMusic();
     }
-    return null;
   }
 
   // ── Public action surface (used by chatbot one-tap chips) ─────────────────
@@ -1030,190 +1254,6 @@ export class ChatMusicCommandEngineService {
       .join('\n');
   }
 
-  // ── Slash commands ────────────────────────────────────────────────────────
-
-  private trySlashCommand(text: string): ChatMusicResult | null {
-    const lower = text.toLowerCase();
-    if (lower === '/music' || lower === '/music help' || lower === '/music ?') {
-      return this.help();
-    }
-    if (lower === '/make') {
-      return this.createBeat({});
-    }
-    if (lower.startsWith('/make ')) {
-      return this.createBeat(this.parseBeatArgs(lower.slice(6)));
-    }
-    if (lower === '/drums' || lower === '/drum') {
-      return this.createDrums({});
-    }
-    if (lower.startsWith('/drums ') || lower.startsWith('/drum ')) {
-      return this.createDrums({ genre: lower.split(' ')[1] });
-    }
-    if (lower === '/bass' || lower === '/bassline') {
-      return this.createBass({});
-    }
-    if (lower.startsWith('/bass ') || lower.startsWith('/bassline ')) {
-      const arg = lower.split(' ').slice(1).join(' ');
-      return this.createBass({ key: arg });
-    }
-    if (lower === '/chords') {
-      return this.createChords({});
-    }
-    if (lower.startsWith('/chords ')) {
-      return this.createChords({ progression: lower.slice(8) });
-    }
-    if (lower === '/melody') {
-      return this.createMelody({});
-    }
-    if (lower.startsWith('/melody ')) {
-      return this.createMelody({ key: lower.slice(8) });
-    }
-    if (lower === '/tempo' || lower === '/bpm') return { content: 'Use /tempo [40–240 BPM]. No tempo changed.', actions: [] };
-    const tempoMatch = lower.match(/^\/(?:tempo|bpm)\s+(\d+(?:\.\d+)?)$/);
-    if (tempoMatch) {
-      return this.setTempo(Number(tempoMatch[1]));
-    }
-    if (lower === '/preview' || lower === '/play' || lower === '/play it') {
-      return this.preview();
-    }
-    if (lower === '/stop' || lower === '/stop music') {
-      return this.stop();
-    }
-    if (lower === '/undo') {
-      return this.undo();
-    }
-    if (lower === '/clear-music' || lower === '/clear music') {
-      return this.clearMusic();
-    }
-    return null;
-  }
-
-  // ── Natural language commands ─────────────────────────────────────────────
-
-  private tryNaturalCommand(text: string): ChatMusicResult | null {
-    const lower = text.toLowerCase().replace(/\s+/g, ' ').trim();
-    if (!/^(?:undo|take that back|stop|cut the sound|preview|play|let me hear|hear it|make|create|build|give me|drop|cook up|add|write|set|tempo|chords|progression|drums|bassline|bass line|bass|melody|lead line|riff|clear|wipe|erase)\b/.test(lower)) return null;
-
-    // Undo / stop — short, voice-friendly phrases first.
-    if (
-      lower === 'undo' ||
-      lower === 'undo that' ||
-      lower === 'undo last' ||
-      lower === 'undo it' ||
-      lower === 'take that back'
-    ) {
-      return this.undo();
-    }
-    if (
-      lower === 'stop' ||
-      lower === 'stop the music' ||
-      lower === 'stop playback' ||
-      lower === 'stop the beat' ||
-      lower === 'cut the sound'
-    ) {
-      return this.stop();
-    }
-    if (
-      lower === 'preview' ||
-      lower === 'preview it' ||
-      lower === 'play it' ||
-      lower === 'play that' ||
-      lower === 'play the beat' ||
-      lower === 'play my beat' ||
-      lower === 'let me hear it' ||
-      lower === 'hear it' ||
-      lower === 'play the track' ||
-      lower === 'play the music'
-    ) {
-      return this.preview();
-    }
-
-    // "play a beat" / "play some drums" / "play bass" / "play some lofi
-    // beats" — a request to *create* something, not to navigate or parse
-    // harmony. Checked before the chord parser, whose note-letter
-    // regex would happily read "bass" as a B chord and "a melody" as an A
-    // chord. Anything with an instrument noun routes to the right writer; a
-    // request with a style adjective ("lofi beats", "drill beat") still lands
-    // on the beat builder.
-    const playRequest = lower.match(/^(?:play|make|drop|cook up|give me)\s+(.+)$/);
-    if (playRequest && !/^(?:the\s+)?(?:mixer|console|studio|master|track list)/.test(playRequest[1])) {
-      const rest = playRequest[1];
-      const args = this.parseBeatArgs(rest);
-      const isDrumAndBass = /\b(?:drum and bass|d&b)\b/.test(rest);
-      if (/\bbass\b/.test(rest) && !isDrumAndBass) return this.createBass(args);
-      if (/\bmelod|lead line|riff\b/.test(rest)) return this.createMelody(args);
-      if (/\bchord|progression\b/.test(rest)) return this.createChords(args);
-      if (/\bdrum/.test(rest) && !isDrumAndBass) return this.createDrums({ genre: args.genre, feel: args.feel });
-      if (
-        /\b(beat|beats|banger|loop|track|vibe|instrumental)/.test(rest)
-      ) {
-        return this.createBeat(args);
-      }
-    }
-
-    // Chord progression playback: "play C - Am - F - G" / "play C major".
-    const chordPlay = lower.match(
-      /^(?:play|play the chords|give me)\s+(.+)$/
-    );
-    if (chordPlay) {
-      const parsed = this.parseProgression(chordPlay[1]);
-      if (parsed.length > 0 && this.currentProfile()?.settings?.ai?.aiTotalControlEnabled !== true) return { content: 'Full-Control Mode is off. Enable it before changing chords.', actions: [] };
-      if (parsed.length > 0) {
-        return this.createChords({ progression: chordPlay[1] });
-      }
-    }
-
-    // Tempo: "set tempo to 128" / "set the tempo 90" / "tempo 128".
-    const tempoMatch = lower.match(
-      /^(?:set\s+)?(?:the\s+)?tempo\s+(?:to\s+)?(\d{2,3})$/
-    );
-    if (tempoMatch) {
-      const bpm = Number(tempoMatch[1]);
-      return this.setTempo(bpm);
-    }
-
-    // Beat creation.
-    if (
-      /^(make|create|build|give me|drop)\s+(me\s+)?(us\s+)?(a\s+|an\s+|some\s+)?(beat|track|banger|loop|idea)/.test(
-        lower
-      )
-    ) {
-      return this.createBeat(this.parseBeatArgs(lower));
-    }
-
-    // "chords in C minor" / "add some chords" / "give me chords".
-    if (/(chords|progression)/.test(lower)) {
-      const keyArg = lower.match(/in\s+([a-g](#|b)?(\s*(major|maj|minor|min|m))?)/);
-      return this.createChords(
-        keyArg ? { key: keyArg[1] } : {}
-      );
-    }
-
-    // "drums" / "drop some drums".
-    if (/(drums|drum pattern|a beat drop)/.test(lower)) {
-      return this.createDrums(this.parseBeatArgs(lower));
-    }
-
-    // "bassline in A minor" / "bass in E" / "add a bass line".
-    if (/(bassline|bass line|bass\b)/.test(lower)) {
-      const keyArg = lower.match(/in\s+([a-g](#|b)?(\s*(major|maj|minor|min|m))?)/);
-      return this.createBass(keyArg ? { key: keyArg[1] } : {});
-    }
-
-    // "melody in E major" / "write me a melody".
-    if (/(melody|lead line|riff)/.test(lower)) {
-      const keyArg = lower.match(/in\s+([a-g](#|b)?(\s*(major|maj|minor|min|m))?)/);
-      return this.createMelody(keyArg ? { key: keyArg[1] } : {});
-    }
-
-    // Clear: "clear the music" / "wipe the pattern".
-    if (/(clear|wipe|erase)\s+(the\s+)?(music|pattern|tracks|notes)/.test(lower)) {
-      return this.clearMusic();
-    }
-
-    return null;
-  }
-
   // ── Beat builder ──────────────────────────────────────────────────────────
 
   private createBeat(args: {
@@ -1395,7 +1435,7 @@ export class ChatMusicCommandEngineService {
     );
 
     const progression = args.progression
-      ? this.parseProgression(args.progression)
+      ? parseProgressionText(args.progression)
       : [];
     if (progression.length > 0) {
       this.writeProgression(chordId, progression);
@@ -2140,40 +2180,6 @@ export class ChatMusicCommandEngineService {
     return this.parseKey(keys[Math.abs(variation) % keys.length])!;
   }
 
-  /** Parse "C - Am - F - G", "Cmaj7", "D min", "A♭" etc. into chords. */
-  private parseProgression(input: string): ParsedChord[] {
-    const cleaned = input
-      .replace(/[♭]/g, 'b')
-      .replace(/[♯#]/g, '#')
-      .replace(/[–—]/g, '-')
-      .replace(/\s*-\s*/g, '-');
-    const tokens = cleaned.split(/-|,/).map((s) => s.trim()).filter(Boolean);
-    const chords: ParsedChord[] = [];
-    for (const token of tokens) {
-      const chord = this.parseChord(token);
-      if (chord) chords.push(chord);
-    }
-    return chords;
-  }
-
-  private parseChord(token: string): ParsedChord | null {
-    const match = token.match(/^([a-gA-G])([#b]?)(.*)$/);
-    if (!match) return null;
-    const root = NOTE_INDEX[match[1].toUpperCase() + (match[2] || '')];
-    if (root === undefined) return null;
-    const qualityToken = match[3].trim().toLowerCase();
-    // Normalize "major"/"minor" spellings to the shorthand map.
-    let quality = qualityToken;
-    if (quality === 'major') quality = 'maj';
-    if (quality === 'minor') quality = 'm';
-    if (quality === 'min') quality = 'm';
-    const intervals = CHORD_INTERVALS[quality];
-    if (!intervals) return null;
-    const label =
-      match[1].toUpperCase() + (match[2] || '') + (quality ? quality : '');
-    return { root, intervals, label };
-  }
-
   /**
    * Four-bar progressions per mode. A reading without an explicit progression
    * rotates through these instead of restating one loop every time.
@@ -2220,57 +2226,6 @@ export class ChatMusicCommandEngineService {
     } catch {
       // Voice layer is optional — the chat reply still renders.
     }
-  }
-
-  private parseBeatArgs(raw: string): {
-    bpm?: number;
-    key?: string;
-    genre?: string;
-    feel?: string;
-  } {
-    const args: { bpm?: number; key?: string; genre?: string; feel?: string } = {};
-
-    const bpmMatch = raw.match(/(\d{2,3})\s*(?:bpm)?/);
-    if (bpmMatch) args.bpm = Math.max(40, Math.min(240, Number(bpmMatch[1])));
-
-    // Require a real boundary after the note/key so "in Cumbia" is treated as
-    // a genre, not as the key of C. Accept key phrases followed by tempo text.
-    const keyMatch = raw.match(
-      /\bin\s+([a-g](?:#|b)?(?:\s*(?:major|maj|minor|min|m))?)(?=\s*(?:$|[,;]|at\b|\d{2,3}\s*(?:bpm\b)?))/i
-    );
-    if (keyMatch) args.key = keyMatch[1];
-
-    const normalized = raw.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-    const feelMatch = normalized.match(/\b(swing|shuffle|triplet|straight|sparse|spacious|breathing|minimal|four on the floor|driving four)\b/i);
-    if (feelMatch) args.feel = feelMatch[1];
-    for (const { alias, genre } of GENRE_ALIASES) {
-      const phrase = alias.replace(/[-_]+/g, ' ').split(/\s+/).join('\\s+');
-      if (new RegExp(`(?:^|[^a-z0-9])${phrase}(?:$|[^a-z0-9])`, 'i').test(normalized)) {
-        args.genre = genre;
-        break;
-      }
-    }
-
-    // Preserve an explicitly requested subgenre that is not in the built-in
-    // groove map. It will use the neutral pocket rather than being mislabeled.
-    if (!args.genre) {
-      const freeform = normalized.match(
-        /\bin\s+(?![a-g](?:#|b)?(?:\s*(?:major|maj|minor|min|m))?(?=\s*(?:$|[,;]|at\b|\d{2,3}\s*(?:bpm\b)?)))([a-z][a-z0-9 &'/-]{1,28}?)(?=\s+(?:at\b|\d{2,3}\s*(?:bpm\b)|with\b)|$)/i
-      );
-      const styledRequest = normalized.match(
-        /^(?:\/?make|create|build|play|drop|cook up|give me)\s+(?:(?:me|us)\s+)?(?:a|an|some)?\s*(.*?)\s+(?:beat|beats|banger|loop|instrumental)\b/i
-      );
-      const customGenre = (freeform?.[1] || styledRequest?.[1] || '')
-        .replace(/^(?:a|an|some|the)\s+/i, '')
-        .trim();
-      if (
-        customGenre &&
-        !/^(?:style|the style of|key|major|minor|beat|beats|track|loop|swing|shuffle|triplet|straight|sparse|spacious|breathing|minimal)$/i.test(customGenre)
-      ) {
-        args.genre = customGenre;
-      }
-    }
-    return args;
   }
 
   private preferredBpm(range?: string): number | null {

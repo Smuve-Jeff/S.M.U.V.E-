@@ -1919,10 +1919,12 @@ pre-existing and unrelated (the suite passes).
   assertions, not by listening. The arp clock is driven from
   `AudioEngineService.tempo`, so it follows tempo changes at the next tick rather
   than mid-interval.
-- **Browser coverage is limited to the live-performance surfaces.** Pass 24
+- ~~**Browser coverage is limited to the live-performance surfaces.** Pass 24
   drove the Performer and Piano Roll at 1440×900, 1024×800, 390×844 and 360×640
   in the Cloud browser; the mixer, sampler import and MIDI-mapping screens still
-  rely on jsdom coverage.
+  rely on jsdom coverage.~~ **Closed 2026-12-24 (§66).** `studio-quality-sweep`
+  already drives the mixer and Sampler in Chromium at four viewports, and a new
+  browser test covers the Performance pad MIDI mapping panel (open, edit, store).
 - ~~**Scale Lock and Note Repeat ship off.** They now do what they say, but turning
   them on changes what a key press produces, so they remain opt-in; there is no
   persisted preference for either yet.~~ **Closed 2026-12-24 (§59).** Both still
@@ -3728,3 +3730,52 @@ writes `phaseCorrelation(left, right)` into `outputCorrelation`;
 with left/right analysers; and `MixerComponent` reads the engine signal with
 `phaseCorrelationAvailable = true` (covered by
 `mixer.component.spec.ts`). §5 is updated to closed with this evidence.
+
+
+## 66. Sixtieth pass — shared music-request classifier and MIDI-mapping browser gap
+
+### 66.1 What was refactored
+
+`isMusicRequest()` had copied the router's slash and natural-language regex
+list, so the interview screen and `tryExecute()` could drift. The matching now
+lives in one exported pure function, `classifyMusicRequest(text)`, which returns
+a typed intent (`help`, `beat`, `drums`, `bass`, `chords`, `melody`,
+`chordProgression`, `tempo`, `preview`, `stop`, `undo`, `clear`) or null.
+`tryExecute()` calls it once, applies the Full-Control gate and clear prompt,
+then dispatches through `executeMusicRequest()`. The old `trySlashCommand()` and
+`tryNaturalCommand()` matchers are gone. The pure beat-argument and chord
+progression parsers moved to module scope so the classifier can use them
+without touching service state. `isMusicRequest()` keeps the composition
+intent checks and otherwise returns `classifyMusicRequest(trimmed) !== null`.
+
+### 66.2 Agreement test
+
+Added `agrees between the interview screen and the music router` to
+`chat-music-command-engine.service.spec.ts`. It checks 25 phrases — creation
+requests, slash commands, playback/undo commands and non-music replies — and
+requires `service.isMusicRequest(text)` to equal `service.tryExecute(text) !==
+null` for every phrase. This guards the two paths against drift.
+
+### 66.3 Next open gap closed: §29.6 browser coverage
+
+`studio-quality-sweep.spec.ts` already runs mixer and Sampler checks in
+Chromium at four viewports, so the remaining uncovered piece was the
+Performance pad MIDI mapping panel. Added a browser test that opens the panel,
+checks eight rows and the `MIDI NOTE MAP` title, changes the first pad slider to
+42, and checks the stored `smuve_performance_pad_midi_map_v1` record. The same
+flow was run in preview Chromium after rebuilding: 8 rows, first number `42`,
+stored value `42`, stored version `1`.
+
+### 66.4 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/services/chat-music-command-engine.service.spec.ts src/app/components/chatbot/chatbot.component.spec.ts --runInBand --silent` | **167/167 passed**, including the agreement test |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `npx playwright test tests/e2e/studio-quality-sweep.spec.ts --list` | **83 tests listed**, including the new MIDI mapping test |
+| Preview Chromium after rebuild | `MIDI NOTE MAP`, 8 rows, slider set to `42` updated the row and stored `42` in `smuve_performance_pad_midi_map_v1` |
+| Development build | **passed** |
+| `git diff --check` | **clean** |
+
+The MIDI mapping browser test was not run through the local Playwright runner;
+its flow was run in preview Chromium against the rebuilt bundle.

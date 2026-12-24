@@ -263,6 +263,42 @@ describe('ChatMusicCommandEngineService', () => {
     expect(tracks().length).toBe(beforeTracks);
   });
 
+  it('agrees between the interview screen and the music router', () => {
+    const phrases = [
+      'add a bass',
+      'write me a melody',
+      'play C - Am - F - G',
+      'drop some drums',
+      'play some lofi beats',
+      'set tempo to 128',
+      'bassline in A minor',
+      'melody in E major',
+      '/make beat at 140 in C minor',
+      '/bass',
+      '/chords C - Am',
+      'undo',
+      'preview',
+      'stop',
+      '/music',
+      'Drill, mostly',
+      '8 years producing',
+      'I rap and sing',
+      'mute the bass',
+      'How do I mix 808s?',
+      'open the mixer',
+      'play the mixer',
+      'play bowling',
+      'My bass sounds muddy',
+      '/unknown',
+    ];
+    for (const text of phrases) {
+      expect({ text, musicRequest: service.isMusicRequest(text) }).toEqual({
+        text,
+        musicRequest: service.tryExecute(text) !== null,
+      });
+    }
+  });
+
   /*
    * "play some lofi beats" used to fall through the chord parser into the
    * generic AI fallback. A "play X" request for an instrument is a creation
