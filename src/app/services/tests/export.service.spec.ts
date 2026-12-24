@@ -264,6 +264,92 @@ describe("ExportService", () => {
     expect(streamer.setPlayhead).toHaveBeenLastCalledWith(4 * 44100);
   });
 
+  it("offline export awaits compressed streamer windows without setPlayhead", async () => {
+    const first = { duration: 4, sampleRate: 44100 } as AudioBuffer;
+    const second = { duration: 4, sampleRate: 44100 } as AudioBuffer;
+    const streamer = {
+      isAsyncWindowed: jest.fn(() => true),
+      prepareWindowAt: jest
+        .fn()
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(second),
+      getResidentBuffer: jest.fn(() => first),
+      getResidentOffsetSeconds: jest.fn(() => 0),
+      getRemainingSecondsFrom: jest.fn(() => 8),
+    };
+    const starts: number[][] = [];
+    const offline = {
+      destination: {},
+      createGain: jest.fn(() => ({
+        gain: {
+          value: 1,
+          setValueAtTime: jest.fn(),
+          linearRampToValueAtTime: jest.fn(),
+          setTargetAtTime: jest.fn(),
+        },
+        connect: jest.fn(),
+      })),
+      createStereoPanner: jest.fn(() => ({
+        pan: { value: 0 },
+        connect: jest.fn(),
+      })),
+      createBufferSource: jest.fn(() => ({
+        buffer: null,
+        connect: jest.fn(),
+        playbackRate: { setValueAtTime: jest.fn() },
+        start: (...args: number[]) => starts.push(args),
+      })),
+      startRendering: jest.fn().mockResolvedValue({}),
+    };
+    const originalOfflineAudioContext = (globalThis as any).OfflineAudioContext;
+    (globalThis as any).OfflineAudioContext = jest.fn(() => offline);
+    (service as any).engine.masterGain = { gain: { value: 1 } };
+    (service as any).engine.tempo = jest.fn(() => 120);
+    (service as any).musicManager.tracks = jest.fn(() => [
+      {
+        id: "compressed-stream-track",
+        name: "Long compressed sample",
+        type: "audio",
+        muted: false,
+        soloed: false,
+        gain: 1,
+        pan: 0,
+        notes: [],
+        clips: [
+          {
+            type: "audio",
+            start: 0,
+            length: 8,
+            clipStreamer: streamer,
+            clipOriginSeconds: 0,
+            clipLengthSeconds: 8,
+            clipSampleRate: 44100,
+          },
+        ],
+      },
+    ]);
+    (service as any).musicManager.activeLoopBars = jest.fn(() => 2);
+
+    try {
+      await service.renderProjectOffline();
+    } finally {
+      if (originalOfflineAudioContext === undefined) {
+        delete (globalThis as any).OfflineAudioContext;
+      } else {
+        (globalThis as any).OfflineAudioContext = originalOfflineAudioContext;
+      }
+    }
+
+    expect(starts).toEqual([
+      [0, 0, 4],
+      [4, 0, 4],
+    ]);
+    expect(streamer.prepareWindowAt).toHaveBeenNthCalledWith(1, 0);
+    expect(streamer.prepareWindowAt).toHaveBeenNthCalledWith(2, 0);
+    expect(streamer.prepareWindowAt).toHaveBeenNthCalledWith(3, 4 * 44100);
+  });
+
   it("bounces an audio clip's fades instead of exporting a hard edge", async () => {
     const gains: any[] = [];
     const offline = {

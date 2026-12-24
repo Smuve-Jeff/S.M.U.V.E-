@@ -1501,12 +1501,26 @@ export class ExportService {
         pan.connect(fader);
         fader.connect(input);
         const streamer = (clip as any).clipStreamer;
+        const asyncStreamer =
+          !!streamer &&
+          typeof streamer.isAsyncWindowed === 'function' &&
+          streamer.isAsyncWindowed() === true;
         let buffer = clip.audioData || (clip.audioRefId && this.musicManager.stemAudioCache.get(clip.audioRefId));
         let offset = Math.max(0, clip.offset ?? 0);
         if (!buffer && streamer) {
           const clipSampleRate = (clip as any).clipSampleRate || 48000;
-          streamer.setPlayhead(Math.max(0, ((clip as any).clipOriginSeconds || 0) * clipSampleRate));
-          buffer = streamer.getResidentBuffer();
+          const originFrame = Math.max(
+            0,
+            ((clip as any).clipOriginSeconds || 0) * clipSampleRate,
+          );
+          if (asyncStreamer) {
+            buffer =
+              (await streamer.prepareWindowAt(originFrame)) ??
+              streamer.getResidentBuffer();
+          } else {
+            streamer.setPlayhead(originFrame);
+            buffer = streamer.getResidentBuffer();
+          }
           offset = streamer.getResidentOffsetSeconds?.() ?? 0;
         }
         if (!buffer) throw new Error(`Audio for “${track.name}” is unavailable. Restore or re-import the clip before export.`);
@@ -1557,9 +1571,17 @@ export class ExportService {
           const sourceRate = Math.max(0.01, (clipTempo / ((clip as any).originalBpm || clipTempo)) * sampleRateRatio);
           let elapsed = 0;
           let sourcePosition = (clip as any).clipOriginSeconds || 0;
-          let currentBuffer: AudioBuffer | null = buffer;
-          let currentOffset = offset;
-          while (currentBuffer && elapsed < duration - 0.000001) {
+          let currentBuffer: AudioBuffer | null = asyncStreamer ? null : buffer;
+          let currentOffset = asyncStreamer ? 0 : offset;
+          while (elapsed < duration - 0.000001) {
+            if (asyncStreamer) {
+              currentBuffer = await streamer.prepareWindowAt(
+                sourcePosition * clipSampleRate,
+              );
+              if (!currentBuffer) break;
+              currentOffset = streamer.getResidentOffsetSeconds?.() ?? 0;
+            }
+            if (!currentBuffer) break;
             const availableSeconds = Math.max(0, currentBuffer.duration - currentOffset);
             const consumedSeconds = Math.min((duration - elapsed) * sourceRate, availableSeconds);
             if (consumedSeconds <= 0.000001) break;
@@ -1571,9 +1593,13 @@ export class ExportService {
             elapsed += consumedSeconds / sourceRate;
             sourcePosition += consumedSeconds / sampleRateRatio;
             if (elapsed < duration - 0.000001) {
-              streamer.setPlayhead(sourcePosition * clipSampleRate);
-              currentBuffer = streamer.getResidentBuffer();
-              currentOffset = streamer.getResidentOffsetSeconds?.() ?? 0;
+              if (asyncStreamer) {
+                currentBuffer = null;
+              } else {
+                streamer.setPlayhead(sourcePosition * clipSampleRate);
+                currentBuffer = streamer.getResidentBuffer();
+                currentOffset = streamer.getResidentOffsetSeconds?.() ?? 0;
+              }
             }
           }
         } else {

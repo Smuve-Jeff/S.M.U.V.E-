@@ -4259,6 +4259,12 @@ export class AudioEngineService {
     const released = voices.length;
     for (const voice of voices) voice.cut();
     voices.length = 0;
+    this.presetSampleEpoch = (this.presetSampleEpoch ?? 0) + 1;
+    for (const entry of this.presetSampleTimers ?? []) {
+      clearTimeout(entry.timer);
+      entry.resolve();
+    }
+    this.presetSampleTimers?.clear();
     for (const source of this.presetSampleSources ?? []) {
       try { source.stop(this.ctx.currentTime); } catch { /* already ended */ }
     }
@@ -5037,6 +5043,11 @@ export class AudioEngineService {
    * click-free envelope exactly like a professional DAW's clip fades.
    */
   private presetSampleSources?: Set<AudioBufferSourceNode>;
+  private presetSampleEpoch?: number;
+  private presetSampleTimers?: Set<{
+    timer: ReturnType<typeof setTimeout>;
+    resolve: () => void;
+  }>;
 
   triggerSampler(
     trackId: string | number,
@@ -5070,10 +5081,14 @@ export class AudioEngineService {
           'function');
 
     const streamer = isStreamer ? bufferOrStreamer as SampleStreamer : null;
+    const asyncStreamer =
+      !!streamer &&
+      typeof (streamer as any).isAsyncWindowed === 'function' &&
+      (streamer as any).isAsyncWindowed() === true;
     const buffer = streamer
       ? this.sampleStreamerToWindow(streamer, clipOriginSeconds, sampleRate)
       : bufferOrStreamer as AudioBuffer;
-    if (!buffer) return;
+    if (!buffer && !asyncStreamer) return;
     this.choke(chokeGroup);
     const initialOffset = streamer
       ? Math.max(0, clipOriginSeconds - (streamer.getResidentStartSeconds?.() ?? 0))
@@ -5287,8 +5302,23 @@ export class AudioEngineService {
     const sr = sampleRate || streamer.getSampleRate();
     const remainingSeconds = typeof streamer.getRemainingSecondsFrom === 'function'
       ? streamer.getRemainingSecondsFrom(clipOriginSeconds)
-      : Math.max(0, streamer.getDuration?.() - clipOriginSeconds || buffer.duration - initialOffset);
+      : Math.max(0, streamer.getDuration?.() - clipOriginSeconds || (buffer?.duration ?? 0) - initialOffset);
     const playableDuration = Math.min(safeDuration, remainingSeconds / rate);
+    if (asyncStreamer) {
+      this.scheduleAsyncStreamerWindows({
+        streamer,
+        panner,
+        time,
+        rate,
+        sr,
+        clipOriginSeconds,
+        playableDuration,
+        initialBuffer: buffer,
+        initialOffset,
+        stopWithTransport,
+      });
+      return;
+    }
     let elapsed = 0;
     let sourcePosition = Math.max(0, clipOriginSeconds || 0);
     let currentBuffer: AudioBuffer | null = buffer;
@@ -5333,6 +5363,122 @@ export class AudioEngineService {
       Math.max(0, (clipOriginSeconds || 0) * (sampleRate || 48000))
     );
     return streamer.getResidentBuffer() ?? null;
+  }
+
+  /**
+   * Live playback of a compressed streamer: schedule the resident window now,
+   * then decode and schedule each following bounded window shortly before the
+   * previous one ends. Only two decoded windows stay alive at a time instead of
+   * holding the whole file's PCM.
+   */
+  private scheduleAsyncStreamerWindows(params: {
+    streamer: SampleStreamer;
+    panner: StereoPannerNode;
+    time: number;
+    rate: number;
+    sr: number;
+    clipOriginSeconds: number;
+    playableDuration: number;
+    initialBuffer: AudioBuffer | null;
+    initialOffset: number;
+    stopWithTransport: boolean;
+  }): void {
+    const {
+      streamer,
+      panner,
+      time,
+      rate,
+      sr,
+      clipOriginSeconds,
+      playableDuration,
+      initialBuffer,
+      initialOffset,
+      stopWithTransport,
+    } = params;
+    const epoch = (this.presetSampleEpoch ??= 0);
+    const cancelled = () =>
+      stopWithTransport && (this.presetSampleEpoch ?? 0) !== epoch;
+    let elapsed = 0;
+    let sourcePosition = Math.max(0, clipOriginSeconds || 0);
+    let currentBuffer = initialBuffer;
+    let isFirstWindow = true;
+    const lookaheadSeconds = Math.min(5, Math.max(0.5, playableDuration / 4));
+    const step = async (): Promise<void> => {
+      while (
+        elapsed < playableDuration - 0.000001 &&
+        !cancelled()
+      ) {
+        if (!currentBuffer) {
+          currentBuffer = await streamer.prepareWindowAt(sourcePosition * sr);
+          if (cancelled()) return;
+          if (!currentBuffer) return;
+        }
+        const residentStart = streamer.getResidentStartSeconds?.() ?? 0;
+        const offset = isFirstWindow
+          ? Math.max(0, initialOffset)
+          : Math.max(0, sourcePosition - residentStart);
+        const available = Math.max(0, currentBuffer.duration - offset);
+        const consumed = Math.min((playableDuration - elapsed) * rate, available);
+        if (consumed <= 0.000001) return;
+        let when = time + elapsed;
+        let playOffset = offset;
+        let playDuration = consumed;
+        const now = this.ctx.currentTime ?? 0;
+        if (when < now) {
+          const late = (now - when) * rate;
+          if (late >= consumed * 0.999) {
+            elapsed += consumed / rate;
+            sourcePosition += consumed;
+            isFirstWindow = false;
+            currentBuffer = null;
+            continue;
+          }
+          playOffset += late;
+          playDuration -= late;
+          when = now;
+        }
+        const source = this.ctx.createBufferSource();
+        source.buffer = currentBuffer;
+        source.playbackRate.setValueAtTime(rate, when);
+        source.connect(panner);
+        if (stopWithTransport) {
+          const sources = this.presetSampleSources ??= new Set();
+          sources.add(source);
+          source.onended = () => sources.delete(source);
+        }
+        source.start(when, playOffset, playDuration);
+        elapsed += consumed / rate;
+        sourcePosition += consumed;
+        isFirstWindow = false;
+        currentBuffer = null;
+        if (elapsed >= playableDuration - 0.000001) return;
+        const windowEnd = time + elapsed;
+        const waitMs = Math.max(
+          0,
+          (windowEnd - (this.ctx.currentTime ?? 0) - lookaheadSeconds) * 1000,
+        );
+        await this.waitForPresetTimer(waitMs);
+        if (cancelled()) return;
+      }
+    };
+    void step().catch(() => {
+      // A decode failure stops this voice cleanly; the rest of the mix keeps playing.
+    });
+  }
+
+  private waitForPresetTimer(delayMs: number): Promise<void> {
+    if (delayMs <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timers = (this.presetSampleTimers ??= new Set());
+      const entry = {
+        timer: setTimeout(() => {
+          timers.delete(entry);
+          resolve();
+        }, delayMs),
+        resolve,
+      };
+      timers.add(entry);
+    });
   }
 
 

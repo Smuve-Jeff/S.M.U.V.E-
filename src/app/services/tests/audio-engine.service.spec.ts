@@ -873,6 +873,43 @@ describe('AudioEngineService', () => {
     expect(streamer.setPlayhead).toHaveBeenLastCalledWith(4 * 48000);
   });
 
+  it('schedules compressed streamer windows asynchronously as each window ends', async () => {
+    jest.useFakeTimers();
+    try {
+      const first = { duration: 4, sampleRate: 48000 } as AudioBuffer;
+      const second = { duration: 4, sampleRate: 48000 } as AudioBuffer;
+      const streamer = {
+        setPlayhead: jest.fn(),
+        getResidentBuffer: jest.fn(() => first),
+        isAsyncWindowed: jest.fn(() => true),
+        prepareWindowAt: jest.fn().mockResolvedValue(second),
+        getResidentStartSeconds: jest
+          .fn()
+          .mockReturnValueOnce(0)
+          .mockReturnValue(4),
+        getDuration: jest.fn(() => 8),
+        getSampleRate: jest.fn(() => 48000),
+        getRemainingSecondsFrom: jest.fn(() => 8),
+        advancePlayhead: jest.fn(),
+      } as any;
+
+      service.triggerSampler(1, streamer, 0, 1, 0, 8, 1, 0, 0, 0, 8, 48000, 2, true);
+      const firstSource =
+        mockAudioContext.createBufferSource.mock.results.at(-1)?.value;
+      expect(firstSource.start).toHaveBeenCalledWith(0, 0, 4);
+
+      jest.advanceTimersByTime(2000);
+      await Promise.resolve();
+      await Promise.resolve();
+      const secondSource =
+        mockAudioContext.createBufferSource.mock.results.at(-1)?.value;
+      expect(streamer.prepareWindowAt).toHaveBeenCalledWith(4 * 48000);
+      expect(secondSource.start).toHaveBeenCalledWith(4, 0, 4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('should schedule metronome and step callbacks with lookahead timing', () => {
     // scheduler() refuses to hand out ticks while the context is suspended.
     mockAudioContext.state = 'running';

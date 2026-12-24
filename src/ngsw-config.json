@@ -30,16 +30,6 @@
       "resources": {
         "files": ["/assets/**", "!/assets/data/**"]
       }
-    },
-    {
-      "name": "fonts-and-icons",
-      "installMode": "prefetch",
-      "resources": {
-        "urls": [
-          "https://fonts.googleapis.com/**",
-          "https://fonts.gstatic.com/**"
-        ]
-      }
     }
   ],
   "dataGroups": [

@@ -4008,3 +4008,53 @@ keep classic Studio chrome clear of the notch` to
 The test uses Chromium's experimental CDP override, so it skips other browsers.
 Its portrait and landscape checks were run step by step in preview Chromium 158
 against the production build. No physical notched device was tested.
+
+
+## 72. Sixty-sixth pass — compressed stream windows and self-hosted fonts
+
+### 72.1 Compressed imports stream 30 s windows
+
+Long compressed audio no longer calls `decodeAudioData` for the whole file.
+A new `compressed-audio-source.ts` lazily imports the existing `mediabunny`
+dependency (`BlobSource`, `ALL_FORMATS`, `Input`, `AudioBufferSink.buffers`),
+reads duration/sample rate/channels, and decodes only a requested window
+from the stored Blob. `SampleStreamer.attachCompressedSource()` keeps aligned
+30 s windows with window 0 pinned plus the latest window (at most two decoded
+windows), exposes `isAsyncWindowed()` and `prepareWindowAt()`, and clears the
+reader on detach. WAV and raw sources stay synchronous.
+
+`AudioImportService` routes imports and arrangement drops longer than 10 s
+for MP3/Ogg/FLAC/M4A/AAC to the compressed streamer; the old probe-based
+`streamCompressed` branch is gone. If opening fails (unsupported codec or
+container, such as AIFF), the streamer is destroyed, the URL revoked and the
+file falls back to the full decode path.
+
+Playback: `AudioEngineService` schedules the resident window synchronously,
+then uses a lookahead timer (0.5–5 s) to decode and schedule the next window
+just before the previous ends, with late-start offset adjustment and
+`allNotesOff()` cancelling pending timers and sources. Offline export awaits
+`prepareWindowAt()` for the origin and every following window.
+
+### 72.2 Fonts self-hosted; no Google Fonts dependency
+
+All Google Font families loaded by `src/index.html` (Inter, Public Sans,
+Space Grotesk, Orbitron, Rajdhani, Cinzel, Italiana, Marcellus, Cormorant
+Garamond and Material Symbols Outlined) are now local woff2 files under
+`src/assets/fonts/` with `fonts.css`. The external Google preconnect/preload/
+stylesheet links were removed, Inter's local variable font is preloaded, and
+the Google Fonts URL groups were removed from both service-worker configs.
+The Font Awesome cdnjs stylesheet remains external; it is not Google Fonts.
+
+### 72.3 Checks
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Compressed streamer and import specs | **31/31 passed** (window caching, pinned window 0, detach/failure fallback, import/drop routing, fallback) |
+| Filtered engine/export compressed-stream specs | **7/7 passed** (live lookahead scheduling, cancel, offline export) |
+| Production build | **passed, 0 errors, 0 warnings**; initial total **1.60 MB** (389.91 kB transfer); warning line set to **1.61 MB** because the new streaming scheduler was 902 bytes over the old 1.60 MB line (error 1.8 MB unchanged) |
+| Preview Chromium with Google Fonts domains aborted | **0 Google Font requests**, 6 local `/assets/fonts/` resources; `document.fonts.load` returned 1 face for Inter, Public Sans, Cinzel, Marcellus and Material Symbols; body computed font `Inter, "Public Sans", system-ui, -apple-system, sans-serif` |
+| Preview Chromium online-font layout with Google blocked | Desktop `.comp-topbar-right` **425/425** at 1280; project menu fits with `overflow-y: auto` at 1440×900 (96–699), 667×375 (104–319) and 390×844 (76–760); page overflow 0 at 1440, 390 and 667 widths; phone top bar y=27..77 |
+| Preview Chromium compressed import | Real 12 s WebM/Opus recording (289,496 bytes, saved as `long-stream.ogg`) dropped on Arrangement: **0 `decodeAudioData` calls**, **0 full `Blob.arrayBuffer` calls**, `long-stream` track added, lazy chunk `chunk-KPW76WDC.js` loaded |
+| Local Playwright runner | **not run** — cached browser still lacks `libglib-2.0.so.0`; all browser checks above ran in preview Chromium 158 against the production build |
+| `git diff --check` | **clean** |

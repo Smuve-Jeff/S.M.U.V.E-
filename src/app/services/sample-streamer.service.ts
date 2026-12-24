@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import type { CompressedAudioSource } from './compressed-audio-source';
 
 export interface SampleStreamerOptions {
   maxResidentSeconds?: number;
@@ -6,6 +7,17 @@ export interface SampleStreamerOptions {
   shortSampleThresholdSeconds?: number;
   /** Called when the resident window changes; the new buffer may be used by the worklet. */
   onResidentChange?: (buffer: AudioBuffer | null, duration: number) => void;
+  /** Injectable opener for tests; defaults to the MediaBunny reader. */
+  compressedSourceLoader?: (blob: Blob) => Promise<CompressedAudioSource>;
+}
+
+interface CompressedStreamState {
+  source: CompressedAudioSource;
+  totalFrames: number;
+  windowFrames: number;
+  /** Bounded decoded-window cache: window 0 stays pinned plus the latest window. */
+  cache: Map<number, AudioBuffer>;
+  pending: Map<number, Promise<AudioBuffer | null>>;
 }
 
 /** A slice of decoded PCM, always resident in the preview buffer. */
@@ -41,10 +53,12 @@ export class SampleStreamer {
   private readonly shortSampleThresholdSeconds: number;
 
   private readonly onResidentChange?: ((buffer: AudioBuffer | null, duration: number) => void) | null;
+  private readonly compressedSourceLoader?: (blob: Blob) => Promise<CompressedAudioSource>;
 
   /** Raw source — never decoded to AudioBuffer upfront. */
   private sourceUrl: string | null = null;
   private sourceArrayBuffer: ArrayBuffer | null = null;
+  private compressed: CompressedStreamState | null = null;
   private sourceSampleRate = 48000;
   private sourceChannels = 2;
   private wavPcm: {
@@ -76,10 +90,12 @@ export class SampleStreamer {
     this.maxResidentSeconds = options.maxResidentSeconds ?? 30;
     this.shortSampleThresholdSeconds = options.shortSampleThresholdSeconds ?? 10;
     this.onResidentChange = options.onResidentChange ?? null;
+    this.compressedSourceLoader = options.compressedSourceLoader;
   }
 
   /** Attach a source — the raw file URL or ArrayBuffer. This does NOT decode the full file; it just stores the reference. */
   attachSource(url: string, arrayBuffer: ArrayBuffer, sampleRate: number, channels: number): void {
+    this.disposeCompressed();
     this.sourceUrl = url;
     this.sourceArrayBuffer = arrayBuffer;
     this.sourceSampleRate = sampleRate;
@@ -139,6 +155,7 @@ export class SampleStreamer {
       blockAlign < channels * bitsPerSample / 8
     ) return false;
 
+    this.disposeCompressed();
     this.sourceUrl = url;
     this.sourceArrayBuffer = arrayBuffer;
     this.sourceSampleRate = sampleRate;
@@ -154,8 +171,176 @@ export class SampleStreamer {
     return true;
   }
 
+  /**
+   * Attach a compressed file (MP3/Ogg/FLAC/M4A) and decode its first bounded
+   * window. The rest of the file stays in the Blob and is decoded per window.
+   * Returns false when the browser cannot decode the container or codec.
+   */
+  async attachCompressedSource(url: string, blob: Blob): Promise<boolean> {
+    this.disposeCompressed();
+    this.sourceArrayBuffer = null;
+    this.wavPcm = null;
+    this.sourceUrl = url;
+    this.sourceToken++;
+    const token = this.sourceToken;
+    try {
+      const loader =
+        this.compressedSourceLoader ??
+        (await import('./compressed-audio-source')).openCompressedAudioSource;
+      const source = await loader(blob);
+      if (token !== this.sourceToken) {
+        source.dispose();
+        return false;
+      }
+      const totalFrames = Math.max(
+        1,
+        Math.round(source.duration * source.sampleRate),
+      );
+      const windowFrames = Math.max(
+        1,
+        Math.floor(this.maxResidentSeconds * source.sampleRate),
+      );
+      this.sourceSampleRate = source.sampleRate;
+      this.sourceChannels = source.channels;
+      this.compressed = {
+        source,
+        totalFrames,
+        windowFrames,
+        cache: new Map(),
+        pending: new Map(),
+      };
+      this.residentBuffer = null;
+      this.residentDuration = 0;
+      this.residentStartFrame = 0;
+      this.playheadFrame = 0;
+      this.expiredSliceIds.clear();
+      const initial = await this.prepareWindowAt(0);
+      if (!initial || token !== this.sourceToken) {
+        this.disposeCompressed();
+        return false;
+      }
+      this.onResidentChange?.(initial, this.getDuration());
+      return true;
+    } catch {
+      if (token === this.sourceToken) this.disposeCompressed();
+      return false;
+    }
+  }
+
+  /** True when windows decode asynchronously (compressed containers). */
+  isAsyncWindowed(): boolean {
+    return this.compressed !== null;
+  }
+
+  /**
+   * Decode and make resident the window containing `frame`. Compressed sources
+   * decode only that bounded window; WAV/raw sources stay synchronous.
+   */
+  async prepareWindowAt(frame: number): Promise<AudioBuffer | null> {
+    const state = this.compressed;
+    if (!state) return null;
+    const clamped = Math.max(
+      0,
+      Math.min(Math.round(frame), state.totalFrames),
+    );
+    const startFrame =
+      Math.floor(clamped / state.windowFrames) * state.windowFrames;
+    let buffer = state.cache.get(startFrame) ?? null;
+    if (!buffer) buffer = await this.decodeCompressedWindow(startFrame);
+    if (!buffer || this.compressed !== state) return null;
+    this.playheadFrame = clamped;
+    this.residentBuffer = buffer;
+    this.residentStartFrame = startFrame;
+    this.residentDuration = buffer.duration;
+    return buffer;
+  }
+
+  private async decodeCompressedWindow(
+    startFrame: number,
+  ): Promise<AudioBuffer | null> {
+    const state = this.compressed;
+    if (!state) return null;
+    const pending = state.pending.get(startFrame);
+    if (pending) return pending;
+    const token = this.sourceToken;
+    const endFrame = Math.min(state.totalFrames, startFrame + state.windowFrames);
+    const frameCount = Math.max(0, endFrame - startFrame);
+    if (!frameCount) return null;
+    const decode = (async () => {
+      const channels = Math.max(1, state.source.channels);
+      const data = Array.from({ length: channels }, () => new Float32Array(frameCount));
+      const sampleRate = state.source.sampleRate;
+      const startSeconds = startFrame / sampleRate;
+      const endSeconds = endFrame / sampleRate;
+      let received = false;
+      for await (const item of state.source.buffers(startSeconds, endSeconds)) {
+        if (token !== this.sourceToken || this.compressed !== state) return null;
+        const itemBuffer = item.buffer;
+        const itemRate = itemBuffer.sampleRate || sampleRate;
+        const offset = Math.round((item.timestamp - startSeconds) * itemRate);
+        const itemChannels = Math.max(1, itemBuffer.numberOfChannels);
+        let copied = false;
+        for (let ch = 0; ch < channels; ch++) {
+          const sourceChannel = itemBuffer.getChannelData(Math.min(ch, itemChannels - 1));
+          const outStart = Math.max(0, offset);
+          const sourceStart = Math.max(0, -offset);
+          const count = Math.min(
+            sourceChannel.length - sourceStart,
+            frameCount - outStart,
+          );
+          if (count > 0) {
+            data[ch].set(
+              sourceChannel.subarray(sourceStart, sourceStart + count),
+              outStart,
+            );
+            copied = true;
+          }
+        }
+        if (copied) received = true;
+      }
+      if (!received || token !== this.sourceToken || this.compressed !== state) {
+        return null;
+      }
+      const built = this.createAudioBuffer(data, sampleRate);
+      if (!built) return null;
+      state.cache.set(startFrame, built);
+      // Keep at most two bounded windows: the initial window stays pinned so a
+      // transport restart at bar 1 starts immediately; the latest window serves
+      // the current playhead.
+      while (state.cache.size > 2) {
+        let removed = false;
+        for (const key of state.cache.keys()) {
+          if (key !== startFrame && key !== 0) {
+            state.cache.delete(key);
+            removed = true;
+            break;
+          }
+        }
+        if (!removed) break;
+      }
+      return built;
+    })();
+    state.pending.set(startFrame, decode);
+    try {
+      return await decode;
+    } finally {
+      if (state.pending.get(startFrame) === decode) {
+        state.pending.delete(startFrame);
+      }
+    }
+  }
+
+  private disposeCompressed(): void {
+    if (this.compressed) {
+      this.compressed.source.dispose();
+      this.compressed = null;
+    }
+    this.sourceToken++;
+  }
+
   /** Detach the current source (e.g. tab discard, new import). */
   detachSource(): void {
+    this.disposeCompressed();
     this.sourceUrl = null;
     this.sourceArrayBuffer = null;
     this.wavPcm = null;
@@ -176,7 +361,9 @@ export class SampleStreamer {
 
   /** Get the total duration of the source in seconds. Returns 0 if no source. */
   getDuration(): number {
-    if (!this.sourceArrayBuffer || !this.sourceSampleRate) return 0;
+    if ((!this.sourceArrayBuffer && !this.compressed) || !this.sourceSampleRate) {
+      return 0;
+    }
     return this.getTotalFrames() / this.sourceSampleRate;
   }
 
@@ -208,6 +395,7 @@ export class SampleStreamer {
   }
 
   private getTotalFrames(): number {
+    if (this.compressed) return this.compressed.totalFrames;
     if (!this.sourceArrayBuffer) return 0;
     if (this.wavPcm) return Math.floor(this.wavPcm.dataLength / this.wavPcm.blockAlign);
     const bytesPerFrame = Math.max(4, this.sourceChannels * 4);
@@ -275,6 +463,7 @@ export class SampleStreamer {
   }
 
   private buildPcmWindowBuffer(startFrame: number, endFrame: number): AudioBuffer | null {
+    if (this.compressed) return null;
     if (!this.sourceArrayBuffer || this.sourceArrayBuffer.byteLength < 4) return null;
     if (this.wavPcm) return this.buildWavWindowBuffer(startFrame, endFrame);
     // Detect compressed containers; these must never be treated as raw PCM.
@@ -333,11 +522,28 @@ export class SampleStreamer {
 
   /** Advance the playhead by deltaFrames. Clamps to [0, duration]. After advancing, returns the new resident buffer so the caller can feed it to an AudioBufferSourceNode. */
   advancePlayhead(deltaFrames: number): AudioBuffer | null {
-    if (!this.sourceArrayBuffer) return null;
+    if (!this.sourceArrayBuffer && !this.compressed) return null;
 
     const totalFrames = this.getTotalFrames();
     const frameStep = Math.round(deltaFrames);
     this.playheadFrame = Math.max(0, Math.min(this.playheadFrame + frameStep, totalFrames));
+
+    if (this.compressed) {
+      const startFrame =
+        Math.floor(this.playheadFrame / this.compressed.windowFrames) *
+        this.compressed.windowFrames;
+      const cached = this.compressed.cache.get(startFrame) ?? null;
+      if (cached) {
+        this.residentBuffer = cached;
+        this.residentStartFrame = startFrame;
+        this.residentDuration = cached.duration;
+        return cached;
+      }
+      this.residentBuffer = null;
+      this.residentDuration = 0;
+      this.residentStartFrame = startFrame;
+      return null;
+    }
 
     // Build a new resident window centred on the playhead.
     // We keep exactly maxResidentSeconds of decoded audio so the worklet never starves, but we never hold more than ~115 MB at 48 kHz stereo.
@@ -426,9 +632,24 @@ export class SampleStreamer {
 
   /** Set the playhead to an absolute frame position. Clamps to [0, totalFrames]. */
   setPlayhead(frame: number): void {
-    if (!this.sourceArrayBuffer) return;
+    if (!this.sourceArrayBuffer && !this.compressed) return;
     const totalFrames = this.getTotalFrames();
     this.playheadFrame = Math.max(0, Math.min(frame, totalFrames));
+    if (this.compressed) {
+      const startFrame =
+        Math.floor(this.playheadFrame / this.compressed.windowFrames) *
+        this.compressed.windowFrames;
+      const cached = this.compressed.cache.get(startFrame) ?? null;
+      this.residentStartFrame = startFrame;
+      if (cached) {
+        this.residentBuffer = cached;
+        this.residentDuration = cached.duration;
+      } else {
+        this.residentBuffer = null;
+        this.residentDuration = 0;
+      }
+      return;
+    }
     // Refill the resident window.
     this.advancePlayhead(0);
   }
@@ -440,7 +661,7 @@ export class SampleStreamer {
 
   /** Get the total duration of the source in seconds, or 0 if no source. */
   getTotalSeconds(): number {
-    if (!this.sourceArrayBuffer) return 0;
+    if (!this.sourceArrayBuffer && !this.compressed) return 0;
     return this.getDuration();
   }
 

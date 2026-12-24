@@ -6,6 +6,13 @@ import { MusicManagerService } from "../services/music-manager.service";
 import { LoggingService } from "../services/logging.service";
 import { SnackbarService } from "../services/snackbar.service";
 import { createSampleStreamer } from "../services/sample-streamer.service";
+import { openCompressedAudioSource } from "../services/compressed-audio-source";
+
+jest.mock("../services/compressed-audio-source", () => ({
+  openCompressedAudioSource: jest.fn(),
+}));
+
+const openCompressedMock = openCompressedAudioSource as jest.Mock;
 
 describe("AudioImportService (stretch engine)", () => {
   let service: AudioImportService;
@@ -597,6 +604,88 @@ describe("AudioImportService (stretch engine)", () => {
     expect(call.clipSampleRate).toBe(48000);
     expect(call.clipChannels).toBe(1);
   });
+  function mockCompressedSource(duration = 12, sampleRate = 8000, channels = 2) {
+    const frames = Math.round(duration * sampleRate);
+    const data = Array.from({ length: channels }, (_, channel) =>
+      Float32Array.from({ length: frames }, (_, i) =>
+        Math.sin((i / sampleRate) * Math.PI * 2 * (220 + channel * 110)),
+      ),
+    );
+    const buffer = {
+      numberOfChannels: channels,
+      sampleRate,
+      length: frames,
+      duration,
+      getChannelData: (channel: number) => data[channel],
+      copyFromChannel: () => {},
+      copyToChannel: () => {},
+    } as unknown as AudioBuffer;
+    const dispose = jest.fn();
+    openCompressedMock.mockResolvedValue({
+      duration,
+      sampleRate,
+      channels,
+      async *buffers() {
+        yield { timestamp: 0, duration, buffer };
+      },
+      dispose,
+    });
+    return { dispose };
+  }
+
+  it("streams a long compressed import without decoding the whole file", async () => {
+    mockCompressedSource();
+    const file = new File([new Uint8Array(300_000)], "long.mp3", {
+      type: "audio/mpeg",
+    });
+    decodeToAudioBufferMock.mockClear();
+
+    const imported = await (service as any).prepareImportedAudio(file);
+
+    expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
+    expect(imported.sampleStreamer).toBeTruthy();
+    expect(imported.sampleStreamer.isAsyncWindowed()).toBe(true);
+    expect(imported.duration).toBe(12);
+    expect(imported.sampleRate).toBe(8000);
+    expect(imported.channels).toBe(2);
+    expect(imported.buffer?.duration).toBe(12);
+  });
+
+  it("drops a long compressed file as a streamed clip without full decode", async () => {
+    mockCompressedSource();
+    const file = new File([new Uint8Array(300_000)], "long-drop.ogg", {
+      type: "audio/ogg",
+    });
+    addAudioTrackMock.mockClear();
+    decodeToAudioBufferMock.mockClear();
+
+    const added = await service.addDroppedFilesToArrangement([file], 2);
+
+    expect(added).toBe(1);
+    expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
+    const call = addAudioTrackMock.mock.calls[0][0];
+    expect(call.clipStreamer).toBeTruthy();
+    expect(call.clipLengthSeconds).toBeCloseTo(12, 3);
+    expect(call.buffer.duration).toBe(12);
+  });
+
+  it("falls back to full decode when the compressed reader rejects a file", async () => {
+    openCompressedMock.mockRejectedValue(new Error("unsupported codec"));
+    const file = new File([new Uint8Array(300_000)], "long.m4a", {
+      type: "audio/mp4",
+    });
+    decodeToAudioBufferMock.mockResolvedValue(
+      makeBuffer(service.audioEngine.ctx, 48000),
+    );
+    decodeToAudioBufferMock.mockClear();
+
+    const imported = await (service as any).prepareImportedAudio(file);
+
+    expect(decodeToAudioBufferMock).toHaveBeenCalledTimes(1);
+    expect(imported.sampleStreamer).toBeNull();
+    expect(imported.buffer).toBeTruthy();
+  });
+
   it('streams PCM WAV windows and converts samples using the WAV header', () => {
     const frames = 8;
     const bytes = new ArrayBuffer(44 + frames * 4);

@@ -137,7 +137,7 @@ decoded buffer through `resampleToRate(ctx, buffer, ctx.sampleRate)` before it
 enters the cache. Unit tests pin 44.1→48 kHz and 48→44.1 kHz. The existing
 `AudioEngineLatencyService` sample-rate warning remains diagnostic.
 
-## 2. Memory & sample streaming — **PARTIAL** (long uncompressed imports and arrangement drops stream; compressed and other paths still decode)
+## 2. Memory & sample streaming — **PARTIAL** (long WAV and MP3/Ogg/FLAC/M4A imports and drops stream; AIFF and other full-PCM paths still decode)
 
 `decodeAudioData` appears in 20+ places (`file-loader.service.ts:64/81/133`,
 `library.service.ts:59`, `audio-import.service.ts:770`,
@@ -216,12 +216,23 @@ so it streams like an imported clip. `audio-import.service.spec.ts` asserts a
 12 s mono WAV drop adds a streamed clip with no full `decodeToAudioBuffer`
 call; the component spec asserts the drop handler delegates to the service.
 
-**Still open:** compressed containers (MP3/OGG/FLAC/AIFF/M4A) and the other
-`decodeAudioData` call sites (short one-shots, library previews, recorder
-analysis/export and editor imports that need full PCM such as comp rendering,
-stem separation and mastering) still decode whole files. The new readout makes
-their heap cost visible; moving those paths onto the streamer is the remaining
-work.
+**Closed 24 Dec 2026 — compressed containers stream bounded windows.**
+`openCompressedAudioSource()` lazily imports MediaBunny (`BlobSource`,
+`ALL_FORMATS`, `AudioBufferSink.buffers`) and decodes only requested windows.
+`SampleStreamer.attachCompressedSource()` keeps 30 s aligned windows, pins
+window 0 plus the latest window (two decoded windows at most) and exposes
+`prepareWindowAt()`; the engine schedules the first resident window now and
+decodes following windows just before the previous one ends, `allNotesOff()`
+cancels pending timers, and offline export awaits each window. Long
+MP3/Ogg/FLAC/M4A imports and arrangement drops route here instead of calling
+`decodeAudioData`; a container/codec failure falls back to the full decode path.
+AIFF still falls back to full decode because MediaBunny rejects it.
+
+**Still open:** the other `decodeAudioData` call sites (short one-shots,
+library previews, recorder analysis/export and editor imports that need full
+PCM such as comp rendering, stem separation and mastering) still decode whole
+files. The new readout makes their heap cost visible; moving those paths onto
+the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

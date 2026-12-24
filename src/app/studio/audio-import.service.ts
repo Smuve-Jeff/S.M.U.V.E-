@@ -237,23 +237,17 @@ export class AudioImportService {
    * uncompressed WAV files use `SampleStreamer` (the same path as the import
    * picker) instead of decoding the whole file into memory.
    */
-  private async prepareImportedAudio(
-    file: File,
-    streamCompressed = true,
-  ): Promise<ImportedAudio> {
+  private async prepareImportedAudio(file: File): Promise<ImportedAudio> {
     const ctx = this.audioEngine.ctx;
     const estimatedSec = await this.estimateDurationFromFile(file);
-    const isStreamableWav =
-      file.name.toLowerCase().endsWith('.wav') && estimatedSec > 10;
-    const useStreamer =
-      estimatedSec > 10 &&
-      !this.isCompressedAudio(file) &&
-      (isStreamableWav || streamCompressed);
+    const lowerName = file.name.toLowerCase();
+    const isStreamableWav = lowerName.endsWith('.wav');
+    const isCompressed = this.isCompressedAudio(file);
+    const useStreamer = estimatedSec > 10 && (isStreamableWav || isCompressed);
     let buffer: AudioBuffer | null = null;
     let duration = 0;
     let ss: SampleStreamer | null = null;
     let imported: ImportedAudio | null = null;
-    let needsProbe = false;
     let url = '';
 
     if (useStreamer) {
@@ -281,13 +275,22 @@ export class AudioImportService {
           ss.setPlayhead(0);
           buffer = ss.getResidentBuffer();
           duration = ss.getDuration();
-        } else {
-          needsProbe = true;
         }
       } else {
-        needsProbe = true;
+        const attached = await ss.attachCompressedSource(url, file);
+        if (attached) {
+          buffer = ss.getResidentBuffer();
+          duration = ss.getDuration();
+        }
       }
-    } else {
+      if (!buffer) {
+        ss.destroy();
+        ss = null;
+        if (url) URL.revokeObjectURL(url);
+        url = '';
+      }
+    }
+    if (!ss) {
       buffer = await this.fileLoader.decodeToAudioBuffer(ctx, file);
       duration = buffer.duration;
     }
@@ -320,9 +323,6 @@ export class AudioImportService {
       sampleStreamer: ss,
     };
 
-    if (needsProbe && ss) {
-      void this.attachPlaySourceViaProbe(ss, file, url, imported);
-    }
     // The match button needs a source tempo; estimate it instead of asking.
     this.detectTempoFor(imported, buffer);
     return imported;
@@ -340,7 +340,7 @@ export class AudioImportService {
     let added = 0;
     for (const file of files) {
       try {
-        const audio = await this.prepareImportedAudio(file, false);
+        const audio = await this.prepareImportedAudio(file);
         const streamer = audio.sampleStreamer;
         let buffer = audio.buffer ?? streamer?.getResidentBuffer() ?? null;
         let streamed = false;
@@ -508,63 +508,6 @@ export class AudioImportService {
   private isCompressedAudio(file: File): boolean {
     return /\.(mp3|ogg|flac|aiff|m4a)$/i.test(file.name) ||
       /^(audio\/(mpeg|ogg|flac|mp4|aac)|application\/ogg)$/i.test(file.type);
-  }
-
-  /**
-   * For a long import, decode a short leading probe of the file so we can call
-   * `attachSource()` with the real sample rate / channel count instead of the
-   * guessed 48k stereo default. The `Blob` is the long-term source; the probe is
-   * only used to recover metadata, after which `SampleStreamer` serves playback
-   * windows from the stored object URL via `AudioBufferSourceNode` slices.
-   *
-   * Defensive: probing is best-effort. If the probe fails, the streamer is
-   * attached with the guessed metadata and the fallback path still works — the
-   * worst case is a slightly wrong metadata assumption, never a dropped import.
-   */
-  private async attachPlaySourceViaProbe(
-    ss: SampleStreamer,
-    file: File,
-    url: string,
-    target: ImportedAudio,
-  ): Promise<void> {
-    try {
-      const probe = await this.fileLoader.decodeToAudioBuffer(
-        this.audioEngine.ctx,
-        file,
-      );
-      const channels = Math.max(1, probe.numberOfChannels);
-      const frames = probe.length;
-      const planar = new Float32Array(frames * channels);
-      for (let ch = 0; ch < channels; ch++) {
-        planar.set(probe.getChannelData(ch), ch * frames);
-      }
-      ss.attachSource(url, planar.buffer, probe.sampleRate, channels);
-      ss.setPlayhead(0);
-      // Surface the initial resident window and real metadata so the import
-      // editor and arrangement add path have a valid AudioBuffer immediately.
-      const resident = ss.getResidentBuffer();
-      const nextBuffer = resident ?? probe;
-      const nextDuration = ss.getTotalSeconds() || probe.duration || target.duration;
-      target.buffer = nextBuffer;
-      target.sampleRate = probe.sampleRate;
-      target.channels = probe.numberOfChannels;
-      target.duration = nextDuration;
-      // Compressed imports only get audio here, after the probe decodes, so
-      // this is their one chance to be analysed.
-      target.detectedBpm =
-        this.estimateTempo(nextBuffer) ?? target.detectedBpm ?? null;
-      this.refreshImportedEntry(target);
-    } catch (e) {
-      // Best-effort probe: fall back to the guessed metadata so the import still
-      // lands. The streamer keeps its Blob URL as the source; playback may sound
-      // slightly off-rate until a real playhead move retriggers a decode with the
-      // wrong assumptions, at which point the error path keeps it playing.
-      ss.attachSource(url, new ArrayBuffer(0), 48000, 2);
-      this.logger.warn(
-        `Probing ${file.name} for SampleStreamer metadata failed; using guessed 48k stereo source`,
-        e,
-      );
-    }
   }
 
   /**
