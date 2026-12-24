@@ -1074,15 +1074,15 @@ describe('ChatbotComponent', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('adds existing artist-specific fine-tuning context to the live AI prompt', () => {
-    const prompt = (component as any).buildMasterPrompt('make my next beat');
+  it('adds existing artist-specific fine-tuning context to the live AI prompt', async () => {
+    const prompt = await (component as any).buildMasterPrompt('make my next beat');
 
     expect(prompt).toContain('S.M.U.V.E ARTIST FINE-TUNE');
     expect(prompt).toContain('SONIC NON-NEGOTIABLE: preserve the room tone.');
     expect(prompt).toContain('the artist’s explicit request takes priority');
   });
 
-  it('keeps recent completed turns in follow-up prompts without duplicating the current request', () => {
+  it('keeps recent completed turns in follow-up prompts without duplicating the current request', async () => {
     component.messages.set([
       {
         id: 'welcome',
@@ -1111,7 +1111,7 @@ describe('ChatbotComponent', () => {
       },
     ] as any);
 
-    const prompt = (component as any).buildMasterPrompt('What about the chorus?');
+    const prompt = await (component as any).buildMasterPrompt('What about the chorus?');
 
     expect(prompt).toContain('RECENT CONVERSATION');
     expect(prompt).toContain('Artist: Make the verse warmer.');
@@ -1121,7 +1121,7 @@ describe('ChatbotComponent', () => {
     expect(prompt.split('What about the chorus?')).toHaveLength(2);
   });
 
-  it('never sends local system notices or revision receipts back to the model', () => {
+  it('never sends local system notices or revision receipts back to the model', async () => {
     component.messages.set([
       { id: 'u1', role: 'user', text: 'Make the verse warmer.', timestamp: 1 },
       { id: 'a1', role: 'assistant', text: 'Keys softened.', timestamp: 2 },
@@ -1135,7 +1135,7 @@ describe('ChatbotComponent', () => {
       { id: 'u2', role: 'user', text: 'What about the chorus?', timestamp: 4 },
     ] as any);
 
-    const prompt = (component as any).buildMasterPrompt('What about the chorus?');
+    const prompt = await (component as any).buildMasterPrompt('What about the chorus?');
 
     expect(prompt).toContain('Artist: Make the verse warmer.');
     expect(prompt).not.toContain('PROFILE REVISION');
@@ -1524,7 +1524,7 @@ describe('ChatbotComponent', () => {
     );
   });
 
-  it('names the archetype in the live prompt so the model adapts in character', () => {
+  it('names the archetype in the live prompt so the model adapts in character', async () => {
     userProfileServiceMock.profile.set({
       ...initialProfile,
       settings: { ...initialProfile.settings, security: { ...initialProfile.settings.security, shareProfileAnswersWithAi: true, hideSensitiveProfileDetails: false } },
@@ -1543,7 +1543,7 @@ describe('ChatbotComponent', () => {
       },
     });
 
-    const prompt = (component as any).buildMasterPrompt('what is my angle?');
+    const prompt = await (component as any).buildMasterPrompt('what is my angle?');
     expect(prompt).toContain('PROFILE READING MANDATE');
     expect(prompt).toContain('The Architect');
     expect(prompt).toContain('aimed at the work, never at the person');
@@ -1579,7 +1579,12 @@ describe('ChatbotComponent', () => {
     aiServiceMock.getAIResponse = jest.fn(() => new Promise<string>((r) => { resolve = r; }));
     component.userInput = 'What is my best next campaign?';
     const sending = component.sendMessage();
-    await Promise.resolve();
+    // The live prompt awaits the on-demand knowledge chunk before requesting AI.
+    const deadline = Date.now() + 1000;
+    while (!resolve && Date.now() < deadline) {
+      await new Promise((done) => setTimeout(done, 0));
+    }
+    expect(resolve).toBeDefined();
     component.clearHistory();
     resolve('Late reply must never appear');
     await sending;
@@ -1744,8 +1749,8 @@ describe('ChatbotComponent', () => {
     expect(component.messages().at(-1)?.text).toContain('copyright.gov');
   });
 
-  it('speaks the offline no-answer line in character, not as a help card', () => {
-    const reply = (component as any).localFallback('zzzq flurble quux');
+  it('speaks the offline no-answer line in character, not as a help card', async () => {
+    const reply = await (component as any).localFallback('zzzq flurble quux');
 
     // Prime owns the outage: local knowledge only, no invented sources.
     expect(reply).toContain('Nothing in MY local memory matches that');
@@ -1753,7 +1758,7 @@ describe('ChatbotComponent', () => {
     expect(reply).toContain('/music');
   });
 
-  it('keeps an artist-selected mode out of Prime’s voice in the offline path', () => {
+  it('keeps an artist-selected mode out of Prime’s voice in the offline path', async () => {
     userProfileServiceMock.profile.set({
       ...initialProfile,
       settings: {
@@ -1762,7 +1767,7 @@ describe('ChatbotComponent', () => {
       },
     });
 
-    const reply = (component as any).localFallback('royalties');
+    const reply = await (component as any).localFallback('royalties');
 
     // The relationship opener is Prime's voice; the mentor keeps her own
     // register but still gets the artist's own filed fact.
@@ -1772,7 +1777,7 @@ describe('ChatbotComponent', () => {
   });
 
 
-  it('labels the artist context with the profile\u2019s real calibration state', () => {
+  it('labels the artist context with the profile\u2019s real calibration state', async () => {
     // Shared answers so the context block is not the private variant.
     userProfileServiceMock.profile.set({
       ...initialProfile,
@@ -1785,7 +1790,7 @@ describe('ChatbotComponent', () => {
       },
     });
 
-    const thin = (component as any).buildMasterPrompt('what is my first step?');
+    const thin = await (component as any).buildMasterPrompt('what is my first step?');
     expect(thin).toContain('ARTIST PROFILE CONTEXT \u2014 FOUNDATIONAL');
     expect(thin).toContain('keep advice foundational until the questionnaire is finished');
 
@@ -1794,7 +1799,7 @@ describe('ChatbotComponent', () => {
       completeness: 72,
       sharing: true,
     });
-    const partial = (component as any).buildMasterPrompt('what is my first step?');
+    const partial = await (component as any).buildMasterPrompt('what is my first step?');
     expect(partial).toContain('ARTIST PROFILE CONTEXT \u2014 PARTIAL (72% evidence)');
     expect(partial).toContain('never as an assumption');
 
@@ -1803,12 +1808,12 @@ describe('ChatbotComponent', () => {
       completeness: 100,
       sharing: true,
     });
-    const calibrated = (component as any).buildMasterPrompt('what is my first step?');
+    const calibrated = await (component as any).buildMasterPrompt('what is my first step?');
     expect(calibrated).toContain('COMPLETE ARTIST CONTEXT \u2014 CALIBRATED (100% evidence)');
     expect(calibrated).toContain('SONIC NON-NEGOTIABLE: preserve the room tone.');
   });
 
-  it('falls back to the foundational heading when the compiler gives no calibration', () => {
+  it('falls back to the foundational heading when the compiler gives no calibration', async () => {
     userProfileServiceMock.profile.set({
       ...initialProfile,
       settings: {
@@ -1821,12 +1826,12 @@ describe('ChatbotComponent', () => {
     });
     finetuneMock.profileCalibration = undefined;
 
-    const prompt = (component as any).buildMasterPrompt('what is my first step?');
+    const prompt = await (component as any).buildMasterPrompt('what is my first step?');
     expect(prompt).toContain('ARTIST PROFILE CONTEXT \u2014 FOUNDATIONAL');
     expect(prompt).toContain('no shared evidence');
   });
 
-  it('does not send the artist name or synthesized identity when profile sharing is disabled', () => {
+  it('does not send the artist name or synthesized identity when profile sharing is disabled', async () => {
     userProfileServiceMock.profile.set({
       ...initialProfile,
       artistName: 'PRIVATE ARTIST',
@@ -1839,15 +1844,15 @@ describe('ChatbotComponent', () => {
         security: { ...initialProfile.settings.security, shareProfileAnswersWithAi: false },
       },
     });
-    const prompt = (component as any).buildMasterPrompt('hello');
+    const prompt = await (component as any).buildMasterPrompt('hello');
     expect(prompt).toContain('Artist: private artist');
     expect(prompt).not.toContain('PRIVATE ARTIST');
     expect(prompt).not.toContain('PRIVATE ARCHETYPE');
     expect(prompt).not.toContain('PRIVATE SIGNATURE');
   });
 
-  it('marks the context private while the artist has not shared profile answers', () => {
-    const prompt = (component as any).buildMasterPrompt('hello');
+  it('marks the context private while the artist has not shared profile answers', async () => {
+    const prompt = await (component as any).buildMasterPrompt('hello');
     expect(prompt).toContain('ARTIST PROFILE CONTEXT \u2014 PRIVATE');
     expect(prompt).not.toContain('CALIBRATED');
   });
@@ -2084,11 +2089,11 @@ describe('ChatbotComponent', () => {
     expect(relationshipMock.skipCurrentQuestion).toHaveBeenCalled();
   });
 
-  it('speaks from the same relationship file in an offline reply', () => {
+  it('speaks from the same relationship file in an offline reply', async () => {
     const fixture = TestBed.createComponent(ChatbotComponent);
     const component = fixture.componentInstance as any;
 
-    const reply = component.localFallback('royalties');
+    const reply = await component.localFallback('royalties');
 
     expect(relationshipMock.voice).toHaveBeenCalled();
     // Stage framing first, then the artist's own recorded fact — the Studio
@@ -2097,7 +2102,7 @@ describe('ChatbotComponent', () => {
     expect(reply).toContain('Debut tape');
   });
 
-  it('does not double the file when the case file already quotes the artist', () => {
+  it('does not double the file when the case file already quotes the artist', async () => {
     // One quote of the artist's record per answer: the callback wins, the
     // rotating note stays out, and the opener still frames the reply.
     const memory = TestBed.inject(SmuveMemoryService);
@@ -2111,7 +2116,7 @@ describe('ChatbotComponent', () => {
     const fixture = TestBed.createComponent(ChatbotComponent);
     const component = fixture.componentInstance as any;
 
-    const reply = component.localFallback('royalties');
+    const reply = await component.localFallback('royalties');
 
     expect(reply).toContain('4 moments on the file');
     expect(reply).toContain('Cut 180Hz');

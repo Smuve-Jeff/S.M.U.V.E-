@@ -1193,7 +1193,7 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
     // complex follow-ups reach the live model, with grounded offline fallback.
     const learnMatch = lower.match(/^(?:teach me|learn|define)\s+(.+)$/);
     if (learnMatch) {
-      const entry = this.knowledgeEngine.search(learnMatch[1])[0];
+      const entry = (await this.knowledgeEngine.search(learnMatch[1]))[0];
       if (entry) return {
         content: this.formatKnowledge(entry),
         actions: [{ id: 'lesson', label: 'Start a lesson', data: entry.category }, { id: 'open-knowledge', label: 'Open knowledge base' }],
@@ -1583,7 +1583,7 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
     }
     const domain = this.categoryToKnowledge(token);
     if (domain) {
-      const entry = this.knowledgeEngine.getRandomByCategory(domain);
+      const entry = await this.knowledgeEngine.getRandomByCategory(domain);
       if (entry) {
         return {
           content: `${token} // ${entry.subcategory.toUpperCase()}\n${'─'.repeat(50)}\n${entry.content}${entry.actionRequired ? `\n\n🎯 ACTION: ${entry.actionRequired}` : ''}`,
@@ -1633,16 +1633,16 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
   private async requestRealAi(question: string): Promise<string> {
     try {
       const hasLive = typeof (this.aiService as any).getAIResponse === 'function';
-      if (!hasLive) return this.localFallback(question);
+      if (!hasLive) return await this.localFallback(question);
       const reply = await this.aiService.getAIResponse(
-        this.buildMasterPrompt(question)
+        await this.buildMasterPrompt(question)
       );
       if (!reply || isOfflineAiText(reply)) {
-        return this.localFallback(question);
+        return await this.localFallback(question);
       }
       return reply.trim();
     } catch {
-      return this.localFallback(question);
+      return await this.localFallback(question);
     }
   }
 
@@ -1709,7 +1709,8 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
   }
 
   /** Rich persona + omnipotence prompt so the AI answers as S.M.U.V.E 2.0. */
-  private buildMasterPrompt(question: string): string {
+  private async buildMasterPrompt(question: string): Promise<string> {
+    const grounding = await this.knowledgeGrounding(question);
     const profile = this.userProfileService.profile();
     const shareAnswers =
       profile?.settings?.security?.shareProfileAnswersWithAi === true;
@@ -1810,10 +1811,7 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
             ]
           : [];
       })(),
-      ...(() => {
-        const grounding = this.knowledgeGrounding(question);
-        return grounding ? [grounding, ''] : [];
-      })(),
+      ...(grounding ? [grounding, ''] : []),
       ...(() => {
         const context = this.buildConversationContext(question);
         return context
@@ -1867,8 +1865,8 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
    * base ride along with their sources and scope notes; the model is told to
    * ground the answer in them and to flag anything it says beyond them.
    */
-  private knowledgeGrounding(question: string): string | null {
-    const matches = this.knowledgeEngine.search(question).slice(0, 3);
+  private async knowledgeGrounding(question: string): Promise<string | null> {
+    const matches = (await this.knowledgeEngine.search(question)).slice(0, 3);
     if (matches.length === 0) return null;
     const entries = matches.map((entry) =>
       [
@@ -1998,8 +1996,8 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
     return [verdict, `${entry.title} — ${entry.category}`, entry.content, directive ? `FOR YOUR JOURNEY: ${directive}` : '', entry.actionRequired ? `NEXT MOVE: ${entry.actionRequired}` : '', entry.jurisdiction ? `SCOPE: ${entry.jurisdiction}. General information, not a legal opinion.` : '', ...(entry.sources || []).map((url) => `SOURCE: ${url}`)].filter(Boolean).join('\n\n');
   }
 
-  private localFallback(question: string): string {
-    const entry = this.knowledgeEngine.search(question)[0];
+  private async localFallback(question: string): Promise<string> {
+    const entry = (await this.knowledgeEngine.search(question))[0];
     const persona = getPersonaOption(
       this.profile().settings?.ai?.commanderPersona
     );
@@ -2975,7 +2973,7 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
         }
         break;
       case 'lesson': {
-        const lesson = this.knowledgeEngine.generateLesson(
+        const lesson = await this.knowledgeEngine.generateLesson(
           action.data as any
         );
         result = lesson

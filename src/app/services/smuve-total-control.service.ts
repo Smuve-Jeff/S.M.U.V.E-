@@ -940,19 +940,20 @@ export class SmuveTotalControlService {
     };
   }
 
-  private handleKnowledge(cmd: ControlCommand): CommandResult {
+  private async handleKnowledge(cmd: ControlCommand): Promise<CommandResult> {
     if (cmd.action === 'overview') {
-      const counts = this.knowledge.getCounts();
+      const counts = await this.knowledge.getCounts();
+      const entries = await this.knowledge.getAllKnowledge();
       const overview = Object.entries(counts)
         .map(([cat, num]) => `  ${cat}: ${num} entries`)
         .join('\n');
       return {
         success: true,
-        message: `S.M.U.V.E KNOWLEDGE ENGINE: ${this.knowledge.getAllKnowledge().length} total entries across:\n${overview}\n\nSearch with: /knowledge [topic] (e.g., /knowledge mixing, /knowledge copyright, /knowledge vocal)`,
+        message: `S.M.U.V.E KNOWLEDGE ENGINE: ${entries.length} total entries across:\n${overview}\n\nSearch with: /knowledge [topic] (e.g., /knowledge mixing, /knowledge copyright, /knowledge vocal)`,
       };
     }
     if (cmd.action === 'search' && cmd.target) {
-      const results = this.knowledge.search(cmd.target);
+      const results = await this.knowledge.search(cmd.target);
       if (results.length === 0) {
         return {
           success: false,
@@ -992,7 +993,7 @@ export class SmuveTotalControlService {
     };
   }
 
-  private handleTeach(cmd: ControlCommand): CommandResult {
+  private async handleTeach(cmd: ControlCommand): Promise<CommandResult> {
     if (cmd.action === 'available') {
       return {
         success: true,
@@ -1001,7 +1002,7 @@ export class SmuveTotalControlService {
       };
     }
     const domain = this.normalizeDomain(cmd.target || '');
-    const lesson = domain ? this.knowledge.generateLesson(domain) : null;
+    const lesson = domain ? await this.knowledge.generateLesson(domain) : null;
     if (!lesson) {
       return {
         success: false,
@@ -1155,15 +1156,16 @@ export class SmuveTotalControlService {
       };
     }
     if (cmd.action === 'sync-kb') {
+      const entries = await this.knowledge.getAllKnowledge();
       return {
         success: true,
-        message: `KNOWLEDGE BASE SYNC: ${this.knowledge.getAllKnowledge().length} entries indexed across every domain. Search with /knowledge [topic] or /teach [domain].`,
+        message: `KNOWLEDGE BASE SYNC: ${entries.length} entries indexed across every domain. Search with /knowledge [topic] or /teach [domain].`,
       };
     }
     if (cmd.action === 'market-intel') {
       const entry =
-        this.knowledge.search('market trends')[0] ||
-        this.knowledge.getRandomByCategory('Marketing');
+        (await this.knowledge.search('market trends'))[0] ||
+        (await this.knowledge.getRandomByCategory('Marketing'));
       return entry
         ? {
             success: true,

@@ -805,11 +805,16 @@ were already right are recorded as shipped rather than rebuilt.
 - **The knowledge counts are frozen in a spec.** Adding an entry now fails the
   inventory test until the map is updated — intentional, and the reason the
   "92 vs 47" gap cannot silently return.
-- **The 30 new entries cost initial-bundle weight.** The budget warning was
+- ~~**The 30 new entries cost initial-bundle weight.** The budget warning was
   already failing before this pass (148.84 kB over the 1.75 MB budget); it is now
   177.98 kB over, because the knowledge base ships with the chatbot. Moving the
   base behind a lazy boundary is the fix, and it belongs to a bundle pass, not
-  to this one.
+  to this one.~~ **Closed 2026-12-24 (§68).** A code check found the chatbot was
+  already in a deferred chunk (`@defer (on immediate)`), so the base was not in
+  `index.html`; it still loaded with the assistant at startup (281.12 kB chunk).
+  The 77 entries now live in `smuve-knowledge-data.ts` behind a dynamic import
+  and load only on the first knowledge call. The chatbot chunk dropped to
+  230.42 kB; the initial total stayed 1.60 MB.
 
 ---
 
@@ -3819,3 +3824,48 @@ Code verification agreed: `LfoState` held one `target` and one `depth`, and
 
 The modulation matrix browser test was not run through the local Playwright
 runner; the flow was run in preview Chromium against the rebuilt bundle.
+
+
+## 68. Sixty-second pass — knowledge base behind an on-demand chunk
+
+### 68.1 Verified gap
+
+§12.4 said the 30 added entries made the initial bundle heavier and that moving
+knowledge data behind a lazy boundary was the fix. Code verification found the
+chatbot is already a deferred chunk, so the entries were not in the index
+scripts. The production build measured `chatbot-component` at **281.12 kB raw /
+74.76 kB transfer**, with the 77 entries packed into that chunk and loaded at
+startup by `@defer (on immediate)`.
+
+### 68.2 What changed
+
+- Moved the 77 reviewed entries to `src/app/services/smuve-knowledge-data.ts`.
+- `SmuveKnowledgeEngine` now loads that module through dynamic `import()` once
+  and caches the promise. All query methods (`getAllKnowledge`, `getByCategory`,
+  `getByTags`, `search`, `getRandomByCategory`, `getCounts`, `generateLesson`)
+  return promises.
+- Updated chatbot prompt grounding, offline fallback, lesson actions and the
+  Total Control `/knowledge`, `/teach`, `/sync-kb` and `/market-intel` paths to
+  await the engine. Tests were updated for the async API.
+
+### 68.3 Measured result
+
+| Build | Before | After |
+| --- | --- | --- |
+| `chatbot-component` chunk | 281.12 kB raw / 74.76 kB transfer | **230.42 kB raw / 60.63 kB transfer** |
+| Knowledge data chunk | inside chatbot chunk | **51 kB raw, separate chunk** |
+| Initial total | 1.60 MB | 1.60 MB (unchanged) |
+
+### 68.4 Checks
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/components/chatbot/chatbot.component.spec.ts src/app/services/smuve-knowledge-engine.spec.ts src/app/services/smuve-total-control.service.spec.ts --runInBand --silent` | **136/136 passed** |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Production build | **passed**; no budget warning; knowledge entries found in one 51 kB chunk, not in `index.html` |
+| Preview Chromium | after opening the assistant, the knowledge chunk was not requested; `/knowledge mixing` loaded it and returned `Gain Staging Without Rituals` with its action and related entries |
+| `npx playwright test tests/e2e/chatbot-control-flow.spec.ts --list` | **3 tests listed**, including the new on-demand knowledge test |
+| `git diff --check` | **clean** |
+
+The new browser test was not run through the local Playwright runner; the flow
+was run in preview Chromium against the production build.

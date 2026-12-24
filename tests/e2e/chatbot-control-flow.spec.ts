@@ -87,4 +87,28 @@ test.describe('S.M.U.V.E advisor control flow', () => {
     await expect(log).toContainText('1. Bass (midi)');
     await expect(log).toHaveAttribute('aria-busy', 'false');
   });
+
+  test('loads the knowledge base on demand for a knowledge question', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockAppApi(page);
+    await seedAuthenticatedSession(page);
+    await page.goto('/hub');
+    await expect(page.locator('app-hub .hub-command-center')).toBeVisible();
+
+    await page
+      .getByRole('button', { name: 'Toggle S.M.U.V.E advisor' })
+      .click();
+    const chat = page.locator('app-chatbot .chatbot-container');
+    await expect(chat).toBeVisible();
+    const input = chat.getByLabel('Artist request');
+    const log = chat.getByRole('log');
+
+    await input.fill('/knowledge mixing');
+    await input.press('Enter');
+    await expect(log).toContainText('S.M.U.V.E found');
+    await expect(log).toContainText('Gain Staging Without Rituals');
+    await expect(log).toHaveAttribute('aria-busy', 'false');
+  });
 });
