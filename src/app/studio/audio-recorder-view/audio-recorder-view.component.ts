@@ -703,8 +703,8 @@ export class AudioRecorderViewComponent
     this.backing.toggleLoop();
   }
 
-  addBackingToArrangement(): void {
-    const name = this.backing.addToArrangement();
+  async addBackingToArrangement(): Promise<void> {
+    const name = await this.backing.addToArrangement();
     if (name) this.snackbar.success(`"${name}" added to the arrangement`);
   }
 

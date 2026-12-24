@@ -233,10 +233,10 @@ describe("AudioRecorderViewComponent", () => {
     expect(mockAudioEngine.ctx.createOscillator).not.toHaveBeenCalled();
   });
 
-  it("adds a loaded backing track to the arrangement", () => {
+  it("adds a loaded backing track to the arrangement", async () => {
     mockBacking.track.set({ name: "beat", buffer: { duration: 10 } });
 
-    component.addBackingToArrangement();
+    await component.addBackingToArrangement();
 
     expect(mockBacking.addToArrangement).toHaveBeenCalled();
     expect(mockSnackbar.success).toHaveBeenCalledWith(

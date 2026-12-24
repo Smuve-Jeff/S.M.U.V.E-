@@ -1066,13 +1066,13 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
   }
 
   /** Put the uploaded guide track in the arrangement at bar 1. */
-  addBackingToArrangement(): void {
+  async addBackingToArrangement(): Promise<void> {
     // The guide came from the song: adding it again would double the beat.
     if (this.backingFromSong()) {
       this.snackbar.info("This guide is already in the song");
       return;
     }
-    const name = this.backing.addToArrangement();
+    const name = await this.backing.addToArrangement();
     if (!name) return;
     this.snackbar.success(`"${name}" added to the arrangement`);
   }
