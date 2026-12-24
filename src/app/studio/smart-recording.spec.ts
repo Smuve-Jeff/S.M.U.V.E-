@@ -11,7 +11,10 @@ import { LoggingService } from "../services/logging.service";
 import { RecordingStatusService } from "./recording-status.service";
 import { LocalStorageService } from "../services/local-storage.service";
 import { StudioRecordingEngineService } from "./studio-recording-engine.service";
-import { makeWavBlob } from "../testing/mocks/wav-fixture";
+import {
+  makeWavBlob,
+  makeWavBlobFromChannels,
+} from "../testing/mocks/wav-fixture";
 
 function createRecordingEngineMock() {
   const mock: any = {
@@ -950,6 +953,68 @@ describe("SmartRecordingService", () => {
       // Both sides fade through the join, so the level never jumps.
       expect(Math.abs(left[join] - left[join - 1])).toBeLessThan(0.05);
       expect(left[join - 480]).toBeCloseTo(0.5, 2);
+    });
+
+    it("renders a matching-rate WAV take from bounded slices without full decode", async () => {
+      const frames = 4 * framesPerBar;
+      const wav = makeWavBlobFromChannels(
+        [new Array(frames).fill(0.5), new Array(frames).fill(0.25)],
+        48000,
+      );
+      const sliceSizes: number[] = [];
+      const trackedBlob = {
+        size: wav.size,
+        slice(start?: number, end?: number) {
+          sliceSizes.push((end ?? wav.size) - (start ?? 0));
+          return (wav as any).slice(start, end);
+        },
+        arrayBuffer: () => wav.arrayBuffer(),
+      } as unknown as Blob;
+      const decode = jest
+        .fn()
+        .mockRejectedValue(new Error("WAV comp render should not decode"));
+      (service as any).audioEngine.ctx.decodeAudioData = decode;
+      service.compGroups.set([
+        makeGroup(
+          [makeTake("a", 9, 1, 5, { blob: trackedBlob })],
+          [{ id: "s1", startBar: 1, endBar: 5, takeId: "a" }],
+        ),
+      ]);
+
+      const { channels, blob } = await renderChannels();
+
+      expect(decode).not.toHaveBeenCalled();
+      expect(channels[0]).toHaveLength(frames);
+      expect(channels[1]).toHaveLength(frames);
+      expect(channels[0][0]).toBeCloseTo(0.5, 3);
+      expect(channels[0][frames - 1]).toBeCloseTo(0.5, 3);
+      expect(channels[1][0]).toBeCloseTo(0.25, 3);
+      expect(channels[1][frames - 1]).toBeCloseTo(0.25, 3);
+      expect(blob.size).toBe(44 + frames * 2 * 2);
+      expect(sliceSizes.length).toBeGreaterThan(1);
+      expect(Math.max(...sliceSizes)).toBeLessThanOrEqual(1024 * 1024);
+    });
+
+    it("falls back to decode for a WAV take at another sample rate", async () => {
+      const wav = makeWavBlobFromChannels(
+        [new Array(2 * framesPerBar).fill(0.5)],
+        44100,
+      );
+      const decode = installDecoder({
+        82: new Float32Array(2 * framesPerBar).fill(0.5),
+      });
+      service.compGroups.set([
+        makeGroup(
+          [makeTake("a", 9, 1, 3, { blob: wav })],
+          [{ id: "s1", startBar: 1, endBar: 3, takeId: "a" }],
+        ),
+      ]);
+
+      const { channels } = await renderChannels();
+
+      expect(decode).toHaveBeenCalledTimes(1);
+      expect(channels[0][0]).toBeCloseTo(0.5, 3);
+      expect(channels[0][channels[0].length - 1]).toBeCloseTo(0.5, 3);
     });
 
     it("skips a segment whose take cannot be decoded and still renders the rest", async () => {

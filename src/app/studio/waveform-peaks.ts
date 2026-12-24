@@ -166,6 +166,26 @@ function parseWavPeakLayout(
   };
 }
 
+async function readWavBlobLayout(
+  blob: Blob | null | undefined,
+): Promise<WavPeakLayout | null> {
+  if (
+    !blob ||
+    !(blob.size >= 44) ||
+    typeof (blob as { slice?: unknown }).slice !== "function"
+  ) {
+    return null;
+  }
+
+  try {
+    const headSize = Math.min(blob.size, 1024 * 1024);
+    const head = new Uint8Array(await blob.slice(0, headSize).arrayBuffer());
+    return parseWavPeakLayout(head, blob.size);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Read a PCM/IEEE-float WAV take in bounded Blob slices and fold it into the
  * same peak buckets as {@link computeWaveformPeaks}, without decoding the whole
@@ -178,23 +198,8 @@ export async function computeWavPeaksFromBlob(
   options?: { chunkBytes?: number },
 ): Promise<number[] | null> {
   const bucketCount = Math.floor(buckets);
-  if (
-    !blob ||
-    bucketCount <= 0 ||
-    !(blob.size >= 44) ||
-    typeof (blob as { slice?: unknown }).slice !== "function"
-  ) {
-    return null;
-  }
-
-  let head: Uint8Array;
-  try {
-    const headSize = Math.min(blob.size, 1024 * 1024);
-    head = new Uint8Array(await blob.slice(0, headSize).arrayBuffer());
-  } catch {
-    return null;
-  }
-  const layout = parseWavPeakLayout(head, blob.size);
+  if (bucketCount <= 0) return null;
+  const layout = await readWavBlobLayout(blob);
   if (!layout) return null;
 
   const totalFrames = Math.floor(layout.dataLength / layout.blockAlign);
@@ -351,22 +356,7 @@ export async function measureWavSignalFromBlob(
   blob: Blob | null | undefined,
   options?: { chunkBytes?: number },
 ): Promise<WavSignalSummary | null> {
-  if (
-    !blob ||
-    !(blob.size >= 44) ||
-    typeof (blob as { slice?: unknown }).slice !== "function"
-  ) {
-    return null;
-  }
-
-  let head: Uint8Array;
-  try {
-    const headSize = Math.min(blob.size, 1024 * 1024);
-    head = new Uint8Array(await blob.slice(0, headSize).arrayBuffer());
-  } catch {
-    return null;
-  }
-  const layout = parseWavPeakLayout(head, blob.size);
+  const layout = await readWavBlobLayout(blob);
   if (!layout) return null;
 
   const totalFrames = Math.floor(layout.dataLength / layout.blockAlign);
@@ -439,5 +429,92 @@ export async function measureWavSignalFromBlob(
     peakLeft: channelPeaks[0] ?? 0,
     peakRight: channelPeaks[1] ?? channelPeaks[0] ?? 0,
     rms: Math.sqrt(energy / count),
+  };
+}
+
+export interface WavPcmFrames {
+  left: Float32Array;
+  right: Float32Array;
+}
+
+export interface WavPcmReader {
+  sampleRate: number;
+  channels: number;
+  totalFrames: number;
+  /** Read a frame range; returns null when the Blob cannot supply it. */
+  readFrames(startFrame: number, frameCount: number): Promise<WavPcmFrames | null>;
+}
+
+/**
+ * Open a PCM/IEEE-float WAV for on-demand frame reads. Each read uses bounded
+ * Blob slices and allocates only the requested range, so comp rendering never
+ * has to hold the full decoded take in memory.
+ */
+export async function openWavPcmReader(
+  blob: Blob | null | undefined,
+  options?: { chunkBytes?: number },
+): Promise<WavPcmReader | null> {
+  const layout = await readWavBlobLayout(blob);
+  if (!layout) return null;
+
+  const totalFrames = Math.floor(layout.dataLength / layout.blockAlign);
+  if (!(totalFrames > 0)) return null;
+
+  const bytesPerSample = layout.bitsPerSample / 8;
+  const requested = Math.max(1, Math.floor(options?.chunkBytes ?? 1024 * 1024));
+  const sliceFrames = Math.max(1, Math.floor(requested / layout.blockAlign));
+  const sourceBlob = blob as Blob;
+
+  return {
+    sampleRate: layout.sampleRate,
+    channels: layout.channels,
+    totalFrames,
+    async readFrames(startFrame, frameCount) {
+      const start = Math.max(0, Math.floor(startFrame));
+      const frames = Math.max(
+        0,
+        Math.min(totalFrames, start + Math.floor(frameCount)) - start,
+      );
+      if (frames <= 0) {
+        return { left: new Float32Array(0), right: new Float32Array(0) };
+      }
+
+      const left = new Float32Array(frames);
+      const right = layout.channels > 1 ? new Float32Array(frames) : null;
+      try {
+        for (let read = 0; read < frames; read += sliceFrames) {
+          const count = Math.min(sliceFrames, frames - read);
+          const byteStart =
+            layout.dataOffset + (start + read) * layout.blockAlign;
+          const part = new Uint8Array(
+            await sourceBlob
+              .slice(byteStart, byteStart + count * layout.blockAlign)
+              .arrayBuffer(),
+          );
+          const present = Math.floor(part.byteLength / layout.blockAlign);
+          if (present <= 0) return null;
+          const view = new DataView(
+            part.buffer,
+            part.byteOffset,
+            present * layout.blockAlign,
+          );
+          for (let frame = 0; frame < present; frame++) {
+            const base = frame * layout.blockAlign;
+            left[read + frame] = wavSampleAt(view, base, layout);
+            if (right) {
+              right[read + frame] = wavSampleAt(
+                view,
+                base + bytesPerSample,
+                layout,
+              );
+            }
+          }
+          if (present < count) return null;
+        }
+      } catch {
+        return null;
+      }
+      return { left, right: right ?? left };
+    },
   };
 }

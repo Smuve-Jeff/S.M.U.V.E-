@@ -4281,3 +4281,34 @@ cost twice just to show numbers.
 | New tests | Stereo and mono WAV summaries match expected peaks/RMS across forced 8-byte slices; fed comp takes and recorder take-level audit measure real WAV with **0 `decodeAudioData` calls**; non-WAV returns null for the fallback |
 | Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 3.25 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 80. Comp render reads WAV takes in bounded slices
+
+### 80.1 Change
+
+`SmartRecordingService.renderCompAssembly()` decoded every take in the comp to
+full L/R `Float32Array`s and kept them all until the render finished. Long WAV
+takes paid that heap cost even when they only needed one segment.
+
+- `openWavPcmReader()` opens a PCM/IEEE-float WAV and reads requested frame
+  ranges through bounded Blob slices. It returns null for non-WAV or unsupported
+  layouts. Mono frames mirror to both channels; reads clamp to the file bounds.
+- `openCompSource()` uses the reader when the WAV sample rate matches the
+  AudioContext rate. Other takes, including WAVs at another rate that need
+  resampling, keep the `decodeTake()` full-decode fallback.
+- The comp render loop fills output in 65 536-frame blocks and reads only the
+  source range each block needs. Crossfade, pre-roll, post-roll, splice and
+  short-take behavior are unchanged; the output is still written by
+  `WavEncoder.encodeMultiChannel()`.
+
+### 80.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`waveform-peaks`, `smart-recording`, `audio-recorder-view`, `vocal-comp-view`) | **4 suites, 173/173 passed** |
+| New tests | Matching-rate stereo WAV comp renders with **0 `decodeAudioData` calls**, every slice <= 1 MiB and many data slices; a WAV at 44.1 kHz still falls back to decode; reader range/mono/bounds/non-WAV cases covered |
+| Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 3.25 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |

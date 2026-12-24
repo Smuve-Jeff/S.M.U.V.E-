@@ -6,7 +6,7 @@ import { LocalStorageService } from "../services/local-storage.service";
 import { StudioRecordingEngineService } from "./studio-recording-engine.service";
 import { WavEncoder } from "./wav-encoder.util";
 import { peakDbFs } from "./wav-stream-encoder.util";
-import { measureWavSignalFromBlob } from "./waveform-peaks";
+import { measureWavSignalFromBlob, openWavPcmReader } from "./waveform-peaks";
 
 /** A single recorded take within a comp group */
 export interface CompTake {
@@ -66,6 +66,14 @@ export interface CompSegment {
   endBar: number;
   /** Take id assigned to this segment (null = fall back to group's comp take). */
   takeId: string | null;
+}
+
+interface CompAudioSource {
+  length: number;
+  readFrames(
+    startFrame: number,
+    frameCount: number,
+  ): Promise<{ left: Float32Array; right: Float32Array } | null>;
 }
 
 @Injectable({ providedIn: "root" })
@@ -739,6 +747,44 @@ export class SmartRecordingService {
   }
 
   /**
+   * Open a take for comp rendering. Matching-rate WAV blobs read frames from
+   * bounded slices; other blobs fall back to a full decode because they need
+   * resampling or container parsing.
+   */
+  private async openCompSource(
+    blob: Blob,
+    sampleRate: number,
+  ): Promise<CompAudioSource | null> {
+    const reader = await openWavPcmReader(blob);
+    if (reader && reader.sampleRate === sampleRate) {
+      return {
+        length: reader.totalFrames,
+        readFrames: (start, count) => reader.readFrames(start, count),
+      };
+    }
+
+    const decoded = await this.decodeTake(blob);
+    if (!decoded) return null;
+    return {
+      length: decoded.left.length,
+      readFrames: async (start, count) => {
+        const from = Math.max(0, Math.floor(start));
+        const to = Math.min(
+          decoded.left.length,
+          from + Math.max(0, Math.floor(count)),
+        );
+        if (to <= from) {
+          return { left: new Float32Array(0), right: new Float32Array(0) };
+        }
+        return {
+          left: decoded.left.subarray(from, to),
+          right: decoded.right.subarray(from, to),
+        };
+      },
+    };
+  }
+
+  /**
    * Decode a take blob into the per-channel samples a render reads from.
    * Returns null (with a warning) when the platform cannot decode it, so
    * callers can fall back instead of writing silence into a comp.
@@ -1162,21 +1208,17 @@ export class SmartRecordingService {
       ),
     );
 
-    // Decode each take once: a comp often reuses one take across segments, and
+    // Open each take once: a comp often reuses one take across segments, and
     // the join decision needs to know how much audio a take holds past the
-    // segment it plays.
-    const sources = new Map<
-      string,
-      { left: Float32Array; right: Float32Array }
-    >();
+    // segment it plays. Matching-rate WAV takes stay on disk and are read in
+    // bounded slices during the render; other blobs fall back to one decode.
+    const sources = new Map<string, CompAudioSource>();
     for (const span of plan) {
       if (!span.takeId || sources.has(span.takeId)) continue;
       const take = audible.find((t) => t.id === span.takeId);
       if (!take?.blob) continue;
-      const decoded = await this.decodeTake(take.blob);
-      if (decoded) {
-        sources.set(take.id, { left: decoded.left, right: decoded.right });
-      }
+      const source = await this.openCompSource(take.blob, sampleRate);
+      if (source) sources.set(take.id, source);
     }
     if (sources.size === 0) return null;
 
@@ -1184,7 +1226,7 @@ export class SmartRecordingService {
     // much of its bar range that take really holds, and how much it keeps
     // rolling past the segment (its post-roll).
     const segments: Array<{
-      source: { left: Float32Array; right: Float32Array };
+      source: CompAudioSource;
       base: number;
       start: number;
       end: number;
@@ -1207,7 +1249,7 @@ export class SmartRecordingService {
       // segment does. Only the frames it actually holds are written: the rest
       // of the segment stays silent instead of the render loop reading past the
       // buffer or leaving the tail of the comp under-filled.
-      const sourceLength = source.left.length;
+      const sourceLength = source.length;
       const srcRangeStart = Math.max(0, base);
       const srcRangeEnd = Math.min(sourceLength, base + (end - start));
       if (srcRangeEnd <= srcRangeStart) continue;
@@ -1267,25 +1309,50 @@ export class SmartRecordingService {
       const writeStart = Math.max(0, playableOutStart - headFade);
       const writeEnd = Math.min(totalFrames, playableOutEnd + extendTail);
 
-      for (let i = writeStart; i < writeEnd; i++) {
-        const readIndex = base + (i - start);
-        if (readIndex < 0 || readIndex >= source.left.length) continue;
-
-        let gain = 1;
-        if (headFade > 0 && i < start) {
-          gain = Math.sin(
-            ((i - (start - headFade)) / headFade) * (Math.PI / 2),
+      // Fill the segment in bounded output blocks so a long WAV take is read a
+      // window at a time rather than decoded whole.
+      const renderChunkFrames = 65536;
+      for (
+        let blockStart = writeStart;
+        blockStart < writeEnd;
+        blockStart += renderChunkFrames
+      ) {
+        const blockEnd = Math.min(writeEnd, blockStart + renderChunkFrames);
+        const readStart = Math.max(0, base + (blockStart - start));
+        const readEnd = Math.min(
+          source.length,
+          base + (blockEnd - start),
+        );
+        if (readEnd <= readStart) continue;
+        const pcm = await source.readFrames(readStart, readEnd - readStart);
+        if (!pcm) {
+          this.logger.warn(
+            "SmartRecording: could not read comp take frames; leaving them silent.",
           );
-        } else if (inPlace > 0 && i < start + inPlace) {
-          gain = Math.sin(((i - start) / inPlace) * (Math.PI / 2));
-        } else if (extendTail > 0 && i >= end) {
-          gain = Math.cos(((i - end) / extendTail) * (Math.PI / 2));
-        } else if (tailFade > 0 && i >= end - tailFade) {
-          gain = Math.cos(((i - (end - tailFade)) / tailFade) * (Math.PI / 2));
+          break;
         }
 
-        left[i] += source.left[readIndex] * gain;
-        right[i] += source.right[readIndex] * gain;
+        for (let i = blockStart; i < blockEnd; i++) {
+          const readIndex = base + (i - start);
+          if (readIndex < 0 || readIndex >= source.length) continue;
+
+          let gain = 1;
+          if (headFade > 0 && i < start) {
+            gain = Math.sin(
+              ((i - (start - headFade)) / headFade) * (Math.PI / 2),
+            );
+          } else if (inPlace > 0 && i < start + inPlace) {
+            gain = Math.sin(((i - start) / inPlace) * (Math.PI / 2));
+          } else if (extendTail > 0 && i >= end) {
+            gain = Math.cos(((i - end) / extendTail) * (Math.PI / 2));
+          } else if (tailFade > 0 && i >= end - tailFade) {
+            gain = Math.cos(((i - (end - tailFade)) / tailFade) * (Math.PI / 2));
+          }
+
+          const sourceIndex = readIndex - readStart;
+          left[i] += pcm.left[sourceIndex] * gain;
+          right[i] += pcm.right[sourceIndex] * gain;
+        }
       }
     }
 

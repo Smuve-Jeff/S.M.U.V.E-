@@ -3,6 +3,7 @@ import {
   computeWavPeaksFromBlob,
   foldChannelsToPeak,
   measureWavSignalFromBlob,
+  openWavPcmReader,
 } from "./waveform-peaks";
 
 /** Blob stand-in with the slice/arrayBuffer reads the WAV path uses. */
@@ -252,5 +253,51 @@ describe("measureWavSignalFromBlob", () => {
     const mp3 = new Uint8Array(64).fill(0x44);
     await expect(measureWavSignalFromBlob(bytesBlob(mp3))).resolves.toBeNull();
     expect(await measureWavSignalFromBlob(null)).toBeNull();
+  });
+});
+
+describe("openWavPcmReader", () => {
+  const left = [0.25, -0.5, 0.75, 0.1, 0.2];
+  const right = [-0.25, 0.5, 0, 0.4, -0.2];
+
+  it("reads a requested frame range across bounded slices", async () => {
+    const reader = await openWavPcmReader(
+      bytesBlob(wav16([left, right])),
+      { chunkBytes: 4 },
+    );
+
+    expect(reader).toBeTruthy();
+    expect(reader!.sampleRate).toBe(48000);
+    expect(reader!.channels).toBe(2);
+    expect(reader!.totalFrames).toBe(left.length);
+
+    const range = await reader!.readFrames(1, 3);
+    expect(range).toBeTruthy();
+    left.slice(1, 4).forEach((sample, index) => {
+      expect(range!.left[index]).toBeCloseTo(sample, 3);
+    });
+    right.slice(1, 4).forEach((sample, index) => {
+      expect(range!.right[index]).toBeCloseTo(sample, 3);
+    });
+  });
+
+  it("mirrors mono frames and clamps reads to the file bounds", async () => {
+    const reader = await openWavPcmReader(bytesBlob(wav16([left])));
+
+    const start = await reader!.readFrames(0, 2);
+    expect(start!.left[0]).toBeCloseTo(left[0], 3);
+    expect(start!.right[0]).toBeCloseTo(left[0], 3);
+    expect(start!.right[1]).toBeCloseTo(left[1], 3);
+
+    const tail = await reader!.readFrames(3, 10);
+    expect(tail!.left).toHaveLength(2);
+    expect(tail!.right).toHaveLength(2);
+
+    const pastEnd = await reader!.readFrames(99, 5);
+    expect(pastEnd!.left).toHaveLength(0);
+
+    const mp3 = new Uint8Array(64).fill(0x44);
+    await expect(openWavPcmReader(bytesBlob(mp3))).resolves.toBeNull();
+    expect(await openWavPcmReader(null)).toBeNull();
   });
 });

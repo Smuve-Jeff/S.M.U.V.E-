@@ -306,11 +306,21 @@ in 1 MiB aligned slices and returns duration, sample rate, channels, overall and
 L/R peaks and RMS; mono mirrors its peak to both channels. Both callers use the
 summary for WAV and keep their decode fallback for other blobs.
 
+**Closed 24 Dec 2026 — comp rendering reads matching-rate WAV takes in bounded
+slices.** `SmartRecordingService.renderCompAssembly()` used to full-decode
+every take in the comp and keep all decoded PCM until the render ended.
+`openWavPcmReader()` now reads frame ranges through bounded Blob slices, and
+the render fills output in 65 536-frame blocks from only the needed source
+range. Takes at other sample rates, compressed blobs and non-WAV files keep
+the `decodeTake()` fallback because they need resampling or container parsing.
+The render still allocates its full output channels before encoding.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots, deck
 library loading and AI study, recorder audio-to-MIDI, vocal/mastering
-processing and editor imports that need full PCM such as comp rendering and
-stem separation) still decode whole files. The new readout makes their heap
-cost visible; moving those paths onto the streamer is the remaining work.
+processing, comp renders for non-WAV or mismatched-rate takes and comp output
+buffers, and editor imports that need full PCM such as stem separation) still
+load whole files. The new readout makes their heap cost visible; moving those
+paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 
