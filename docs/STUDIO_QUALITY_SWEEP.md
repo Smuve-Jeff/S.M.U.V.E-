@@ -429,8 +429,11 @@ vocals / Master & export one tap away.
 
 - The Sets browser reads local IndexedDB only; cloud version history remains a
   separate panel, and its restore path still re-imports through the workspace.
-- The mobile quick-start lane is phone-only (`isCompactMobile()`); tablets and
-  desktop use the Smart Creation sheet for the same recipes.
+- ~~The mobile quick-start lane is phone-only (`isCompactMobile()`); tablets and
+  desktop use the Smart Creation sheet for the same recipes.~~ **Closed
+  2026-12-24 (§56).** The lane now appears on every mobile-navigation surface:
+  phones and portrait tablets. Landscape tablets and desktop keep the Smart
+  Creation sheet.
 - The rail's `More Tools` group only renders when a tier-visible view is not in
   the four workflow categories (currently Performer on tablets).
 
@@ -3275,3 +3278,47 @@ fade or other cue marked the clipped row as swipeable.
 | `git diff --check` | **clean** |
 
 Preview Chromium only, not a physical touch device.
+
+
+## 56. Fiftieth pass — quick-start lane on portrait tablets
+
+### 56.1 What was verified before the pass
+
+In code, the Arrangement quick-start lane was gated by
+`uiService.isCompactMobile()` and its CSS was inside `@media (max-width: 768px)`.
+Portrait tablets run the mobile navigation shell (`showMobileNav()` is true,
+`isCompactMobile()` is false), so at 820×1180 the lane was absent even with
+Beginner Mode off. The main workspace was a flex row with the 64px rail and the
+724px canvas, and adding the lane as a third flex child would have squeezed that
+row.
+
+### 56.2 What changed
+
+- Added `showQuickStartLane()`, which shows the lane on any
+  `showMobileNav()` tier while Arrangement is active and Beginner Mode is off.
+  The template section and a `.comp-has-quick-start` class on `.comp-main` use
+  the same gate.
+- Extended the lane styles to portrait tablets (`769–1024px`, portrait), and
+  switched `.comp-main` to a two-column grid only while the lane is present:
+  the lane spans the top row, with the rail below in column 1 and the canvas in
+  column 2. Other views keep the original flex row.
+- Tablet lane height cap raised to `min(48vh, 380px)` so the expanded quick
+  chips and next-step row fit without an inner scroll.
+- Added a component test for phones/portrait tablets, desktop, Beginner Mode
+  and non-Arrangement views.
+
+### 56.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/studio/studio.component.spec.ts --runInBand` | **162/162 passed** (new lane-gating case) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Development build | **passed** |
+| Preview 820×1180, collapsed lane | lane 804×110, canvas 732×642, view 564 tall, 0 page overflow |
+| Preview 820×1180, expanded lane | lane 804×323 with client = scroll (no inner scroll), 6 chips at 44px, next-step buttons visible, canvas 732×427 |
+| Preview 390×844 phone | lane 374×106, flex column main, canvas 390×441, 0 page overflow |
+| Preview 1024×768 landscape tablet | lane hidden, main flex row, canvas 932×414 |
+| Preview 820×1180 Mixer | lane hidden, main flex row, canvas 732×760 |
+| `git diff --check` | **clean** |
+
+Preview Chromium only, not a physical tablet.

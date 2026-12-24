@@ -1177,19 +1177,17 @@
   <!-- ====================== MAIN WORKSPACE ====================== -->
   <main
     class="comp-main studio-workspace-frame"
+    [class.comp-has-quick-start]="showQuickStartLane()"
     role="main"
     [attr.data-studio-workspace]="activeView()"
   >
-    <!-- Mobile quick-start lane: keep the first musical action one tap away.
-         Hidden in Beginner Mode — the wizard already owns first-run guidance
-         on the arrangement slot, so the lane would duplicate onboarding. -->
+    <!-- Mobile quick-start lane: keep the first musical action one tap away on
+         phones and portrait tablets. Hidden in Beginner Mode — the wizard
+         already owns first-run guidance on the arrangement slot, so the lane
+         would duplicate onboarding. -->
     <section
       class="comp-mobile-start"
-      *ngIf="
-        uiService.isCompactMobile() &&
-        activeView() === 'arrangement' &&
-        !isBeginnerMode()
-      "
+      *ngIf="showQuickStartLane()"
       aria-labelledby="mobile-start-title"
       [class.comp-mobile-start-open]="mobileStartExpanded()"
     >

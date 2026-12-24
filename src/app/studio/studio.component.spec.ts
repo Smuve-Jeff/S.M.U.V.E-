@@ -2451,6 +2451,24 @@ describe("StudioComponent", () => {
         localStorage.removeItem("smuve_mobile_start_lane");
       }
     });
+
+    it("shows the lane on phones and portrait tablets, not desktop", () => {
+      component.activeView.set("arrangement");
+      uiServiceMock.beginnerMode.set(false);
+      uiServiceMock.showMobileNav = () => true;
+      expect(component.showQuickStartLane()).toBe(true);
+
+      uiServiceMock.showMobileNav = () => false;
+      expect(component.showQuickStartLane()).toBe(false);
+
+      uiServiceMock.showMobileNav = () => true;
+      uiServiceMock.beginnerMode.set(true);
+      expect(component.showQuickStartLane()).toBe(false);
+
+      uiServiceMock.beginnerMode.set(false);
+      component.activeView.set("mixer");
+      expect(component.showQuickStartLane()).toBe(false);
+    });
   });
 
   describe("comp section bounce", () => {

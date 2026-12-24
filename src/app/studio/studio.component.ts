@@ -464,6 +464,11 @@ const SELF_HOSTING_VIEWS = new Set<string>([
         .comp-main {
           flex-direction: column;
         }
+      }
+      /* Phones and portrait tablets both use the mobile navigation shell, so
+         both get the one-tap lane; landscape tablets and desktops keep the
+         Smart Creation sheet only. */
+      @media (max-width: 768px), (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
         .comp-mobile-start {
           display: grid;
           flex: 0 0 auto;
@@ -708,6 +713,37 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           height: 30px;
           flex-basis: 30px;
           font-size: 18px;
+        }
+      }
+      /* Portrait tablets keep the side rail below the lane instead of letting
+         the lane become a third flex column beside it. */
+      @media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
+        .comp-main.comp-has-quick-start {
+          display: grid;
+          grid-template-columns: 64px minmax(0, 1fr);
+          grid-template-rows: auto minmax(0, 1fr);
+        }
+        .comp-main.comp-has-quick-start .comp-mobile-start {
+          grid-column: 1 / -1;
+          grid-row: 1;
+          margin: 0;
+          /* The tablet canvas can spare the extra 112px, so the expanded
+             lane shows its whole quick-start and next-step rows without an
+             inner scroll. */
+          max-height: min(48vh, 380px);
+        }
+        .comp-main.comp-has-quick-start .comp-rail {
+          grid-column: 1;
+          grid-row: 2;
+          height: auto;
+          min-height: 0;
+        }
+        .comp-main.comp-has-quick-start .comp-canvas {
+          grid-column: 2;
+          grid-row: 2;
+          height: auto;
+          min-width: 0;
+          min-height: 0;
         }
       }
     `,
@@ -1313,6 +1349,15 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
    * buttons above the canvas. Desktop hides the trigger entirely.
    */
   showMobileToolsSheet = signal(false);
+
+  /** Arrangement gets the one-tap lane on every mobile-navigation surface: phones and portrait tablets. */
+  showQuickStartLane(): boolean {
+    return (
+      this.uiService.showMobileNav() &&
+      this.activeView() === "arrangement" &&
+      !this.isBeginnerMode()
+    );
+  }
 
   /**
    * The phone quick-start lane is a launch strip, not a landing page: it opens
