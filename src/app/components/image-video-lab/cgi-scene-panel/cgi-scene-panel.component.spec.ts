@@ -632,4 +632,12 @@ describe('CgiScenePanel touch CSS', () => {
   it('aligns wrapped Halo and remove across the second row', () => {
     expect(css).toMatch(/\.cgi-object-halo \{[^}]*margin-right: auto/s);
   });
+
+  it('lets the object list grow on touch instead of hiding rows in an 8rem scroller', () => {
+    const touch = css.slice(css.indexOf('@media (hover: none), (pointer: coarse)'));
+    const list = touch.slice(touch.indexOf('.cgi-objects {'));
+
+    expect(list).toContain('max-height: none');
+    expect(list).toContain('overflow: visible');
+  });
 });

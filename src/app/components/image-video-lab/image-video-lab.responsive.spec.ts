@@ -195,4 +195,15 @@ describe('ImageVideoLab device CSS', () => {
     expect(title).toContain('overflow-wrap: anywhere');
     expect(title).not.toContain('text-overflow: ellipsis');
   });
+
+  it('keeps the ruler slider and scrub bubble bound to the touch surface', () => {
+    const track = blockAt('.timeline-ruler-track {');
+    expect(track).toContain('position: absolute');
+    expect(track).toContain('inset: 0');
+    expect(css).toContain('.timeline-ruler-track:focus-visible');
+    expect(css).not.toContain('.timeline-ruler:focus-visible');
+    const bubble = blockAt('.timeline-scrub-bubble {');
+    expect(bubble).toContain('position: fixed');
+    expect(bubble).toContain('pointer-events: none');
+  });
 });

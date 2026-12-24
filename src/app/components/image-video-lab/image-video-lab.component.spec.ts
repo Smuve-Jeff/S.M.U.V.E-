@@ -1449,8 +1449,9 @@ describe('ImageVideoLabComponent', () => {
       component.onRulerPointerDown(ruler(100));
       component.onTimelinePointerDown(contact(1, 100, 0));
 
-      // Finger 2 lands → pinch takes over; the scrub must release.
+      // Finger 2 lands → pinch takes over; the scrub and time bubble release.
       component.onTimelinePointerDown(contact(2, 300, 10));
+      expect(component.scrubBubble()).toBeNull();
 
       // Finger 1's moves now only feed pinch tracking, not the scrub.
       const seeksBefore = (videoEngine.seek as jest.Mock).mock.calls.length;
@@ -1647,6 +1648,50 @@ describe('ImageVideoLabComponent', () => {
       const play = key(' ');
       component.onRulerKeydown(play);
       expect(play.preventDefault).not.toHaveBeenCalled();
+    });
+
+    it('exposes the ruler as a slider with a spoken time value', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(125.5);
+      videoEngine.currentTime.set(10.03);
+
+      expect(component.rulerTimeMax()).toBe(125.5);
+      expect(component.rulerTimeNow()).toBe(10.03);
+      expect(component.rulerValueText()).toBe('10.03 seconds');
+
+      videoEngine.currentTime.set(65.5);
+      expect(component.rulerValueText()).toBe('1 minute 5.50 seconds');
+
+      videoEngine.duration.set(7200);
+      videoEngine.currentTime.set(3661.5);
+      expect(component.rulerValueText()).toBe(
+        '1 hour 1 minute 1.50 seconds'
+      );
+
+      videoEngine.duration.set(125.5);
+      videoEngine.currentTime.set(999);
+      expect(component.rulerTimeNow()).toBe(125.5);
+    });
+
+    it('shows and moves a time bubble while scrubbing, then hides it', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(900);
+
+      component.onRulerPointerDown(onRuler(300));
+      const started = component.scrubBubble();
+      expect(started).not.toBeNull();
+      expect(started?.time).toBeCloseTo(20, 5);
+      expect(started?.below).toBe(true);
+      expect(started?.top).toBe(34);
+      expect(component.formatScrubTime(started?.time ?? 0)).toBe('0:20.00');
+
+      component.onRulerPointerMove(onRuler(500));
+      const moved = component.scrubBubble();
+      expect(moved?.time).toBeCloseTo(40, 5);
+      expect(moved?.left).toBe(500);
+
+      component.onRulerPointerUp(onRuler(500));
+      expect(component.scrubBubble()).toBeNull();
     });
 
     it('keeps beat lines but thins ruler numbers to readable gaps at default zoom', async () => {
@@ -2704,20 +2749,43 @@ describe('ImageVideoLabComponent', () => {
       expect(controls.split('(pointerdown)="$event.stopPropagation()"').length - 1).toBe(1);
     });
 
-    it('keeps ruler ticks non-interactive and gives the ruler one focus stop', () => {
+    it('keeps ruler ticks non-interactive and exposes one slider focus stop', () => {
       const start = template.indexOf('class="timeline-ruler"');
       const ruler = template.slice(
         start,
         template.indexOf('@for (track of videoEngine.tracks()', start)
       );
+      const track = ruler.slice(0, ruler.indexOf('class="timeline-marker"'));
 
-      expect(ruler).toContain('tabindex="0"');
-      expect(ruler).toContain('(keydown)="onRulerKeydown($event)"');
-      expect(ruler).not.toContain('onTickClick');
-      expect(ruler).not.toMatch(/<button[^>]*timeline-tick/);
-      expect(ruler).toMatch(/<span\s+class="timeline-tick"[\s\S]*aria-hidden="true"/);
-      expect(ruler).toContain('[class.labelled]="tick.showLabel"');
-      expect(ruler).toMatch(/@if \(tick\.showLabel\)/);
+      expect(ruler).toContain('role="group"');
+      expect(ruler).toContain('aria-label="Timeline beat ruler"');
+      expect(track).toContain('class="timeline-ruler-track"');
+      expect(track).toContain('role="slider"');
+      expect(track).toContain('tabindex="0"');
+      expect(track).toContain('aria-orientation="horizontal"');
+      expect(track).toContain('aria-valuemin="0"');
+      expect(track).toContain('[attr.aria-valuemax]="rulerTimeMax()"');
+      expect(track).toContain('[attr.aria-valuenow]="rulerTimeNow()"');
+      expect(track).toContain('[attr.aria-valuetext]="rulerValueText()"');
+      expect(track).toContain('aria-describedby="ruler-keyboard-help"');
+      expect(track).toContain('(keydown)="onRulerKeydown($event)"');
+      expect(track).not.toContain('timeline-marker-jump');
+      expect(track).not.toContain('onTickClick');
+      expect(track).not.toMatch(/<button[^>]*timeline-tick/);
+      expect(track).toMatch(/<span\s+class="timeline-tick"[\s\S]*aria-hidden="true"/);
+      expect(track).toContain('[class.labelled]="tick.showLabel"');
+      expect(track).toMatch(/@if \(tick\.showLabel\)/);
+      expect(ruler).toContain('id="ruler-keyboard-help"');
+      expect(ruler).toContain('timeline-marker-jump');
+    });
+
+    it('shows a floating time bubble only while a ruler scrub is active', () => {
+      expect(template).toContain('@if (scrubBubble(); as bubble)');
+      expect(template).toContain('class="timeline-scrub-bubble"');
+      expect(template).toContain('[class.below]="bubble.below"');
+      expect(template).toContain('[style.left.px]="bubble.left"');
+      expect(template).toContain('{{ formatScrubTime(bubble.time) }}');
+      expect(template).toMatch(/class="timeline-scrub-bubble"[\s\S]*aria-hidden="true"/);
     });
 
     it('keeps lane labels pinned to the lane viewport while panning', () => {

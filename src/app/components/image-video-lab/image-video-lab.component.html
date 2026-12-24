@@ -1436,29 +1436,47 @@
             <div
               class="timeline-ruler"
               role="group"
-              tabindex="0"
               aria-label="Timeline beat ruler"
-              (keydown)="onRulerKeydown($event)"
-              (pointerdown)="onRulerPointerDown($event)"
-              (pointermove)="onRulerPointerMove($event)"
-              (pointerup)="onRulerPointerUp($event)"
-              (pointercancel)="onRulerPointerUp($event)"
             >
               <!--
-                Tick numbers are decoration. The ruler itself handles tap,
-                drag and keyboard seeking, so the ticks are not Tab stops.
+                The slider is its own element so the marker buttons stay
+                separate screen-reader controls. Tick numbers are decoration:
+                the slider handles tap, drag and keyboard seeking, so ticks are
+                not Tab stops.
               -->
-              @for (tick of rulerTicks(); track tick.time) {
-                <span
-                  class="timeline-tick"
-                  [class.bar]="tick.isBar"
-                  [class.labelled]="tick.showLabel"
-                  [style.left.px]="tick.time * pxPerSecond()"
-                  aria-hidden="true"
-                >@if (tick.showLabel) {
-                  {{ tick.time | number: '1.0-0' }}
-                }</span>
-              }
+              <div
+                class="timeline-ruler-track"
+                role="slider"
+                tabindex="0"
+                aria-label="Playhead time"
+                aria-orientation="horizontal"
+                aria-valuemin="0"
+                [attr.aria-valuemax]="rulerTimeMax()"
+                [attr.aria-valuenow]="rulerTimeNow()"
+                [attr.aria-valuetext]="rulerValueText()"
+                aria-describedby="ruler-keyboard-help"
+                (keydown)="onRulerKeydown($event)"
+                (pointerdown)="onRulerPointerDown($event)"
+                (pointermove)="onRulerPointerMove($event)"
+                (pointerup)="onRulerPointerUp($event)"
+                (pointercancel)="onRulerPointerUp($event)"
+              >
+                @for (tick of rulerTicks(); track tick.time) {
+                  <span
+                    class="timeline-tick"
+                    [class.bar]="tick.isBar"
+                    [class.labelled]="tick.showLabel"
+                    [style.left.px]="tick.time * pxPerSecond()"
+                    aria-hidden="true"
+                  >@if (tick.showLabel) {
+                    {{ tick.time | number: '1.0-0' }}
+                  }</span>
+                }
+              </div>
+              <span id="ruler-keyboard-help" class="sr-only">
+                Use the Left and Right arrow keys to move one frame. Hold Shift
+                to move one second. Home and End jump to the start and end.
+              </span>
               <!--
                 Marker controls stop their own pointerdown: the ruler captures
                 the pointer for scrubbing, which would make the browser send the
@@ -3654,6 +3672,18 @@
   </div>
 
 </div>
+
+  @if (scrubBubble(); as bubble) {
+    <div
+      class="timeline-scrub-bubble"
+      [class.below]="bubble.below"
+      [style.left.px]="bubble.left"
+      [style.top.px]="bubble.top"
+      aria-hidden="true"
+    >
+      {{ formatScrubTime(bubble.time) }}
+    </div>
+  }
 
   @if (learnOpen()) {
     <!--

@@ -352,8 +352,18 @@ export const TRANSPARENT_EXPORT_STORAGE_KEY =
 interface PlayheadDragState {
   pointerId: number;
   originLeft: number;
+  originTop: number;
+  originHeight: number;
   /** True once the gesture moved — set by pointermove for click suppression. */
   moved: boolean;
+}
+
+/** Floating time readout that follows the finger during a ruler scrub. */
+interface ScrubBubbleState {
+  time: number;
+  left: number;
+  top: number;
+  below: boolean;
 }
 
 interface ClipDragState {
@@ -1016,6 +1026,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Visible window of the timeline, tracked from the scroll container. */
   private readonly timelineViewport = signal({ start: 0, span: 60 });
+  /** Time pill shown near the finger while a ruler scrub is active. */
+  readonly scrubBubble = signal<ScrubBubbleState | null>(null);
   private playheadDrag: PlayheadDragState | null = null;
   private clipDrag: ClipDragState | null = null;
   /** Active trim of a clip edge, driven by the head or tail handle. */
@@ -1350,6 +1362,20 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       showLabel: tick.isBar && tick.index % (4 * stride) === 0,
     }));
   }
+
+  /** Screen-reader values for the ruler slider, rounded to hundredths. */
+  readonly rulerTimeMax = computed(() =>
+    Math.round(Math.max(0, this.videoEngine.duration()) * 100) / 100
+  );
+  readonly rulerTimeNow = computed(() =>
+    Math.min(
+      this.rulerTimeMax(),
+      Math.round(Math.max(0, this.videoEngine.currentTime()) * 100) / 100
+    )
+  );
+  readonly rulerValueText = computed(() =>
+    this.describeRulerTime(this.rulerTimeNow())
+  );
 
   /** Markers inside the visible window (a 2-hour film can hold hundreds). */
   visibleMarkers = computed<SceneMarker[]>(() => {
@@ -1998,30 +2024,33 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (!event.isPrimary || event.button > 0) return;
     const target = event.currentTarget as HTMLElement | null;
     if (!target) return;
+    const rect = target.getBoundingClientRect();
     // A stale suppression from a cancelled previous gesture must not eat
     // this gesture's synthetic click.
     this.suppressedClickPointerId = null;
     this.playheadDrag = {
       pointerId: event.pointerId,
-      originLeft: target.getBoundingClientRect().left,
+      originLeft: rect.left,
+      originTop: rect.top,
+      originHeight: rect.height,
       moved: false,
     };
     // Capture keeps the gesture following this element even when the finger
     // drifts off the ruler — without it Android Chrome ends the drag the
     // moment the touch leaves the strip.
     target.setPointerCapture?.(event.pointerId);
-    this.videoEngine.seek(
-      this.timeAtClientX(event.clientX, { left: this.playheadDrag.originLeft })
-    );
+    const time = this.timeAtClientX(event.clientX, { left: rect.left });
+    this.videoEngine.seek(time);
+    this.showScrubBubble(event.clientX, time);
   }
 
   onRulerPointerMove(event: PointerEvent): void {
     const drag = this.playheadDrag;
     if (!drag || drag.pointerId !== event.pointerId) return;
     drag.moved = true;
-    this.videoEngine.seek(
-      this.timeAtClientX(event.clientX, { left: drag.originLeft })
-    );
+    const time = this.timeAtClientX(event.clientX, { left: drag.originLeft });
+    this.videoEngine.seek(time);
+    this.showScrubBubble(event.clientX, time);
   }
 
   onRulerPointerUp(event: PointerEvent): void {
@@ -2036,6 +2065,27 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.suppressedClickPointerId = event.pointerId;
     }
     this.playheadDrag = null;
+    this.scrubBubble.set(null);
+  }
+
+  /** Keep the time bubble near the finger and inside the viewport. */
+  private showScrubBubble(clientX: number, time: number): void {
+    const drag = this.playheadDrag;
+    if (!drag) return;
+    const viewportWidth =
+      typeof window === 'undefined' ? 1024 : window.innerWidth;
+    const edge = 44;
+    const left = Math.min(
+      Math.max(clientX, edge),
+      Math.max(edge, viewportWidth - edge)
+    );
+    const above = drag.originTop >= 48;
+    this.scrubBubble.set({
+      time,
+      left,
+      top: above ? drag.originTop - 10 : drag.originTop + drag.originHeight + 10,
+      below: !above,
+    });
   }
 
   /** Zoom out, keeping the visible window anchored on the playhead. */
@@ -2199,6 +2249,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (!drag) return;
     target?.releasePointerCapture?.(drag.pointerId);
     this.playheadDrag = null;
+    this.scrubBubble.set(null);
   }
 
   /** Cancel an in-flight clip drag (a pinch took over the surface). */
@@ -10400,6 +10451,34 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
           seconds
         ).padStart(2, '0')}`
       : `${minutes}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  /** Precise clock for the scrub bubble, e.g. 0:10.27 or 1:05:03.20. */
+  formatScrubTime(totalSeconds: number): string {
+    const safe = Math.max(0, Math.round(totalSeconds * 100) / 100);
+    const totalMinutes = Math.floor(safe / 60);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    const seconds = (safe - totalMinutes * 60).toFixed(2).padStart(5, '0');
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+      : `${totalMinutes}:${seconds}`;
+  }
+
+  /** Spoken time for the ruler slider, e.g. '1 hour 5 minutes 3.50 seconds'. */
+  private describeRulerTime(totalSeconds: number): string {
+    const safe = Math.max(0, totalSeconds);
+    const totalMinutes = Math.floor(safe / 60);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    const seconds = (safe - totalMinutes * 60).toFixed(2);
+    const parts: string[] = [];
+    if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hour' : 'hours'}`);
+    if (hours > 0 || minutes > 0) {
+      parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
+    }
+    parts.push(`${seconds} seconds`);
+    return parts.join(' ');
   }
 
   private resolveTrimAmount(duration: number): number {

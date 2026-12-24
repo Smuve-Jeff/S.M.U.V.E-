@@ -477,6 +477,13 @@
 /* Angular scopes the Lab's coarse-pointer rules to the parent template, so the
    child panel carries its own 44px floor and 16px no-zoom rule. */
 @media (hover: none), (pointer: coarse) {
+  /* A two-row object is ~105px tall, so the 8rem scroller showed only one
+     object on wide touch tablets. Let the page scroll instead. */
+  .cgi-objects {
+    max-height: none;
+    overflow: visible;
+  }
+
   .cgi-button,
   .cgi-select,
   .cgi-number,

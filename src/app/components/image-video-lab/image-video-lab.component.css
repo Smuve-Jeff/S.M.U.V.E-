@@ -945,7 +945,6 @@ canvas {
 .timeline-ruler {
   position: relative;
   height: 1.6rem;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   /*
    * Touch scrub surface: `touch-action: none` is required on Android Chrome —
    * without it the browser treats a horizontal touch drag as a scroll gesture,
@@ -954,11 +953,45 @@ canvas {
   touch-action: none;
 }
 
-/* The ruler is one focus stop for pointer and keyboard seeking. */
-.timeline-ruler:focus-visible {
+/*
+ * The focusable scrub surface fills the ruler, border included, so its hit
+ * area keeps the full 44px touch height. Marker chips sit above it.
+ */
+.timeline-ruler-track {
+  position: absolute;
+  inset: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  touch-action: none;
+}
+
+/* The ruler slider is one focus stop for pointer and keyboard seeking. */
+.timeline-ruler-track:focus-visible {
   outline: 2px solid #22d3ee;
   outline-offset: 2px;
   border-radius: 0.3rem;
+}
+
+/* Floating time readout that follows the finger during a ruler scrub. */
+.timeline-scrub-bubble {
+  position: fixed;
+  z-index: 80;
+  padding: 0.22rem 0.5rem;
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.94);
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.45);
+  color: #e2e8f0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
+
+.timeline-scrub-bubble.below {
+  transform: translate(-50%, 0);
 }
 
 /*
@@ -3002,6 +3035,7 @@ canvas {
 .timeline-scroller-touch,
 .clip-block,
 .timeline-ruler,
+.timeline-ruler-track,
 .track-label,
 .timeline-marker {
   -webkit-user-select: none;
