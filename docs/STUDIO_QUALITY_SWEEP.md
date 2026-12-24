@@ -789,8 +789,11 @@ were already right are recorded as shipped rather than rebuilt.
 - **No live-model pass in this environment.** The prompt changes are verified by
   inspection and by the specs that assert the injected blocks, not by a real
   completion against the Gemini endpoint.
-- **No browser/e2e pass for the chat flow.** The unit and component specs cover
-  routing and rendering; a manual pass was not run.
+- ~~**No browser/e2e pass for the chat flow.** The unit and component specs cover
+  routing and rendering; a manual pass was not run.~~ **Closed 2026-12-24
+  (§64).** Added `tests/e2e/chatbot-control-flow.spec.ts` and ran the flow in
+  preview Chromium. The browser pass exposed and fixed an onboarding bug where
+  an explicit app command was also filed as an interview answer.
 - **The knowledge counts are frozen in a spec.** Adding an entry now fails the
   inventory test until the map is updated — intentional, and the reason the
   "92 vs 47" gap cannot silently return.
@@ -3623,3 +3626,50 @@ hardware audio output was not available.
 
 The rail change was not reviewed in a browser this pass; it is verified by the
 component catalogue and rail unit tests.
+
+
+## 64. Fifty-eighth pass — rail browser check and chat command capture
+
+### 64.1 What was verified before the pass
+
+- §63 moved Performer into Mix & Polish and removed the More Tools group; its
+  unit tests passed, but the rail was not viewed in a browser yet.
+- §12.4 listed no browser or   e2e pass for the chat flow. Driving `/ai totalcontrol`, `/track add Bass` and
+  `/tracks list` in preview Chromium worked, but the natural-language request
+  `mute the bass` while the onboarding question
+was on screen also produced `Filed — Experience level: mute the bass`. The
+interview capture ran before routing and did not exclude explicit app control
+requests. The command still executed afterward, so the profile was polluted
+without blocking the action.
+
+### 64.2 What changed
+
+- `ChatbotComponent.interviewAnswerCandidate()` now rejects
+  `isExplicitAppControl(trimmed)`, the same pure detector the router uses for
+  navigation and app commands. Requests such as `mute the bass`, `delete the
+  bass track` and `switch to the mixer` are no longer filed as interview
+  answers.
+- Added those phrases to the existing interview-capture unit test.
+- Added `tests/e2e/chatbot-control-flow.spec.ts`: it seeds an authenticated
+  session, opens the advisor from `/hub`, enables Total Control, adds a bass
+  track, runs natural-language `mute the bass` while the interview card is
+  live, checks `bass: mute applied.` and no `Filed —` note, then reads
+  `/tracks list` as `1. bass (midi) [MUTED]`.
+- No rail code change was needed after the browser check.
+
+### 64.3 Verification
+
+| Check | Result |
+| --- | --- |
+| Preview Chromium at 1440×900 | rail groups were Create & Jam, Song Builder, Mix & Polish, Sounds & Packs; no More Tools group; Performer absent |
+| Preview Chromium at 820×1180 | rail and full tool drawer both showed Performer under Mix & Polish |
+| Preview Chromium chat run after rebuild | `/ai totalcontrol` → `/track add Bass` → `mute the bass` → `/tracks list`: EXECUTED, `bass: mute applied.`, `1. bass (midi) [MUTED]`, and no `Filed —` note |
+| `npx jest src/app/components/chatbot/chatbot.component.spec.ts --runInBand --silent` | **103/103 passed** |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `npx playwright test tests/e2e/chatbot-control-flow.spec.ts --list` | **1 test listed** |
+| Development build | **passed** |
+| `git diff --check` | **clean** |
+
+The e2e spec was not run through the local Playwright runner this pass; its web
+server was previously killed by the host memory limit. The same flow was run in
+preview Chromium against the rebuilt bundle instead.

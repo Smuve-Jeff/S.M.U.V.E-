@@ -2758,6 +2758,8 @@ export class ChatbotComponent implements OnInit, AfterViewChecked, OnDestroy {
     if (!trimmed || trimmed.length > 200) return null;
     if (trimmed.startsWith('/') || trimmed.startsWith('#')) return null;
     if (trimmed.endsWith('?')) return null;
+    // Explicit app and navigation requests are commands, not profile answers.
+    if (this.isExplicitAppControl(trimmed)) return null;
     if (
       /^(who|what|when|where|why|how|can|could|would|should|do|does|did|is|are|was|were|will|open|play|show|teach|learn|mimic|make|create|go|export|stop|start)\b/i.test(
         trimmed

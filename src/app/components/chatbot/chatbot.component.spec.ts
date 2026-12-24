@@ -1940,7 +1940,15 @@ describe('ChatbotComponent', () => {
       label: 'Primary genre',
     });
 
-    for (const text of ['How do I mix 808s?', '/studio', '#teach studio', 'make it louder right now please '.repeat(10)]) {
+    for (const text of [
+      'How do I mix 808s?',
+      '/studio',
+      '#teach studio',
+      'mute the bass',
+      'delete the bass track',
+      'switch to the mixer',
+      'make it louder right now please '.repeat(10),
+    ]) {
       expect((component as any).interviewAnswerCandidate(text)).toBeNull();
     }
     expect(relationshipMock.answerCurrentQuestion).not.toHaveBeenCalled();
