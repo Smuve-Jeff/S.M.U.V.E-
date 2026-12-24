@@ -1,6 +1,7 @@
 import { TestBed } from "@angular/core/testing";
 
 import { LoggingService } from "../../services/logging.service";
+import { AuxAudioContextService } from "../../services/aux-audio-context.service";
 import { TunerLiveService } from "./tuner-live.service";
 
 class MockAnalyser {
@@ -141,5 +142,16 @@ describe("TunerLiveService", () => {
     expect(service.listening()).toBe(false);
     expect(service.reading()).toBeNull();
     expect(stopTrack).toHaveBeenCalled();
+  });
+
+  it("borrows the open engine graph and leaves it open on stop", async () => {
+    const engineCtx = new MockAudioContext() as any;
+    TestBed.inject(AuxAudioContextService).registerEngineContext(engineCtx);
+
+    await service.start();
+    expect(service.listening()).toBe(true);
+
+    service.stop();
+    expect(engineCtx.close).not.toHaveBeenCalled();
   });
 });

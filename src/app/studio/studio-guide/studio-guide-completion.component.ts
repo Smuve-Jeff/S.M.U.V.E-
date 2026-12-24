@@ -8,6 +8,7 @@ import {
 } from "@angular/core";
 
 import { HapticService } from "../../services/haptic.service";
+import { AuxAudioContextService } from "../../services/aux-audio-context.service";
 import type { GuideLessonCompletion } from "./studio-guide.auto-check.service";
 
 /**
@@ -30,6 +31,7 @@ export class StudioGuideCompletionComponent {
   readonly dismiss = output<void>();
 
   private readonly haptic = inject(HapticService);
+  private readonly aux = inject(AuxAudioContextService);
   private feedbackPlayed = false;
 
   /** S.M.U.V.E. acknowledges the work without becoming a cheerleader. */
@@ -60,14 +62,10 @@ export class StudioGuideCompletionComponent {
 
   private playCelebrationChime(): void {
     if (typeof window === "undefined") return;
-    const AudioCtor =
-      window.AudioContext ??
-      (window as Window & { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtor) return;
-
     try {
-      const ctx = new AudioCtor({ latencyHint: "interactive" });
+      // Borrow the open engine graph when it exists; only close a fallback.
+      const lease = this.aux.acquireContext("interactive");
+      const ctx = lease.context;
       if (ctx.state === "suspended") {
         void ctx.resume().catch(() => undefined);
       }
@@ -91,7 +89,14 @@ export class StudioGuideCompletionComponent {
         oscillator.stop(start + 0.52);
       });
 
-      setTimeout(() => void ctx.close().catch(() => undefined), 850);
+      setTimeout(() => {
+        try {
+          gain.disconnect();
+        } catch {
+          /* already detached */
+        }
+        this.aux.releaseContext(lease);
+      }, 850);
     } catch {
       // Audio is optional; the visual celebration and haptic still land.
     }

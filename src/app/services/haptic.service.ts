@@ -1,4 +1,5 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { AuxAudioContextService } from './aux-audio-context.service';
 
 export type HapticPreset =
   | 'snap'
@@ -33,6 +34,7 @@ export class HapticService {
   /** Global intensity multiplier (0..1) */
   intensity = signal(1.0);
 
+  private aux = inject(AuxAudioContextService);
   private ctx: AudioContext | null = null;
 
   // ── Core vibrate ──────────────────────────────────────
@@ -218,10 +220,10 @@ export class HapticService {
   /** Play a short click via AudioContext for devices without vibrate */
   audioClick(frequency = 1000, durationMs = 5) {
     try {
-      if (!this.ctx) {
-        // A feedback click must be immediate, so it asks for an interactive
-        // buffer explicitly rather than taking whatever the host defaults to.
-        this.ctx = new AudioContext({ latencyHint: 'interactive' });
+      if (!this.ctx || this.ctx.state === 'closed') {
+        // A feedback click must be immediate: borrow the open engine graph when
+        // it exists, otherwise ask for an explicit interactive fallback.
+        this.ctx = this.aux.acquireContext('interactive').context;
       }
       if (this.ctx.state === 'suspended') {
         this.ctx.resume();

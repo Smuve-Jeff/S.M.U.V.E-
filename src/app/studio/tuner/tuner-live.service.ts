@@ -1,5 +1,6 @@
 import { Injectable, computed, inject, signal } from "@angular/core";
 import { LoggingService } from "../../services/logging.service";
+import { AuxAudioContextService } from "../../services/aux-audio-context.service";
 import { detectPitch } from "../audio-to-midi.util";
 import { preferredConnectedInputDeviceId } from "../input-device-prefs";
 import {
@@ -59,6 +60,7 @@ const SMOOTHING = 0.4;
 @Injectable({ providedIn: "root" })
 export class TunerLiveService {
   private readonly logger = inject(LoggingService);
+  private readonly aux = inject(AuxAudioContextService);
 
   readonly listening = signal(false);
   /** True while the browser is opening the input (permission prompt or device). */
@@ -74,6 +76,7 @@ export class TunerLiveService {
   });
 
   private ctx: AudioContext | null = null;
+  private ctxOwned = false;
   private analyser: AnalyserNode | null = null;
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
@@ -191,7 +194,11 @@ export class TunerLiveService {
         });
       }
 
-      this.ctx = new AudioContext({ latencyHint: "interactive" });
+      // A tuner needs an interactive analyser; reuse the open engine graph so
+      // the live input does not open a second output stream on the device.
+      const lease = this.aux.acquireContext("interactive");
+      this.ctx = lease.context;
+      this.ctxOwned = lease.owned;
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       // A tuner wants the raw instrument, not a denoised, level-managed copy.
@@ -314,8 +321,12 @@ export class TunerLiveService {
     this.misses = 0;
 
     const ctx = this.ctx;
+    const owned = this.ctxOwned;
     this.ctx = null;
-    if (ctx && ctx.state !== "closed") void ctx.close().catch(() => undefined);
+    this.ctxOwned = false;
+    if (owned && ctx && ctx.state !== "closed") {
+      void ctx.close().catch(() => undefined);
+    }
 
     this.reading.set(null);
     this.level.set(0);

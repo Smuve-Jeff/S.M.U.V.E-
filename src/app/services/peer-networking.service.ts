@@ -1,6 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { SocialNetworkingService } from './social-networking.service';
-import { AuxAudioContextService } from './aux-audio-context.service';
+import {
+  AuxAudioContextService,
+  type AuxContextLease,
+} from './aux-audio-context.service';
 
 @Injectable({ providedIn: 'root' })
 export class PeerNetworkingService {
@@ -30,8 +33,10 @@ export class PeerNetworkingService {
 
   private analyserNode: AnalyserNode | null = null;
   private activityInterval: any = null;
-  /** Auxiliary graph for the voice-activity analyser, owned by endCall(). */
-  private activityContext: AudioContext | null = null;
+  private activitySource: MediaStreamAudioSourceNode | null = null;
+  private activitySink: GainNode | null = null;
+  /** Auxiliary graph lease for voice activity; released by endCall(). */
+  private activityLease: AuxContextLease | null = null;
 
   async startCall(toUserId: string): Promise<boolean> {
     // One live uplink at a time. A second call used to overwrite the target
@@ -260,16 +265,18 @@ export class PeerNetworkingService {
 
     // ── Voice Activity Analyser ──
     try {
-      // Nothing here is monitored, so the graph asks for a playback buffer.
-      const audioCtx = this.aux.createAuxContext('playback');
-      this.activityContext = audioCtx;
+      // Nothing here is monitored, so no engine graph means a playback buffer.
+      const lease = this.aux.acquireContext('playback');
+      const audioCtx = lease.context;
+      this.activityLease = lease;
       const source = audioCtx.createMediaStreamSource(this.localStream!);
+      this.activitySource = source;
       this.analyserNode = audioCtx.createAnalyser();
       this.analyserNode.fftSize = 256;
       source.connect(this.analyserNode);
       // Web Audio only pulls a node that reaches the destination, so without a
       // zero-gain sink this analyser reported silence for the whole call.
-      this.aux.attachSilentSink(audioCtx, this.analyserNode);
+      this.activitySink = this.aux.attachSilentSink(audioCtx, this.analyserNode);
 
       // Poll analyser for volume levels
       const dataArray = new Uint8Array(this.analyserNode.frequencyBinCount);
@@ -283,6 +290,7 @@ export class PeerNetworkingService {
       }, 100);
     } catch {
       // Analyser not available — voice activity stays at 0
+      this.releaseActivityGraph();
     }
 
     this.peerConnection.ontrack = (event) => {
@@ -312,20 +320,34 @@ export class PeerNetworkingService {
     return this.voiceActivityLevel() > 15;
   }
 
-  /** Release the media and peer resources without touching call identity. */
-  private releaseCallMedia(): void {
+  /** Detach the voice-activity graph; close only a fallback we created. */
+  private releaseActivityGraph(): void {
     if (this.activityInterval) {
       clearInterval(this.activityInterval);
       this.activityInterval = null;
     }
-    this.analyserNode = null;
-    // Release the auxiliary graph: it used to stay open (and running) for the
-    // life of the app after the first call.
-    const activityContext = this.activityContext;
-    this.activityContext = null;
-    if (activityContext) {
-      void Promise.resolve(activityContext.close?.()).catch(() => undefined);
+    try {
+      this.activitySource?.disconnect();
+    } catch {
+      /* already detached */
     }
+    try {
+      this.analyserNode?.disconnect();
+    } catch {
+      /* already detached */
+    }
+    this.activitySource = null;
+    this.analyserNode = null;
+    this.aux.releaseSilentSink(this.activitySink);
+    this.activitySink = null;
+    const lease = this.activityLease;
+    this.activityLease = null;
+    this.aux.releaseContext(lease);
+  }
+
+  /** Release the media and peer resources without touching call identity. */
+  private releaseCallMedia(): void {
+    this.releaseActivityGraph();
     this.voiceActivityLevel.set(0);
     // Detach first. Closing fires onconnectionstatechange synchronously in
     // some browsers; its one-second auto-cleanup would otherwise tear down a

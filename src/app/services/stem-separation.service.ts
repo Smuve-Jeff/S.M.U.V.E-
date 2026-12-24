@@ -346,24 +346,53 @@ export class StemSeparationService {
     sampleRate: number
   ): Promise<Stems> {
     return new Promise((resolve, reject) => {
-      // Temporary auxiliary graph: the separator is never monitored, so it
-      // asks for a playback buffer rather than an interactive one.
-      const ctx = this.aux.createAuxContext('playback');
-      let node: AudioWorkletNode;
+      // The separator is never monitored: borrow the open engine graph when it
+      // exists, otherwise acquire a playback-hinted fallback.
+      const lease = this.aux.acquireContext('playback');
+      const ctx = lease.context;
+      let activeNode: AudioWorkletNode | null = null;
+      let sink: GainNode | null = null;
+      let cleaned = false;
+
+      const cleanup = (sendClear: boolean) => {
+        if (cleaned) return;
+        cleaned = true;
+        const node = activeNode;
+        activeNode = null;
+        if (node) {
+          if (sendClear) {
+            try {
+              node.port.postMessage({ type: 'CLEAR' });
+            } catch {
+              /* port already closed */
+            }
+          }
+          try {
+            node.disconnect();
+          } catch {
+            /* already disconnected */
+          }
+        }
+        if (this.workletNode === node) this.workletNode = null;
+        this.aux.releaseSilentSink(sink);
+        sink = null;
+        this.aux.releaseContext(lease);
+      };
 
       ctx.audioWorklet
         .addModule('assets/worklets/stem-separator.worklet.js')
         .then(() => {
-          node = new AudioWorkletNode(ctx, 'stem-separator-processor', {
+          if (cleaned) return;
+          const node = new AudioWorkletNode(ctx, 'stem-separator-processor', {
             numberOfInputs: 0,
             numberOfOutputs: 1,
           });
-
+          activeNode = node;
           this.workletNode = node;
           // A processor with no path to the destination is never pulled. The
           // separator reports through its port, so a zero-gain sink is enough
           // (and the same trick the recording engine relies on).
-          this.aux.attachSilentSink(ctx, node);
+          sink = this.aux.attachSilentSink(ctx, node);
 
           // Convert channel data to transferable buffers
           const transferList: ArrayBuffer[] = [];
@@ -423,12 +452,7 @@ export class StemSeparationService {
                 }
                 result.other = otherBuf;
 
-                // Cleanup
-                node.port.postMessage({ type: 'CLEAR' });
-                node.disconnect();
-                ctx.close().catch(() => {});
-                this.workletNode = null;
-
+                cleanup(true);
                 resolve(result as Stems);
                 break;
               }
@@ -436,9 +460,7 @@ export class StemSeparationService {
           };
 
           node.port.onmessageerror = (_err) => {
-            node.disconnect();
-            ctx.close().catch(() => {});
-            this.workletNode = null;
+            cleanup(false);
             reject(new Error('Worklet message error'));
           };
 
@@ -452,7 +474,7 @@ export class StemSeparationService {
           );
         })
         .catch((err) => {
-          ctx.close().catch(() => {});
+          cleanup(false);
           reject(err);
         });
     });

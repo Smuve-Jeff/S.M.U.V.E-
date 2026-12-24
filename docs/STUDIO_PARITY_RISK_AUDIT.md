@@ -116,11 +116,18 @@ its context is closed, the fallback still asks for `interactive`. The
 component spec pins capture through the engine graph and asserts the engine
 context is left open on destroy.
 
-**Still open on this item:** the owned one-shot graphs (co-write preview, haptic
-click, call analyser and stem-separation worklet) still use their own contexts,
-so a call or a separation run can still add an output stream rather than reusing
-the one the Studio already has. Routing those through the engine graph is a
-design change, not a `latencyHint`.
+**Closed in code (verified 2026-12-24) — remaining auxiliary graphs share the
+engine graph.** `AuxAudioContextService.acquireContext(hint)` returns the open
+engine context as an unowned lease, or creates an owned fallback with the
+requested hint; `releaseContext()` closes only an owned fallback. Co-write
+preview, haptic click, call voice activity, the stem-separation worklet, the
+live tuner and the guide completion chime all use it. Each caller detaches its
+own nodes, worklet or silent sink and never closes the engine graph. Specs pin
+engine reuse and cleanup in `aux-audio-context`, `cowrite`, `haptic`,
+`peer-networking`, `stem-separation`, `tuner-live` and
+`studio-guide-completion`. System screen capture and owned decode-only contexts
+(sample streamer, album sequencing) still keep their own contexts; every
+audio fallback opens only when the engine graph is unavailable.
 
 **Closed (verified 2026-12-19) — sample-rate normalisation.** Decoded imports
 (`FileLoaderService.decodeToAudioBuffer`, edited re-decodes and fallback paths
@@ -548,12 +555,13 @@ both used to leave their context open for the life of the app.
 pulls a node that reaches the destination, so the call analyser (and a
 `numberOfInputs: 0` worklet) reported silence until it was wired through this;
 the recording engine already relied on the same trick.
-- The graphs a human hears immediately keep constructing inline with an explicit
-  `{ latencyHint: 'interactive' }` when no engine graph exists — the co-write
-  preview and the haptic feedback click — and the policy's doc comment says why,
-  so the reasoning lives in one place. The recorder now shares the open engine
-  graph for its input monitoring and falls back to an explicit interactive
-  context only when the engine graph is unavailable.
+- `acquireContext(hint)` / `releaseContext(lease)` — borrow the open engine
+  graph when it exists, otherwise create and later close an owned fallback with
+  the requested hint. Every auxiliary graph now follows this path: co-write
+  preview, haptic click, call voice activity, stem-separation worklet, live
+  tuner, guide chime and recorder input monitoring. The one-shot graphs detach
+  their own nodes/worklet/sink and never close the engine graph; owned decode
+  utilities and Android screen capture keep their separate contexts.
 - `PeerNetworkingService.endCall()` now closes the analyser context (it stayed
 open and running for the life of the app after the first call) and the
 separation worklet closes its context on every exit path (success, message

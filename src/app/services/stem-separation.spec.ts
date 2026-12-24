@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { StemSeparationService } from './stem-separation.service';
 import { NotificationService } from './notification.service';
+import { AuxAudioContextService } from './aux-audio-context.service';
 
 describe('StemSeparationService', () => {
   let service: StemSeparationService;
@@ -208,6 +209,61 @@ describe('StemSeparationService', () => {
       expect(service.progress().stage).toBe('idle');
     });
 
+  });
+
+  it('uses the shared engine context for the worklet and leaves it open', async () => {
+    const port = { postMessage: jest.fn(), onmessage: null as any, onmessageerror: null as any };
+    const workletNode = { port, connect: jest.fn(), disconnect: jest.fn() };
+    const OriginalWorkletNode = (globalThis as any).AudioWorkletNode;
+    (globalThis as any).AudioWorkletNode = jest.fn(() => workletNode);
+    const sink = { gain: { value: 1 }, connect: jest.fn(), disconnect: jest.fn() };
+    const engineCtx: any = {
+      state: 'running',
+      destination: {},
+      audioWorklet: { addModule: jest.fn().mockResolvedValue(undefined) },
+      createGain: jest.fn(() => sink),
+      close: jest.fn().mockResolvedValue(undefined),
+    };
+    TestBed.inject(AuxAudioContextService).registerEngineContext(engineCtx);
+
+    try {
+      const pending = (service as any).processInWorklet([new Float32Array(8)], 48000);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(engineCtx.audioWorklet.addModule).toHaveBeenCalled();
+      expect(port.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'SEPARATE' }),
+        expect.any(Array),
+      );
+      const empty = () => new Float32Array(8);
+      port.onmessage({
+        data: {
+          type: 'COMPLETE',
+          payload: {
+            stems: {
+              vocals: empty(),
+              drums: empty(),
+              bass: empty(),
+              instrumental: empty(),
+            },
+            length: 8,
+          },
+        },
+      });
+      const stems = await pending;
+
+      expect(stems.vocals.length).toBe(8);
+      expect(engineCtx.close).not.toHaveBeenCalled();
+      expect(sink.disconnect).toHaveBeenCalled();
+      expect(workletNode.disconnect).toHaveBeenCalled();
+    } finally {
+      if (OriginalWorkletNode === undefined) {
+        delete (globalThis as any).AudioWorkletNode;
+      } else {
+        (globalThis as any).AudioWorkletNode = OriginalWorkletNode;
+      }
+    }
   });
 
 });

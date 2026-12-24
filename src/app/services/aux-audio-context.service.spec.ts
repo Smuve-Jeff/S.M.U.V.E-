@@ -116,6 +116,42 @@ describe('AuxAudioContextService', () => {
     expect(logger.warn).toHaveBeenCalled();
   });
 
+  it('leases the open engine graph and never closes it on release', () => {
+    const service = TestBed.inject(AuxAudioContextService);
+    const engineCtx = { state: 'running', close: jest.fn() } as any;
+
+    service.registerEngineContext(engineCtx);
+    const lease = service.acquireContext('interactive');
+
+    expect(lease).toEqual({ context: engineCtx, owned: false });
+    expect(constructed).toEqual([]);
+    service.releaseContext(lease);
+    expect(engineCtx.close).not.toHaveBeenCalled();
+  });
+
+  it('creates an owned lease with the requested hint and closes it on release', () => {
+    const service = TestBed.inject(AuxAudioContextService);
+
+    const lease = service.acquireContext('interactive');
+
+    expect(lease.owned).toBe(true);
+    expect(constructed).toEqual([{ latencyHint: 'interactive' }]);
+    service.releaseContext(lease);
+    expect((lease.context as any).close).toHaveBeenCalled();
+  });
+
+  it('detaches one silent sink early and removes it from the service list', () => {
+    const service = TestBed.inject(AuxAudioContextService);
+    const ctx = service.createAuxContext() as any;
+    const sink = service.attachSilentSink(ctx, { connect: jest.fn() } as unknown as AudioNode);
+
+    service.releaseSilentSink(sink);
+
+    expect(sink!.disconnect).toHaveBeenCalledTimes(1);
+    service.ngOnDestroy();
+    expect(sink!.disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it('releases every sink and the shared context on destroy', () => {
     const service = TestBed.inject(AuxAudioContextService);
     const ctx = service.analysisContext() as any;

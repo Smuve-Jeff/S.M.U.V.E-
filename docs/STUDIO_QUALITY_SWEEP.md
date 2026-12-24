@@ -2001,9 +2001,10 @@ the keyboard.
 
 - **Chord clips are still baked notes.** Changing a stamped chord's quality
   rewrites pitches; non-destructive chord objects are a data-model change.
-- **No offline-audio render.** The new note-event tests prove *what* is played
-  and *when*, not the rendered spectrum; a `Tone.Offline` fixture is still the
-  way to catch a silent or mis-filtered voice in CI.
+- ~~**No offline-audio render.**~~ **Closed 2026-12-24 (§44)** — the browser
+  e2e suite now renders an audible sawtooth patch on a real
+  `OfflineAudioContext` and checks that closing its low-pass filter changes the
+  measured high-frequency energy.
 - **Repeat still samples tempo per tick** rather than scheduling against the
   audio clock, and has no velocity humanization.
 - **The onboarding card still overlays the surface on a phone**, and the
@@ -2074,7 +2075,8 @@ overflow, and the row reads `STEP 1 OF 6 · Pick a Beat · ↩ Steps`. Taller ph
 ### 31.5 Still open
 
 - **Chord clips are still baked notes** (see 30.6).
-- **No offline-audio render** (see 30.6).
+- ~~**No offline-audio render**~~ **closed 2026-12-24 (§44)** — real offline
+  render check added to the quality-sweep e2e spec.
 - ~~Repeat is still wall-clock, not audio-clock scheduled~~ **closed
   2026-12-24** (§43): hits are queued ahead at absolute Tone audio-clock times.
 - **The Piano Roll is still only ~317 px at 360×640** (see §32). The short-phone
@@ -2612,5 +2614,35 @@ before re-running.
 - Development build passed. Phone layout at 390×844, 360×640, 320×568 and
   844×390: 0 page overflow on Audio Recorder and Performer; recorder root width
   equals viewport width, and the Performer Repeat knobs stay inside the width.
-- Remaining separate graphs: co-write preview, call analyser, haptic click and
-the stem-separation worklet.
+- The remaining separate graphs were moved onto the shared engine lease in the
+  next pass (§44).
+
+## 44. Thirty-eighth pass — all auxiliary graphs share the engine, and a real offline render test
+
+### 44.1 What changed
+
+- **Shared audio-context leases.** `AuxAudioContextService.acquireContext(hint)`
+  returns the open engine context as an unowned lease, or creates an owned
+  fallback when no engine exists. `releaseContext()` closes only owned leases.
+  Co-write preview now tracks every oscillator, filter, gain, delay and reverb
+  node and disconnects them on stop. Haptic click, call voice activity,
+  stem-separation worklet, live tuner and the guide chime also borrow the
+  engine graph; each cleans up its own nodes/sink/worklet without closing the
+  engine. `releaseSilentSink()` detaches a call or separation sink early.
+- **Real audio render test.** `tests/e2e/studio-quality-sweep.spec.ts` renders a
+  sawtooth `analog-warmth` patch through `ExportService.renderProjectOffline()`
+  on a real browser `OfflineAudioContext`. It asserts audible RMS and peak, and
+  that closing the low-pass cutoff from 12 kHz to 120 Hz reduces the
+  high-frequency energy ratio by more than 3×.
+
+### 44.2 Checks
+
+- Focused specs: **48 tests / 7 suites passed** — aux context, co-write, haptic,
+  peer networking, stem separation, live tuner, guide completion.
+- The e2e test body was run directly in the preview Chromium session against the
+  development build: bright RMS **0.0821**, peak **0.2129**, brightness
+  **0.04110**; dark RMS **0.0234**, peak **0.0566**, brightness **0.00117**
+  (~35× lower). The local Playwright runner had no browser binary, so the full
+  `npx playwright test` command was not run here.
+- Phone layout at 390×844, 360×640, 320×568 and 844×390 on the Tuner surface:
+  0 page overflow; root `scrollWidth === clientWidth`.

@@ -5,17 +5,26 @@ import { LoggingService } from './logging.service';
 export type AuxLatencyHint = 'interactive' | 'playback';
 
 /**
+ * A borrowed or owned audio context. `owned` is true only when this service
+ * created the context for the caller; only an owned lease may be closed.
+ */
+export interface AuxContextLease {
+  context: AudioContext;
+  owned: boolean;
+}
+
+/**
  * Auxiliary audio graph hygiene.
  *
  * S.M.U.V.E. runs several audio graphs that are *not* the studio engine: a
  * co-write preview, the haptic click, the voice-activity analyser on a call,
- * the stem-separation worklet, a decode-only vocal analysis and the recorder's
- * level meter. Each of them used to call `new AudioContext()` with no
- * `latencyHint`, so every one of them asked the host for an interactive
- * (small-buffer, CPU-hungry) output stream that then competes with the primary
- * engine for the audio device.
+ * the stem-separation worklet, the live tuner, the guide chime, a decode-only
+ * vocal analysis and the recorder's level meter. Each of them used to call
+ * `new AudioContext()` with no `latencyHint`, so every one of them asked the
+ * host for an interactive (small-buffer, CPU-hungry) output stream that then
+ * competes with the primary engine for the audio device.
  *
- * This service is the single place those graphs are created, which makes the
+ * This service is the single place the sharing policy lives, which makes the
  * intent explicit and testable:
  *
  *  - `analysisContext()` — the primary engine graph when it exists, otherwise
@@ -23,15 +32,16 @@ export type AuxLatencyHint = 'interactive' | 'playback';
  *    measures. Decode helpers never connect to the destination, so using the
  *    engine context adds no graph and avoids a second output stream on the
  *    same device.
- *  - `createAuxContext(hint)` — an owned, one-shot context the caller closes.
- *    Work with no real-time requirement asks for `'playback'` (the host is free
- *    to pick a larger, cheaper buffer); work a human hears in real time —
- *    monitoring, preview, the feedback click — asks for `'interactive'`.
- *    The one-shot graphs that a human hears immediately (co-write preview,
- *    haptic click, recorder meter) construct their context inline with the same
- *    explicit hint, because they close it themselves and need no shared state;
- *    the policy lives here so the reason is in one place.
- *  - `attachSilentSink()` — a zero-gain path to the destination. Web Audio only
+ *  - `acquireContext(hint)` — borrow the open engine graph when it exists, else
+ *    return an owned one-shot context with the requested latency intent. Work
+ *    with no real-time requirement asks for `'playback'` (the host is free to
+ *    pick a larger, cheaper buffer); work a human hears in real time —
+ *    preview, the feedback click, input monitoring — asks for `'interactive'`.
+ *    `releaseContext(lease)` closes only an owned context.
+ *  - `createAuxContext(hint)` — an owned context with no engine fallback, for a
+ *    caller that explicitly requires a separate graph.
+ *  - `attachSilentSink()` / `releaseSilentSink()` — a zero-gain path to the
+ *    destination, with an early detach path. Web Audio only
  *    pulls a node that reaches the destination, so an analyser or a
  *    `numberOfInputs: 0` worklet with no sink never runs at all.
  *    `StudioRecordingEngineService` already relies on this trick; this is the
@@ -48,9 +58,9 @@ export class AuxAudioContextService implements OnDestroy {
   private sinks: GainNode[] = [];
 
   /**
-   * The primary engine registers its context here. Decode and measurement work
-   * can share that graph without opening another output stream; this service
-   * never closes or disconnects the engine context.
+   * The primary engine registers its context here. Decode, measurement and
+   * auxiliary graphs can share that graph without opening another output
+   * stream; this service never closes or disconnects the engine context.
    */
   registerEngineContext(context: AudioContext): void {
     this.engineContext = context;
@@ -72,9 +82,30 @@ export class AuxAudioContextService implements OnDestroy {
   }
 
   /**
+   * Borrow the open engine graph when it exists; otherwise create an owned
+   * auxiliary context with the requested latency intent. `'playback'` is the
+   * default because an auxiliary graph usually has no real-time requirement —
+   * a stale interactive stream is the costly mistake.
+   */
+  acquireContext(
+    latencyHint: AuxLatencyHint = 'playback'
+  ): AuxContextLease {
+    if (this.engineContext && this.engineContext.state !== 'closed') {
+      return { context: this.engineContext, owned: false };
+    }
+    return { context: this.createAuxContext(latencyHint), owned: true };
+  }
+
+  /** Close a lease only when this service created its context. */
+  releaseContext(lease: AuxContextLease | null | undefined): void {
+    if (!lease?.owned || !lease.context) return;
+    if (lease.context.state === 'closed') return;
+    void Promise.resolve(lease.context.close?.()).catch(() => undefined);
+  }
+
+  /**
    * Create an auxiliary context the caller owns and is expected to close.
-   * `'playback'` is the default because an auxiliary graph usually has no
-   * real-time requirement — a stale interactive stream is the costly mistake.
+   * Prefer `acquireContext()` when the open engine graph can be shared.
    */
   createAuxContext(latencyHint: AuxLatencyHint = 'playback'): AudioContext {
     return new AudioContext({ latencyHint });
@@ -101,6 +132,18 @@ export class AuxAudioContextService implements OnDestroy {
       );
       return null;
     }
+  }
+
+  /** Detach one sink early, e.g. when a call or separation run ends. */
+  releaseSilentSink(sink: GainNode | null | undefined): void {
+    if (!sink) return;
+    try {
+      sink.disconnect();
+    } catch {
+      /* already disconnected */
+    }
+    const index = this.sinks.indexOf(sink);
+    if (index >= 0) this.sinks.splice(index, 1);
   }
 
   ngOnDestroy(): void {

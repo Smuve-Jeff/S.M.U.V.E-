@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { PeerNetworkingService } from './peer-networking.service';
 import { SocialNetworkingService } from './social-networking.service';
+import { AuxAudioContextService } from './aux-audio-context.service';
 
 describe('PeerNetworkingService', () => {
   let service: PeerNetworkingService;
@@ -116,5 +117,70 @@ describe('PeerNetworkingService', () => {
     expect(service.isKnocking()).toBe(false);
     expect(service.knockFromUserId()).toBeNull();
     expect(service.callState()).toBe('idle');
+  });
+
+  it('shares the engine graph for call voice activity and leaves it open on end', async () => {
+    const source = { connect: jest.fn(), disconnect: jest.fn() };
+    const analyser = {
+      fftSize: 0,
+      frequencyBinCount: 8,
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+      getByteFrequencyData: jest.fn(),
+    };
+    const sink = {
+      gain: { value: 1 },
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+    };
+    const engineCtx: any = {
+      state: 'running',
+      destination: {},
+      createMediaStreamSource: jest.fn(() => source),
+      createAnalyser: jest.fn(() => analyser),
+      createGain: jest.fn(() => sink),
+      close: jest.fn().mockResolvedValue(undefined),
+    };
+    TestBed.inject(AuxAudioContextService).registerEngineContext(engineCtx);
+    const peer = {
+      addTrack: jest.fn(),
+      close: jest.fn(),
+      createOffer: jest.fn(),
+      setLocalDescription: jest.fn(),
+    };
+    const OriginalRtc = (globalThis as any).RTCPeerConnection;
+    (globalThis as any).RTCPeerConnection = jest.fn(() => peer);
+    const mediaDescriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    const track = { stop: jest.fn(), enabled: true };
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: jest.fn().mockResolvedValue({
+          getTracks: () => [track],
+          getAudioTracks: () => [track],
+        }),
+      },
+    });
+
+    try {
+      await (service as any).initializePeerConnection('peer-1');
+
+      expect(engineCtx.createMediaStreamSource).toHaveBeenCalled();
+      expect(engineCtx.createAnalyser).toHaveBeenCalled();
+
+      service.endCall();
+
+      expect(engineCtx.close).not.toHaveBeenCalled();
+      expect(sink.disconnect).toHaveBeenCalled();
+      expect(source.disconnect).toHaveBeenCalled();
+      expect(peer.close).toHaveBeenCalled();
+    } finally {
+      (globalThis as any).RTCPeerConnection = OriginalRtc;
+      if (mediaDescriptor) {
+        Object.defineProperty(navigator, 'mediaDevices', mediaDescriptor);
+      } else {
+        delete (navigator as any).mediaDevices;
+      }
+    }
   });
 });

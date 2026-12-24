@@ -2,6 +2,7 @@ import { Injectable, inject, signal, computed } from '@angular/core';
 import { SongwritingAssistantService, LyricSection, LyricLine } from './songwriting-assistant.service';
 import { SmuveStyleMimicService } from './smuve-style-mimic.service';
 import { AiService } from './ai.service';
+import { AuxAudioContextService, type AuxContextLease } from './aux-audio-context.service';
 import { saveJson } from './guarded-storage';
 
 export interface CoWriteTurn {
@@ -86,6 +87,7 @@ export class CoWriteService {
   private songwriting = inject(SongwritingAssistantService);
   private styleMimic = inject(SmuveStyleMimicService);
   private ai = inject(AiService);
+  private aux = inject(AuxAudioContextService);
 
   currentSession = signal<CoWriteSession | null>(null);
   isThinking = signal(false);
@@ -106,7 +108,9 @@ export class CoWriteService {
 
   // Audio playback
   private audioContext: AudioContext | null = null;
-  private scheduledNodes: OscillatorNode[] = [];
+  private audioContextLease: AuxContextLease | null = null;
+  private scheduledNodes: AudioNode[] = [];
+  private previewStopTimer: ReturnType<typeof setTimeout> | null = null;
   isPlayingAudio = signal(false);
 
   private sessionIdCounter = 0;
@@ -311,10 +315,11 @@ export class CoWriteService {
       return;
     }
 
-    // The preview is heard immediately, so it keeps an interactive buffer —
-    // but it states that explicitly instead of taking the host default (see
+    // The preview is heard immediately: borrow the open engine graph when it
+    // exists, otherwise ask for an explicit interactive fallback (see
     // AuxAudioContextService for the policy).
-    this.audioContext = new AudioContext({ latencyHint: 'interactive' });
+    this.audioContextLease = this.aux.acquireContext('interactive');
+    this.audioContext = this.audioContextLease.context;
     const ctx = this.audioContext;
     this.isPlayingAudio.set(true);
 
@@ -371,7 +376,7 @@ export class CoWriteService {
       osc.start(startTime);
       osc.stop(startTime + duration + 0.1);
 
-      this.scheduledNodes.push(osc);
+      this.scheduledNodes.push(osc, filter, gain, delay, feedback, reverbGain);
     }
 
     // Auto-stop after all notes play
@@ -380,22 +385,38 @@ export class CoWriteService {
       return Math.max(max, end);
     }, 0);
 
-    setTimeout(
-      () => {
-        this.stopAudioPreview();
-      },
-      totalDuration * 1000 + 500
-    );
+    if (this.previewStopTimer !== null) clearTimeout(this.previewStopTimer);
+    this.previewStopTimer = setTimeout(() => {
+      this.previewStopTimer = null;
+      this.stopAudioPreview();
+    }, totalDuration * 1000 + 500);
   }
 
   /** Stop audio preview playback */
   stopAudioPreview(): void {
     this.isPlayingAudio.set(false);
-    if (this.audioContext) {
-      this.audioContext.close().catch(() => {});
-      this.audioContext = null;
+    if (this.previewStopTimer !== null) {
+      clearTimeout(this.previewStopTimer);
+      this.previewStopTimer = null;
     }
+    const nodes = this.scheduledNodes;
     this.scheduledNodes = [];
+    for (const node of nodes) {
+      try {
+        if (typeof (node as any).stop === 'function') (node as any).stop();
+      } catch {
+        /* the node already reached its scheduled end */
+      }
+      try {
+        node.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+    const lease = this.audioContextLease;
+    this.audioContextLease = null;
+    this.audioContext = null;
+    this.aux.releaseContext(lease);
   }
 
   /** Convert MIDI note number to frequency in Hz */

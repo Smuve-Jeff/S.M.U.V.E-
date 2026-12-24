@@ -138,6 +138,73 @@ test('WAV export downloads RIFF PCM and honors track gain and mute in a real off
   expect(bytes.length).toBeGreaterThan(44);
 });
 
+test('real offline render voices an audible synth patch and applies its filter cutoff', async ({ page }) => {
+  await page.goto('/studio-classic?view=mixer');
+  await expect(page.locator('app-mixer')).toBeVisible();
+  const result = await page.evaluate(async () => {
+    const studio = (window as any).ng.getComponent(document.querySelector('app-studio'));
+    const transport = (window as any).ng.getComponent(document.querySelector('app-transport-bar'));
+    const exporter = transport.exportService;
+    const manager = studio.musicManager;
+    const base = {
+      ...manager.tracks()[0],
+      instrumentId: 'analog-warmth',
+      type: 'midi',
+      clips: [],
+      muted: false,
+      soloed: false,
+      gain: 0.8,
+      notes: [{ id: 'qa-voice', midi: 57, step: 0, length: 8, velocity: 0.9 }],
+      synthParams: {
+        type: 'sawtooth',
+        oscillator: 'sawtooth',
+        cutoff: 12000,
+        q: 1,
+        attack: 0.005,
+        decay: 0.08,
+        sustain: 0.7,
+        release: 0.12,
+      },
+    };
+    const analyze = (buffer: AudioBuffer) => {
+      const data = buffer.getChannelData(0);
+      const start = Math.floor(buffer.sampleRate * 0.03);
+      const end = Math.min(data.length, Math.floor(buffer.sampleRate * 0.45));
+      let sum = 0;
+      let diff = 0;
+      let peak = 0;
+      for (let i = start; i < end; i++) {
+        const value = data[i];
+        peak = Math.max(peak, Math.abs(value));
+        sum += value * value;
+        if (i > start) {
+          const delta = value - data[i - 1];
+          diff += delta * delta;
+        }
+      }
+      return {
+        rms: Math.sqrt(sum / Math.max(1, end - start)),
+        peak,
+        brightness: sum > 0 ? diff / sum : 0,
+      };
+    };
+
+    manager.activeLoopBars.set(1);
+    manager.tracks.set([base]);
+    const bright = analyze(await exporter.renderProjectOffline());
+    manager.tracks.set([
+      { ...base, synthParams: { ...base.synthParams, cutoff: 120 } },
+    ]);
+    const dark = analyze(await exporter.renderProjectOffline());
+    return { bright, dark };
+  });
+
+  expect(result.bright.rms).toBeGreaterThan(0.01);
+  expect(result.bright.peak).toBeGreaterThan(0.05);
+  expect(result.bright.brightness).toBeGreaterThan(result.dark.brightness * 3);
+  expect(result.dark.rms).toBeGreaterThan(0);
+});
+
 test('engine loop schedules the selected region and meter sweep reports representative timing', async ({ page }) => {
   await page.goto('/studio-classic?view=mixer');
   await expect(page.locator('app-mixer')).toBeVisible();

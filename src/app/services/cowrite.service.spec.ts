@@ -3,6 +3,7 @@ import { CoWriteService } from "./cowrite.service";
 import { SongwritingAssistantService } from "./songwriting-assistant.service";
 import { SmuveStyleMimicService } from "./smuve-style-mimic.service";
 import { AiService } from "./ai.service";
+import { AuxAudioContextService } from "./aux-audio-context.service";
 
 describe("CoWriteService.saveProject", () => {
   let service: CoWriteService;
@@ -148,5 +149,81 @@ describe("CoWriteService.saveProject", () => {
     expect(
       JSON.parse(localStorage.getItem("smuve_cowrite_projects") ?? "[]"),
     ).toHaveLength(1);
+  });
+});
+
+describe("CoWriteService audio preview", () => {
+  let service: CoWriteService;
+  let engineCtx: any;
+
+  const makeNode = () => ({
+    connect: jest.fn(),
+    disconnect: jest.fn(),
+    start: jest.fn(),
+    stop: jest.fn(),
+    type: "",
+    frequency: { setValueAtTime: jest.fn() },
+    gain: {
+      setValueAtTime: jest.fn(),
+      linearRampToValueAtTime: jest.fn(),
+    },
+    delayTime: { setValueAtTime: jest.fn() },
+  });
+
+  beforeEach(() => {
+    engineCtx = {
+      state: "running",
+      currentTime: 0,
+      destination: {},
+      createOscillator: jest.fn(() => makeNode()),
+      createGain: jest.fn(() => makeNode()),
+      createBiquadFilter: jest.fn(() => makeNode()),
+      createDelay: jest.fn(() => makeNode()),
+      close: jest.fn().mockResolvedValue(undefined),
+      resume: jest.fn().mockResolvedValue(undefined),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        CoWriteService,
+        { provide: SongwritingAssistantService, useValue: {} },
+        { provide: SmuveStyleMimicService, useValue: {} },
+        { provide: AiService, useValue: {} },
+      ],
+    });
+    TestBed.inject(AuxAudioContextService).registerEngineContext(engineCtx);
+    service = TestBed.inject(CoWriteService);
+  });
+
+  it("borrows the engine graph and releases its nodes without closing it", () => {
+    jest.useFakeTimers();
+    try {
+      service.playAudioPreview(
+        [
+          {
+            pitch: 69,
+            noteName: "A4",
+            startBeat: 0,
+            duration: 1,
+            velocity: 100,
+            type: "melody",
+          },
+        ],
+        [],
+        120,
+      );
+
+      expect(engineCtx.createOscillator).toHaveBeenCalledTimes(1);
+      expect(service.isPlayingAudio()).toBe(true);
+      const osc = engineCtx.createOscillator.mock.results[0].value;
+
+      service.stopAudioPreview();
+
+      expect(osc.stop).toHaveBeenCalled();
+      expect(osc.disconnect).toHaveBeenCalled();
+      expect(engineCtx.close).not.toHaveBeenCalled();
+      expect(service.isPlayingAudio()).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
