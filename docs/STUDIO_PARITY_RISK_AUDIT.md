@@ -313,14 +313,20 @@ every take in the comp and keep all decoded PCM until the render ended.
 the render fills output in 65 536-frame blocks from only the needed source
 range. Takes at other sample rates, compressed blobs and non-WAV files keep
 the `decodeTake()` fallback because they need resampling or container parsing.
-The render still allocates its full output channels before encoding.
+The render still allocated its full output channels before encoding.
+
+**Closed 24 Dec 2026 — comp output streams through `WavStreamWriter`.** The
+render now walks the output timeline in 65 536-frame blocks, builds only one
+block's L/R samples at a time and pushes it to `WavStreamWriter`. The delivered
+WAV is still 16-bit stereo at the AudioContext rate, with the same crossfade,
+roll and splice behavior.
 
 **Still open:** the other `decodeAudioData` call sites (short one-shots, deck
 library loading and AI study, recorder audio-to-MIDI, vocal/mastering
-processing, comp renders for non-WAV or mismatched-rate takes and comp output
-buffers, and editor imports that need full PCM such as stem separation) still
-load whole files. The new readout makes their heap cost visible; moving those
-paths onto the streamer is the remaining work.
+processing, comp renders for non-WAV or mismatched-rate takes, and editor
+imports that need full PCM such as stem separation) still load whole files.
+The new readout makes their heap cost visible; moving those paths onto the
+streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

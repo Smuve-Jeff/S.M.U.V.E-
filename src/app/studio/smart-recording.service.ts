@@ -5,7 +5,7 @@ import { RecordingStatusService } from "./recording-status.service";
 import { LocalStorageService } from "../services/local-storage.service";
 import { StudioRecordingEngineService } from "./studio-recording-engine.service";
 import { WavEncoder } from "./wav-encoder.util";
-import { peakDbFs } from "./wav-stream-encoder.util";
+import { WavStreamWriter, peakDbFs } from "./wav-stream-encoder.util";
 import { measureWavSignalFromBlob, openWavPcmReader } from "./waveform-peaks";
 
 /** A single recorded take within a comp group */
@@ -1284,12 +1284,13 @@ export class SmartRecordingService {
       return incoming.base >= fade ? ("pre" as const) : ("none" as const);
     });
 
-    const left = new Float32Array(totalFrames);
-    const right = new Float32Array(totalFrames);
-
-    for (let index = 0; index < segments.length; index++) {
+    // Precompute each segment's gain envelope, then fill the comp in bounded
+    // output blocks and stream each block to the WAV writer. Only one output
+    // block is in memory at a time.
+    const renderChunkFrames = 65536;
+    const renderSegments = segments.map((segment, index) => {
       const { source, base, start, end, playableOutStart, playableOutEnd } =
-        segments[index];
+        segment;
       const join = joins[index];
       const incoming = index > 0 ? joins[index - 1] : null;
 
@@ -1308,20 +1309,54 @@ export class SmartRecordingService {
       // of its buffer.
       const writeStart = Math.max(0, playableOutStart - headFade);
       const writeEnd = Math.min(totalFrames, playableOutEnd + extendTail);
+      return {
+        source,
+        base,
+        start,
+        end,
+        headFade,
+        inPlace,
+        extendTail,
+        tailFade,
+        writeStart,
+        writeEnd,
+        failed: false,
+      };
+    });
 
-      // Fill the segment in bounded output blocks so a long WAV take is read a
-      // window at a time rather than decoded whole.
-      const renderChunkFrames = 65536;
-      for (
-        let blockStart = writeStart;
-        blockStart < writeEnd;
-        blockStart += renderChunkFrames
-      ) {
-        const blockEnd = Math.min(writeEnd, blockStart + renderChunkFrames);
-        const readStart = Math.max(0, base + (blockStart - start));
+    const writer = new WavStreamWriter({ channelCount: 2, sampleRate });
+    for (
+      let blockStart = 0;
+      blockStart < totalFrames;
+      blockStart += renderChunkFrames
+    ) {
+      const blockFrames = Math.min(renderChunkFrames, totalFrames - blockStart);
+      const blockEnd = blockStart + blockFrames;
+      const left = new Float32Array(blockFrames);
+      const right = new Float32Array(blockFrames);
+
+      for (const segment of renderSegments) {
+        if (segment.failed) continue;
+        const {
+          source,
+          base,
+          start,
+          end,
+          headFade,
+          inPlace,
+          extendTail,
+          tailFade,
+          writeStart,
+          writeEnd,
+        } = segment;
+        const overlapStart = Math.max(blockStart, writeStart);
+        const overlapEnd = Math.min(blockEnd, writeEnd);
+        if (overlapEnd <= overlapStart) continue;
+
+        const readStart = Math.max(0, base + (overlapStart - start));
         const readEnd = Math.min(
           source.length,
-          base + (blockEnd - start),
+          base + (overlapEnd - start),
         );
         if (readEnd <= readStart) continue;
         const pcm = await source.readFrames(readStart, readEnd - readStart);
@@ -1329,10 +1364,11 @@ export class SmartRecordingService {
           this.logger.warn(
             "SmartRecording: could not read comp take frames; leaving them silent.",
           );
-          break;
+          segment.failed = true;
+          continue;
         }
 
-        for (let i = blockStart; i < blockEnd; i++) {
+        for (let i = overlapStart; i < overlapEnd; i++) {
           const readIndex = base + (i - start);
           if (readIndex < 0 || readIndex >= source.length) continue;
 
@@ -1350,17 +1386,16 @@ export class SmartRecordingService {
           }
 
           const sourceIndex = readIndex - readStart;
-          left[i] += pcm.left[sourceIndex] * gain;
-          right[i] += pcm.right[sourceIndex] * gain;
+          const outIndex = i - blockStart;
+          left[outIndex] += pcm.left[sourceIndex] * gain;
+          right[outIndex] += pcm.right[sourceIndex] * gain;
         }
       }
+
+      writer.push([[left], [right]]);
     }
 
-    const blob = WavEncoder.encodeMultiChannel(
-      [left, right],
-      "wav-16",
-      sampleRate,
-    );
+    const { blob } = writer.end();
     this.logger.info(
       `SmartRecording: rendered comp "${group.sectionLabel}" from ${plan.length} segment${
         plan.length === 1 ? "" : "s"

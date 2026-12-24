@@ -6,6 +6,7 @@ import {
   CompTake,
 } from "./smart-recording.service";
 import { WavEncoder } from "./wav-encoder.util";
+import { WavStreamWriter } from "./wav-stream-encoder.util";
 import { AudioEngineService } from "../services/audio-engine.service";
 import { LoggingService } from "../services/logging.service";
 import { RecordingStatusService } from "./recording-status.service";
@@ -777,22 +778,36 @@ describe("SmartRecordingService", () => {
       createdAt: 0,
     });
 
-    /** Render and hand back the encoded channels plus the delivered blob. */
+    /** Decode a rendered 16-bit stereo 48 kHz WAV blob into channel samples. */
+    const decodeOutput = async (blob: Blob): Promise<Float32Array[]> => {
+      const view = new DataView(await blob.arrayBuffer());
+      expect(view.getUint16(20, true)).toBe(1);
+      expect(view.getUint16(22, true)).toBe(2);
+      expect(view.getUint32(24, true)).toBe(48000);
+      expect(view.getUint16(34, true)).toBe(16);
+      const dataBytes = view.getUint32(40, true);
+      expect(blob.size).toBe(44 + dataBytes);
+      const frames = dataBytes / 4;
+      const left = new Float32Array(frames);
+      const right = new Float32Array(frames);
+      let offset = 44;
+      for (let frame = 0; frame < frames; frame++) {
+        left[frame] = view.getInt16(offset, true) / 32768;
+        right[frame] = view.getInt16(offset + 2, true) / 32768;
+        offset += 4;
+      }
+      return [left, right];
+    };
+
+    /** Render and hand back the decoded channels plus the delivered blob. */
     const renderChannels = async (): Promise<{
       channels: Float32Array[];
       blob: Blob;
     }> => {
-      const encode = jest.spyOn(WavEncoder, "encodeMultiChannel");
-      try {
-        const blob = await service.renderCompAssembly("g1");
-        expect(blob).not.toBeNull();
-        const [channels, format, sampleRate] = encode.mock.calls[0];
-        expect(format).toBe("wav-16");
-        expect(sampleRate).toBe(48000);
-        return { channels, blob: blob as Blob };
-      } finally {
-        encode.mockRestore();
-      }
+      const blob = await service.renderCompAssembly("g1");
+      expect(blob).not.toBeNull();
+      const channels = await decodeOutput(blob as Blob);
+      return { channels, blob: blob as Blob };
     };
 
     it("plays each assigned segment's own take and crossfades into its pre-roll", async () => {
@@ -955,6 +970,40 @@ describe("SmartRecordingService", () => {
       expect(left[join - 480]).toBeCloseTo(0.5, 2);
     });
 
+    it("streams comp output in bounded WAV chunks", async () => {
+      installDecoder({
+        1: new Float32Array(4 * framesPerBar).fill(0.5),
+      });
+      service.compGroups.set([
+        makeGroup(
+          [makeTake("a", 1, 1, 5)],
+          [{ id: "s1", startBar: 1, endBar: 5, takeId: "a" }],
+        ),
+      ]);
+      const push = jest.spyOn(WavStreamWriter.prototype, "push");
+      const encode = jest.spyOn(WavEncoder, "encodeMultiChannel");
+      try {
+        const { channels, blob } = await renderChannels();
+
+        expect(encode).not.toHaveBeenCalled();
+        const pushedFrames = push.mock.calls.map(
+          (call) => call[0][0][0].length,
+        );
+        expect(pushedFrames.length).toBeGreaterThan(1);
+        expect(Math.max(...pushedFrames)).toBeLessThanOrEqual(65536);
+        expect(pushedFrames.reduce((sum, frames) => sum + frames, 0)).toBe(
+          4 * framesPerBar,
+        );
+        expect(channels[0]).toHaveLength(4 * framesPerBar);
+        expect(channels[0][0]).toBeCloseTo(0.5, 3);
+        expect(channels[1][channels[1].length - 1]).toBeCloseTo(0.5, 3);
+        expect(blob.size).toBe(44 + 4 * framesPerBar * 2 * 2);
+      } finally {
+        push.mockRestore();
+        encode.mockRestore();
+      }
+    });
+
     it("renders a matching-rate WAV take from bounded slices without full decode", async () => {
       const frames = 4 * framesPerBar;
       const wav = makeWavBlobFromChannels(
@@ -1089,8 +1138,8 @@ describe("SmartRecordingService", () => {
       // and the only silence in the output must be where the short source actually
       // ends — not beyond the planned span.
       const shortSourceEnd = 2 * framesPerBar + 1 * framesPerBar - 1;
-      expect(left[2 * framesPerBar]).toBeCloseTo(0.8, 7);
-      expect(left[shortSourceEnd]).toBeCloseTo(0.8, 7);
+      expect(left[2 * framesPerBar]).toBeCloseTo(0.8, 3);
+      expect(left[shortSourceEnd]).toBeCloseTo(0.8, 3);
       // Anything after the short source should be silent for the final segment.
       expect(left[shortSourceEnd + 1]).toBe(0);
       // The earlier segment still ends exactly where the short final segment begins.
@@ -1139,8 +1188,8 @@ describe("SmartRecordingService", () => {
       // The incoming take is at its own level on the first frame it plays: no
       // fade-in ramp (that would read 0 here) and no post-roll summed over it
       // (that would read 0.75).
-      expect(left[join]).toBeCloseTo(0.25, 7);
-      expect(left[3 * framesPerBar - 1]).toBeCloseTo(0.25, 7);
+      expect(left[join]).toBeCloseTo(0.25, 3);
+      expect(left[3 * framesPerBar - 1]).toBeCloseTo(0.25, 3);
 
       // Only the frames the short take really holds carry audio; the second bar
       // of its segment stays silent instead of being back-filled.
@@ -1181,7 +1230,7 @@ describe("SmartRecordingService", () => {
 
       // The splice: A at full level through its last frame, B full from its bar.
       expect(left[splice - 1]).toBeCloseTo(0.5, 3);
-      expect(left[splice]).toBeCloseTo(0.25, 7);
+      expect(left[splice]).toBeCloseTo(0.25, 3);
       // B's missing second bar is silent right up to C's pre-roll (480 frames
       // at the default 10 ms crossfade), rather than being back-filled.
       expect(left[3 * framesPerBar]).toBe(0);

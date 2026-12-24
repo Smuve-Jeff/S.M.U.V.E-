@@ -4312,3 +4312,30 @@ takes paid that heap cost even when they only needed one segment.
 | New tests | Matching-rate stereo WAV comp renders with **0 `decodeAudioData` calls**, every slice <= 1 MiB and many data slices; a WAV at 44.1 kHz still falls back to decode; reader range/mono/bounds/non-WAV cases covered |
 | Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 3.25 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 81. Comp render streams its WAV output in blocks
+
+### 81.1 Change
+
+`renderCompAssembly()` still allocated full L/R `Float32Array`s for the whole
+output span before encoding, even after source reads moved to bounded slices.
+
+- The render loop now walks the comp timeline in 65 536-frame blocks. Each
+  block holds only that block's L/R samples, sums every segment that overlaps
+  it, and pushes the block to `WavStreamWriter`.
+- `WavStreamWriter.end()` writes the header from the frames it received. The
+  delivered WAV stays 16-bit stereo at the AudioContext rate.
+- Crossfade, pre-roll, post-roll, splice, short-take and failed-read behavior
+  stay the same. Only one output block is in memory at a time.
+
+### 81.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`smart-recording`, `wav-stream-encoder`, `waveform-peaks`, `vocal-comp-view`) | **4 suites, 123/123 passed** |
+| New tests | `WavStreamWriter.push` receives multiple blocks of <= 65 536 frames summing to the comp span; `WavEncoder.encodeMultiChannel` is not called; rendered blob decodes to the expected channels and size |
+| Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 3.26 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |
