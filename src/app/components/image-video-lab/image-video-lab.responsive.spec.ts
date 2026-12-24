@@ -5,6 +5,10 @@ const css = readFileSync(
   join(__dirname, 'image-video-lab.component.css'),
   'utf8',
 );
+const template = readFileSync(
+  join(__dirname, 'image-video-lab.component.html'),
+  'utf8',
+);
 
 /** The full first block whose text starts with `needle`, braces included. */
 const blockAt = (needle: string): string => {
@@ -216,5 +220,22 @@ describe('ImageVideoLab device CSS', () => {
     expect(blockAt('.monitor-tabs {')).toContain('flex-wrap: wrap');
     expect(blockAt('.monitor-hud {')).toContain('flex-wrap: wrap');
     expect(blockAt('.section-head-row {')).toContain('flex-wrap: wrap');
+  });
+
+  it('wraps the timeline title row and clip names at large text zoom', () => {
+    expect(template).toContain(
+      'class="timeline-head-title flex items-center gap-4 md:gap-6"'
+    );
+    expect(template).toMatch(
+      /class="clip-name[^"]*"\s*>\{\{ clip\.name \}\}/
+    );
+    expect(blockAt('.timeline-head-title {')).toContain('flex-wrap: wrap');
+    const name = blockAt('.clip-block > .clip-name {');
+    expect(name).toContain('display: -webkit-box');
+    expect(name).toContain('-webkit-box-orient: vertical');
+    expect(name).toContain('-webkit-line-clamp: 2');
+    expect(name).toContain('overflow: hidden');
+    expect(name).toContain('overflow-wrap: anywhere');
+    expect(name).toContain('line-height: 1.2');
   });
 });

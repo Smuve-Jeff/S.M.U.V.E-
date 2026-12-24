@@ -815,6 +815,12 @@ canvas {
   min-width: 0;
 }
 
+/* The title and zoom buttons share one row when they fit, and wrap at large
+   text zoom instead of pushing past the timeline head. */
+.timeline-head-title {
+  flex-wrap: wrap;
+}
+
 .timeline-toolbar,
 .selected-clip-toolbar {
   display: flex;
@@ -1662,6 +1668,17 @@ canvas {
   position: relative;
   z-index: 1;
   text-shadow: 0 1px 2px rgba(2, 6, 23, 0.9);
+}
+
+/* Clip boxes use timeline pixels, so their padding grows with text zoom while
+   the label does not. Let the name wrap to two lines instead of cutting it. */
+.clip-block > .clip-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 
 .project-console {
