@@ -629,6 +629,15 @@ describe('CgiScenePanel touch CSS', () => {
     expect(css).toMatch(/\.cgi-object-pick \{[^}]*flex: 1 1 7rem/s);
   });
 
+  it('wraps row fields and lets controls shrink at 200% text zoom', () => {
+    // A zero flex basis let the primitive select stick out of its 35px field
+    // and under ADD OBJECT on a 360px phone at 200% text zoom.
+    expect(css).toMatch(/\.cgi-row \.cgi-field \{[^}]*flex: 1 1 6rem/s);
+    expect(css).toMatch(
+      /\.cgi-field > input,\s*\.cgi-field > select \{[^}]*min-width: 0/s,
+    );
+  });
+
   it('aligns wrapped Halo and remove across the second row', () => {
     expect(css).toMatch(/\.cgi-object-halo \{[^}]*margin-right: auto/s);
   });

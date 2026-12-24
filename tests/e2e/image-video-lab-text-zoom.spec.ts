@@ -7,8 +7,8 @@ import { mockAppApi, seedAuthenticatedSession } from './helpers';
  * These checks exercise what jsdom cannot: the browser's text size override
  * doubles rem spacing and text, so the timeline title row, the clip label,
  * the selected-clip hint, every FX Rack dial hint, the Lab header's export
- * states and the Film Maker section rows must still fit without horizontal
- * overflow or clipped text.
+ * states, the Film Maker section rows and the CGI stage controls must still
+ * fit without overlap, horizontal overflow or clipped text.
  */
 
 const ingestStill = async (page: Page, name: string) => {
@@ -629,6 +629,149 @@ for (const profile of zoomProfiles) {
         }
       }
 
+      expect(pageErrors).toEqual([]);
+    });
+
+    test('keeps CGI stage controls separate at 200% text zoom', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+
+      const expandFx = page.getByRole('button', {
+        name: 'Expand the FX matrix',
+        exact: true,
+      });
+      if ((await expandFx.count()) > 0) {
+        await expandFx.first().tap();
+        await expect(expandFx).toHaveCount(0);
+      }
+      await expect(page.locator('#fx-rack-title')).toBeVisible();
+
+      await ingestStill(page, 'cgi-zoom-clip.png');
+
+      await page.getByRole('button', { name: 'ADD CGI LAYER' }).tap();
+      const addObject = page.getByRole('button', { name: 'ADD OBJECT' });
+      await expect(addObject).toBeVisible();
+      const objects = page.locator('app-cgi-scene-panel .cgi-object');
+      await addObject.tap();
+      await expect(objects).toHaveCount(2);
+      await addObject.tap();
+      await expect(objects).toHaveCount(3);
+
+      const client = await page.context().newCDPSession(page);
+      await client.send('Page.setFontSizes', {
+        fontSizes: { standard: 32, fixed: 26 },
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => getComputedStyle(document.documentElement).fontSize
+          )
+        )
+        .toBe('32px');
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+
+      const cgi = await page.evaluate(() => {
+        const panel = document.querySelector('app-cgi-scene-panel')!;
+        const card = panel.querySelector('.cgi-card') as HTMLElement;
+        const shell = document.querySelector('.cinema-shell')!;
+        const visible = (el: Element) => {
+          const rect = el.getBoundingClientRect();
+          const style = getComputedStyle(el);
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.opacity !== '0'
+          );
+        };
+        const label = (el: Element) =>
+          (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
+          el.tagName.toLowerCase();
+        const escaped: string[] = [];
+        for (const field of [...panel.querySelectorAll('.cgi-field')].filter(
+          visible
+        )) {
+          const fieldRect = field.getBoundingClientRect();
+          for (const control of [
+            ...field.querySelectorAll('select, input'),
+          ].filter(visible)) {
+            const rect = control.getBoundingClientRect();
+            if (
+              rect.left < fieldRect.left - 1 ||
+              rect.right > fieldRect.right + 1
+            ) {
+              escaped.push(
+                `${label(field)}: ${label(control)} spills out of its field`
+              );
+            }
+          }
+        }
+        const overlaps: string[] = [];
+        const rows = [...panel.querySelectorAll('.cgi-row')].filter(visible);
+        for (const row of rows) {
+          const items = [...row.children].filter(visible);
+          for (let i = 0; i < items.length; i += 1) {
+            for (let j = i + 1; j < items.length; j += 1) {
+              const a = items[i].getBoundingClientRect();
+              const b = items[j].getBoundingClientRect();
+              const overlapX =
+                Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const overlapY =
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (overlapX > 1 && overlapY > 1) {
+                overlaps.push(
+                  `${label(items[i])} overlaps ${label(items[j])}`
+                );
+              }
+            }
+          }
+        }
+        const offscreen = [...panel.querySelectorAll('button, select, input')]
+          .filter(visible)
+          .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            return rect.left < -1 || rect.right > window.innerWidth + 1;
+          })
+          .map(label);
+        return {
+          objectCount: panel.querySelectorAll('.cgi-object').length,
+          rowCount: rows.length,
+          escaped,
+          overlaps,
+          offscreen,
+          cardScrollWidth: card.scrollWidth,
+          cardClientWidth: card.clientWidth,
+          shellScrollWidth: shell.scrollWidth,
+          shellClientWidth: shell.clientWidth,
+          docScrollWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+        };
+      });
+
+      expect(cgi.objectCount).toBe(3);
+      expect(cgi.rowCount).toBeGreaterThanOrEqual(3);
+      expect(cgi.escaped).toEqual([]);
+      expect(cgi.overlaps).toEqual([]);
+      expect(cgi.offscreen).toEqual([]);
+      expect(cgi.cardScrollWidth).toBeLessThanOrEqual(cgi.cardClientWidth + 1);
+      expect(cgi.shellScrollWidth).toBeLessThanOrEqual(
+        cgi.shellClientWidth + 1
+      );
+      expect(cgi.docScrollWidth).toBeLessThanOrEqual(cgi.viewportWidth + 1);
       expect(pageErrors).toEqual([]);
     });
   });

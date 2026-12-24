@@ -52,7 +52,9 @@
 }
 
 .cgi-row .cgi-field {
-  flex: 1;
+  /* Grow from a 6rem basis so 200% text zoom wraps a phone row instead of
+     letting a select or range spill into the button or neighbour beside it. */
+  flex: 1 1 6rem;
 }
 
 .cgi-field {
@@ -79,6 +81,13 @@
 .cgi-field input[type='range'] {
   width: 100%;
   accent-color: #38bdf8;
+}
+
+/* The grid track must not take a control's intrinsic width as its floor: at
+   200% text zoom that floor pushed selects and sliders out of their field. */
+.cgi-field > input,
+.cgi-field > select {
+  min-width: 0;
 }
 
 .cgi-button {
