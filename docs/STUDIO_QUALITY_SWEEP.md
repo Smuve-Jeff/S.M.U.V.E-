@@ -980,9 +980,14 @@ must be defined, and **defined at `:root`** (a token defined only under
 - **No readable screenshot.** This container ships no system fonts, so a capture
   shows the palette, geometry and stacking but no text. Typography at phone sizes
   is unverified.
-- **Safe-area insets read as 0 here.** Desktop Chromium does not emulate
+- ~~**Safe-area insets read as 0 here.** Desktop Chromium does not emulate
   notches, so the *binding* of the insets is asserted (spec) rather than their
-  effect.
+  effect.~~ **Closed 2026-12-24 (§71).** Chromium 158 applies the CDP
+  `Emulation.setSafeAreaInsetsOverride`, so the Studio layout was measured with
+  real inset values: 47 px top / 34 px bottom in portrait and 47 px sides /
+  21 px bottom in landscape. The shell, top bar, bottom tabs and transport
+  scroller stay inside those insets with no page overflow. A Chromium-only e2e
+  test now pins the effect.
 - **The patch that prompted this pass was not applied** (see the review in the
   hand-off): it replaced the app shell, collided with this page's selector and
   would not have compiled against the repo's entry point.
@@ -1116,8 +1121,10 @@ failures.
   `synth-classes.spec.ts` are already gone (removed in `1652faa5`), with no
   `advanced-synth` or `subtractive-synth` files or references left. The stale
   comment in `audio-engine.service.ts` that still named that spec is updated.
-- **Safe-area insets read as 0** on desktop Chromium: their binding is asserted,
-  not their effect, and no notched device was emulated.
+- ~~**Safe-area insets read as 0** on desktop Chromium: their binding is asserted,
+  not their effect, and no notched device was emulated.~~ **Closed 2026-12-24
+  (§71).** Verified with CDP `Emulation.setSafeAreaInsetsOverride` in Chromium
+  158 and pinned by a browser test; no physical notched device was used.
 
 ## 16. Tenth pass — a guarded "New project" on the composed page
 
@@ -3963,3 +3970,41 @@ layout defects from §15.3:
 
 The new browser test was not run through the local Playwright runner; its flow
 was run in preview Chromium against the production build.
+
+
+## 71. Sixty-fifth pass — safe-area inset effect under Chromium emulation
+
+### 71.1 Verified gap
+
+§14.3 and §15.3 noted that `env(safe-area-inset-*)` only had its CSS binding
+asserted because desktop Chromium reports 0 px. Code inspection found the
+bindings across the shell, top bar, bottom bar and fixed sheets. Chromium 158 in
+preview accepts the CDP command `Emulation.setSafeAreaInsetsOverride`, so the
+actual effect was measured instead of inferred.
+
+### 71.2 Measured result
+
+With `{ top: 47, bottom: 34 }` at 390×844, the shell computed `padding-top: 47px`,
+the top bar started at y=74, the bottom bar ended at 844 with `padding-bottom:
+34px`, and all 7 tab buttons ended at y=810 — the safe bottom edge. With `{
+left: 47, right: 47, bottom: 21 }` at 667×375, the shell computed 47 px left/right
+padding, the top bar and bottom bar both spanned x=47..620, and page overflow
+was 0. A 844×390 check showed the same side insets; the transport strip's extra
+controls are clipped by its scrolling parent at the safe edge.
+
+No app CSS needed to change. Added the Chromium-only e2e test `safe-area insets
+keep classic Studio chrome clear of the notch` to
+`tests/e2e/studio-quality-sweep.spec.ts` to lock the effect.
+
+### 71.3 Checks
+
+| Check | Result |
+| --- | --- |
+| Preview Chromium 158 with CDP safe-area override | 390×844 portrait and 667×375 landscape matched the safe edges above; page overflow 0 |
+| `PLAYWRIGHT_BASE_URL=http://127.0.0.1:3000 npx playwright test tests/e2e/studio-quality-sweep.spec.ts -g "safe-area insets"` | **could not launch** — the host browser cache lacks `libglib-2.0.so.0`; the test itself was not run through the local runner |
+| `npx playwright test tests/e2e/studio-quality-sweep.spec.ts --list` | 86 tests listed |
+| `git diff --check` | clean |
+
+The test uses Chromium's experimental CDP override, so it skips other browsers.
+Its portrait and landscape checks were run step by step in preview Chromium 158
+against the production build. No physical notched device was tested.

@@ -554,6 +554,81 @@ test('classic project menu stays inside short landscape viewports', async ({ pag
   }
 });
 
+test('safe-area insets keep classic Studio chrome clear of the notch', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== 'chromium',
+    'safe-area inset override needs Chromium CDP',
+  );
+  const cdp = await context.newCDPSession(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/studio-classic?view=arrangement');
+  await expect(page.locator('.comp-shell')).toBeVisible();
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', {
+    insets: { top: 47, bottom: 34, left: 0, right: 0 },
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const shell = document.querySelector('.comp-shell');
+        const topbar = document.querySelector('.comp-topbar')?.getBoundingClientRect();
+        const bottomBar = document.querySelector('.comp-bottombar');
+        const bottom = bottomBar?.getBoundingClientRect();
+        const tabs = Array.from(
+          document.querySelectorAll('.comp-bottombar .comp-tab'),
+        ).map((tab) => tab.getBoundingClientRect());
+        if (!shell || !topbar || !bottomBar || !bottom || tabs.length === 0) {
+          return false;
+        }
+        return (
+          getComputedStyle(shell).paddingTop === '47px' &&
+          getComputedStyle(bottomBar).paddingBottom === '34px' &&
+          topbar.top >= 47 &&
+          bottom.bottom <= innerHeight &&
+          Math.max(...tabs.map((tab) => tab.bottom)) <=
+            innerHeight - 34 + 0.5 &&
+          document.documentElement.scrollWidth - innerWidth <= 1
+        );
+      }),
+    )
+    .toBe(true);
+
+  await page.setViewportSize({ width: 667, height: 375 });
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', {
+    insets: { top: 0, bottom: 21, left: 47, right: 47 },
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const shell = document.querySelector('.comp-shell');
+        const topbar = document
+          .querySelector('.comp-topbar')
+          ?.getBoundingClientRect();
+        const bottom = document
+          .querySelector('.comp-bottombar')
+          ?.getBoundingClientRect();
+        if (!shell || !topbar || !bottom) return false;
+        const cs = getComputedStyle(shell);
+        const safeLeft = 47;
+        const safeRight = innerWidth - 47 + 0.5;
+        return (
+          cs.paddingLeft === '47px' &&
+          cs.paddingRight === '47px' &&
+          topbar.left >= safeLeft &&
+          topbar.right <= safeRight &&
+          bottom.left >= safeLeft &&
+          bottom.right <= safeRight &&
+          document.documentElement.scrollWidth - innerWidth <= 1
+        );
+      }),
+    )
+    .toBe(true);
+});
+
 test('cloud version history lists saved versions for the current project', async ({ page }) => {
   await page.goto('/studio-classic?view=arrangement');
   await expect(page.locator('[data-studio-workspace]')).toHaveAttribute('data-studio-workspace', 'arrangement');
