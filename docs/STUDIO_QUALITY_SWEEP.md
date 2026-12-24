@@ -4399,3 +4399,37 @@ an uncompressed WAV whose statistics come from a single channel scan.
 | New tests | WAV track analysis measures duration, peak, silence and clipping; BPM matches the decoded channel across a chunk boundary; non-WAV returns null; `AiService.studyTrackFromBlob()` records the track-analysis point and notification; `LibraryService.putOffline()` studies a WAV through the bounded path with **0 `analysisContext`/decode calls**, while the existing non-WAV case still decodes once |
 | Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 9.78 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 84. WAV streamer windows read Blob slices instead of full bytes
+
+### 84.1 Change
+
+Long WAV imports and recorded WAV takes copied the entire file into an
+`ArrayBuffer` before attaching the bounded streamer. The decoded window was
+bounded, but the raw source copy was still full size.
+
+- `SampleStreamer.attachWavBlobSource()` opens a WAV through
+  `openWavPcmReader()` and decodes only the requested window with bounded Blob
+  slices. Window 0 stays pinned plus the latest window. `isAsyncWindowed()` is
+  true for these tracks; the engine and export paths already await
+  `prepareWindowAt()`.
+- `createWavSampleStreamer()` uses this Blob reader. Non-WAV Blobs return null
+  without a full read. WAV layouts outside the 1-2 channel reader keep the
+  full-byte attach fallback (for example 3+ channel WAV).
+- `AudioImportService.prepareImportedAudio()` attaches long WAV imports from the
+  File Blob first, so normal long WAV imports make no full `arrayBuffer()` read.
+  `AudioRecorderViewComponent.exportToArrangement()` uses a stored recording
+  blob before fetching its URL, so recovered and live WAV takes stay bounded.
+
+### 84.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`sample-streamer`, `audio-import`, `audio-recorder-view`) | **3 suites, 123/123 passed** |
+| Additional affected suites (`music-manager`, `component-recording`, `audio-session`, `vocal-comp-view`) | **4 suites, 270/270 passed** |
+| New tests | A 60 s WAV opens through bounded slices with **0 full `arrayBuffer()` calls**, uses async windows, decodes a middle window, keeps the cache at 2 windows and captures the full source only when asked; a non-WAV Blob returns null with **0 full reads**; a long WAV import makes **0 full reads** and 0 decode calls; recorder export from a stored WAV blob makes **0 fetch, full-read or decode calls** |
+| Production build | **passed** (exit 0); existing budget warning (1.62 MB, over by 12.57 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |

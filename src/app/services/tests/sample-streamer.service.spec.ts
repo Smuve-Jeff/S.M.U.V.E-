@@ -1,4 +1,7 @@
-import { SampleStreamer } from '../sample-streamer.service';
+import {
+  SampleStreamer,
+  createWavSampleStreamer,
+} from '../sample-streamer.service';
 import type {
   CompressedAudioBufferWindow,
   CompressedAudioSource,
@@ -442,5 +445,128 @@ describe('SampleStreamer AIFF sources', () => {
 
     expect(streamer.attachAiffSource('blob:compressed.aifc', bytes)).toBe(false);
     expect(streamer.getDuration()).toBe(0);
+  });
+});
+
+function makeWavBlobWithGuardedFullRead(
+  channels: number[][],
+  sampleRate: number,
+): { blob: Blob; fullRead: jest.Mock; slices: Array<[number, number]> } {
+  const frames = channels[0]?.length ?? 0;
+  const channelCount = channels.length;
+  const blockAlign = channelCount * 2;
+  const dataBytes = frames * blockAlign;
+  const bytes = new Uint8Array(44 + dataBytes);
+  const view = new DataView(bytes.buffer);
+  const tag = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) {
+      view.setUint8(offset + i, value.charCodeAt(i));
+    }
+  };
+  tag(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channelCount, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true);
+  tag(36, 'data');
+  view.setUint32(40, dataBytes, true);
+  let offset = 44;
+  for (let frame = 0; frame < frames; frame++) {
+    for (let channel = 0; channel < channelCount; channel++) {
+      const sample = Math.max(-1, Math.min(1, channels[channel][frame] ?? 0));
+      const value = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+      view.setInt16(offset, value, true);
+      offset += 2;
+    }
+  }
+  const slices: Array<[number, number]> = [];
+  const fullRead = jest.fn(async () => {
+    throw new Error('full blob read must not run');
+  });
+  const blob = {
+    size: bytes.byteLength,
+    slice(start = 0, end = bytes.byteLength) {
+      const from = Math.max(0, Math.min(bytes.byteLength, start));
+      const to = Math.max(from, Math.min(bytes.byteLength, end));
+      slices.push([from, to]);
+      const part = bytes.slice(from, to);
+      return {
+        size: part.byteLength,
+        arrayBuffer: async () =>
+          part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength),
+      };
+    },
+    arrayBuffer: fullRead,
+  } as unknown as Blob;
+  return { blob, fullRead, slices };
+}
+
+describe('SampleStreamer Blob-backed WAV windows', () => {
+  it('opens a long WAV from bounded Blob slices without a full arrayBuffer copy', async () => {
+    const sampleRate = 8_000;
+    const frames = sampleRate * 60;
+    const left = new Array<number>(frames).fill(0.25);
+    const { blob, fullRead, slices } = makeWavBlobWithGuardedFullRead(
+      [left],
+      sampleRate,
+    );
+
+    const streamer = await createWavSampleStreamer(blob, {
+      maxResidentSeconds: 2,
+    });
+
+    expect(streamer).toBeTruthy();
+    expect(fullRead).not.toHaveBeenCalled();
+    expect(slices.length).toBeGreaterThan(0);
+    expect(
+      Math.max(...slices.map(([from, to]) => to - from)),
+    ).toBeLessThanOrEqual(1024 * 1024);
+    expect(streamer!.isAsyncWindowed()).toBe(true);
+    expect(streamer!.getSampleRate()).toBe(sampleRate);
+    expect(streamer!.getChannelCount()).toBe(1);
+    expect(streamer!.getDuration()).toBeCloseTo(60, 3);
+    const first = streamer!.getResidentBuffer()!;
+    expect(first.duration).toBeCloseTo(2, 2);
+    expect(first.getChannelData(0)[0]).toBeCloseTo(0.25, 2);
+
+    const middle = await streamer!.prepareWindowAt(2.5 * sampleRate);
+    expect(middle).toBeTruthy();
+    expect(streamer!.getResidentStartSeconds()).toBeCloseTo(2, 3);
+    expect(middle!.duration).toBeCloseTo(2, 2);
+    expect(middle!.getChannelData(0)[0]).toBeCloseTo(0.25, 2);
+    expect((streamer as any).wavBlob.cache.size).toBeLessThanOrEqual(2);
+
+    const full = await streamer!.captureFullBuffer();
+    expect(full?.duration).toBeCloseTo(60, 3);
+    expect(full?.getChannelData(0)[frames - 1]).toBeCloseTo(0.25, 2);
+    streamer!.destroy();
+  });
+
+  it('rejects a non-WAV Blob without copying the full file bytes', async () => {
+    const bytes = new TextEncoder().encode('OggS-not-a-wav-file');
+    const fullRead = jest.fn(async () => bytes.slice().buffer);
+    const blob = {
+      size: bytes.byteLength,
+      slice(start = 0, end = bytes.byteLength) {
+        const from = Math.max(0, Math.min(bytes.byteLength, start));
+        const to = Math.max(from, Math.min(bytes.byteLength, end));
+        const part = bytes.slice(from, to);
+        return {
+          size: part.byteLength,
+          arrayBuffer: async () =>
+            part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength),
+        };
+      },
+      arrayBuffer: fullRead,
+    } as unknown as Blob;
+
+    await expect(createWavSampleStreamer(blob)).resolves.toBeNull();
+    expect(fullRead).not.toHaveBeenCalled();
   });
 });

@@ -450,6 +450,40 @@ describe("AudioRecorderViewComponent", () => {
     }
   });
 
+  it("exports a WAV recording blob without fetch, full read, or full decode", async () => {
+    const wav = makeWavBlob(4, 8000, 1);
+    const fullRead = jest.spyOn(wav, "arrayBuffer");
+    const fetchMock = jest.fn();
+    const originalFetch = (globalThis as any).fetch;
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    (globalThis as any).fetch = fetchMock;
+    (mockAudioEngine.ctx as any).decodeAudioData = jest.fn();
+    mockLatency.compensationSeconds.mockReturnValueOnce(0.25);
+    try {
+      const take = rec({
+        id: "studio_rec_blob_wav",
+        name: "Blob Take",
+        url: "blob:studio_rec_blob_wav",
+        blob: wav,
+      });
+      component.recordings.set([take]);
+
+      await component.exportToArrangement(take);
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fullRead).not.toHaveBeenCalled();
+      expect((mockAudioEngine.ctx as any).decodeAudioData).not.toHaveBeenCalled();
+      const opts = mockMusicManager.addAudioTrack.mock.calls.at(-1)?.[0];
+      expect(opts.clipStreamer).toBeTruthy();
+      expect(opts.clipStreamer.isAsyncWindowed()).toBe(true);
+      expect(opts.clipOriginSeconds).toBeCloseTo(0.25, 5);
+      expect(opts.clipLengthSeconds).toBeCloseTo(3.75, 3);
+    } finally {
+      (globalThis as any).fetch = originalFetch;
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
   it("adds a WAV recorder take through a bounded streamer without full decode", async () => {
     const wav = makeWavBlob(4, 8000, 1);
     const wavBytes = await wav.arrayBuffer();

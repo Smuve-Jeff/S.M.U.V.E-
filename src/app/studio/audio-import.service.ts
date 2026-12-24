@@ -282,8 +282,12 @@ export class AudioImportService {
       duration = estimatedSec;
       url = URL.createObjectURL(file);
       if (isStreamableWav) {
-        const sourceBytes = await file.arrayBuffer();
-        if (ss.attachWavSource(url, sourceBytes)) {
+        let attached = await ss.attachWavBlobSource(url, file);
+        if (!attached) {
+          const sourceBytes = await file.arrayBuffer();
+          attached = ss.attachWavSource(url, sourceBytes);
+        }
+        if (attached) {
           ss.setPlayhead(0);
           buffer = ss.getResidentBuffer();
           duration = ss.getDuration();

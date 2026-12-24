@@ -339,11 +339,24 @@ records the analysis; `putOffline()` calls it first and keeps the decode path
 for non-WAV tracks. BPM and formatting helpers are shared with
 `AiService.analyseBuffer()` so both paths agree.
 
+**Closed 24 Dec 2026 — WAV streamer windows read Blob slices.** Long WAV
+imports and recorded WAV takes used to copy the whole file into an
+`ArrayBuffer` before attaching the bounded streamer.
+`SampleStreamer.attachWavBlobSource()` now reads the header and each decoded
+window through `openWavPcmReader()` and bounded Blob slices. The streamer marks
+these tracks as async-windowed, so playback and export fetch each window with
+`prepareWindowAt()` while pinning window 0 and the latest window.
+`AudioImportService.prepareImportedAudio()` uses this path for long WAV files,
+and `AudioRecorderViewComponent.exportToArrangement()` reads a stored recording
+blob without fetching its URL. Non-WAV Blobs return null without a full read;
+3+ channel WAV layouts still use the full-byte attach fallback.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots, deck
 library AI study for non-WAV tracks, vocal/mastering processing, comp renders
 for non-WAV or mismatched-rate takes, and editor imports that need full PCM such
-as stem separation) still load whole files. The new readout makes their heap
-cost visible; moving those paths onto the streamer is the remaining work.
+as stem separation) still load whole files. Long AIFF imports also still copy
+the whole file for their header attach. The new readout makes their heap cost
+visible; moving those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 
