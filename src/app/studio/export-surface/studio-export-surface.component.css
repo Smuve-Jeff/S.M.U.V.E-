@@ -75,6 +75,26 @@
 
 /* ── Actions ─────────────────────────────────────────────── */
 
+.export-free-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--teal-500, #00e5ff) 28%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--teal-500, #00e5ff) 8%, transparent);
+  color: var(--espresso-muted, #94a3c8);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.export-free-note .material-symbols-outlined {
+  flex: 0 0 auto;
+  font-size: 18px;
+  color: var(--teal-400, #66f0ff);
+}
+
 .export-actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -1318,6 +1338,12 @@
 
   .export-actions {
     grid-auto-rows: var(--studio-tap-floor, 32px);
+  }
+
+  /* This tier exists to keep the six export actions inside a 193px frame.
+     The note is still shown on portrait phones and in the transport sheet. */
+  .export-free-note {
+    display: none;
   }
 
   /* Three presets and three actions were stacking into two rows each; one row of

@@ -669,6 +669,12 @@ describe("TransportBarComponent", () => {
     expect(mockAudioEngine.playbackLoopEnabled()).toBe(false);
   });
 
+  it('states that exports are included without a subscription', () => {
+    const note = fixture.nativeElement.querySelector(".ctb-export-free");
+    expect(note).not.toBeNull();
+    expect(note.textContent).toContain("no subscription needed");
+  });
+
   it('exports at the chosen delivery rate and tags the label', async () => {
     expect(component.exportRateLabel()).toBe('44.1 kHz');
     component.toggleExportSampleRate();

@@ -97,11 +97,21 @@ capture states `interactive` on the context it closes when capture stops.
 Tests pin the shared analysis context in `LibraryService` and
 `FileLoaderService`.
 
-**Still open on this item:** the auxiliary contexts are still *separate* from
-the engine's (`audioEngine.ctx`), so a call or a separation run still adds an
-output stream rather than reusing the one the Studio already has. Merging them
-is the larger fix — it means routing co-write preview and input monitoring
-through the engine graph, which is a design change, not a `latencyHint`.
+**Closed in part (verified 2026-12-23) — decode and measurement work reuses the
+engine graph.** `AudioEngineService` now registers its `ctx` with
+`AuxAudioContextService.registerEngineContext()`, and `analysisContext()`
+returns that open graph for the decode/measure helpers (`FileLoaderService`,
+`LibraryService`, `VocalAiService`) instead of opening a second output stream.
+With no engine present, or after its context closes, it falls back to one shared
+playback-hinted context. `aux-audio-context.service.spec.ts` pins engine reuse,
+the closed-engine fallback and that aux teardown never closes the engine
+context; `audio-engine.service.spec.ts` pins the registration.
+
+**Still open on this item:** the owned one-shot graphs (co-write preview, haptic
+click, recorder input meter, call analyser and stem-separation worklet) still use
+their own contexts, so a call or a separation run can still add an output stream
+rather than reusing the one the Studio already has. Routing those through the
+engine graph is a design change, not a `latencyHint`.
 
 **Closed (verified 2026-12-19) — sample-rate normalisation.** Decoded imports
 (`FileLoaderService.decodeToAudioBuffer`, edited re-decodes and fallback paths
@@ -334,7 +344,7 @@ new commercial pack.
 | P0 | ~~Microphone foreground service so capture *continues* while backgrounded (permission + `microphone` FGS type + native plugin)~~ **shipped in code (§4)**: `.StudioCaptureService` + `FOREGROUND_SERVICE_MICROPHONE`, started by `NativeCaptureService`; device run not available in this VM | 4 | — | Recording parity with FL Mobile / Cubasis |
 | P1 | ~~Backgrounding silently destroyed a live take~~ **shipped (§9c)**: durable finalize on hidden/freeze/pagehide; the engine's stop promise is no longer dropped | 4 | — | The captured audio survives backgrounding |
 | P1 | **Shipped in this pass:** device-class detection driving the adaptive engine tier (§9) | 1, 3 | — | Low-end devices stop booting the full budget |
-| P1 | ~~Cap the "extra AudioContext" count / pass `latencyHint` at the six non-engine call sites~~ **shipped (§9e)** | 1, 3 | — | Every auxiliary graph states its latency intent; decode work shares one context; call/separation graphs are released |
+| P1 | ~~Cap the "extra AudioContext" count / pass `latencyHint` at the six non-engine call sites~~ **shipped (§9e)**; decode/measure helpers now reuse the engine graph when it exists (23 Dec 2026, §1) | 1, 3 | — | Every auxiliary graph states its latency intent; decode work reuses the engine or one shared context; call/separation graphs are released |
 | P1 | ~~Sample streaming for long imports (bounded preview + windowed playback)~~ **shipped (§2)**: `SampleStreamer` resident window + clip-streamer admission & playback coupling | 2 | — | Multi-stem projects on low-RAM devices |
 | P1 | ~~Device calibration run persisted into the profile (latency baseline per model/API level)~~ **shipped (§5)**: durable per-device baseline + compensation pre-fill | 5 | — | Accurate record compensation without guesswork |
 | P2 | Piano-roll / arrangement / mixer touch ergonomics pass — **mixer fine-fader toggle + strip/master feedback shipped 19 Dec 2026 (§6)** | 6 | 2–3 d | Visible polish; table stakes vs the leaders |

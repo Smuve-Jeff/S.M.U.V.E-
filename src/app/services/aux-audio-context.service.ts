@@ -18,9 +18,11 @@ export type AuxLatencyHint = 'interactive' | 'playback';
  * This service is the single place those graphs are created, which makes the
  * intent explicit and testable:
  *
- *  - `analysisContext()` — one shared context for work that only decodes or
- *    measures. Never connected to the destination, so it never competes for
- *    playback, and it is reused instead of being built and closed per call.
+ *  - `analysisContext()` — the primary engine graph when it exists, otherwise
+ *    one shared playback-hinted context, for work that only decodes or
+ *    measures. Decode helpers never connect to the destination, so using the
+ *    engine context adds no graph and avoids a second output stream on the
+ *    same device.
  *  - `createAuxContext(hint)` — an owned, one-shot context the caller closes.
  *    Work with no real-time requirement asks for `'playback'` (the host is free
  *    to pick a larger, cheaper buffer); work a human hears in real time —
@@ -40,15 +42,29 @@ export class AuxAudioContextService implements OnDestroy {
   private logger = inject(LoggingService, { optional: true });
 
   private analysis: AudioContext | null = null;
+  /** The Studio engine graph, when it has been constructed. Not owned here. */
+  private engineContext: AudioContext | null = null;
   /** Sinks owned by this service, disconnected on destroy. */
   private sinks: GainNode[] = [];
 
   /**
-   * Shared context for decode / measure work. The same instance is returned for
-   * every caller: it is never connected to the destination, so there is no
-   * reason to open (and pay for) a second one.
+   * The primary engine registers its context here. Decode and measurement work
+   * can share that graph without opening another output stream; this service
+   * never closes or disconnects the engine context.
+   */
+  registerEngineContext(context: AudioContext): void {
+    this.engineContext = context;
+  }
+
+  /**
+   * Shared context for decode / measure work. The live engine graph wins when
+   * it is open; without an engine (a library route opened before Studio), one
+   * shared playback-hinted context is reused instead of one per call.
    */
   analysisContext(): AudioContext {
+    if (this.engineContext && this.engineContext.state !== 'closed') {
+      return this.engineContext;
+    }
     if (!this.analysis) {
       this.analysis = this.createAuxContext('playback');
     }
@@ -98,8 +114,9 @@ export class AuxAudioContextService implements OnDestroy {
     this.sinks = [];
     const analysis = this.analysis;
     this.analysis = null;
-    if (analysis) {
+    if (analysis && analysis !== this.engineContext) {
       void Promise.resolve(analysis.close?.()).catch(() => undefined);
     }
+    this.engineContext = null;
   }
 }

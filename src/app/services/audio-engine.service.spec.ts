@@ -10,6 +10,7 @@ import {
   monoCompatibilityCorrelation,
   panLawGain,
 } from './audio-engine.service';
+import { AuxAudioContextService } from './aux-audio-context.service';
 
 // Minimal bare-instance helper: skips the heavy constructor (which needs a
 // full AudioContext mock) and only seeds the state required to exercise
@@ -101,6 +102,10 @@ describe('AudioEngineService host fallback', () => {
 
     expect(service.audioAvailable).toBe(false);
     expect(service.ctx.state).toBe('suspended');
+    // Decode and measurement helpers reuse this graph, not a second stream.
+    expect(TestBed.inject(AuxAudioContextService).analysisContext()).toBe(
+      service.ctx,
+    );
     expect(() =>
       service.masterGain.gain.setTargetAtTime(0.5, 0, 0.05)
     ).not.toThrow();

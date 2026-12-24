@@ -160,8 +160,10 @@ Worklet DSP for synth, sampler, master bus, effects, sidechain, recording,
 pitch correction, stem separation and plugin chain; WASM + JS fallback;
 adaptive device tiers (unlimited authoring tracks; 32/16/8 voices and 8/4/2
 active effects); bounded capture; sample-rate normalisation now resamples cached
-and imported audio to the graph rate. Open: auxiliary AudioContexts remain
-separate from the engine graph.
+and imported audio to the graph rate. Decode and measurement helpers now reuse
+the engine AudioContext when it exists (23 Dec 2026); the one-shot auxiliary
+graphs (co-write preview, recorder meter, call analyser, haptic click,
+stem-separation worklet) remain separate.
 
 ### Automation — **At parity**
 

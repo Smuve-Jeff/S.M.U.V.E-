@@ -68,6 +68,29 @@ describe('AuxAudioContextService', () => {
     expect(constructed).toEqual([{ latencyHint: 'playback' }]);
   });
 
+  it('shares an open primary engine graph instead of opening another context', () => {
+    const service = TestBed.inject(AuxAudioContextService);
+    const engineCtx = { state: 'running', close: jest.fn() } as any;
+
+    service.registerEngineContext(engineCtx);
+
+    expect(service.analysisContext()).toBe(engineCtx);
+    expect(constructed).toEqual([]);
+    service.ngOnDestroy();
+    // The engine owns its context; releasing aux resources must not close it.
+    expect(engineCtx.close).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a playback context when the engine graph is closed', () => {
+    const service = TestBed.inject(AuxAudioContextService);
+
+    service.registerEngineContext({ state: 'closed' } as any);
+
+    const ctx = service.analysisContext();
+    expect(ctx).not.toBeNull();
+    expect(constructed).toEqual([{ latencyHint: 'playback' }]);
+  });
+
   it('wires a zero-gain sink so an analyser/worklet is actually pulled', () => {
     const service = TestBed.inject(AuxAudioContextService);
     const ctx = service.createAuxContext('playback') as any;

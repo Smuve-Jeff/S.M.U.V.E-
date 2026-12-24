@@ -176,6 +176,13 @@ describe("StudioExportSurfaceComponent", () => {
   });
 
   describe("options", () => {
+    it("states that exports are included without a subscription", () => {
+      const note = fixture.nativeElement.querySelector(".export-free-note");
+      expect(note).not.toBeNull();
+      expect(note.textContent).toContain("Included with Studio");
+      expect(note.textContent).toContain("without a subscription");
+    });
+
     it("defaults to 24-bit WAV at 44.1 kHz", () => {
       expect(component.formatLabel()).toBe("WAV 24-bit");
       expect(component.sampleRate()).toBe(44100);

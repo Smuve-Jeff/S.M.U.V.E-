@@ -32,6 +32,7 @@ import {
 } from '../studio/timing/ppq';
 import { saveString, deleteSaved } from './guarded-storage';
 import { AutomationLaneGuardService } from './automation-lane-guard.service';
+import { AuxAudioContextService } from './aux-audio-context.service';
 import {
   AUX_BUS_EFFECTS,
   AUX_BUS_EFFECTS_STORAGE_KEY,
@@ -708,6 +709,7 @@ export class AudioEngineService {
   private injector = inject(Injector);
   private stemSeparationService = inject(StemSeparationService);
   private laneGuard = inject(AutomationLaneGuardService, { optional: true });
+  private auxAudioContext = inject(AuxAudioContextService);
 
   private ownsMasterLane(...parameters: string[]): boolean {
     return this.laneGuard?.hasActiveMasterLane(...parameters) ?? false;
@@ -1276,6 +1278,10 @@ export class AudioEngineService {
   private masterToneEqState = { lowShelfDb: 0, lowMidDb: 0, highShelfDb: 0 };
 
   constructor() {
+    // Decode and measurement helpers share this graph instead of asking the
+    // device for a second output stream (see AuxAudioContextService).
+    this.auxAudioContext.registerEngineContext(this.ctx);
+
     // Before the graph and the first tick: a restored toggle that lands after
     // playback starts is a toggle that did nothing.
     this.restoreTransportPrefs();

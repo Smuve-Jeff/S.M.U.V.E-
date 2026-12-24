@@ -202,7 +202,14 @@ numbers are noisy in a CI browser — **no specific speedup is claimed**.
    save/apply/delete via `ProjectTemplateService` in Smart Creation; recorded
    takes and imports live in the Sample Library (no separate pool manager).
 5. Tablet-specific layout pass with e2e coverage.
-6. Subscription-free export promise explicitly surfaced in-app (n-Track lesson).
+6. ~~Subscription-free export promise explicitly surfaced in-app (n-Track lesson)~~ —
+   **shipped 23 Dec 2026**: the Export workspace states exports are included
+   with Studio without a subscription, and the transport export sheet carries the
+   same note. `ExportService` has no billing or entitlement gate. Unit tests pin
+   both messages and the engine-context reuse for decode helpers. Phone layout
+   checked at 390×844, 360×640, 320×568 and 844×390: no horizontal overflow; the
+   note stays inside the transport sheet; the short landscape tier hides the
+   workspace note so all six export actions remain on the first screen.
 7. ~~Sample streaming for long uncompressed imports (bounded preview + windowed playback)~~ —
    **shipped**: `SampleStreamer` bounded resident window wired from
    `AudioImportService` through arrangement clip admission (`clipStreamer`),
