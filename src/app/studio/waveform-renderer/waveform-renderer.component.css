@@ -22,17 +22,20 @@
 /* The sampler's short landscape band fixes the container at 64px and the
    renderer host at 62px; the canvas kept its 800x160 ratio (83px) inside
    .wr-shell (85px) and the container clipped the bottom fifth. Fill the
-   renderer host when it is hosted by the sampler waveform panel. */
-:host-context(.sampler-waveform-container) .wr-shell {
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-  box-sizing: border-box;
-}
+   renderer host only in that band, matching the sampler container rule; the
+   desktop and portrait waveform keep their base min-height and scrolling. */
+@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+  :host-context(.sampler-waveform-container) .wr-shell {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
 
-:host-context(.sampler-waveform-container) .wr-canvas {
-  height: 100%;
-  box-sizing: border-box;
+  :host-context(.sampler-waveform-container) .wr-canvas {
+    height: 100%;
+    box-sizing: border-box;
+  }
 }
 
 .wr-canvas {

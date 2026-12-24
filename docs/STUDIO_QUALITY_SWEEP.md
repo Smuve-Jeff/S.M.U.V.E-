@@ -2966,3 +2966,35 @@ surfaces; the code for each was checked before editing:
   `sound-browser`) all pass.
 - Development build passed after the final CSS adjustment. `git diff --check`
   clean.
+
+## 50. Forty-fourth pass — §49 desktop and portrait regression check
+
+### 50.1 Checks at 1440×900 and 390×844
+
+The six remaining §49 surfaces — Drum Machine, Mixer, Score, Sound Pad,
+Sampler and Sample Library — were checked at 1440×900 and 390×844 with the
+header expanded, Pro mode and the coach shown. The short-landscape media query
+reported `false` at both sizes.
+
+- Page horizontal overflow was 0 on all six views at both sizes.
+- Static clipping and scroll-into-view reachability found 0 failures at both
+  sizes. Score still has the pre-existing overlap between adjacent note hit
+  layers; its 64 controls are visible and reachable.
+- Drum Machine (345 controls at 1440×900, 326 at 390×844), Mixer (61/86),
+  Sound Pad (18/18) and Sample Library (240/240) kept their base desktop and
+  portrait rules. Sample Library's portrait category rail remains sticky with
+  its full-bleed margins at 390×844.
+- Sampler's waveform rule was not limited to short landscape. It is now inside
+  the same `@media (max-width: 932px) and (orientation: landscape) and
+  (max-height: 430px)` tier as the Sampler's 64px waveform container.
+- Before scoping, disabling the rule at 1440×900 and 390×844 produced identical
+  geometry (Shell 160.8px / 70.4px, canvas 158.8px / 68.4px); after scoping the
+  shell keeps the base `min-height: 100%` and `overflow-y: auto`. In the short
+  landscape tier the container is 64px, shell 62px and canvas 60px at 844×390,
+  740×360 and 667×375, with all 8 controls reachable and no page overflow.
+
+### 50.2 Checks
+
+- `sampler.component.spec.ts` and `waveform-renderer.component.spec.ts`:
+  **35 tests / 2 suites passed**.
+- Development build passed. `git diff --check` clean.
