@@ -1498,6 +1498,17 @@ describe('ImageVideoLabComponent', () => {
         preventDefault: jest.fn(),
       }) as unknown as MouseEvent;
 
+    const key = (name: string, shiftKey = false): KeyboardEvent =>
+      ({
+        key: name,
+        shiftKey,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        preventDefault: jest.fn(),
+        stopPropagation: jest.fn(),
+      }) as unknown as KeyboardEvent;
+
     /** Minimal touch pointer with capture-capable currentTarget. */
     const touch = (clientX: number, pointerId = 1): PointerEvent =>
       ({
@@ -1570,7 +1581,7 @@ describe('ImageVideoLabComponent', () => {
       expect(component.aiFeedback()).toContain('MARKER REMOVED');
     });
 
-    it('a post-drag synthetic click on a tick consumes suppression without seeking', async () => {
+    it('a post-drag synthetic click on the ruler consumes suppression without seeking', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(900);
 
@@ -1579,8 +1590,8 @@ describe('ImageVideoLabComponent', () => {
       component.onRulerPointerUp(onRuler(300));
       const seeksAfterDrag = (videoEngine.seek as jest.Mock).mock.calls.length;
 
-      // The synthetic click after the drag lands on a tick, not the lane.
-      component.onTickClick(click(), 12);
+      // The synthetic click after the drag lands on the ruler, not a button.
+      component.onTimelineClick(laneClick(700));
       expect(videoEngine.seek).toHaveBeenCalledTimes(seeksAfterDrag);
 
       // Suppression is consumed: the next lane tap seeks normally.
@@ -1588,16 +1599,42 @@ describe('ImageVideoLabComponent', () => {
       expect(videoEngine.seek).toHaveBeenLastCalledWith(45);
     });
 
-    it('a static tick tap does not arm suppression against the lane', async () => {
+    it('a static ruler tap does not arm suppression against the lane', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(900);
 
-      component.onTickClick(click(), 12);
-      expect(videoEngine.seek).toHaveBeenCalledWith(12);
+      component.onRulerPointerDown(onRuler(100));
+      component.onRulerPointerUp(onRuler(100));
 
       // The lane tap right after must seek, not be eaten by stale state.
       component.onTimelineClick(laneClick(550));
       expect(videoEngine.seek).toHaveBeenLastCalledWith(45);
+    });
+
+    it('lets the focused ruler seek with arrows, Shift, Home and End', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(120);
+      videoEngine.currentTime.set(10);
+
+      const right = key('ArrowRight');
+      component.onRulerKeydown(right);
+      expect(videoEngine.seek).toHaveBeenLastCalledWith(10 + 1 / 30);
+      expect(right.preventDefault).toHaveBeenCalled();
+      expect(right.stopPropagation).toHaveBeenCalled();
+
+      const backSecond = key('ArrowLeft', true);
+      component.onRulerKeydown(backSecond);
+      expect(videoEngine.seek).toHaveBeenLastCalledWith(9);
+
+      component.onRulerKeydown(key('Home'));
+      expect(videoEngine.seek).toHaveBeenLastCalledWith(0);
+      component.onRulerKeydown(key('End'));
+      expect(videoEngine.seek).toHaveBeenLastCalledWith(120);
+
+      // Other keys stay available to the window transport map.
+      const play = key(' ');
+      component.onRulerKeydown(play);
+      expect(play.preventDefault).not.toHaveBeenCalled();
     });
 
     it('a post-drag synthetic click on a marker seeks nowhere', async () => {
@@ -2587,12 +2624,26 @@ describe('ImageVideoLabComponent', () => {
       expect(template).toContain('[attr.aria-label]="\'Jump to marker \' + marker.label"');
     });
 
-    it('keeps ruler controls pressable under the scrub pointer capture', () => {
-      // The ruler captures the pointer on pointerdown, so a press that bubbles
-      // to it hands the click to the ruler: ticks and markers did nothing.
+    it('keeps ruler marker controls pressable under the scrub pointer capture', () => {
+      // The ruler captures the pointer on pointerdown, so marker presses stop
+      // the pointerdown or the browser would send the click to the ruler.
       const ruler = template.slice(template.indexOf('class="timeline-ruler"'));
       const controls = ruler.slice(0, ruler.indexOf('director'));
-      expect(controls.split('(pointerdown)="$event.stopPropagation()"').length - 1).toBe(2);
+      expect(controls.split('(pointerdown)="$event.stopPropagation()"').length - 1).toBe(1);
+    });
+
+    it('keeps ruler ticks non-interactive and gives the ruler one focus stop', () => {
+      const start = template.indexOf('class="timeline-ruler"');
+      const ruler = template.slice(
+        start,
+        template.indexOf('@for (track of videoEngine.tracks()', start)
+      );
+
+      expect(ruler).toContain('tabindex="0"');
+      expect(ruler).toContain('(keydown)="onRulerKeydown($event)"');
+      expect(ruler).not.toContain('onTickClick');
+      expect(ruler).not.toMatch(/<button[^>]*timeline-tick/);
+      expect(ruler).toMatch(/<span\s+class="timeline-tick"[\s\S]*aria-hidden="true"/);
     });
 
     it('keeps lane labels pinned to the lane viewport while panning', () => {

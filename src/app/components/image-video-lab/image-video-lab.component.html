@@ -1435,30 +1435,32 @@
             -->
             <div
               class="timeline-ruler"
+              role="group"
+              tabindex="0"
               aria-label="Timeline beat ruler"
+              (keydown)="onRulerKeydown($event)"
               (pointerdown)="onRulerPointerDown($event)"
               (pointermove)="onRulerPointerMove($event)"
               (pointerup)="onRulerPointerUp($event)"
               (pointercancel)="onRulerPointerUp($event)"
             >
               <!--
-                Controls inside the ruler stop their own pointerdown: the ruler
-                captures the pointer for scrubbing, which made the browser send
-                the release and the click to the ruler instead of the tick or
-                marker that was pressed — so both were inert on every device.
+                Tick numbers are decoration. The ruler itself handles tap,
+                drag and keyboard seeking, so the ticks are not Tab stops.
               -->
               @for (tick of rulerTicks(); track tick.time) {
-                <button
-                  type="button"
+                <span
                   class="timeline-tick"
                   [class.bar]="tick.isBar"
                   [style.left.px]="tick.time * pxPerSecond()"
-                  (pointerdown)="$event.stopPropagation()"
-                  (click)="onTickClick($event, tick.time)"
-                >
-                  <span>{{ tick.time | number: '1.0-0' }}</span>
-                </button>
+                  aria-hidden="true"
+                >{{ tick.time | number: '1.0-0' }}</span>
               }
+              <!--
+                Marker controls stop their own pointerdown: the ruler captures
+                the pointer for scrubbing, which would make the browser send the
+                release and click to the ruler instead of the marker button.
+              -->
               <!--
                 The chip used to delete itself on double-click while the same
                 press jumped the playhead, and its tooltip promised a

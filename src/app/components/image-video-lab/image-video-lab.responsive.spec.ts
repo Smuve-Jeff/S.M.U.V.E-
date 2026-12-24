@@ -145,7 +145,6 @@ describe('ImageVideoLab device CSS', () => {
     expect(touch).toContain('.cinema-shell button');
     expect(touch).toContain('.cinema-shell textarea');
     expect(touch).toContain("input[type='file']");
-    expect(touch).toContain('button:not(.timeline-tick)');
     expect(touch).toContain('.keyframe-editor label');
     expect(touch).toContain('.film-maker-file input');
     expect(touch).toContain('min-height: 2.75rem');
@@ -172,6 +171,14 @@ describe('ImageVideoLab device CSS', () => {
     const state = blockAt('.director-state {');
     expect(state).toContain('text-overflow: ellipsis');
     expect(state).toContain('min-width: 0');
+  });
+
+  it('keeps the ruler at the 44px touch floor on wide touch tablets', () => {
+    const touch = blockAt('@media (max-width: 1023.98px), (pointer: coarse) {');
+
+    expect(touch).toContain('.timeline-ruler');
+    expect(touch).toContain('height: 2.75rem');
+    expect(blockAt('.timeline-tick {')).toContain('pointer-events: none');
   });
 
   it('keeps the Film Maker grid inside a portrait phone', () => {

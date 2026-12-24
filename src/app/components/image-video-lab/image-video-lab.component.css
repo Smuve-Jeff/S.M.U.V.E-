@@ -954,6 +954,13 @@ canvas {
   touch-action: none;
 }
 
+/* The ruler is one focus stop for pointer and keyboard seeking. */
+.timeline-ruler:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+  border-radius: 0.3rem;
+}
+
 /*
  * Clip drags ride the same pointer path as the ruler. Without this, Android
  * Chrome hands the gesture to the scroller (pointercancel) after a few pixels,
@@ -1171,6 +1178,12 @@ canvas {
   color: #64748b;
   font-size: 0.52rem;
   text-align: left;
+}
+
+/* Decorative labels only: taps and drags fall through to the ruler. */
+.timeline-tick {
+  display: block;
+  pointer-events: none;
 }
 
 .timeline-tick.bar {
@@ -3012,12 +3025,14 @@ canvas {
     height: 2rem;
     top: 0.25rem;
   }
+}
 
-  /*
-    The ruler is the scrub surface (press-and-drag), not a decoration, so on
-    touch widths it clears the same 44px floor as every other control instead
-    of being a 26px strip a thumb has to aim at.
-  */
+/*
+  The ruler is the scrub surface (press-and-drag), not a decoration, so on
+  touch widths and coarse-pointer tablets it clears the same 44px floor as
+  every other control instead of being a 26px strip a thumb has to aim at.
+*/
+@media (max-width: 1023.98px), (pointer: coarse) {
   .timeline-ruler {
     height: 2.75rem;
   }
@@ -4607,9 +4622,7 @@ app-live-relay-strip {
 
 /*
   Touch: every button, textarea, file input and the keyframe Invert label
-  holds the 44px floor, and form text holds the 16px no-zoom size. Ruler ticks
-  are excluded from the width floor: they are 8-10px labels inside the 44px
-  scrub surface.
+  holds the 44px floor, and form text holds the 16px no-zoom size.
 */
 @media (pointer: coarse) {
   .cinema-shell input[type='text'],
@@ -4625,7 +4638,7 @@ app-live-relay-strip {
     min-height: 2.75rem;
   }
 
-  .cinema-shell button:not(.timeline-tick) {
+  .cinema-shell button {
     min-width: 2.75rem;
   }
 

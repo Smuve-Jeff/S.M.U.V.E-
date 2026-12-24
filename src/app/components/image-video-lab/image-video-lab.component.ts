@@ -1904,17 +1904,35 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   }
 
   /**
-   * Ruler tick tap. Routed through the component (rather than an inline
-   * handler) so a post-drag synthetic click landing on a tick consumes the
-   * suppression instead of leaving it armed against the next lane tap.
+   * Keyboard seeking from the focused ruler. The arrows step one frame
+   * (Shift steps one second), and Home/End jump to the ends. Handled keys stop
+   * here so the window transport map does not step the playhead twice.
    */
-  onTickClick(event: MouseEvent, time: number): void {
-    event.stopPropagation();
-    if (this.consumeClickSuppression()) return;
-    this.videoEngine.seek(time);
+  onRulerKeydown(event: KeyboardEvent): void {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.stepPlayhead(event.shiftKey ? -1 : -FRAME_STEP_SECONDS);
+      return;
+    }
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.stepPlayhead(event.shiftKey ? 1 : FRAME_STEP_SECONDS);
+      return;
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.videoEngine.seek(
+        event.key === 'Home' ? 0 : this.videoEngine.duration()
+      );
+      this.centerOnPlayhead();
+    }
   }
 
-  /** Marker tap — same suppression contract as ticks. */
+  /** Marker tap — same suppression contract as the ruler. */
   onMarkerClick(event: MouseEvent, markerId: string): void {
     event.stopPropagation();
     if (this.consumeClickSuppression()) return;
@@ -1971,7 +1989,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     target?.releasePointerCapture?.(event.pointerId);
     // A *dragged* scrub releases on the ruler; the browser then fires a
     // synthetic click on it, so remember the pointer for that click. A static
-    // tap arms nothing: its click is the real gesture (a tick/marker seek),
+    // tap arms nothing: its click seeks through the timeline click handler,
     // and arming here would eat the next legitimate lane tap.
     if (this.playheadDrag.moved) {
       this.suppressedClickPointerId = event.pointerId;
