@@ -651,6 +651,24 @@ describe("AudioImportService (stretch engine)", () => {
     expect(imported.buffer?.duration).toBe(12);
   });
 
+  it("streams a low-bitrate compressed file even when the size estimate is under 10 seconds", async () => {
+    mockCompressedSource(19.2);
+    // 120 KB of Ogg estimates 5 s at the nominal 192 kbps, but the real file
+    // is 19.2 s and must still use the streaming reader.
+    const file = new File([new Uint8Array(120_000)], "low-bitrate.ogg", {
+      type: "audio/ogg",
+    });
+    decodeToAudioBufferMock.mockClear();
+
+    const imported = await (service as any).prepareImportedAudio(file);
+
+    expect(decodeToAudioBufferMock).not.toHaveBeenCalled();
+    expect(openCompressedMock).toHaveBeenCalledTimes(1);
+    expect(imported.sampleStreamer).toBeTruthy();
+    expect(imported.sampleStreamer.isAsyncWindowed()).toBe(true);
+    expect(imported.duration).toBeCloseTo(19.2, 2);
+  });
+
   it("drops a long compressed file as a streamed clip without full decode", async () => {
     mockCompressedSource();
     const file = new File([new Uint8Array(300_000)], "long-drop.ogg", {

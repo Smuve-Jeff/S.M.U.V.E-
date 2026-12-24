@@ -36,6 +36,7 @@ import {
   type ProjectConflict,
 } from "../../services/collaboration.service";
 import { MusicManagerService } from "../../services/music-manager.service";
+import { AuxAudioContextService } from "../../services/aux-audio-context.service";
 import { saveJson, saveString } from '../../services/guarded-storage';
 import {
   albumPlacements as computeAlbumPlacements,
@@ -162,6 +163,7 @@ export class StudioExportSurfaceComponent {
   private readonly releasePipeline = inject(ReleasePipelineService);
   private readonly collaboration = inject(CollaborationService);
   private readonly musicManager = inject(MusicManagerService);
+  private readonly auxAudio = inject(AuxAudioContextService);
 
   constructor() {
     // The Export view is recreated after a visit to Mastering. Pick the review
@@ -214,7 +216,7 @@ export class StudioExportSurfaceComponent {
     this.albumBusy.set(true);
     this.albumError.set("");
     try {
-      const added = await decodeAlbumFiles(files);
+      const added = await decodeAlbumFiles(files, this.auxAudio.analysisContext());
       this.albumTracks.update((tracks) => [...tracks, ...added]);
       this.feedback.set({
         tone: "ok",

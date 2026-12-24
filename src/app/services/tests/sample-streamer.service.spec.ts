@@ -136,6 +136,38 @@ describe('SampleStreamer compressed sources', () => {
     expect(streamer.getResidentBuffer()?.getChannelData(0)[19]).toBe(19);
   });
 
+  it('borrows the shared engine decode context and never closes it', async () => {
+    const decodeAudioData = jest.fn().mockResolvedValue(fakeBuffer([new Float32Array(4)], 8000));
+    const engineContext: any = {
+      state: 'running',
+      decodeAudioData,
+      close: jest.fn(),
+    };
+    const lease = { context: engineContext, owned: false };
+    const auxAudio = {
+      acquireContext: jest.fn(() => lease),
+      releaseContext: jest.fn(),
+    };
+    const streamer = new SampleStreamer({ auxAudio, maxResidentSeconds: 2 });
+    // A RIFF tag with no parsed header takes the chunk decode path instead of
+    // the synchronous raw-PCM window path.
+    const bytes = new Uint8Array(64);
+    bytes.set([0x52, 0x49, 0x46, 0x46]);
+    streamer.attachSource('blob:chunk', bytes.buffer, 8000, 1);
+
+    streamer.setPlayhead(0);
+
+    expect(auxAudio.acquireContext).toHaveBeenCalledWith('playback');
+    expect(engineContext.decodeAudioData).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(streamer.getResidentBuffer()?.duration).toBeCloseTo(4 / 8000, 6);
+
+    streamer.destroy();
+    expect(auxAudio.releaseContext).toHaveBeenCalledWith(lease);
+    expect(engineContext.close).not.toHaveBeenCalled();
+  });
+
   it('disposes the compressed reader on detach and falls back cleanly on load failure', async () => {
     const fake = fakeCompressedSource({ duration: 8, sampleRate: 10 });
     const streamer = new SampleStreamer({

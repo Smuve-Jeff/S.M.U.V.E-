@@ -3,6 +3,7 @@ import {
   albumTotalDuration,
   buildCueSheet,
   clampAlbumGap,
+  decodeAlbumFiles,
   formatAlbumDuration,
   formatCueTime,
   renderAlbumBuffer,
@@ -44,6 +45,26 @@ describe('album sequencing utilities', () => {
     expect(clampAlbumGap(-5)).toBe(0);
     expect(clampAlbumGap(99)).toBe(30);
     expect(clampAlbumGap(Number.NaN)).toBe(2);
+  });
+
+  it('decodes picked masters on the caller context and leaves it open', async () => {
+    const decodeAudioData = jest.fn().mockResolvedValue({ duration: 3.5 });
+    const sharedContext: any = {
+      state: 'running',
+      decodeAudioData,
+      close: jest.fn(),
+    };
+    const file = {
+      name: '01 Intro.mp3',
+      arrayBuffer: async () => new ArrayBuffer(8),
+    } as unknown as File;
+
+    const decoded = await decodeAlbumFiles([file], sharedContext);
+
+    expect(decodeAudioData).toHaveBeenCalledTimes(1);
+    expect(decoded).toHaveLength(1);
+    expect(decoded[0].title).toBe('01 Intro');
+    expect(sharedContext.close).not.toHaveBeenCalled();
   });
 
   it('renders the album into one buffer with the chosen gap', async () => {

@@ -146,6 +146,39 @@ describe('AudioEngineService', () => {
     expect(mockAudioContext.resume).toHaveBeenCalled();
   });
 
+  it('retries a pre-gesture pending resume when a user gesture arrives', async () => {
+    mockAudioContext.state = 'suspended';
+    mockAudioContext.resume.mockClear();
+    let settleFirst!: () => void;
+    const pending = new Promise<void>((resolve) => { settleFirst = resolve; });
+    mockAudioContext.resume.mockReturnValueOnce(pending);
+    const original = Object.getOwnPropertyDescriptor(navigator, 'userActivation');
+
+    try {
+      const first = service.resume();
+      expect(mockAudioContext.resume).toHaveBeenCalledTimes(1);
+
+      Object.defineProperty(navigator, 'userActivation', {
+        configurable: true,
+        value: { isActive: true, hasBeenActive: true },
+      });
+      mockAudioContext.resume.mockImplementationOnce(async () => {
+        mockAudioContext.state = 'running';
+      });
+
+      await service.resume();
+      expect(mockAudioContext.resume).toHaveBeenCalledTimes(2);
+      expect(mockAudioContext.state).toBe('running');
+
+      settleFirst();
+      await first;
+    } finally {
+      if (original) Object.defineProperty(navigator, 'userActivation', original);
+      else delete (navigator as any).userActivation;
+      mockAudioContext.state = 'suspended';
+    }
+  });
+
   it('should configure compressor correctly', () => {
     service.configureCompressor({ threshold: -20, ratio: 4 });
     expect(compressorNode.threshold.setTargetAtTime).toHaveBeenCalledWith(

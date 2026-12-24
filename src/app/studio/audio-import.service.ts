@@ -6,6 +6,7 @@ import { LoggingService } from "../services/logging.service";
 import { SnackbarService } from "../services/snackbar.service";
 import { AudioStretchService } from "./audio-stretch.service";
 import { SampleStreamer, createSampleStreamer } from "../services/sample-streamer.service";
+import { AuxAudioContextService } from "../services/aux-audio-context.service";
 
 export type EnhancePreset = "clean" | "vocal" | "broadcast" | "master";
 
@@ -168,6 +169,7 @@ export class AudioImportService {
   private logger = inject(LoggingService);
   private snackbar = inject(SnackbarService);
   private stretch = inject(AudioStretchService);
+  private auxAudio = inject(AuxAudioContextService);
 
   /** All imported audio files */
   importedAudio = signal<ImportedAudio[]>([]);
@@ -243,7 +245,14 @@ export class AudioImportService {
     const lowerName = file.name.toLowerCase();
     const isStreamableWav = lowerName.endsWith('.wav');
     const isCompressed = this.isCompressedAudio(file);
-    const useStreamer = estimatedSec > 10 && (isStreamableWav || isCompressed);
+    // Size-based estimates underestimate low-bitrate MP3/Ogg (and FLAC, which
+    // is not in the bitrate table), sending real >10s files to a full decode.
+    // Compressed containers support lazy windowing for any duration; only WAV
+    // keeps the >10s threshold because its reader needs a parsed header.
+    const isAiff =
+      /\.aiff?$/i.test(file.name) || /^audio\/aiff$/i.test(file.type);
+    const useStreamer =
+      (isCompressed && !isAiff) || (isStreamableWav && estimatedSec > 10);
     let buffer: AudioBuffer | null = null;
     let duration = 0;
     let ss: SampleStreamer | null = null;
@@ -254,6 +263,7 @@ export class AudioImportService {
       ss = createSampleStreamer({
         maxResidentSeconds: 30,
         shortSampleThresholdSeconds: 10,
+        auxAudio: this.auxAudio,
         onResidentChange: (resident, residentDuration) => {
           if (!imported || imported.sampleStreamer !== ss) return;
           imported.buffer = resident ?? null;

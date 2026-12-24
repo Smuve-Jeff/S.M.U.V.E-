@@ -125,9 +125,13 @@ live tuner and the guide completion chime all use it. Each caller detaches its
 own nodes, worklet or silent sink and never closes the engine graph. Specs pin
 engine reuse and cleanup in `aux-audio-context`, `cowrite`, `haptic`,
 `peer-networking`, `stem-separation`, `tuner-live` and
-`studio-guide-completion`. System screen capture and owned decode-only contexts
-(sample streamer, album sequencing) still keep their own contexts; every
-audio fallback opens only when the engine graph is unavailable.
+`studio-guide-completion`. System screen capture still keeps its own capture context and closes it when
+capture stops. **Closed (verified 2026-12-24):** `SampleStreamer` now borrows
+`AuxAudioContextService.acquireContext('playback')` for chunk decode (passed by
+`AudioImportService` and `DawprojectMaterializeService`), never closing the
+borrowed engine graph, and album sequencing passes
+`AuxAudioContextService.analysisContext()` to `decodeAlbumFiles()`. Every audio
+fallback now opens only when the engine graph is unavailable.
 
 **Closed (verified 2026-12-19) — sample-rate normalisation.** Decoded imports
 (`FileLoaderService.decodeToAudioBuffer`, edited re-decodes and fallback paths
@@ -225,8 +229,19 @@ window 0 plus the latest window (two decoded windows at most) and exposes
 decodes following windows just before the previous one ends, `allNotesOff()`
 cancels pending timers, and offline export awaits each window. Long
 MP3/Ogg/FLAC/M4A imports and arrangement drops route here instead of calling
-`decodeAudioData`; a container/codec failure falls back to the full decode path.
-AIFF still falls back to full decode because MediaBunny rejects it.
+`decodeAudioData`; every compressed container except AIFF now uses this path
+regardless of its size-based duration estimate (low-bitrate Ogg and FLAC used
+to miss the 10 s threshold and fall back). A container/codec failure falls back
+to the full decode path. AIFF still falls back to full decode because
+MediaBunny rejects it.
+
+**Verified 24 Dec 2026 in preview Chromium with real 19.2 s files:** MP3
+(307,453 B), Ogg Vorbis (224,911 B), FLAC (920,048 B) and M4A/AAC (310,051 B)
+each imported and played with **0 `decodeAudioData` calls**, audible live
+output (max RMS 0.1097 / 0.1133 / 0.1111 / 0.1499), and exported a 3,857,836 B,
+21.87 s stereo 16-bit WAV with PCM RMS 0.0471 / 0.0490 / 0.0491 / 0.0489 and
+**0 decode calls** during export. The export only read back the finished WAV
+blob, never a source-sized buffer.
 
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 library previews, recorder analysis/export and editor imports that need full

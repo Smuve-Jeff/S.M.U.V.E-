@@ -4058,3 +4058,50 @@ The Font Awesome cdnjs stylesheet remains external; it is not Google Fonts.
 | Preview Chromium compressed import | Real 12 s WebM/Opus recording (289,496 bytes, saved as `long-stream.ogg`) dropped on Arrangement: **0 `decodeAudioData` calls**, **0 full `Blob.arrayBuffer` calls**, `long-stream` track added, lazy chunk `chunk-KPW76WDC.js` loaded |
 | Local Playwright runner | **not run** — cached browser still lacks `libglib-2.0.so.0`; all browser checks above ran in preview Chromium 158 against the production build |
 | `git diff --check` | **clean** |
+
+---
+
+## 73. Compressed streaming verified with real MP3/Ogg/FLAC/M4A files
+
+### 73.1 Real-file preview verification
+
+Downloaded real 19.2 s fixtures from samplelib (MP3 307,453 B, Ogg Vorbis 224,911 B, FLAC 920,048 B, M4A/AAC 310,051 B) and served them locally. In preview Chromium against the production build, each format was dropped on Arrangement in a clean origin (cookies kept, storage cleared between formats); the new `SAMPLE-15S` track was soloed. Spies wrapped `BaseAudioContext.decodeAudioData` and `Blob.prototype.arrayBuffer`; an analyser tap on the `AudioContext` destination measured live output; WAV was exported from the transport Details control and the downloaded RIFF/WAVE PCM was parsed in Python.
+
+| Format | Source bytes | Import + playback `decodeAudioData` | Max live RMS | Live peak | Exported WAV (bytes / duration / RMS first 20 s / peak) | Export `decodeAudioData` |
+| --- | --- | --- | --- | --- | --- | --- |
+| MP3 | 307,453 | **0** | 0.1097 | 0.3339 | 3,857,836 / 21.87 s / 0.0471 / 0.1988 | **0** |
+| Ogg Vorbis | 224,911 | **0** | 0.1133 | 0.3116 | 3,857,836 / 21.87 s / 0.0490 / 0.2007 | **0** |
+| FLAC | 920,048 | **0** | 0.1111 | 0.3995 | 3,857,836 / 21.87 s / 0.0491 / 0.2015 | **0** |
+| M4A/AAC | 310,051 | **0** | 0.1499 | 0.3778 | 3,857,836 / 21.87 s / 0.0489 / 0.1997 | **0** |
+
+All exports were stereo 44.1 kHz 16-bit RIFF/WAVE. The arrangement is 21.87 s long (the 19.2 s clip plus the project's bar-quantized tail). The `Blob.arrayBuffer` spy saw no reads during import or playback; during export the only read was the final 3,857,836-byte WAV buffer from `WavEncoder`, never a source-sized full read.
+
+Two defects found while verifying and fixed:
+
+- **Playback stayed silent until a second gesture.** `AudioEngineService.resume()` cached a pre-gesture pending `AudioContext.resume()` promise; after the first user gesture it returned the same pending promise, leaving the context suspended. `resume()` now retries when `navigator.userActivation?.isActive` is true; unit test `retries a pre-gesture pending resume when a user gesture arrives` pins it.
+- **Low-bitrate Ogg and FLAC fell back to a full decode.** `AudioImportService` estimated duration from file size at 192 kbps, so the 225 KB Ogg estimated 9.4 s and FLAC 2.4 s and missed the >10 s streaming threshold. Every compressed container except AIFF now routes to the lazy `SampleStreamer` regardless of the estimate; WAV keeps the >10 s threshold and AIFF still falls back. Unit test `streams a low-bitrate compressed file even when the size estimate is under 10 seconds` pins it.
+
+### 73.2 Checks
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `audio-import.service.spec.ts` | **29/29 passed** |
+| Filtered engine resume/compressed specs | **3 passed** (resume retry included) |
+| Preview Chromium real files | MP3, Ogg, FLAC, M4A: **0 source decodes**, live RMS 0.11–0.15, audible WAV export with PCM RMS 0.047–0.049 |
+| Production build | **passed** (exit 0); initial total **1.60 MB**; one asset warning: `Unable to locate stylesheet: /assets/fonts/fonts.css` |
+| `git diff --check` | **clean** |
+
+---
+
+## 74. Remaining auxiliary decode contexts share the Studio graph
+
+Closed the last decode-only auxiliary contexts named in audit §1. `SampleStreamer` accepts an `auxAudio` policy, borrows `AuxAudioContextService.acquireContext('playback')` for its rare chunk decode, never closes a borrowed engine graph, and releases only an owned fallback in `destroy()`. `AudioImportService` and `DawprojectMaterializeService` pass the injected service. `StudioExportSurfaceComponent.addAlbumFiles()` now passes `AuxAudioContextService.analysisContext()` to `decodeAlbumFiles()`, so album sequencing decodes on the open Studio graph instead of creating and closing its own context. System screen capture remains the only owned capture context, and it closes when capture stops.
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Sample streamer, album sequencing, audio import and export surface specs | **88/88 passed** |
+| New tests | streamer borrows/releases shared context without closing engine; album decode uses caller context and leaves it open |
+| Production build | **passed** (exit 0) |
+| `git diff --check` | **clean** |

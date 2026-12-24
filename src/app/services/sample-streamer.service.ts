@@ -1,5 +1,9 @@
 import { Injectable } from '@angular/core';
 import type { CompressedAudioSource } from './compressed-audio-source';
+import type {
+  AuxAudioContextService,
+  AuxContextLease,
+} from './aux-audio-context.service';
 
 export interface SampleStreamerOptions {
   maxResidentSeconds?: number;
@@ -9,6 +13,8 @@ export interface SampleStreamerOptions {
   onResidentChange?: (buffer: AudioBuffer | null, duration: number) => void;
   /** Injectable opener for tests; defaults to the MediaBunny reader. */
   compressedSourceLoader?: (blob: Blob) => Promise<CompressedAudioSource>;
+  /** Shared context policy; falls back to one owned playback context when absent. */
+  auxAudio?: Pick<AuxAudioContextService, 'acquireContext' | 'releaseContext'>;
 }
 
 interface CompressedStreamState {
@@ -54,6 +60,7 @@ export class SampleStreamer {
 
   private readonly onResidentChange?: ((buffer: AudioBuffer | null, duration: number) => void) | null;
   private readonly compressedSourceLoader?: (blob: Blob) => Promise<CompressedAudioSource>;
+  private readonly auxAudio?: Pick<AuxAudioContextService, 'acquireContext' | 'releaseContext'>;
 
   /** Raw source — never decoded to AudioBuffer upfront. */
   private sourceUrl: string | null = null;
@@ -72,6 +79,8 @@ export class SampleStreamer {
 
   /** Playback-hinted context for the rare fallback chunk decode. */
   private decodeContext: AudioContext | null = null;
+  /** Borrowed lease from AuxAudioContextService; only owned leases are closed. */
+  private decodeLease: AuxContextLease | null = null;
 
   /** Cached decoded AudioBuffer — the current preview window. */
   private residentBuffer: AudioBuffer | null = null;
@@ -91,6 +100,7 @@ export class SampleStreamer {
     this.shortSampleThresholdSeconds = options.shortSampleThresholdSeconds ?? 10;
     this.onResidentChange = options.onResidentChange ?? null;
     this.compressedSourceLoader = options.compressedSourceLoader;
+    this.auxAudio = options.auxAudio;
   }
 
   /** Attach a source — the raw file URL or ArrayBuffer. This does NOT decode the full file; it just stores the reference. */
@@ -666,6 +676,14 @@ export class SampleStreamer {
   }
 
   private chunkDecodeContext(): AudioContext | null {
+    if (this.decodeLease?.context && this.decodeLease.context.state !== 'closed') {
+      return this.decodeLease.context;
+    }
+    if (this.auxAudio) {
+      const lease = this.auxAudio.acquireContext('playback');
+      this.decodeLease = lease;
+      return lease.context;
+    }
     if (this.decodeContext) return this.decodeContext;
     const Ctor =
       (globalThis as any).AudioContext ||
@@ -682,6 +700,9 @@ export class SampleStreamer {
   /** Dispose of any in-flight decoding and clear caches. Call on destroy. */
   destroy(): void {
     this.detachSource();
+    const lease = this.decodeLease;
+    this.decodeLease = null;
+    if (lease) this.auxAudio?.releaseContext(lease);
     const ctx = this.decodeContext;
     this.decodeContext = null;
     if (ctx) {

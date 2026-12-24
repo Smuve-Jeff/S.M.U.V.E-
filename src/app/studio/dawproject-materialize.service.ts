@@ -2,6 +2,7 @@ import { Injectable, inject } from "@angular/core";
 import { AudioEngineService } from "../services/audio-engine.service";
 import { InstrumentsService } from "../services/instruments.service";
 import { createSampleStreamer } from "../services/sample-streamer.service";
+import { AuxAudioContextService } from "../services/aux-audio-context.service";
 import { LoggingService } from "../services/logging.service";
 import {
   MusicManagerService,
@@ -69,6 +70,7 @@ export class DawprojectMaterializeService {
   private readonly instruments = inject(InstrumentsService);
   private readonly audio = inject(AudioEngineService);
   private readonly logger = inject(LoggingService);
+  private readonly auxAudio = inject(AuxAudioContextService);
 
   /**
    * Build live tracks, notes, clips and mix settings from a parsed
@@ -406,6 +408,7 @@ export class DawprojectMaterializeService {
       const streamer = createSampleStreamer({
         maxResidentSeconds: 30,
         shortSampleThresholdSeconds: 10,
+        auxAudio: this.auxAudio,
       });
       const copy = data.slice(0);
       if (!streamer.attachWavSource(url, copy.buffer as ArrayBuffer)) {

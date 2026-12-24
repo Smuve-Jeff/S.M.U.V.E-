@@ -2048,12 +2048,18 @@ export class AudioEngineService {
       this._ctxStateHandler?.();
       return Promise.resolve();
     }
-    if (this._resumePromise) return this._resumePromise;
+    const gestureActive =
+      typeof navigator !== 'undefined' &&
+      (navigator as any).userActivation?.isActive === true;
+    // A resume started before any user gesture can stay pending forever in
+    // Chromium even after the gesture arrives. Keep coalescing ordinary
+    // callers, but retry ctx.resume() inside an active gesture so playback can
+    // start (Studio ngOnInit calls resume() before the first interaction).
+    if (this._resumePromise && !gestureActive) return this._resumePromise;
 
-    // Keep one in-flight resume per context. This matters because Studio,
-    // Transport, and the first user gesture can all call resume() together.
-    this._resumePromise = this.ctx
-      .resume()
+    const request = this.ctx.resume();
+    let tracked: Promise<void>;
+    tracked = request
       .then(() => this._ctxStateHandler?.())
       .catch((err) => {
         // Autoplay policy may reject a non-gesture resume attempt. The next
@@ -2062,10 +2068,10 @@ export class AudioEngineService {
         console.warn('AudioEngine: AudioContext resume was blocked.', err);
       })
       .finally(() => {
-        this._resumePromise = null;
+        if (this._resumePromise === tracked) this._resumePromise = null;
       });
-
-    return this._resumePromise;
+    this._resumePromise = tracked;
+    return tracked;
   }
 
   private async ensureContextRunning(): Promise<boolean> {
