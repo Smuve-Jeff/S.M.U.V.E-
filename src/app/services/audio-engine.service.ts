@@ -4517,6 +4517,21 @@ export class AudioEngineService {
         ? Math.max(-1, Math.min(1, ccStart.pan))
         : pan;
     panner.pan.setValueAtTime(ccPan, time);
+    const saturationAmount = clampFinite(p.saturation, 0, 1, 0);
+    let saturation: WaveShaperNode | null = null;
+    if (saturationAmount > 0) {
+      saturation = ctx.createWaveShaper();
+      const drive = 1 + saturationAmount * 7;
+      const pointCount = 1025;
+      const curve = new Float32Array(pointCount);
+      const norm = Math.tanh(drive);
+      for (let i = 0; i < pointCount; i++) {
+        const x = (i * 2) / (pointCount - 1) - 1;
+        curve[i] = Math.tanh(drive * x) / norm;
+      }
+      saturation.curve = curve;
+      saturation.oversample = '2x';
+    }
     const vca = ctx.createGain();
     const expressionGain =
       ccHas('expression') ||
@@ -4577,7 +4592,8 @@ export class AudioEngineService {
     } else {
       osc.connect(panner);
     }
-    panner.connect(vca);
+    panner.connect(saturation ?? vca);
+    if (saturation) saturation.connect(vca);
     if (expressionGain) {
       vca.connect(expressionGain);
       expressionGain.connect(destination);

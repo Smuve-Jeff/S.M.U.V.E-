@@ -6651,7 +6651,11 @@ export class MusicManagerService {
               }
 
               // Track pan is applied after the width stage, not per voice.
-              const notePan = n.notePan ?? 0;
+              const notePan =
+                n.notePan ??
+                (t.type === 'drum'
+                  ? Number((n as any).params?.pan ?? 0)
+                  : 0);
               const ratchet = t.type === 'drum' ? drumRatchetCount(n.params) : 1;
               const noteTicks = Math.max(1, stepsToTicks(n.length * lengthMul));
               const ratchetTicks = ratchet > 1
@@ -6709,12 +6713,20 @@ export class MusicManagerService {
                 }
               }
               const ccStart = ccCurve[0];
-              const noteChokeGroup = (n as any).params?.chokeGroup;
-              const noteVoiceKey = (n as any).params?.voiceKey;
-              const noteMaxVoices = Number((n as any).params?.maxVoices);
-              const baseVoiceParams = ccCurve.length
+              const noteParams = (n as any).params;
+              const noteChokeGroup = noteParams?.chokeGroup;
+              const noteVoiceKey = noteParams?.voiceKey;
+              const noteMaxVoices = Number(noteParams?.maxVoices);
+              let baseVoiceParams = ccCurve.length
                 ? { ...synthParams, midiCc: ccCurve }
                 : synthParams;
+              if (
+                t.type === 'drum' &&
+                noteParams &&
+                typeof noteParams === 'object'
+              ) {
+                baseVoiceParams = { ...(baseVoiceParams ?? {}), ...noteParams };
+              }
               // Carried into the voice so the engine can choke the group before
               // this hit sounds (open/closed hats on a kit). Kept out of the
               // object entirely when there is no group, so an un-choked drum
@@ -6740,7 +6752,6 @@ export class MusicManagerService {
               // through to the synth voice made an imported kick sound like a
               // sine beep. Plain `sampleBuffer: {}` objects from an older JSON
               // save are ignored in favour of the restored cache entry.
-              const noteParams = (n as any).params;
               const inlineOneShot = noteParams?.sampleBuffer as
                 | AudioBuffer
                 | undefined;

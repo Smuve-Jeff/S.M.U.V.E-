@@ -1814,6 +1814,8 @@ function makeVoiceHarness() {
       pan: makeParam(),
       Q: makeParam(),
       type: 'sine',
+      curve: null,
+      oversample: 'none',
       disconnect: jest.fn(),
       start: jest.fn(),
       stop: jest.fn(),
@@ -1829,6 +1831,7 @@ function makeVoiceHarness() {
     createOscillator: jest.fn(() => makeNode()),
     createBiquadFilter: jest.fn(() => makeNode()),
     createStereoPanner: jest.fn(() => makeNode()),
+    createWaveShaper: jest.fn(() => makeNode()),
   };
 
   const svc = Object.create(AudioEngineService.prototype) as any;
@@ -1919,6 +1922,39 @@ describe('AudioEngineService.buildVoiceGraph (live/offline voice parity)', () =>
     expect(filter.frequency.setValueAtTime).toHaveBeenCalledWith(800, 0);
     expect(filter.Q.setValueAtTime).toHaveBeenCalledWith(2.5, 0);
     expect(osc.connect).toHaveBeenCalledWith(filter);
+  });
+
+  it('applies per-pad saturation as a nonlinear shape between panner and VCA', () => {
+    const { svc, ctx } = makeVoiceHarness();
+
+    svc.buildVoiceGraph(ctx, dest(), 220, 0, 1, 0.5, 0, {
+      decay: 0.3,
+      saturation: 0.6,
+    });
+
+    expect(ctx.createWaveShaper).toHaveBeenCalledTimes(1);
+    const shaper = ctx.createWaveShaper.mock.results[0].value;
+    expect(shaper.oversample).toBe('2x');
+    expect(shaper.curve).toHaveLength(1025);
+    expect(shaper.curve[512]).toBeCloseTo(0, 6);
+    // Odd symmetry and a compressed slope: doubling the input no longer
+    // doubles the output, so the curve adds harmonics instead of gain.
+    expect(shaper.curve[768]).toBeCloseTo(-shaper.curve[256], 6);
+    expect(shaper.curve[768] / shaper.curve[640]).toBeLessThan(2);
+    const panner = ctx.createStereoPanner.mock.results[0].value;
+    const vca = ctx.createGain.mock.results[0].value;
+    expect(panner.connect).toHaveBeenCalledWith(shaper);
+    expect(shaper.connect).toHaveBeenCalledWith(vca);
+  });
+
+  it('bypasses the saturation shaper when the pad amount is zero or absent', () => {
+    const { svc, ctx } = makeVoiceHarness();
+
+    svc.buildVoiceGraph(ctx, dest(), 220, 0, 1, 0.5, 0, { saturation: 0 });
+    expect(ctx.createWaveShaper).not.toHaveBeenCalled();
+    const panner = ctx.createStereoPanner.mock.results[0].value;
+    const vca = ctx.createGain.mock.results[0].value;
+    expect(panner.connect).toHaveBeenCalledWith(vca);
   });
 
   it('schedules MIDI CC curves across the note on the shared voice graph', () => {

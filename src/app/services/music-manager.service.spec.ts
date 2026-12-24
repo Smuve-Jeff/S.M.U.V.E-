@@ -301,6 +301,49 @@ describe('MusicManagerService clip glue workflows', () => {
     }
   });
 
+  it('passes per-pad drum params into sequenced hits', () => {
+    const track = service.tracks()[0];
+    service.tracks.set([
+      {
+        ...track,
+        id: 'kit',
+        type: 'drum',
+        instrumentId: 'trap-808-elite',
+        synthParams: { type: 'sine', cutoff: 12000, decay: 0.2 },
+        notes: [
+          {
+            id: 'pad-hit',
+            midi: 36,
+            step: 0,
+            length: 1,
+            velocity: 0.8,
+            params: {
+              decay: 0.7,
+              cutoff: 800,
+              resonance: 2.5,
+              saturation: 0.6,
+              pan: -0.4,
+            },
+          },
+        ],
+      },
+    ] as any);
+
+    engineMock.triggerAttack.mockClear();
+    service.playStep(0, 1, 0.25);
+
+    const call = engineMock.triggerAttack.mock.calls.find(
+      (entry) => entry[0] === 'kit',
+    )!;
+    expect(call[6]).toBeCloseTo(-0.4, 5);
+    expect(call[9]).toMatchObject({
+      decay: 0.7,
+      cutoff: 800,
+      resonance: 2.5,
+      saturation: 0.6,
+    });
+  });
+
   it('plays layered instrument timbres with layer transpose and gain', () => {
     const track = service.tracks()[0];
     service.tracks.set([

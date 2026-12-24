@@ -949,6 +949,23 @@ describe("DrumMachineComponent 808 slides, tune, kits and styles", () => {
     expect(last[1]).toBeCloseTo(65.406 * 2, 1);
   });
 
+  it("stamps pad parameter edits and kit changes onto existing steps", () => {
+    component.toggleStep("pad-36", 0);
+    component.updatePadParam("pad-36", "saturation", 0.55);
+    let note = mockMusicManager.tracks()[0].notes.find(
+      (n: any) => n.midi === 36 && n.step === 0,
+    );
+    expect(note.params.saturation).toBe(0.55);
+
+    component.applyKit("phonk");
+    const kick = component.pads().find((pad) => pad.midi === 36)!;
+    note = mockMusicManager.tracks()[0].notes.find(
+      (n: any) => n.midi === 36 && n.step === 0,
+    );
+    expect(note.params.saturation).toBe(kick.params.saturation);
+    expect(note.params.cutoff).toBe(kick.params.cutoff);
+  });
+
   it("applies the drill 808 and phonk kits", () => {
     component.applyKit("drill808");
     expect(component.selectedKitId()).toBe("drill808");

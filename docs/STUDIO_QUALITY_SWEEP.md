@@ -554,8 +554,11 @@ Launchpad (Novation), Groovepad, Ableton Note.
 - The LFO is per-track through the patch; the engine-wide LFO state remains only
   as the fallback for patch-less preview voices. LFO controls now appear in the
   Synth view, Channel Rack and Effects Rack; there is still no modulation matrix.
-- Drum pad **saturation** was not verified end-to-end this pass (cutoff and
-  resonance were); treat it as unconfirmed.
+- ~~Drum pad **saturation** was not verified end-to-end this pass (cutoff and
+  resonance were); treat it as unconfirmed.~~ **Closed 2026-12-24 (§62).**
+  Per-pad saturation now reaches live pad hits and sequenced drum notes through
+  the shared voice builder; pad edits and kit changes also update existing
+  steps.
 - Verification is Jest/jsdom only — no Playwright pass and no device run in this
   sweep.
 - `ng build` could not be completed here (VM memory), so the AOT template gate is
@@ -3529,3 +3532,50 @@ The tests exercise the cloud list beside device versions, the set-scoped
 restore call and the no-duplicate-push workspace path. The preview check used
 real Chromium against the running app with a test cloud route, not a physical
 cloud account.
+
+
+## 62. Fifty-sixth pass — sequenced drum pad saturation and cloud-history e2e
+
+### 62.1 What was verified before the pass
+
+§10.4 listed drum pad saturation as unverified. In code,
+`DrumMachineComponent` stored `params.saturation` on pads and copied it into
+step params, but `MusicManagerService.playStep()` passed only the track's
+`synthParams` plus choke and voice-cap extras to the engine, so sequenced drum
+notes never received their pad's decay, cutoff, resonance, saturation or pan.
+`AudioEngineService.buildVoiceGraph()` also never read `p.saturation`, so even
+the live pad audition ignored saturation. Pad parameter edits and kit changes
+also left existing steps with their old parameter values.
+
+### 62.2 What changed
+
+- `buildVoiceGraph()` now inserts a per-voice `WaveShaperNode` between the
+  panner and VCA when `p.saturation > 0`. The curve is a tanh drive (1× to 8×),
+  1025 points with odd symmetry and `oversample = '2x'`; zero or absent
+  saturation bypasses the stage.
+- `MusicManagerService.playStep()` now merges drum note params over the track's
+  `synthParams` and uses the drum note's `params.pan` when no explicit note pan
+  exists.
+- `DrumMachineComponent.updatePadParam()` and `applyKit()` now copy their
+  changes onto existing steps for that pad, so a kit swap or knob edit updates
+  the whole pattern.
+- Added a browser e2e regression in `tests/e2e/studio-sets-browser.spec.ts`
+  for §61: it seeds one device version and one mocked cloud snapshot, checks
+  both rows in the expanded set strip, restores the cloud row, then verifies
+  the open set, stored manual record and one cloud push.
+
+### 62.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/services/audio-engine.service.spec.ts -t "buildVoiceGraph" --runInBand --silent` | **14/14 passed** (including new saturation-curve and bypass cases; 109 skipped by the filter) |
+| `npx jest src/app/studio/drum-machine/drum-machine.component.spec.ts src/app/services/music-manager.service.spec.ts --runInBand --silent` | **214/214 passed** (new parameter propagation and sequenced pad params cases) |
+| Full audio-engine spec | 2 pre-existing failures in unrelated song-mode setup (`masterWorkletTruePeak` undefined); the new voice tests pass |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `npx playwright test tests/e2e/studio-sets-browser.spec.ts --list` | **8 tests listed**, including the new cloud/device restore test |
+| Local Playwright run of the new test | Not completed: its web server was killed with exit 137 by the host memory limit; the same flow passed in preview Chromium in §61 |
+| Development build | **passed** |
+| `git diff --check` | **clean** |
+
+Nothing was auditioned by ear. Saturation is verified by the voice-graph spec;
+hardware audio output was not available.

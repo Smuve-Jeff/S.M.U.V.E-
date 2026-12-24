@@ -1638,6 +1638,20 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
         };
       }),
     );
+    for (const pad of this.pads()) {
+      const proxy = KIT_TYPE_PROXY[pad.type];
+      const k =
+        kitParams[pad.midi] ??
+        (proxy === undefined ? undefined : kitParams[proxy]);
+      if (!k) continue;
+      this.propagatePadParams(pad.midi, {
+        decay: k.decay,
+        cutoff: k.cutoff,
+        resonance: k.resonance,
+        saturation: k.saturation,
+        compression: k.compression,
+      });
+    }
     this.snack.success(`${kit.glyph} ${kit.label} kit loaded · ${kit.hint}`);
   }
 
@@ -1808,7 +1822,23 @@ export class DrumMachineComponent implements OnInit, OnDestroy {
         p.id === padId ? { ...p, params: { ...p.params, [param]: value } } : p,
       ),
     );
+    const pad = this.pads().find((p) => p.id === padId);
+    if (pad) this.propagatePadParams(pad.midi, { [param]: value });
     this.haptic.light();
+  }
+
+  /** Keep existing pattern steps in step with their pad's current controls. */
+  private propagatePadParams(
+    midi: number,
+    patch: Record<string, number>,
+  ): void {
+    const track = this.getDrumTrack();
+    if (!track) return;
+    for (const note of track.notes.filter((n) => n.midi === midi)) {
+      this.musicManager.updateNote(track.id, note.id, {
+        params: { ...(note.params ?? {}), ...patch },
+      });
+    }
   }
 
   readonly voiceCapOptions = [0, 1, 2, 4, 8] as const;
