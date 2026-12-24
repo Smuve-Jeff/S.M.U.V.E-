@@ -2033,3 +2033,144 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
     min-height: 40px;
   }
 }
+
+/* Tablet landscape: the header's filter, category and pack rails stack to
+   479px inside a 344px pane, leaving the preset list 28px tall. Use a
+   two-pane layout: title/search across the top, scrollable filter rail on
+   the left, scrollable preset list on the right. */
+@media (min-width: 769px) and (max-width: 1024px) and (orientation: landscape) and (min-height: 431px) {
+  .sb-shell {
+    display: grid;
+    grid-template-columns: 212px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px 8px;
+    padding: 6px 10px;
+    overflow: hidden;
+  }
+
+  .sb-header,
+  .sb-title {
+    display: contents;
+  }
+
+  .sb-title > div:first-child {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    align-self: center;
+  }
+
+  .sb-title-actions {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    align-self: center;
+    z-index: 2;
+    gap: 8px;
+  }
+
+  .sb-title h1 {
+    font-size: 15px;
+    line-height: 1.15;
+  }
+
+  .sb-search {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    margin-right: 116px;
+  }
+
+  .sb-search input {
+    height: 40px;
+    min-height: 40px;
+  }
+
+  .sb-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+    scrollbar-width: thin;
+  }
+
+  .sb-rail > * {
+    flex: 0 0 auto;
+  }
+
+  .sb-smart-filters,
+  .sb-cats,
+  .sb-filter-chips,
+  .sb-pack-chips,
+  .sb-recent,
+  .sb-recent-chips {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    overflow: visible;
+  }
+
+  .sb-smart-filters {
+    padding: 0 0 4px;
+  }
+
+  .sb-fav-toggle {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .sb-packs-section {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 4px 0;
+  }
+
+  .sb-packs-rail {
+    gap: 4px;
+  }
+
+  .sb-filter-chip,
+  .sb-cat,
+  .sb-pack-chip,
+  .sb-recent-chip,
+  .sb-fav-btn,
+  .sb-pack-filter-btn {
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .sb-pack-chip {
+    padding: 6px 8px;
+  }
+
+  .sb-pack-chip-body {
+    flex: 1 1 auto;
+  }
+
+  .sb-list {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    grid-auto-rows: min-content;
+    align-content: start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .sb-card {
+    min-height: 0;
+    align-self: start;
+    padding: 8px;
+    gap: 8px;
+  }
+}

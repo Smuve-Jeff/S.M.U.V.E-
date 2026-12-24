@@ -3710,3 +3710,57 @@ which parameter the step graph edits and needs a real thumb target. */
     0 0 22px color-mix(in srgb, var(--teal-500) 45%, transparent) !important;
   transform: scale(1.03);
 }
+
+/* Tablet landscape: the style bar wrapped into three rows (223px) inside a
+   344px pane, leaving the pad/step body 8px tall. Keep the bar a single
+   horizontally scrollable strip so the body keeps the rest of the pane. */
+@media (min-width: 769px) and (max-width: 1024px) and (orientation: landscape) and (min-height: 431px) {
+  .dm-shell .dm-style-bar {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .dm-shell .dm-style-bar > * {
+    flex: 0 0 auto;
+  }
+
+  .dm-style-bar-label {
+    white-space: nowrap;
+  }
+
+  .dm-style-chips,
+  .dm-groove-chips,
+  .dm-polymeter-options {
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+
+  .dm-groove-block,
+  .dm-polymeter-block {
+    flex-wrap: nowrap;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .dm-polymeter-hint {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .dm-style-chip,
+  .dm-groove-chip,
+  .dm-polymeter-option {
+    min-height: 34px;
+  }
+
+  .dm-shell .dm-style-apply {
+    height: 34px;
+    min-height: 34px;
+    padding: 2px 8px;
+  }
+}

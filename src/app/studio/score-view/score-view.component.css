@@ -772,7 +772,7 @@ h1 {
 
 /* Desktop portrait/narrow score: make the shell a real flex column so the
    notation canvas receives remaining height after the two header rails. */
-@media (min-width: 769px) and (orientation: portrait),
+@media (min-width: 701px) and (orientation: portrait),
   (min-width: 1025px) and (max-width: 1280px) {
   .score-surface {
     display: flex;
@@ -1244,4 +1244,113 @@ h1 {
 :host-context(.dark-mode) .score-stat {
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* Tablet landscape: the single-row compact score header was limited to
+   landscape phones ≤932px and short desktop ≥1025px. At 1024x768 the
+   default 174px header pushed the score scroll pane 120px below the
+   344px surface, where overflow:hidden clipped it. Keep the header on
+   one compact row, stack the stats and export actions inline, and let
+   the notation scroller take the remaining height. */
+@media (min-width: 769px) and (max-width: 1024px) and (orientation: landscape) and (min-height: 431px) {
+  .score-shell {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .score-surface {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 10px;
+  }
+
+  .score-header {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    min-height: 0;
+    margin-bottom: 5px;
+    padding: 0 2px;
+  }
+
+  .score-eyebrow,
+  .score-subtitle {
+    display: none;
+  }
+
+  .score-header h1 {
+    font-size: 18px;
+    line-height: 1.1;
+  }
+
+  .score-actions {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    min-height: 0;
+  }
+
+  .score-actions button,
+  .score-actions .score-export,
+  .score-actions .score-stat {
+    height: 32px;
+    min-height: 32px;
+    padding-block: 0;
+  }
+
+  .score-toolbar {
+    flex: 0 0 auto;
+    min-height: 36px;
+    margin-bottom: 6px;
+    padding: 5px 8px;
+  }
+
+  .score-toolbar-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .score-scroll {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    width: 100%;
+    margin-inline: 0;
+    padding-bottom: 4px;
+  }
+
+  .score-staff-card {
+    width: max-content;
+    min-width: 100%;
+  }
+}
+
+/* Regular desktop windows (>1280px wide and taller than the short-landscape
+   tier): the base `.score-scroll { height: calc(100% - 122px) }` ignored the
+   real header + toolbar height (198px including margins), so the 331px scroll
+   pane ended 54px below the 497px surface at 1440×900 and overflow:hidden
+   clipped it. Use the same flex column contract as the compact tiers. */
+@media (min-width: 1025px) and (orientation: landscape) and (min-height: 881px) {
+  .score-surface {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .score-header,
+  .score-toolbar,
+  .score-editor {
+    flex: 0 0 auto;
+  }
+
+  .score-scroll {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
 }

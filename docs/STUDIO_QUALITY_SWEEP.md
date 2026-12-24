@@ -181,8 +181,9 @@ numbers are noisy in a CI browser — **no specific speedup is claimed**.
 - **Audio-clip export requires a decoded buffer or a `SampleStreamer` clip**;
   a missing source aborts the export with the track name rather than exporting
   silence.
-- Layout verification covers phone canvas and desktop landscape; tablet
-  breakpoints are not exhaustively e2e-tested.
+- Layout verification covers phone, tablet portrait/landscape and desktop
+  landscapes; the tablet-size e2e loop was added in §53 (physical devices were
+  not available).
 - Pre-existing jsdom canvas "not implemented" console noise in
   `waveform-renderer.component.spec.ts` (tests pass).
 
@@ -201,7 +202,10 @@ numbers are noisy in a CI browser — **no specific speedup is claimed**.
 4. ~~Project templates and media-pool management~~ — **shipped**: user templates
    save/apply/delete via `ProjectTemplateService` in Smart Creation; recorded
    takes and imports live in the Sample Library (no separate pool manager).
-5. Tablet-specific layout pass with e2e coverage.
+5. ~~Tablet-specific layout pass with e2e coverage~~ — **shipped 24 Dec 2026**:
+   tablet portrait/landscape and compact-boundary scans over all 25 surfaces,
+   layout fixes for seven Studio workspaces plus Score, and a tablet-size e2e
+   loop (see §53).
 6. ~~Subscription-free export promise explicitly surfaced in-app (n-Track lesson)~~ —
    **shipped 23 Dec 2026**: the Export workspace states exports are included
    with Studio without a subscription, and the transport export sheet carries the
@@ -3104,3 +3108,88 @@ Chromium only, not a physical phone.
   hit failures.
 - No source change; the §51 development build remains current. `git diff
   --check` clean.
+
+
+## 53. Forty-seventh pass — tablet-specific layout pass with e2e coverage
+
+### 53.1 What was measured before the pass
+
+All 25 Studio surfaces were scanned in preview Chromium at **820×1180**
+(portrait tablet, mobile navigation), **1024×768** (landscape tablet, desktop
+shell with a 344px central canvas) and **768×1024** (compact-mobile boundary).
+The scanner checked page horizontal overflow, visible enabled controls clipped
+by hidden/clip ancestors (axis-aware, stopping at scroll containers), hidden
+surface scroll ranges, scroll-into-view reach and centre-point hit tests.
+
+Before this pass, 820×1180 had 22/25 clean surfaces, 768×1024 had 24/25 clean,
+and 1024×768 had 18/25 clean. The tablet-landscape failures were missing
+`(min-width: 769px) and (max-width: 1024px) and (orientation: landscape)`
+tiers:
+
+| Surface | Before at 1024×768 / 820×1180 | Cause |
+| --- | --- | --- |
+| Drum Machine | Style bar 223px, pads/steps body 8px (`dm-shell` client 342→scroll 388) | Style bar wrapped into three rows inside the 344px canvas |
+| Sound Browser | Header 479px, preset list 28px | Header stacked title, search, filters, categories, packs and recents |
+| Sample Library | Header 89px + nav rails, sample grid 4px | Category and pack rails consumed the pane above the grid |
+| Effects Rack | Params pane 52px tall (scroll 699px), knobs clipped at shell bottom | `er-body` grid gave the WASM row priority; compact column flow stopped at ≤900px |
+| Piano Roll | Header 288px inside a 344px host; controls covered by the sticky header | 2-row compact header applied only to portrait / 1025–1280; landscape disclosure ended at 932px |
+| Channel Rack | Channel metadata row collapsed to 0 width and controls overlapped (19 hit failures) | Wrapped row layout ended at ≤900px |
+| Score | Header 174px; `score-scroll` extended 99px below the 344px hidden surface at 1024×768 (105px at 768×1024) | Compact single-row header stopped at ≤932 landscape and ≥1025 short desktop; 701–768 portrait had no compact rule |
+| DJ Deck | At 820×1180, `.tone-stack` `overflow: clip` trimmed the 44px HPF button by 1px | Clip rule covered every width ≤932px, not only phones/short landscape |
+
+### 53.2 Fixes and measured result
+
+- **Drum Machine**: added a tablet-landscape block that keeps `.dm-style-bar`
+as one horizontally scrollable 60px strip. `.dm-body` is now 125px tall and
+scrolls its 2347px pad/step/inspector content; all pads, steps and inspector
+controls are reachable.
+- **Sound Browser**: tablet landscape now uses a 212px scrollable filter rail
+left and a scrollable two-column preset list right; rail and list are each
+282px tall (scroll ranges 1579px and 3128px). Title, search and AI Search stay
+on the top row.
+- **Sample Library**: same two-pane model — header 56px, 196px nav rail left,
+638px grid right; nav and grid are each 268px tall (scroll ranges 953px and
+2348px).
+- **Effects Rack**: compact column flow now runs to ≤1024px; `.er-body` is a
+281px scroller (751px content), `.effects-rack-params` is 260px tall with its
+699px parameter list scrollable. The WASM rail now has 2px top padding so its
+−2px hover transform settles inside the clipped rail.
+- **Piano Roll**: extended the landscape disclosure tier to 769–1024px. The
+header is now 57px (from 288px), the secondary rail is behind the 81×38 Tools
+button, and the note grid remains reachable in the host scroller.
+- **Channel Rack**: wrapped channel rows now apply through 1024px as well;
+`.channel-rack-list` is a 281px scroller (838px content) and each channel row
+wraps its step lane below the metadata instead of collapsing to 0 width.
+- **Score**: added the compact one-row tablet-landscape header (32px at
+1024×768, actions inline) and extended the desktop portrait compact block to
+701–768px. The scroll pane is 245px tall at 1024×768 and 457px at 768×1024,
+with `score-surface` clientHeight equal to scrollHeight at every tested size.
+Also fixed the same hidden-scroll base bug on regular desktop (1440×900: header
+130px, scroller 255px, surface 497/497px).
+- **DJ Deck**: scoped the `.tone-stack` clip rule to `(max-width: 768px)` and
+short landscape `(orientation: landscape) and (max-height: 500px)`; the 820px
+portrait tablet now reports 0 clipping findings.
+
+### 53.3 Verification
+
+- Preview Chromium sweep after the fixes, all 25 surfaces × 3 tablet sizes:
+  **24/25 clean at each size** (0 page overflow, 0 clipping, 0 hidden-surface
+  scroll, 0 reach failures). The only remaining findings are Score's documented
+  adjacent-note touch-layer overlap (14 hit failures at 1024×768 and 768×1024,
+  17 at 820×1180); Score CSS was not changed for that pre-existing hit layer.
+- Regression checks after the fixes: the seven touched surfaces at 1440×900 and
+  912×768 had 0 findings, and all 4 tablet-size spots (plus 1440×900) on Score
+  had 0 page overflow and 0 clipped controls.
+- Added a tablet loop in `tests/e2e/studio-quality-sweep.spec.ts` covering the
+  22 Studio views at 820×1180 and 1024×768 (workspace attribute, canvas width
+  >600px and height >180px, no page horizontal overflow, transport controls
+  visible, no page errors). At 1024×768 it also asserts usable pane heights for
+  Drum Machine, Sound Browser, Sample Library, Effects Rack, Channel Rack,
+  Piano Roll and Score.
+- `npx tsc --noEmit -p tsconfig.spec.json` passed; development build passed;
+  `git diff --check` clean. Local Playwright runner could not launch Chromium in
+  this sandbox (`libglib-2.0.so.0` missing), so the exact test assertions were
+  checked on the managed preview at `/studio-classic?view=…` for the seven
+  regression views (canvas 732×760 portrait, 932×414 landscape; pane heights
+  136/292/278/291/291/56/255px at 1024×768; 0 overflow). Preview Chromium only,
+  not a physical tablet.

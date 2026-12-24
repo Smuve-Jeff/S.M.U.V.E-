@@ -41,6 +41,52 @@ for (const view of views) {
   });
 }
 
+// Tablet sizes: portrait keeps the mobile navigation while landscape uses the
+// desktop shell with a much shorter central canvas (344px at 1024x768).
+const tabletViewports = [
+  { name: 'tablet portrait', width: 820, height: 1180 },
+  { name: 'tablet landscape', width: 1024, height: 768 },
+];
+
+// Regression checks for the tablet-landscape layout pass: these panes used to
+// collapse to a few pixels (or a three-row header) inside the 344px canvas.
+const tabletPaneChecks: Record<string, { selector: string; minHeight?: number; maxHeight?: number }> = {
+  'drum-machine': { selector: '.dm-body', minHeight: 80 },
+  'sound-browser': { selector: '.sb-list', minHeight: 180 },
+  'sample-library': { selector: '.sl-grid', minHeight: 180 },
+  'effects-rack': { selector: '.er-body', minHeight: 180 },
+  'channel-rack': { selector: '.channel-rack-list', minHeight: 180 },
+  'piano-roll': { selector: '.pr-header', maxHeight: 120 },
+  score: { selector: '.score-scroll', minHeight: 180 },
+};
+
+for (const viewport of tabletViewports) {
+  for (const view of views) {
+    test(`${viewport.name} Studio canvas and primary controls: ${view}`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto(`/studio-classic?view=${view}`);
+      await expect(page.locator('[data-studio-workspace]')).toHaveAttribute('data-studio-workspace', view);
+      const canvas = page.locator('.studio-primary-canvas');
+      await expect(canvas).toBeVisible();
+      const geometry = await canvas.boundingBox();
+      expect(geometry!.width).toBeGreaterThan(600);
+      expect(geometry!.height).toBeGreaterThan(180);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      await expect(page.getByRole('button', { name: 'Start playback (Space)', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Stop playback (returns to bar 1)', exact: true })).toBeVisible();
+      if (viewport.width === 1024 && tabletPaneChecks[view]) {
+        const check = tabletPaneChecks[view];
+        const height = await page.locator(check.selector).first().evaluate((el) => el.clientHeight);
+        if (check.minHeight !== undefined) expect(height).toBeGreaterThan(check.minHeight);
+        if (check.maxHeight !== undefined) expect(height).toBeLessThan(check.maxHeight);
+      }
+      expect(errors).toEqual([]);
+    });
+  }
+}
+
 test('workspace save failures stay visible and exported bundles restore project state', async ({ page }) => {
   await page.goto('/studio-classic?view=mixer');
   await expect(page.locator('app-mixer')).toBeVisible();

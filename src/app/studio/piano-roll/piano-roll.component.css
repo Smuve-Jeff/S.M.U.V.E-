@@ -2576,8 +2576,11 @@ it. Desktop is untouched — `.pr-velocity-drawer` is `display: contents` there.
    could collapse to a sliver. Disclose the secondary rail and give
    the editing surface a real minimum height.
    ============================================================ */
-@media (min-width: 769px) and (max-width: 932px) and (orientation: landscape) {
+@media (min-width: 769px) and (max-width: 1024px) and (orientation: landscape) {
   .pr-header {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-block: 5px;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;

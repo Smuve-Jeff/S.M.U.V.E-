@@ -1304,3 +1304,116 @@
   }
 }
 
+/* Tablet landscape: header, category rail and pack rail stacked above the
+   grid and left it 4px tall at 1024x768. Use the same two-pane model as the
+   landscape-phone tier: header across the top, scrollable nav rail left,
+   scrollable sample grid right. */
+@media (min-width: 769px) and (max-width: 1024px) and (orientation: landscape) and (min-height: 431px) {
+  .sl-shell {
+    display: grid;
+    grid-template-columns: 196px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px;
+    padding: 6px 10px;
+    overflow: hidden;
+  }
+
+  .sl-header {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-height: 0;
+    padding: 5px 10px;
+    gap: 10px;
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+
+  .sl-title {
+    min-width: 0;
+  }
+
+  .sl-sub {
+    display: none;
+  }
+
+  .sl-search {
+    flex: 0 1 360px;
+    min-width: 180px;
+    min-height: 40px;
+  }
+
+  .sl-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    grid-column: 1;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+    scrollbar-width: thin;
+  }
+
+  .sl-cats,
+  .sl-packs {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 4px;
+    overflow: visible;
+  }
+
+  .sl-cat,
+  .sl-pack {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .sl-cat-label,
+  .sl-pack-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sl-pack-blurb {
+    margin: 0;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 10px;
+  }
+
+  .sl-pack-tools {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0;
+  }
+
+  .sl-pack-tools .sl-fav-filter {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .sl-grid {
+    grid-column: 2;
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 2px 6px 2px 0;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 8px;
+  }
+
+  .sl-card {
+    min-height: 64px;
+    padding: 7px 9px;
+    gap: 6px;
+  }
+
+  .sl-foot {
+    min-height: 40px;
+    padding: 6px 10px;
+  }
+}
+

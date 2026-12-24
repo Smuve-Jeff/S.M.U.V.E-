@@ -1276,7 +1276,7 @@
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-bottom: 4px;
+  padding: 2px 0 4px;
   scrollbar-width: none;
 }
 
@@ -1471,7 +1471,7 @@
   background: color-mix(in srgb, var(--fx-ink) 10%, transparent);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .er-body {
     display: flex;
     flex-direction: column;

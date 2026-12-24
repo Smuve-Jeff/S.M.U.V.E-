@@ -823,7 +823,7 @@ button[disabled] {
   color: var(--rack-teal);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   .channel-rack-channel {
     flex-wrap: wrap;
     align-items: center;
