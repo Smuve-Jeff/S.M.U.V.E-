@@ -12,7 +12,10 @@ import { InteractionDialogService } from "../../services/interaction-dialog.serv
 import { SmartRecordingService } from "../smart-recording.service";
 import { RecordingStatusService } from "../recording-status.service";
 import { VocalBackingTrackService } from "../backing-track.service";
-import { makeWavBlob } from "../../testing/mocks/wav-fixture";
+import {
+  makeWavBlob,
+  makeWavBlobFromChannels,
+} from "../../testing/mocks/wav-fixture";
 
 describe("AudioRecorderViewComponent", () => {
   let component: AudioRecorderViewComponent;
@@ -90,6 +93,8 @@ describe("AudioRecorderViewComponent", () => {
     placeRecordedTake: jest.fn(),
     setInstrument: jest.fn(),
     importAudio: jest.fn(),
+    addTrack: jest.fn(() => "midi_track_1"),
+    addNoteToTrack: jest.fn(),
   };
 
   const latencyCompensation = signal(0);
@@ -583,6 +588,129 @@ describe("AudioRecorderViewComponent", () => {
       const call = mockMusicManager.placeRecordedTake.mock.calls.at(-1)?.[0];
       expect(call.streamer).toBeTruthy();
       expect(call.buffer.duration).toBeCloseTo(4, 3);
+    } finally {
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
+  it("transcribes a WAV take from bounded slices without full decode", async () => {
+    const sampleRate = 48000;
+    const frames = Math.round(0.6 * sampleRate);
+    const samples = Array.from(
+      { length: frames },
+      (_, index) => Math.sin((2 * Math.PI * 440 * index) / sampleRate) * 0.4,
+    );
+    const wav = makeWavBlobFromChannels([samples], sampleRate);
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("WAV transcription should not decode"));
+    (mockAudioEngine.ctx as any).decodeAudioData = decode;
+    mockMusicManager.addTrack.mockReturnValueOnce("midi_wav");
+    try {
+      component.recordings.set([
+        rec({
+          id: "rec_wav_midi",
+          name: "Vocal Take",
+          blob: wav,
+          url: "blob:rec_wav_midi",
+        }),
+      ]);
+
+      await component.latestTakeToMidi();
+
+      expect(decode).not.toHaveBeenCalled();
+      expect(mockMusicManager.addTrack).toHaveBeenCalledWith(
+        "MIDI · Vocal Take",
+        "grand-piano",
+      );
+      expect(mockMusicManager.addNoteToTrack).toHaveBeenCalledWith(
+        "midi_wav",
+        expect.objectContaining({ midi: 69 }),
+      );
+      expect(mockSnackbar.success).toHaveBeenCalledWith(
+        expect.stringContaining("Transcribed"),
+      );
+    } finally {
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
+  it("keeps the decode fallback for a non-WAV take when transcribing", async () => {
+    const sampleRate = 48000;
+    const frames = Math.round(0.6 * sampleRate);
+    const samples = new Float32Array(frames);
+    for (let index = 0; index < frames; index++) {
+      samples[index] =
+        Math.sin((2 * Math.PI * 440 * index) / sampleRate) * 0.4;
+    }
+    const bytes = new Uint8Array(64).fill(0x44);
+    const blob = {
+      size: bytes.byteLength,
+      slice(start = 0, end = bytes.byteLength) {
+        const part = bytes.slice(start, end);
+        return {
+          arrayBuffer: async () =>
+            part.buffer.slice(
+              part.byteOffset,
+              part.byteOffset + part.byteLength,
+            ) as ArrayBuffer,
+        };
+      },
+      arrayBuffer: async () => bytes.slice().buffer,
+    } as unknown as Blob;
+    const decoded = {
+      numberOfChannels: 1,
+      length: frames,
+      sampleRate,
+      duration: frames / sampleRate,
+      getChannelData: () => samples,
+    } as unknown as AudioBuffer;
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    const decode = jest.fn().mockResolvedValue(decoded);
+    (mockAudioEngine.ctx as any).decodeAudioData = decode;
+    try {
+      component.recordings.set([
+        rec({ id: "rec_mp3", name: "Compressed Take", blob }),
+      ]);
+
+      await component.latestTakeToMidi();
+
+      expect(decode).toHaveBeenCalledTimes(1);
+      expect(mockMusicManager.addTrack).toHaveBeenCalledWith(
+        "MIDI · Compressed Take",
+        "grand-piano",
+      );
+      expect(mockMusicManager.addNoteToTrack).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ midi: 69 }),
+      );
+    } finally {
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
+  it("does not decode a silent WAV take with no notes to write", async () => {
+    const wav = makeWavBlobFromChannels(
+      [new Array(12000).fill(0)],
+      48000,
+    );
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("silent WAV should not decode"));
+    (mockAudioEngine.ctx as any).decodeAudioData = decode;
+    try {
+      component.recordings.set([
+        rec({ id: "rec_silent", name: "Silent", blob: wav }),
+      ]);
+
+      await component.latestTakeToMidi();
+
+      expect(decode).not.toHaveBeenCalled();
+      expect(mockSnackbar.info).toHaveBeenCalledWith(
+        "No clear pitch found in this take",
+      );
     } finally {
       (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
     }

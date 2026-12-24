@@ -2,7 +2,9 @@ import {
   detectPitch,
   frequencyToMidi,
   transcribeMonophonic,
+  transcribeWavMonophonic,
 } from "./audio-to-midi.util";
+import { makeWavBlobFromChannels } from "../testing/mocks/wav-fixture";
 
 function sineBuffer(
   frequency: number,
@@ -82,5 +84,37 @@ describe("audio-to-midi", () => {
       getChannelData: () => new Float32Array(48000),
     } as unknown as AudioBuffer;
     expect(transcribeMonophonic(buffer)).toEqual([]);
+  });
+
+  it("transcribes a WAV take across bounded slices without decoding", async () => {
+    const sampleRate = 48000;
+    const source = sineBuffer(440, 0.6, sampleRate).getChannelData(0);
+    const notes = await transcribeWavMonophonic(
+      makeWavBlobFromChannels([Array.from(source)], sampleRate),
+    );
+
+    expect(notes).not.toBeNull();
+    expect(notes).toHaveLength(1);
+    expect(notes![0].midi).toBe(69);
+    expect(notes![0].durationSec).toBeGreaterThan(0.4);
+  });
+
+  it("returns null for non-WAV data so the caller can decode", async () => {
+    const bytes = new Uint8Array(64).fill(0x44);
+    const blob = {
+      size: bytes.byteLength,
+      slice(start = 0, end = bytes.byteLength) {
+        const part = bytes.slice(start, end);
+        return {
+          arrayBuffer: async () =>
+            part.buffer.slice(
+              part.byteOffset,
+              part.byteOffset + part.byteLength,
+            ) as ArrayBuffer,
+        };
+      },
+    } as unknown as Blob;
+
+    await expect(transcribeWavMonophonic(blob)).resolves.toBeNull();
   });
 });

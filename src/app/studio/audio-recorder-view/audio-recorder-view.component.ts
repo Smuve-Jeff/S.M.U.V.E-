@@ -78,7 +78,10 @@ interface RecordingListEntry {
   placement?: StoredTakePlacement;
 }
 
-import { transcribeMonophonic } from "../audio-to-midi.util";
+import {
+  transcribeMonophonic,
+  transcribeWavMonophonic,
+} from "../audio-to-midi.util";
 import { alignRecordingStart } from "../recording-start-alignment.util";
 import type { StoredTakePlacement } from "../recorded-take-placement.util";
 
@@ -352,24 +355,30 @@ export class AudioRecorderViewComponent
   /**
    * Transcribe the latest take into a new MIDI track.
    *
-   * Decodes the take, runs the monophonic transcriber, then quantises each
-   * note to the current 16th-note grid. The audio take is left untouched, so
-   * the artist can keep both or delete either.
+   * WAV takes are read in bounded slices first, so a long take is never
+   * decoded whole just for pitch analysis. Non-WAV takes keep the decode
+   * fallback. Each note is quantised to the current 16th-note grid, and the
+   * audio take is left untouched so the artist can keep both or delete either.
    */
   async latestTakeToMidi(): Promise<void> {
     const take = this.latestRecording();
     const musicManager = this.musicManager;
     const audioEngine = this.audioEngine;
-    if (!take?.url || !musicManager || !audioEngine) {
+    if (!take || (!take.url && !take.blob) || !musicManager || !audioEngine) {
       this.snackbar.error("Record a take first");
       return;
     }
     try {
-      const response = await fetch(take.url);
-      const buffer = await audioEngine.ctx.decodeAudioData(
-        await response.arrayBuffer(),
-      );
-      const notes = transcribeMonophonic(buffer);
+      let notes = take.blob
+        ? await transcribeWavMonophonic(take.blob)
+        : null;
+      if (!notes) {
+        const arrayBuffer = take.blob
+          ? await take.blob.arrayBuffer()
+          : await (await fetch(take.url)).arrayBuffer();
+        const buffer = await audioEngine.ctx.decodeAudioData(arrayBuffer);
+        notes = transcribeMonophonic(buffer);
+      }
       if (notes.length === 0) {
         this.snackbar.info("No clear pitch found in this take");
         return;

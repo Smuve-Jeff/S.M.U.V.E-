@@ -4339,3 +4339,33 @@ output span before encoding, even after source reads moved to bounded slices.
 | New tests | `WavStreamWriter.push` receives multiple blocks of <= 65 536 frames summing to the comp span; `WavEncoder.encodeMultiChannel` is not called; rendered blob decodes to the expected channels and size |
 | Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 3.26 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 82. Recorder WAV takes transcribe through bounded slices
+
+### 82.1 Change
+
+The recorder's "To MIDI" button fetched the whole take and decoded it to an
+`AudioBuffer` before running the monophonic transcriber, even though the
+analysis reads only channel 0 once.
+
+- `transcribeWavMonophonic()` reads channel 0 through `openWavPcmReader()` in
+  16 384-frame source chunks, box-downsamples each chunk with a carry buffer,
+  and analyses frames incrementally. Pitch detection, five-frame median
+  smoothing, note segmentation and velocity normalization match
+  `transcribeMonophonic()`.
+- `AudioRecorderViewComponent.latestTakeToMidi()` uses the bounded WAV path when
+  the take carries a blob. Non-WAV blobs and read failures keep the
+  `decodeAudioData` fallback; a valid silent WAV returns no notes without
+  falling back to decode.
+
+### 82.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`audio-to-midi`, `audio-recorder-view`, `waveform-peaks`) | **3 suites, 92/92 passed** |
+| New tests | A 48 kHz 440 Hz WAV crossing two source chunks transcribes to MIDI 69; recorder WAV transcription adds the MIDI track and note with **0 `decodeAudioData` calls**; a non-WAV blob still decodes once; a silent WAV reports no pitch with 0 decode calls; non-WAV util input returns null |
+| Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 9.78 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |

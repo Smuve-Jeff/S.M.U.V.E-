@@ -6,6 +6,7 @@
  * deliberately not a polyphonic transcriber — chords and drums need a spectral
  * model, and pretending otherwise would produce worse notes than no notes.
  */
+import { openWavPcmReader } from "./waveform-peaks";
 
 export interface TranscribedNote {
   /** MIDI note number (rounded to the nearest semitone). */
@@ -120,62 +121,28 @@ export function frequencyToMidi(frequency: number): number {
   return Math.round(69 + 12 * Math.log2(frequency / 440));
 }
 
-/**
- * Transcribe a monophonic AudioBuffer into notes.
- *
- * Analysis runs at roughly 12 kHz (a box-filtered decimation of the source),
- * which keeps the autocorrelation cost bounded on a phone. The frame hop is
- * 10 ms at that rate, responsive enough for vocals without inventing a note
- * for every consonant. Segments shorter than three frames are discarded as
- * breath noise.
- */
-export function transcribeMonophonic(
-  buffer: AudioBuffer,
-  options: TranscribeOptions = {},
+function pitchFrameFor(
+  frame: Float32Array,
+  sampleRate: number,
+  opts: Required<TranscribeOptions>,
+  peaks: { value: number },
+): { midi: number; rms: number } | null {
+  let sum = 0;
+  for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
+  const rms = Math.sqrt(sum / frame.length);
+  if (rms > peaks.value) peaks.value = rms;
+  const frequency = detectPitch(frame, sampleRate, opts);
+  if (frequency === null) return null;
+  const midi = frequencyToMidi(frequency);
+  return midi >= opts.minMidi && midi <= opts.maxMidi ? { midi, rms } : null;
+}
+
+function notesFromPitchFrames(
+  frames: Array<{ midi: number; rms: number } | null>,
+  peakRms: number,
+  hop: number,
+  sampleRate: number,
 ): TranscribedNote[] {
-  if (!buffer || buffer.length === 0) return [];
-  const opts = { ...DEFAULT_OPTIONS, ...options };
-  const sourceRate = buffer.sampleRate;
-  const source = buffer.getChannelData(0);
-
-  // Pitch information sits below 1.2 kHz, so analysing at ~12 kHz loses no
-  // note while cutting the lag search by 4× versus a 48 kHz frame.
-  const decimation = Math.max(1, Math.round(sourceRate / 12_000));
-  const sampleRate = sourceRate / decimation;
-  let data = source;
-  if (decimation > 1) {
-    const downsampled = new Float32Array(Math.floor(source.length / decimation));
-    for (let i = 0; i < downsampled.length; i++) {
-      const base = i * decimation;
-      let sum = 0;
-      for (let j = 0; j < decimation; j++) sum += source[base + j];
-      downsampled[i] = sum / decimation;
-    }
-    data = downsampled;
-  }
-
-  const frameSize = Math.max(256, Math.round(sampleRate * 0.043));
-  const hop = Math.max(32, Math.round(sampleRate * 0.01));
-  const frames: Array<{ midi: number; rms: number } | null> = [];
-
-  let peakRms = 0;
-  for (let start = 0; start + frameSize <= data.length; start += hop) {
-    const frame = data.subarray(start, start + frameSize);
-    let sum = 0;
-    for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
-    const rms = Math.sqrt(sum / frame.length);
-    if (rms > peakRms) peakRms = rms;
-    const frequency = detectPitch(frame, sampleRate, opts);
-    if (frequency === null) {
-      frames.push(null);
-      continue;
-    }
-    const midi = frequencyToMidi(frequency);
-    frames.push(
-      midi >= opts.minMidi && midi <= opts.maxMidi ? { midi, rms } : null,
-    );
-  }
-
   // Median smoothing over five frames removes single-frame octave jumps.
   const smoothed = frames.map((frame, index) => {
     if (!frame) return null;
@@ -233,4 +200,129 @@ export function transcribeMonophonic(
       notes[index + 1].midi !== note.midi;
     return !(betweenDifferent && note.durationSec < 0.12);
   });
+}
+
+/**
+ * Transcribe a monophonic AudioBuffer into notes.
+ *
+ * Analysis runs at roughly 12 kHz (a box-filtered decimation of the source),
+ * which keeps the autocorrelation cost bounded on a phone. The frame hop is
+ * 10 ms at that rate, responsive enough for vocals without inventing a note
+ * for every consonant. Segments shorter than three frames are discarded as
+ * breath noise.
+ */
+export function transcribeMonophonic(
+  buffer: AudioBuffer,
+  options: TranscribeOptions = {},
+): TranscribedNote[] {
+  if (!buffer || buffer.length === 0) return [];
+  const opts = { ...DEFAULT_OPTIONS, ...options };
+  const sourceRate = buffer.sampleRate;
+  const source = buffer.getChannelData(0);
+
+  // Pitch information sits below 1.2 kHz, so analysing at ~12 kHz loses no
+  // note while cutting the lag search by 4× versus a 48 kHz frame.
+  const decimation = Math.max(1, Math.round(sourceRate / 12_000));
+  const sampleRate = sourceRate / decimation;
+  let data = source;
+  if (decimation > 1) {
+    const downsampled = new Float32Array(Math.floor(source.length / decimation));
+    for (let i = 0; i < downsampled.length; i++) {
+      const base = i * decimation;
+      let sum = 0;
+      for (let j = 0; j < decimation; j++) sum += source[base + j];
+      downsampled[i] = sum / decimation;
+    }
+    data = downsampled;
+  }
+
+  const frameSize = Math.max(256, Math.round(sampleRate * 0.043));
+  const hop = Math.max(32, Math.round(sampleRate * 0.01));
+  const frames: Array<{ midi: number; rms: number } | null> = [];
+  const peaks = { value: 0 };
+
+  for (let start = 0; start + frameSize <= data.length; start += hop) {
+    const frame = data.subarray(start, start + frameSize);
+    frames.push(pitchFrameFor(frame, sampleRate, opts, peaks));
+  }
+
+  return notesFromPitchFrames(frames, peaks.value, hop, sampleRate);
+}
+
+/**
+ * Transcribe a PCM/IEEE-float WAV take through bounded Blob slices, without
+ * decoding the full file into an AudioBuffer. The analysis matches
+ * {@link transcribeMonophonic}; returns null for non-WAV or unreadable data so
+ * the caller can keep its decode fallback.
+ */
+export async function transcribeWavMonophonic(
+  blob: Blob,
+  options: TranscribeOptions = {},
+): Promise<TranscribedNote[] | null> {
+  const reader = await openWavPcmReader(blob);
+  if (!reader) return null;
+  const opts = { ...DEFAULT_OPTIONS, ...options };
+  const sourceRate = reader.sampleRate;
+  const decimation = Math.max(1, Math.round(sourceRate / 12_000));
+  const sampleRate = sourceRate / decimation;
+  const downLength = Math.floor(reader.totalFrames / decimation);
+  if (!(downLength > 0)) return [];
+
+  const frameSize = Math.max(256, Math.round(sampleRate * 0.043));
+  const hop = Math.max(32, Math.round(sampleRate * 0.01));
+  const frames: Array<{ midi: number; rms: number } | null> = [];
+  const peaks = { value: 0 };
+  const totalUsableSource = downLength * decimation;
+  const chunkFrames = Math.max(
+    decimation,
+    Math.floor(16384 / decimation) * decimation,
+  );
+  let buffer = new Float32Array(0);
+  let bufferStart = 0;
+  let nextFrameStart = 0;
+  let sourceStart = 0;
+
+  while (sourceStart < totalUsableSource) {
+    const readCount = Math.min(
+      chunkFrames,
+      totalUsableSource - sourceStart,
+    );
+    const pcm = await reader.readFrames(sourceStart, readCount);
+    if (!pcm) return null;
+    const groups = Math.floor(pcm.left.length / decimation);
+    if (groups <= 0) return null;
+    const downChunk = new Float32Array(groups);
+    for (let i = 0; i < groups; i++) {
+      const base = i * decimation;
+      let sum = 0;
+      for (let j = 0; j < decimation; j++) sum += pcm.left[base + j];
+      downChunk[i] = sum / decimation;
+    }
+    const merged = new Float32Array(buffer.length + downChunk.length);
+    merged.set(buffer, 0);
+    merged.set(downChunk, buffer.length);
+    buffer = merged;
+
+    const bufferEnd = bufferStart + buffer.length;
+    while (nextFrameStart + frameSize <= bufferEnd) {
+      const offset = nextFrameStart - bufferStart;
+      frames.push(
+        pitchFrameFor(
+          buffer.subarray(offset, offset + frameSize),
+          sampleRate,
+          opts,
+          peaks,
+        ),
+      );
+      nextFrameStart += hop;
+    }
+    const consumed = nextFrameStart - bufferStart;
+    if (consumed > 0) {
+      buffer = buffer.slice(consumed);
+      bufferStart += consumed;
+    }
+    sourceStart += groups * decimation;
+  }
+
+  return notesFromPitchFrames(frames, peaks.value, hop, sampleRate);
 }

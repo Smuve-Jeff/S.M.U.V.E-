@@ -321,12 +321,19 @@ block's L/R samples at a time and pushes it to `WavStreamWriter`. The delivered
 WAV is still 16-bit stereo at the AudioContext rate, with the same crossfade,
 roll and splice behavior.
 
+**Closed 24 Dec 2026 — recorder WAV takes transcribe in bounded slices.**
+The recorder's To MIDI path fetched and full-decoded the whole take before
+`transcribeMonophonic()`. `transcribeWavMonophonic()` now reads channel 0 in
+16 384-frame chunks through `openWavPcmReader()`, downsamples each chunk with a
+carry buffer and runs the same frame analysis, median smoothing and note
+segmentation. `AudioRecorderViewComponent.latestTakeToMidi()` uses it when a
+take has a blob; non-WAV blobs and read failures keep the decode fallback.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots, deck
-library loading and AI study, recorder audio-to-MIDI, vocal/mastering
-processing, comp renders for non-WAV or mismatched-rate takes, and editor
-imports that need full PCM such as stem separation) still load whole files.
-The new readout makes their heap cost visible; moving those paths onto the
-streamer is the remaining work.
+library loading and AI study, vocal/mastering processing, comp renders for
+non-WAV or mismatched-rate takes, and editor imports that need full PCM such as
+stem separation) still load whole files. The new readout makes their heap cost
+visible; moving those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 
