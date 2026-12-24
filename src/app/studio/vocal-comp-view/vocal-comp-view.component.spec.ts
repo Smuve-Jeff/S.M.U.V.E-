@@ -698,6 +698,62 @@ describe("VocalCompViewComponent", () => {
       expect(opts.buffer.duration).toBeCloseTo(4, 3);
     });
 
+    it("flattens a compressed comp as a bounded streamed clip without full decode", async () => {
+      const sampleRate = 8000;
+      const frames = 32000;
+      const dispose = jest.fn();
+      const buffers = jest.fn(async function* (
+        startSeconds: number,
+        endSeconds: number,
+      ) {
+        const start = Math.round(startSeconds * sampleRate);
+        const end = Math.min(frames, Math.round(endSeconds * sampleRate));
+        if (end <= start) return;
+        const part = new Float32Array(end - start).fill(0.25);
+        yield {
+          timestamp: start / sampleRate,
+          duration: part.length / sampleRate,
+          buffer: {
+            numberOfChannels: 1,
+            sampleRate,
+            length: part.length,
+            duration: part.length / sampleRate,
+            getChannelData: () => part,
+          } as unknown as AudioBuffer,
+        };
+      });
+      openCompressedMock.mockResolvedValue({
+        duration: frames / sampleRate,
+        sampleRate,
+        channels: 1,
+        buffers,
+        dispose,
+      });
+      (smartRecording as any).renderCompAssembly = jest
+        .fn()
+        .mockResolvedValue(new Blob(["compressed-comp"]));
+      mockCompGroups.set([splitGroup()]);
+      audioEngine.ctx.decodeAudioData.mockClear();
+
+      try {
+        await component.flattenCompToClip();
+
+        expect(audioEngine.ctx.decodeAudioData).not.toHaveBeenCalled();
+        expect(buffers).toHaveBeenCalled();
+        const opts = musicManager.addAudioTrack.mock.calls.at(-1)?.[0];
+        expect(opts.clipStreamer).toBeTruthy();
+        expect(opts.clipStreamer.isAsyncWindowed()).toBe(true);
+        expect(opts.clipLengthSeconds).toBeCloseTo(4, 3);
+        expect(opts.clipSampleRate).toBe(sampleRate);
+        expect(opts.clipChannels).toBe(1);
+        expect(opts.buffer.duration).toBeCloseTo(4, 3);
+        opts.clipStreamer.destroy();
+        expect(dispose).toHaveBeenCalledTimes(1);
+      } finally {
+        openCompressedMock.mockReset();
+      }
+    });
+
     it("flattens an unsplit comp from the selected take", async () => {
       const assemble = jest.fn();
       (smartRecording as any).renderCompAssembly = assemble;

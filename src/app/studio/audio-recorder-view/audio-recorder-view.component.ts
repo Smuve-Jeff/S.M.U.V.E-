@@ -29,7 +29,7 @@ import { RecordingStatusService } from "../recording-status.service";
 import { PermissionService } from "../../services/permission.service";
 import { VocalBackingTrackService } from "../backing-track.service";
 import {
-  createWavSampleStreamer,
+  createBlobSampleStreamer,
   createWavSampleStreamerFromArrayBuffer,
 } from "../../services/sample-streamer.service";
 import {
@@ -857,7 +857,7 @@ export class AudioRecorderViewComponent
         this.snackbar.error("Recording has no audio data to export");
         return;
       }
-      let streamer = rec.blob ? await createWavSampleStreamer(rec.blob) : null;
+      let streamer = rec.blob ? await createBlobSampleStreamer(rec.blob) : null;
       if (!streamer) {
         let arrayBuffer: ArrayBuffer;
         if (rec.blob && typeof rec.blob.arrayBuffer === "function") {
@@ -994,7 +994,7 @@ export class AudioRecorderViewComponent
     if (!placement || !rec.blob || this.placingTake()) return;
     this.placingTake.set(true);
     try {
-      const streamer = await createWavSampleStreamer(rec.blob);
+      const streamer = await createBlobSampleStreamer(rec.blob);
       const buffer = streamer
         ? streamer.getResidentBuffer()!
         : await this.audioEngine.ctx.decodeAudioData(

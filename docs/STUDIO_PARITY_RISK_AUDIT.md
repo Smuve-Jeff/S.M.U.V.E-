@@ -384,12 +384,19 @@ MediaBunny packets one at a time. `SmartRecordingService.measureTake()` and
 `AudioRecorderViewComponent.measureBlob()` use it after the WAV slice reader
 and keep decode only for unreadable containers.
 
+**Closed 24 Dec 2026 — non-WAV recorded takes place as streamed clips.**
+`createBlobSampleStreamer()` tries WAV slices, AIFF slices and then bounded
+MediaBunny windows for a recorded or compiled Blob. Component recording,
+transport take placement, recorder export/placement and comp flatten now use
+it, so AIFF and compressed takes become streamed clips without a full decode.
+Unsupported containers still keep the decode fallback.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 full-buffer vocal/mastering processing such as take edits and mastering
-reference analysis, non-WAV take placement/transcription fallbacks, and editor
-imports that need full PCM such as stem separation) still load whole files. The
-new readout makes their heap cost visible; moving those paths onto the streamer
-is the remaining work.
+reference analysis, non-WAV take transcription fallback, and editor imports
+that need full PCM such as stem separation) still load whole files. The new
+readout makes their heap cost visible; moving those paths onto the streamer is
+the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

@@ -23,7 +23,7 @@ import { SnackbarService } from "../services/snackbar.service";
 import { NativePlaybackService } from "../services/native-playback.service";
 import { NativeCaptureService } from "../services/native-capture.service";
 import {
-  createWavSampleStreamer,
+  createBlobSampleStreamer,
   SampleStreamer,
 } from "../services/sample-streamer.service";
 
@@ -700,7 +700,7 @@ export class AudioSessionService {
         throw new TakeSaveError("project-changed", message);
       }
 
-      streamer = await createWavSampleStreamer(blob);
+      streamer = await createBlobSampleStreamer(blob);
       const buffer = streamer
         ? streamer.getResidentBuffer()!
         : await this.engine.ctx.decodeAudioData(await blob.arrayBuffer());

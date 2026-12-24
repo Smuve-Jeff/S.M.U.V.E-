@@ -6,7 +6,7 @@ import { StudioRecordingEngineService } from "./studio-recording-engine.service"
 import { RecordingStatusService } from "./recording-status.service";
 import { LoggingService } from "../services/logging.service";
 import { SnackbarService } from "../services/snackbar.service";
-import { createWavSampleStreamer } from "../services/sample-streamer.service";
+import { createBlobSampleStreamer } from "../services/sample-streamer.service";
 
 export type RecordableComponent =
   | "arrangement"
@@ -289,7 +289,7 @@ export class ComponentRecordingService implements OnDestroy {
         return null;
       }
 
-      const streamer = await createWavSampleStreamer(blob);
+      const streamer = await createBlobSampleStreamer(blob);
       const buffer = streamer
         ? streamer.getResidentBuffer()!
         : await this.audioEngine.ctx.decodeAudioData(await blob.arrayBuffer());

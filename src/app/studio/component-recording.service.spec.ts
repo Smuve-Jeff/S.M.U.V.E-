@@ -9,6 +9,13 @@ import { RecordingStatusService } from "./recording-status.service";
 import { LoggingService } from "../services/logging.service";
 import { SnackbarService } from "../services/snackbar.service";
 import { makeWavBlob } from "../testing/mocks/wav-fixture";
+import { openCompressedAudioSource } from "../services/compressed-audio-source";
+
+jest.mock("../services/compressed-audio-source", () => ({
+  openCompressedAudioSource: jest.fn(),
+}));
+
+const openCompressedMock = openCompressedAudioSource as jest.Mock;
 
 describe("ComponentRecordingService", () => {
   let service: ComponentRecordingService;
@@ -268,6 +275,68 @@ describe("ComponentRecordingService", () => {
         durationSec: 4,
       }),
     );
+  });
+
+  it("commits a compressed component pass as a bounded streamed clip without full decode", async () => {
+    const sampleRate = 8000;
+    const frames = 32000;
+    const dispose = jest.fn();
+    const buffers = jest.fn(async function* (
+      startSeconds: number,
+      endSeconds: number,
+    ) {
+      const start = Math.round(startSeconds * sampleRate);
+      const end = Math.min(frames, Math.round(endSeconds * sampleRate));
+      if (end <= start) return;
+      const part = new Float32Array(end - start).fill(0.25);
+      yield {
+        timestamp: start / sampleRate,
+        duration: part.length / sampleRate,
+        buffer: {
+          numberOfChannels: 1,
+          sampleRate,
+          length: part.length,
+          duration: part.length / sampleRate,
+          getChannelData: () => part,
+        } as unknown as AudioBuffer,
+      };
+    });
+    openCompressedMock.mockResolvedValue({
+      duration: frames / sampleRate,
+      sampleRate,
+      channels: 1,
+      buffers,
+      dispose,
+    });
+    audioEngineMock.ctx.decodeAudioData.mockClear();
+    recordingEngineMock.recordedBlob.set(new Blob(["compressed-pass"]));
+    recordingEngineMock.getRecordedFrameCount.mockReturnValue(frames);
+
+    try {
+      service.setActiveSource("drum-machine");
+      await service.startRecording();
+      const take = await service.stopRecording();
+
+      expect(audioEngineMock.ctx.decodeAudioData).not.toHaveBeenCalled();
+      expect(buffers).toHaveBeenCalled();
+      const opts = musicManagerMock.addAudioTrack.mock.calls.at(-1)?.[0];
+      expect(opts.clipStreamer).toBeTruthy();
+      expect(opts.clipStreamer.isAsyncWindowed()).toBe(true);
+      expect(opts.clipLengthSeconds).toBeCloseTo(4, 3);
+      expect(opts.clipSampleRate).toBe(sampleRate);
+      expect(opts.clipChannels).toBe(1);
+      expect(opts.buffer.duration).toBeCloseTo(4, 3);
+      expect(take).toEqual(
+        expect.objectContaining({
+          componentLabel: "Drum Machine",
+          durationSec: 4,
+        }),
+      );
+      opts.clipStreamer.destroy();
+      expect(dispose).toHaveBeenCalledTimes(1);
+    } finally {
+      openCompressedMock.mockReset();
+    }
   });
 
   it("does not add an empty component pass to the arrangement", async () => {

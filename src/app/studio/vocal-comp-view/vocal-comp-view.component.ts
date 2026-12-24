@@ -17,7 +17,7 @@ import { AudioEngineService } from "../../services/audio-engine.service";
 import { MusicManagerService } from "../../services/music-manager.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { LoggingService } from "../../services/logging.service";
-import { createWavSampleStreamer } from "../../services/sample-streamer.service";
+import { createBlobSampleStreamer } from "../../services/sample-streamer.service";
 import {
   computeCompressedPeaksFromBlob,
   computeWaveformPeaks,
@@ -378,7 +378,7 @@ export class VocalCompViewComponent implements OnDestroy {
         return;
       }
 
-      const streamer = await createWavSampleStreamer(blob);
+      const streamer = await createBlobSampleStreamer(blob);
       const buffer = streamer
         ? streamer.getResidentBuffer()!
         : await this.audioEngine.ctx.decodeAudioData(await blob.arrayBuffer());

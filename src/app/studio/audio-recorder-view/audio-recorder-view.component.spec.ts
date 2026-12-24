@@ -491,6 +491,71 @@ describe("AudioRecorderViewComponent", () => {
     }
   });
 
+  it("exports a compressed recording blob as a bounded streamed clip without full decode", async () => {
+    const sampleRate = 8000;
+    const frames = 32000;
+    const dispose = jest.fn();
+    const buffers = jest.fn(async function* (
+      startSeconds: number,
+      endSeconds: number,
+    ) {
+      const start = Math.round(startSeconds * sampleRate);
+      const end = Math.min(frames, Math.round(endSeconds * sampleRate));
+      if (end <= start) return;
+      const part = new Float32Array(end - start).fill(0.25);
+      yield {
+        timestamp: start / sampleRate,
+        duration: part.length / sampleRate,
+        buffer: {
+          numberOfChannels: 2,
+          sampleRate,
+          length: part.length,
+          duration: part.length / sampleRate,
+          getChannelData: () => part,
+        } as unknown as AudioBuffer,
+      };
+    });
+    openCompressedMock.mockResolvedValue({
+      duration: frames / sampleRate,
+      sampleRate,
+      channels: 2,
+      buffers,
+      dispose,
+    });
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    const decodeAudioData = jest
+      .fn()
+      .mockRejectedValue(new Error("compressed export should not decode"));
+    (mockAudioEngine.ctx as any).decodeAudioData = decodeAudioData;
+    mockLatency.compensationSeconds.mockReturnValueOnce(0);
+    try {
+      const take = rec({
+        id: "studio_rec_blob_mp3",
+        name: "MP3 Take",
+        url: "blob:studio_rec_blob_mp3",
+        blob: new Blob(["compressed-recording"]),
+      });
+      component.recordings.set([take]);
+
+      await component.exportToArrangement(take);
+
+      expect(decodeAudioData).not.toHaveBeenCalled();
+      expect(buffers).toHaveBeenCalled();
+      const opts = mockMusicManager.addAudioTrack.mock.calls.at(-1)?.[0];
+      expect(opts.clipStreamer).toBeTruthy();
+      expect(opts.clipStreamer.isAsyncWindowed()).toBe(true);
+      expect(opts.clipSampleRate).toBe(sampleRate);
+      expect(opts.clipChannels).toBe(2);
+      expect(opts.clipLengthSeconds).toBeCloseTo(4, 3);
+      expect(opts.buffer.duration).toBeCloseTo(4, 3);
+      opts.clipStreamer.destroy();
+      expect(dispose).toHaveBeenCalledTimes(1);
+    } finally {
+      openCompressedMock.mockReset();
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
   it("adds a WAV recorder take through a bounded streamer without full decode", async () => {
     const wav = makeWavBlob(4, 8000, 1);
     const wavBytes = await wav.arrayBuffer();

@@ -4605,3 +4605,32 @@ but full-decoded every compressed take just for duration and level.
 | New tests | Compressed packets split across ranges give the expected duration, channel peaks and RMS and dispose once; an unsupported source and an empty blob return null; `SmartRecordingService` measures a compressed take with **0 `decodeAudioData` calls**; the recorder view banks a compressed take level with **0 `decodeAudioData` calls** |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 91. Non-WAV recorded takes place as streamed clips
+
+### 91.1 Change
+
+Component passes, transport takes, recorder exports and flattened comps used
+`createWavSampleStreamer()` before placement. WAV blobs streamed, but AIFF and
+compressed takes still full-decoded into an `AudioBuffer`.
+
+- `createBlobSampleStreamer()` in `sample-streamer.service.ts` tries the WAV
+  slice reader, then the AIFF slice reader, then bounded MediaBunny windows.
+  It returns null for unsupported blobs so callers keep their decode fallback.
+- `ComponentRecordingService`, `AudioSessionService`,
+  `AudioRecorderViewComponent` (export and place paths) and
+  `VocalCompViewComponent.flattenCompToClip()` now use the shared factory.
+  The recorder export still keeps its stored-URL and array-buffer fallbacks for
+  blobs that are not available as a local `Blob`.
+
+### 91.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`sample-streamer`, `component-recording`, `audio-recorder-view`, `vocal-comp-view`, `audio-session`) | **5 suites, 198/198 passed** |
+| New tests | The shared factory opens WAV, AIFF and compressed blobs from bounded readers without a full read and disposes the compressed source on destroy; an unsupported blob returns null; component recording, recorder export and comp flatten each place a compressed pass as a streamed clip with **0 `decodeAudioData` calls**, correct length and format, and one `dispose()` after destroy |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |

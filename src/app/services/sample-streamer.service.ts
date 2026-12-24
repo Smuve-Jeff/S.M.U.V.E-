@@ -1072,6 +1072,36 @@ export async function createWavSampleStreamer(
   }
 }
 
+/**
+ * Build a bounded streamer for a Blob in any supported container: WAV and
+ * AIFF PCM through Blob slices, compressed files through bounded MediaBunny
+ * windows. Returns null for malformed or unsupported blobs so the caller can
+ * keep its decode fallback.
+ */
+export async function createBlobSampleStreamer(
+  blob: Blob,
+  options?: SampleStreamerOptions,
+): Promise<SampleStreamer | null> {
+  if (!blob || typeof (blob as { slice?: unknown }).slice !== 'function') {
+    return null;
+  }
+  const wav = await createWavSampleStreamer(blob, options);
+  if (wav) return wav;
+  const streamer = createSampleStreamer(options);
+  try {
+    if (await streamer.attachAiffBlobSource('', blob)) return streamer;
+  } catch {
+    // Keep trying other containers below.
+  }
+  try {
+    if (await streamer.attachCompressedSource('', blob)) return streamer;
+  } catch {
+    // Unsupported container or codec: fall through to the decode fallback.
+  }
+  streamer.destroy();
+  return null;
+}
+
 /** Build a bounded streamer from WAV bytes already read by the caller. */
 export function createWavSampleStreamerFromArrayBuffer(
   bytes: ArrayBuffer,

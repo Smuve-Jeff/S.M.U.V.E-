@@ -1,5 +1,6 @@
 import {
   SampleStreamer,
+  createBlobSampleStreamer,
   createWavSampleStreamer,
 } from '../sample-streamer.service';
 import type {
@@ -611,5 +612,98 @@ describe('SampleStreamer Blob-backed WAV windows', () => {
 
     await expect(createWavSampleStreamer(blob)).resolves.toBeNull();
     expect(fullRead).not.toHaveBeenCalled();
+  });
+});
+
+describe('createBlobSampleStreamer', () => {
+  function blobFromBytes(bytes: ArrayBuffer): {
+    blob: Blob;
+    fullRead: jest.Mock;
+  } {
+    const fullRead = jest.fn(async () => bytes.slice(0));
+    const blob = {
+      size: bytes.byteLength,
+      slice(start = 0, end = bytes.byteLength) {
+        const from = Math.max(0, Math.min(bytes.byteLength, start));
+        const to = Math.max(from, Math.min(bytes.byteLength, end));
+        return {
+          size: to - from,
+          arrayBuffer: async () => bytes.slice(from, to),
+        };
+      },
+      arrayBuffer: fullRead,
+    } as unknown as Blob;
+    return { blob, fullRead };
+  }
+
+  it('opens a WAV Blob through bounded slices', async () => {
+    const { blob, fullRead } = makeWavBlobWithGuardedFullRead(
+      [new Array(8000).fill(0.25)],
+      8000,
+    );
+
+    const streamer = await createBlobSampleStreamer(blob, {
+      maxResidentSeconds: 2,
+    });
+
+    expect(streamer).toBeTruthy();
+    expect(streamer!.isAsyncWindowed()).toBe(true);
+    expect(streamer!.getDuration()).toBeCloseTo(1, 3);
+    expect(streamer!.getSampleRate()).toBe(8000);
+    expect(fullRead).not.toHaveBeenCalled();
+    streamer!.destroy();
+  });
+
+  it('opens an AIFF Blob through bounded slices', async () => {
+    const bytes = makeAiffBytes({
+      sampleRate: 8000,
+      channels: 1,
+      frames: 8000,
+      sampleAt: () => 0.25,
+    });
+    const { blob, fullRead } = blobFromBytes(bytes);
+
+    const streamer = await createBlobSampleStreamer(blob, {
+      maxResidentSeconds: 2,
+    });
+
+    expect(streamer).toBeTruthy();
+    expect(streamer!.isAsyncWindowed()).toBe(true);
+    expect(streamer!.getDuration()).toBeCloseTo(1, 3);
+    expect(streamer!.getSampleRate()).toBe(8000);
+    expect(streamer!.getResidentBuffer()?.getChannelData(0)[0]).toBeCloseTo(
+      0.25,
+      3,
+    );
+    expect(fullRead).not.toHaveBeenCalled();
+    streamer!.destroy();
+  });
+
+  it('opens a compressed Blob through bounded windows and disposes on destroy', async () => {
+    const fake = fakeCompressedSource({ duration: 8, sampleRate: 10 });
+
+    const streamer = await createBlobSampleStreamer(new Blob(['compressed']), {
+      maxResidentSeconds: 2,
+      compressedSourceLoader: async () => fake.source,
+    });
+
+    expect(streamer).toBeTruthy();
+    expect(streamer!.isAsyncWindowed()).toBe(true);
+    expect(streamer!.getDuration()).toBe(8);
+    expect(streamer!.getSampleRate()).toBe(10);
+    expect(streamer!.getResidentBuffer()?.duration).toBe(2);
+    expect(fake.buffersCalls).toEqual([[0, 2]]);
+    streamer!.destroy();
+    expect(fake.isDisposed()).toBe(true);
+  });
+
+  it('returns null when no bounded reader can open the Blob', async () => {
+    const streamer = await createBlobSampleStreamer(new Blob(['not-audio']), {
+      compressedSourceLoader: async () => {
+        throw new Error('unsupported codec');
+      },
+    });
+
+    expect(streamer).toBeNull();
   });
 });
