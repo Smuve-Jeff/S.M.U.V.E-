@@ -29,6 +29,10 @@ import { RecordingStatusService } from "../recording-status.service";
 import { PermissionService } from "../../services/permission.service";
 import { VocalBackingTrackService } from "../backing-track.service";
 import {
+  createWavSampleStreamer,
+  createWavSampleStreamerFromArrayBuffer,
+} from "../../services/sample-streamer.service";
+import {
   countInPlan,
   scheduleCountInClicks,
 } from "../count-in.util";
@@ -842,18 +846,44 @@ export class AudioRecorderViewComponent
       }
       const response = await fetch(rec.url);
       if (!response.ok) throw new Error(`Recording fetch failed: ${response.status}`);
-      const audioBuffer = await this.audioEngine.ctx.decodeAudioData(
-        await response.arrayBuffer(),
-      );
-      const compensatedBuffer = this.engineLatency.trimAudioBuffer(audioBuffer);
+      const arrayBuffer = await response.arrayBuffer();
+      const streamer = createWavSampleStreamerFromArrayBuffer(arrayBuffer);
       const trackName = rec.name || `Take ${rec.id.slice(-4)}`;
-      this.musicManager.addAudioTrack({
-        id: "audio_" + Date.now(),
-        name: trackName,
-        color: "#E11D48",
-        buffer: compensatedBuffer,
-        offset: 0,
-      });
+      if (streamer) {
+        const sampleRate = streamer.getSampleRate();
+        const trimSeconds =
+          typeof this.engineLatency.compensationSeconds === "function"
+            ? this.engineLatency.compensationSeconds(sampleRate)
+            : 0;
+        streamer.setPlayhead(trimSeconds);
+        const buffer = streamer.getResidentBuffer();
+        if (!buffer) {
+          streamer.destroy();
+          throw new Error("Recording streamer has no resident window");
+        }
+        this.musicManager.addAudioTrack({
+          id: "audio_" + Date.now(),
+          name: trackName,
+          color: "#E11D48",
+          buffer,
+          offset: 0,
+          clipStreamer: streamer,
+          clipOriginSeconds: trimSeconds,
+          clipLengthSeconds: streamer.getRemainingSecondsFrom(trimSeconds),
+          clipSampleRate: sampleRate,
+          clipChannels: streamer.getChannelCount(),
+        });
+      } else {
+        const audioBuffer = await this.audioEngine.ctx.decodeAudioData(arrayBuffer);
+        const compensatedBuffer = this.engineLatency.trimAudioBuffer(audioBuffer);
+        this.musicManager.addAudioTrack({
+          id: "audio_" + Date.now(),
+          name: trackName,
+          color: "#E11D48",
+          buffer: compensatedBuffer,
+          offset: 0,
+        });
+      }
       this.snackbar.success(`"${trackName}" added to arrangement`);
     } catch (error) {
       this.logger.error("Failed to export recording to arrangement", error);
@@ -935,9 +965,12 @@ export class AudioRecorderViewComponent
     if (!placement || !rec.blob || this.placingTake()) return;
     this.placingTake.set(true);
     try {
-      const buffer = await this.audioEngine.ctx.decodeAudioData(
-        await rec.blob.arrayBuffer(),
-      );
+      const streamer = await createWavSampleStreamer(rec.blob);
+      const buffer = streamer
+        ? streamer.getResidentBuffer()!
+        : await this.audioEngine.ctx.decodeAudioData(
+            await rec.blob.arrayBuffer(),
+          );
       const alignment = alignRecordingStart({
         punchStep: placement.punchStep,
         punchTime: placement.punchTime,
@@ -950,11 +983,13 @@ export class AudioRecorderViewComponent
         trackId: track.id,
         name: rec.name,
         buffer,
+        ...(streamer ? { streamer } : {}),
         startStep: alignment.startStep,
         trimSeconds: alignment.trimSeconds,
         tempo: placement.tempo,
       });
       if (!placed) {
+        streamer?.destroy();
         this.snackbar.error(
           "That track no longer exists — choose another for this take.",
         );

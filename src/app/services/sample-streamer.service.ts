@@ -864,6 +864,47 @@ export function createSampleStreamer(options?: SampleStreamerOptions): SampleStr
 }
 
 /**
+ * Build a bounded streamer for a recorded WAV blob without decoding its full
+ * PCM into an AudioBuffer. Returns null for malformed or non-WAV blobs so the
+ * caller can keep its decode fallback.
+ */
+export async function createWavSampleStreamer(
+  blob: Blob,
+  options?: SampleStreamerOptions,
+): Promise<SampleStreamer | null> {
+  if (!blob || typeof blob.arrayBuffer !== 'function') return null;
+  try {
+    const bytes = await blob.arrayBuffer();
+    return createWavSampleStreamerFromArrayBuffer(bytes, options);
+  } catch {
+    return null;
+  }
+}
+
+/** Build a bounded streamer from WAV bytes already read by the caller. */
+export function createWavSampleStreamerFromArrayBuffer(
+  bytes: ArrayBuffer,
+  options?: SampleStreamerOptions,
+): SampleStreamer | null {
+  const streamer = createSampleStreamer(options);
+  try {
+    if (!streamer.attachWavSource('', bytes)) {
+      streamer.destroy();
+      return null;
+    }
+    streamer.setPlayhead(0);
+    if (!streamer.getResidentBuffer()) {
+      streamer.destroy();
+      return null;
+    }
+    return streamer;
+  } catch {
+    streamer.destroy();
+    return null;
+  }
+}
+
+/**
  * True when `value` is a live SampleStreamer (or a working test double), not a
  * plain object left behind by JSON serialization of a saved project.
  */

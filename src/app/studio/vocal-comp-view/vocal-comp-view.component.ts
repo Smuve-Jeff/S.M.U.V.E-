@@ -17,6 +17,7 @@ import { AudioEngineService } from "../../services/audio-engine.service";
 import { MusicManagerService } from "../../services/music-manager.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { LoggingService } from "../../services/logging.service";
+import { createWavSampleStreamer } from "../../services/sample-streamer.service";
 import {
   computeWaveformPeaks,
   computeWavPeaksFromBlob,
@@ -376,9 +377,10 @@ export class VocalCompViewComponent implements OnDestroy {
         return;
       }
 
-      const buffer = await this.audioEngine.ctx.decodeAudioData(
-        await blob.arrayBuffer(),
-      );
+      const streamer = await createWavSampleStreamer(blob);
+      const buffer = streamer
+        ? streamer.getResidentBuffer()!
+        : await this.audioEngine.ctx.decodeAudioData(await blob.arrayBuffer());
       const name = `${group.sectionLabel} Comp`;
       this.musicManager.addAudioTrack({
         id: `comp_${Date.now()}`,
@@ -386,6 +388,15 @@ export class VocalCompViewComponent implements OnDestroy {
         color: "#c084fc",
         buffer,
         offset: 0,
+        ...(streamer
+          ? {
+              clipStreamer: streamer,
+              clipOriginSeconds: 0,
+              clipLengthSeconds: streamer.getDuration(),
+              clipSampleRate: streamer.getSampleRate(),
+              clipChannels: streamer.getChannelCount(),
+            }
+          : {}),
       });
       this.snackbar.success(`Comp flattened to audio clip · ${name}`);
     } catch (error) {

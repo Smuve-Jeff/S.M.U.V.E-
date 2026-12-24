@@ -11,6 +11,7 @@ import { AudioEngineService } from "../../services/audio-engine.service";
 import { MusicManagerService } from "../../services/music-manager.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { LoggingService } from "../../services/logging.service";
+import { makeWavBlob } from "../../testing/mocks/wav-fixture";
 
 describe("VocalCompViewComponent", () => {
   let component: VocalCompViewComponent;
@@ -602,6 +603,25 @@ describe("VocalCompViewComponent", () => {
         "Comp flattened to audio clip · Verse 1 Comp",
       );
       expect(component.isFlattening()).toBe(false);
+    });
+
+    it("flattens a WAV comp as a bounded streamed clip without full decode", async () => {
+      const wav = makeWavBlob(4, 8000, 1);
+      (smartRecording as any).renderCompAssembly = jest
+        .fn()
+        .mockResolvedValue(wav);
+      mockCompGroups.set([splitGroup()]);
+      audioEngine.ctx.decodeAudioData.mockClear();
+
+      await component.flattenCompToClip();
+
+      expect(audioEngine.ctx.decodeAudioData).not.toHaveBeenCalled();
+      const opts = musicManager.addAudioTrack.mock.calls.at(-1)?.[0];
+      expect(opts.clipStreamer).toBeTruthy();
+      expect(opts.clipLengthSeconds).toBeCloseTo(4, 3);
+      expect(opts.clipSampleRate).toBe(8000);
+      expect(opts.clipChannels).toBe(1);
+      expect(opts.buffer.duration).toBeCloseTo(4, 3);
     });
 
     it("flattens an unsplit comp from the selected take", async () => {

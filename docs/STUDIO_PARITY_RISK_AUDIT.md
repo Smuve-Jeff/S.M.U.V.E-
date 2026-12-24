@@ -284,11 +284,24 @@ matching `computeWaveformPeaks`. `VocalCompViewComponent` uses it before
 `decodeAudioData`, so long recorded comp takes draw their 48-row strips without
 decoding full PCM; non-WAV or malformed blobs keep the decode fallback.
 
-**Still open:** the other `decodeAudioData` call sites (short one-shots,
-library previews, recorder analysis/export and editor imports that need full
-PCM such as comp rendering, stem separation and mastering) still decode whole
-files. The new readout makes their heap cost visible; moving those paths onto
-the streamer is the remaining work.
+**Closed 24 Dec 2026 — recorded takes place as streamed clips.**
+Recorded-take placement used to decode the whole finished WAV back into an
+`AudioBuffer`, undoing the bounded capture and streaming encode work.
+`createWavSampleStreamer()` / `createWavSampleStreamerFromArrayBuffer()` build
+a bounded `SampleStreamer` from recorded WAV bytes (and return null for
+non-WAV or malformed blobs so the decode fallback stays).
+`MusicManagerService.placeRecordedTake()` now accepts that streamer, sets its
+playhead to the trimmed origin, caches only the resident window and stamps the
+clip streamer metadata. Transport takes, recovered takes, component
+recordings, flattened comps and Quick Recorder add-to-arrangement all use the
+streamed path; `AudioEngineLatencyService.compensationSeconds()` supplies the
+latency trim origin in seconds.
+
+**Still open:** the other `decodeAudioData` call sites (short one-shots, deck
+library loading and AI study, recorder pitch analysis, vocal/mastering
+processing and editor imports that need full PCM such as comp rendering and
+stem separation) still decode whole files. The new readout makes their heap
+cost visible; moving those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

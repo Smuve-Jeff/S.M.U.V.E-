@@ -15,6 +15,8 @@ import { IdeasGeneratorService } from './ideas-generator.service';
 import { StudioDeviceProfileService } from './studio-device-profile.service';
 import { stepTiming } from '../studio/timing/ppq';
 import { OfflineBounceService } from '../studio/offline-bounce.service';
+import { createWavSampleStreamer } from './sample-streamer.service';
+import { makeWavBlob } from '../testing/mocks/wav-fixture';
 
 describe('MusicManagerService clip glue workflows', () => {
   let service: MusicManagerService;
@@ -2963,6 +2965,38 @@ describe('MusicManagerService recording teardown', () => {
     // One leading sample dropped, the rest copied into the cached take.
     expect(copyToChannel).toHaveBeenCalledWith(pcm.subarray(1), 0);
     expect(service.stemAudioCache.get(placement!.clipId)).toBe(trimmed);
+  });
+
+  it('places a WAV take as a bounded streamed clip and trims from its stream origin', async () => {
+    const service = configure({});
+    service.tracks.set([
+      { id: 'track-1', name: 'Lead', clips: [], notes: [], steps: [] } as any,
+    ]);
+    const streamer = await createWavSampleStreamer(makeWavBlob(4, 8000, 1), {
+      maxResidentSeconds: 2,
+    });
+    expect(streamer).toBeTruthy();
+
+    const placement = service.placeRecordedTake({
+      trackId: 'track-1',
+      name: 'Long Take',
+      buffer: streamer!.getResidentBuffer()!,
+      streamer: streamer!,
+      startStep: 0,
+      tempo: 120,
+      trimSeconds: 1,
+    });
+
+    expect(placement).toMatchObject({ startBar: 0, lengthBars: 1.5 });
+    const clip = service.tracks()[0].clips[0] as any;
+    expect(clip.clipStreamer).toBe(streamer);
+    expect(clip.clipOriginSeconds).toBe(1);
+    expect(clip.clipLengthSeconds).toBeCloseTo(3, 5);
+    expect(clip.clipSampleRate).toBe(8000);
+    expect(clip.clipChannels).toBe(1);
+    expect(service.stemAudioCache.get(placement!.clipId)?.duration).toBeLessThanOrEqual(2.01);
+    expect(streamer!.getResidentBuffer()!.duration).toBeLessThanOrEqual(2.01);
+    streamer!.destroy();
   });
 
   it('leaves the arrangement untouched when the destination track is gone', () => {

@@ -4213,3 +4213,40 @@ comp pass put the whole take's PCM into the heap beside its recorder file.
 | `waveform-peaks.spec.ts` + `vocal-comp-view.component.spec.ts` | **51/51 passed** |
 | Production build | **passed** (exit 0); initial total **1.61 MB**; one warning: `Unable to locate stylesheet: /assets/fonts/fonts.css` |
 | `git diff --check` | **clean** |
+
+---
+
+## 78. Recorded takes place as bounded streamed clips
+
+### 78.1 Change
+
+Long recorded takes were still decoded back into one full PCM `AudioBuffer`
+when placed on the arrangement, undoing the bounded capture and streaming WAV
+encode work. The recorded-take placement paths now keep the WAV in bounded
+windows:
+
+- `createWavSampleStreamer()` and `createWavSampleStreamerFromArrayBuffer()`
+  build a `SampleStreamer` from recorded WAV bytes and return null for
+  malformed or non-WAV blobs so each caller keeps its decode fallback.
+- `MusicManagerService.placeRecordedTake()` accepts an optional streamer, sets
+  its playhead to the trimmed clip origin, caches the bounded resident window,
+  and stamps `clipStreamer`, `clipOriginSeconds`, `clipLengthSeconds`,
+  `clipSampleRate` and `clipChannels` on the recorded clip. Pre-roll trims now
+  become a stream origin instead of copying a second trimmed buffer.
+- Transport takes (`AudioSessionService`), recovered takes placed from the
+  recorder bank, Quick Recorder add-to-arrangement, component recordings and
+  flattened comps all use the streamer path. Malformed/non-WAV blobs keep the
+  existing decode path.
+- `AudioEngineLatencyService.compensationSeconds()` exposes record
+  compensation as seconds; recorder add-to-arrangement uses it as the stream
+  origin so latency compensation stays intact without decoding the take.
+
+### 78.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`music-manager`, `audio-session`, `component-recording`, `vocal-comp-view`, `audio-recorder-view`, `audio-engine-latency`, `sample-streamer`) | **7 suites, 381/381 passed** |
+| New tests | WAV transport take, recovered take, recorder add-to-arrangement (trim origin 0.25 s), component recording and flattened comp place as bounded clips with **0 `decodeAudioData` calls**; `placeRecordedTake` trims from the stream origin, keeps the resident window <= 2 s and reports the trimmed 3 s length |
+| Production build | **passed** (exit 0); existing budget warning (1.61 MB, over by 3.25 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |

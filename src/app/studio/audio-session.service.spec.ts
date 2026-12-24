@@ -1,6 +1,7 @@
 import { TestBed } from "@angular/core/testing";
 import { signal } from "@angular/core";
 import { AudioSessionService } from "./audio-session.service";
+import { makeWavBlob } from "../testing/mocks/wav-fixture";
 import { LoggingService } from "../services/logging.service";
 import { InstrumentService } from "./instrument.service";
 import { AudioEngineService } from "../services/audio-engine.service";
@@ -249,6 +250,33 @@ describe("AudioSessionService", () => {
       expect(snackbarMock.success).toHaveBeenCalledWith(
         "Take placed on Lead at bar 3",
       );
+    });
+
+    it("places a WAV take through a bounded streamer without decoding the pass", async () => {
+      service.playbackState.set("stopped");
+      const wav = makeWavBlob(4, 8000, 1);
+      engineMock.ctx.decodeAudioData.mockClear();
+      recordingEngineMock.isInitialized.mockReturnValue(true);
+      recordingEngineMock.recordedBlob.mockReturnValue(wav);
+      recordingEngineMock.getRecordedFrameCount.mockReturnValue(32000);
+      musicManagerMock.placeRecordedTake.mockReturnValue({
+        trackId: "track-1",
+        trackName: "Lead",
+        clipId: "clip_rec_wav",
+        startBar: 2,
+        lengthBars: 1,
+      });
+      engineMock.visualStep.set(32);
+
+      await service.toggleRecord();
+      await service.toggleRecord();
+      await service.whenTakeSaved();
+
+      expect(engineMock.ctx.decodeAudioData).not.toHaveBeenCalled();
+      const call = musicManagerMock.placeRecordedTake.mock.calls.at(-1)?.[0];
+      expect(call.streamer).toBeTruthy();
+      expect(call.buffer.duration).toBeCloseTo(4, 3);
+      expect(call.streamer.getDuration()).toBeCloseTo(4, 3);
     });
 
     it("aligns the clip to the worklet's first captured block", async () => {

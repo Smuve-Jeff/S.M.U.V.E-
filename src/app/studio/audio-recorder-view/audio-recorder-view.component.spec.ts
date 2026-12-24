@@ -12,6 +12,7 @@ import { InteractionDialogService } from "../../services/interaction-dialog.serv
 import { SmartRecordingService } from "../smart-recording.service";
 import { RecordingStatusService } from "../recording-status.service";
 import { VocalBackingTrackService } from "../backing-track.service";
+import { makeWavBlob } from "../../testing/mocks/wav-fixture";
 
 describe("AudioRecorderViewComponent", () => {
   let component: AudioRecorderViewComponent;
@@ -93,6 +94,7 @@ describe("AudioRecorderViewComponent", () => {
   const latencyCompensation = signal(0);
   const mockLatency = {
     trimAudioBuffer: jest.fn((buffer: AudioBuffer) => buffer),
+    compensationSeconds: jest.fn(() => 0),
     appliedCompensationMs: latencyCompensation.asReadonly(),
     calibrateAndApply: jest.fn(),
     calibrateWithLoopback: jest.fn(),
@@ -442,6 +444,48 @@ describe("AudioRecorderViewComponent", () => {
     }
   });
 
+  it("adds a WAV recorder take through a bounded streamer without full decode", async () => {
+    const wav = makeWavBlob(4, 8000, 1);
+    const wavBytes = await wav.arrayBuffer();
+    const originalFetch = (globalThis as any).fetch;
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    (globalThis as any).fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => wavBytes.slice(0),
+    });
+    (mockAudioEngine.ctx as any).decodeAudioData = jest.fn();
+    mockLatency.compensationSeconds.mockReturnValueOnce(0.25);
+    try {
+      component.recordings.set([
+        rec({
+          id: "studio_rec_wav",
+          name: "Long Take",
+          url: "blob:studio_rec_wav",
+        }),
+      ]);
+
+      await component.exportToArrangement(component.recordings()[0]);
+
+      expect((mockAudioEngine.ctx as any).decodeAudioData).not.toHaveBeenCalled();
+      expect(mockMusicManager.addAudioTrack).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Long Take",
+          offset: 0,
+          clipSampleRate: 8000,
+          clipChannels: 1,
+        }),
+      );
+      const opts = mockMusicManager.addAudioTrack.mock.calls.at(-1)?.[0];
+      expect(opts.clipStreamer).toBeTruthy();
+      expect(opts.clipOriginSeconds).toBeCloseTo(0.25, 5);
+      expect(opts.clipLengthSeconds).toBeCloseTo(3.75, 3);
+      expect(opts.buffer.duration).toBeCloseTo(4, 3);
+    } finally {
+      (globalThis as any).fetch = originalFetch;
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
   it("places a refused transport take on the chosen track at its stored punch", async () => {
     const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
     (mockAudioEngine.ctx as any).decodeAudioData = jest
@@ -497,6 +541,47 @@ describe("AudioRecorderViewComponent", () => {
         "Take placed on Bass at bar 1",
       );
       expect(component.placingTakeId()).toBeNull();
+    } finally {
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
+  it("places a WAV transport take through a bounded streamer without full decode", async () => {
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    (mockAudioEngine.ctx as any).decodeAudioData = jest.fn();
+    mockMusicManager.tracks.set([{ id: "track-2", name: "Bass" }]);
+    mockMusicManager.placeRecordedTake.mockReturnValue({
+      trackId: "track-2",
+      trackName: "Bass",
+      clipId: "clip_recovered_wav",
+      startBar: 2,
+      lengthBars: 2,
+    });
+    try {
+      const take = rec({
+        id: "studio_rec_wav",
+        name: "Long Take",
+        blob: makeWavBlob(4, 8000, 1),
+        placement: {
+          trackId: "track-gone",
+          trackName: "Lead",
+          punchStep: 32,
+          punchTime: 10,
+          captureStartedAt: null,
+          tempo: 120,
+          stepsPerBeat: 4,
+          inputLatencySeconds: 0,
+          startedAt: 1,
+        },
+      });
+      component.recordings.set([take]);
+
+      await component.placeTakeOnTrack(take, { id: "track-2", name: "Bass" });
+
+      expect((mockAudioEngine.ctx as any).decodeAudioData).not.toHaveBeenCalled();
+      const call = mockMusicManager.placeRecordedTake.mock.calls.at(-1)?.[0];
+      expect(call.streamer).toBeTruthy();
+      expect(call.buffer.duration).toBeCloseTo(4, 3);
     } finally {
       (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
     }

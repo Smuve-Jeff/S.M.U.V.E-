@@ -232,6 +232,8 @@ describe('AudioEngineLatencyService · Sprint C1', () => {
     const trimmed = sut.trimChannels([Float32Array.from([1, 2, 3, 4])], 100);
 
     expect(sut.getAppliedCompensationMs()).toBe(20);
+    expect(sut.compensationSeconds(100)).toBeCloseTo(0.02, 5);
+    expect(sut.compensationSeconds(0)).toBe(0);
     expect(Array.from(trimmed[0])).toEqual([3, 4]);
   });
 

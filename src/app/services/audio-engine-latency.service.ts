@@ -1126,6 +1126,13 @@ export class AudioEngineLatencyService {
     };
   }
 
+  /** Applied record compensation in seconds at the given sample rate. */
+  compensationSeconds(sampleRate: number): number {
+    const sr = Number(sampleRate) || 0;
+    if (sr <= 0) return 0;
+    return this.compensationFrames(sr) / sr;
+  }
+
   private compensationFrames(sampleRate: number): number {
     const sr = Number(sampleRate) || 0;
     if (sr <= 0) return 0;

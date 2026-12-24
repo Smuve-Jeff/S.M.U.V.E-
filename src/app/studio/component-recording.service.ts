@@ -6,6 +6,7 @@ import { StudioRecordingEngineService } from "./studio-recording-engine.service"
 import { RecordingStatusService } from "./recording-status.service";
 import { LoggingService } from "../services/logging.service";
 import { SnackbarService } from "../services/snackbar.service";
+import { createWavSampleStreamer } from "../services/sample-streamer.service";
 
 export type RecordableComponent =
   | "arrangement"
@@ -266,10 +267,10 @@ export class ComponentRecordingService implements OnDestroy {
   /**
    * Stop recording and commit the pass to the arrangement.
    *
-   * The engine already has a streaming WAV at this point. Decoding it into an
-   * AudioBuffer and handing it to the MusicManager is what turns a component
-   * pass into a clip the artist can edit, mix, and export instead of a blob
-   * that only the recorder panel knows about.
+   * The engine already has a streaming WAV at this point. Supported WAV takes
+   * become bounded streamed clips; other blobs keep the full-decode fallback.
+   * Either way the pass becomes a clip the artist can edit, mix, and export
+   * instead of a blob that only the recorder panel knows about.
    */
   async stopRecording(): Promise<ComponentRecordingTake | null> {
     if (!this.isRecording()) return null;
@@ -288,9 +289,11 @@ export class ComponentRecordingService implements OnDestroy {
         return null;
       }
 
-      const buffer = await this.audioEngine.ctx.decodeAudioData(
-        await blob.arrayBuffer(),
-      );
+      const streamer = await createWavSampleStreamer(blob);
+      const buffer = streamer
+        ? streamer.getResidentBuffer()!
+        : await this.audioEngine.ctx.decodeAudioData(await blob.arrayBuffer());
+      const duration = streamer ? streamer.getDuration() : buffer.duration;
       const stamp = new Date().toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
@@ -303,13 +306,22 @@ export class ComponentRecordingService implements OnDestroy {
         color: "#E11D48",
         buffer,
         offset: 0,
+        ...(streamer
+          ? {
+              clipStreamer: streamer,
+              clipOriginSeconds: 0,
+              clipLengthSeconds: duration,
+              clipSampleRate: streamer.getSampleRate(),
+              clipChannels: streamer.getChannelCount(),
+            }
+          : {}),
       });
 
       take = {
         id: trackId,
         name,
         trackId,
-        durationSec: Math.round(buffer.duration * 10) / 10,
+        durationSec: Math.round(duration * 10) / 10,
         componentLabel: config.label,
       };
       this.lastTake.set(take);

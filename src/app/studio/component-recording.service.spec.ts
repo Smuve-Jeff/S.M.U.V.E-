@@ -8,6 +8,7 @@ import { StudioRecordingEngineService } from "./studio-recording-engine.service"
 import { RecordingStatusService } from "./recording-status.service";
 import { LoggingService } from "../services/logging.service";
 import { SnackbarService } from "../services/snackbar.service";
+import { makeWavBlob } from "../testing/mocks/wav-fixture";
 
 describe("ComponentRecordingService", () => {
   let service: ComponentRecordingService;
@@ -241,6 +242,31 @@ describe("ComponentRecordingService", () => {
     expect(service.isRecording()).toBe(false);
     expect(recordingStatusMock.endRecording).toHaveBeenCalledWith(
       "component-recording",
+    );
+  });
+
+  it("commits a WAV component pass as a bounded streamed clip without full decode", async () => {
+    const wav = makeWavBlob(4, 8000, 1);
+    audioEngineMock.ctx.decodeAudioData.mockClear();
+    recordingEngineMock.recordedBlob.set(wav);
+    recordingEngineMock.getRecordedFrameCount.mockReturnValue(32000);
+
+    service.setActiveSource("drum-machine");
+    await service.startRecording();
+    const take = await service.stopRecording();
+
+    expect(audioEngineMock.ctx.decodeAudioData).not.toHaveBeenCalled();
+    const opts = musicManagerMock.addAudioTrack.mock.calls.at(-1)?.[0];
+    expect(opts.clipStreamer).toBeTruthy();
+    expect(opts.clipLengthSeconds).toBeCloseTo(4, 3);
+    expect(opts.clipSampleRate).toBe(8000);
+    expect(opts.clipChannels).toBe(1);
+    expect(opts.buffer.duration).toBeCloseTo(4, 3);
+    expect(take).toEqual(
+      expect.objectContaining({
+        componentLabel: "Drum Machine",
+        durationSec: 4,
+      }),
     );
   });
 

@@ -22,6 +22,10 @@ import { ScreenWakeLockService } from "../services/screen-wake-lock.service";
 import { SnackbarService } from "../services/snackbar.service";
 import { NativePlaybackService } from "../services/native-playback.service";
 import { NativeCaptureService } from "../services/native-capture.service";
+import {
+  createWavSampleStreamer,
+  SampleStreamer,
+} from "../services/sample-streamer.service";
 
 export interface MicChannel {
   id: string;
@@ -570,8 +574,9 @@ export class AudioSessionService {
   }
 
   /**
-   * Stop the capture engine, decode the finished WAV and place it on the
-   * primary record destination as an audio clip.
+   * Stop the capture engine, stream the finished WAV and place it on the
+   * primary record destination as an audio clip. Supported WAV takes stay in
+   * bounded windows; other blobs keep the full-decode fallback.
    *
    * A pass can be armed on several mixer tracks, but the Studio has one input
    * stream: duplicating the same performance onto every armed track would
@@ -620,6 +625,8 @@ export class AudioSessionService {
     }
     if (!primary) return null;
 
+    let streamer: SampleStreamer | null = null;
+    let placed = false;
     try {
       const blob = this.recordingEngine.recordedBlob();
       const frames = this.recordingEngine.getRecordedFrameCount();
@@ -693,9 +700,10 @@ export class AudioSessionService {
         throw new TakeSaveError("project-changed", message);
       }
 
-      const buffer = await this.engine.ctx.decodeAudioData(
-        await blob.arrayBuffer(),
-      );
+      streamer = await createWavSampleStreamer(blob);
+      const buffer = streamer
+        ? streamer.getResidentBuffer()!
+        : await this.engine.ctx.decodeAudioData(await blob.arrayBuffer());
       const placement = this.musicManager.placeRecordedTake({
         trackId: primary.trackId,
         name: `Take ${new Date(pass.startedAt).toLocaleTimeString([], {
@@ -704,11 +712,13 @@ export class AudioSessionService {
           second: "2-digit",
         })}`,
         buffer,
+        ...(streamer ? { streamer } : {}),
         startStep: alignment.startStep,
         trimSeconds: alignment.trimSeconds,
         tempo: pass.tempo,
       });
       if (!placement) {
+        streamer?.destroy();
         const message =
           "The take was recorded, but its destination track is gone — it was not placed. " +
           TAKE_RECOVERY_HINT;
@@ -717,6 +727,7 @@ export class AudioSessionService {
         throw new TakeSaveError("placement", message);
       }
 
+      placed = true;
       const bar = Math.floor(placement.startBar) + 1;
       this.snackbar.success(
         pass.destinations.length > 1
@@ -725,6 +736,7 @@ export class AudioSessionService {
       );
       return placement;
     } catch (error) {
+      if (streamer && !placed) streamer.destroy();
       if (error instanceof TakeSaveError) throw error;
       const message =
         "The take was recorded but could not be placed on its track. " +

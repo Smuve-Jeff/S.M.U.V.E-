@@ -5467,8 +5467,10 @@ export class MusicManagerService {
   placeRecordedTake(opts: {
     trackId: string;
     name: string;
-    /** Decoded pass audio. */
+    /** Decoded pass audio, or the resident window when a streamer is supplied. */
     buffer: AudioBuffer;
+    /** Live bounded WAV streamer for the recorded pass, when available. */
+    streamer?: SampleStreamer | null;
     /** Arrangement step where capture began (punch-in / loop position). */
     startStep: number;
     /** Tempo the pass was played at; defaults to the current tempo. */
@@ -5497,13 +5499,32 @@ export class MusicManagerService {
       return null;
     }
 
-    const placeBuffer =
-      opts.trimSeconds && opts.trimSeconds > 0
-        ? this.trimRecordedBufferHead(opts.buffer, opts.trimSeconds)
+    const streamer =
+      opts.streamer && isLiveSampleStreamer(opts.streamer)
+        ? opts.streamer
+        : null;
+    const streamDuration = streamer?.getDuration?.() ?? 0;
+    const requestedTrim = Number(opts.trimSeconds) || 0;
+    const originSeconds =
+      streamer && requestedTrim > 0 && requestedTrim < streamDuration
+        ? requestedTrim
+        : 0;
+    if (streamer && streamDuration > 0) {
+      streamer.setPlayhead(originSeconds);
+    }
+    const resident = streamer?.getResidentBuffer?.() ?? null;
+    const placeBuffer = streamer
+      ? resident ?? opts.buffer
+      : requestedTrim > 0
+        ? this.trimRecordedBufferHead(opts.buffer, requestedTrim)
         : opts.buffer;
+    const placedDuration =
+      streamer && streamDuration > 0
+        ? Math.max(0, streamDuration - originSeconds)
+        : placeBuffer?.duration ?? 0;
     const placement = takePlacementFor({
       startStep: opts.startStep,
-      durationSeconds: placeBuffer?.duration ?? 0,
+      durationSeconds: placedDuration,
       tempo: opts.tempo ?? this.engine.tempo(),
       // The engine maps a step to a fractional bar through the meter map, so
       // a take that crosses a meter change is placed on the right bar.
@@ -5524,6 +5545,22 @@ export class MusicManagerService {
       clipGain: opts.clipGain ?? 1,
       fadeIn: 0,
       fadeOut: 0,
+      ...(streamer
+        ? {
+            clipStreamer: streamer,
+            clipOriginSeconds: originSeconds,
+            clipLengthSeconds: placedDuration,
+            clipSampleRate:
+              streamer.getSampleRate?.() ||
+              placeBuffer?.sampleRate ||
+              this.engine.ctx?.sampleRate ||
+              48000,
+            clipChannels:
+              streamer.getChannelCount?.() ||
+              placeBuffer?.numberOfChannels ||
+              2,
+          }
+        : {}),
     };
     // The reference cache, not the clip, owns the PCM: JSON snapshots (history,
     // autosave, portable bundles) must never try to serialise the buffer.
