@@ -2936,3 +2936,39 @@ text also stops selecting or opening the long-press menu mid-session. */
   background: rgba(102, 240, 255, 0.16);
   color: #bff6ff;
 }
+
+/* Short portrait phones: keep every 44px editing tool on one horizontally
+   scrollable row. The row used to wrap to two lines (164px header), which
+   pushed the grid below the visible workspace on a 640px-tall screen. */
+@media (max-width: 480px) and (max-height: 700px) and (orientation: portrait) {
+  .pr-header {
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  .pr-header-tools {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .pr-header-tools::-webkit-scrollbar,
+  .pr-header::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pr-header-tools .pr-tool,
+  .pr-header-tools .pr-tool-sm {
+    flex: 0 0 44px;
+  }
+
+  .pr-zoom-group {
+    flex: 0 0 auto;
+  }
+}

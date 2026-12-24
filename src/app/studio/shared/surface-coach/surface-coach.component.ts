@@ -139,6 +139,48 @@ import { Component, EventEmitter, Input, Output } from "@angular/core";
           padding: 6px 10px;
         }
       }
+
+      /* Short portrait phones: keep the tip readable but cap it to one line so
+         the onboarding card does not eat the canvas above the surface. */
+      @media (max-width: 480px) and (max-height: 700px) and (orientation: portrait) {
+        :host {
+          padding: 2px 8px 0;
+        }
+
+        .surface-coach {
+          gap: 6px;
+          min-height: 44px;
+          padding: 3px 4px 3px 8px;
+          border-radius: 8px;
+        }
+
+        .surface-coach-icon {
+          font-size: 16px;
+        }
+
+        .surface-coach-copy {
+          gap: 0;
+        }
+
+        .surface-coach-title {
+          font-size: 0.72rem;
+          line-height: 1.15;
+        }
+
+        .surface-coach-text {
+          display: block;
+          overflow: hidden;
+          font-size: 0.68rem;
+          line-height: 1.2;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .surface-coach-dismiss {
+          min-height: 44px;
+          padding: 4px 8px;
+        }
+      }
     `,
   ],
 })

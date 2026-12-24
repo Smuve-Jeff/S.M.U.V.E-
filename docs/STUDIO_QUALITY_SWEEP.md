@@ -2010,8 +2010,14 @@ the keyboard.
   measured high-frequency energy.
 - ~~**Repeat still samples tempo per tick**~~ **Closed 2026-12-24 (§43)** —
   repeat is queued on the audio clock; velocity humanization shipped in §31.
-- **The onboarding card still overlays the surface on a phone**, and the
-  classic shell can leave the Piano Roll ~190 px tall at 360×640.
+- ~~**The onboarding card still overlays the surface on a phone**, and the
+  classic shell can leave the Piano Roll ~190 px tall at 360×640.~~ **Closed
+  2026-12-24 (§46)** — the onboarding lane is in normal flow, not a pointer
+  overlay; on short portrait phones it is now one 58 px launch row and the
+  coach is 54 px, so the Arrangement view grows from 200 px to 265 px. The
+  Piano Roll header drops from 164 px to 115 px with one scrollable 44 px
+  tool row, so the visible editing canvas grows from 103 px to 213 px with
+  the coach (223 px in Beginner mode).
 
 ## 31. Twenty-fifth pass — Note Repeat stops sounding like a machine
 
@@ -2084,9 +2090,14 @@ overflow, and the row reads `STEP 1 OF 6 · Pick a Beat · ↩ Steps`. Taller ph
   render check added to the quality-sweep e2e spec.
 - ~~Repeat is still wall-clock, not audio-clock scheduled~~ **closed
   2026-12-24** (§43): hits are queued ahead at absolute Tone audio-clock times.
-- **The Piano Roll is still only ~317 px at 360×640** (see §32). The short-phone
-  tier reclaimed 52 px; what is left is status strip 22 + topbar 50 + rail 48 +
-  guided step 33 + assistant reserve 56 + dock 65 + tab bar 56.
+- ~~**The Piano Roll is still only ~317 px at 360×640** (see §32). The
+  short-phone tier reclaimed 52 px; what is left is status strip 22 + topbar
+  50 + rail 48 + guided step 33 + assistant reserve 56 + dock 65 + tab bar
+  56.~~ **Closed 2026-12-24 (§46)** — the remaining short-phone loss was the
+  164 px Piano Roll header (its 44 px tool row wrapped to two lines), not the
+  outer bands. On short portrait phones it is one horizontally scrollable
+  44 px row: header **115 px**, visible editing canvas **223 px** in Beginner
+  mode and **213 px** with the coach, 0 page overflow.
 
 ## 32. Twenty-sixth pass — a 640px phone gets a canvas
 
@@ -2696,3 +2707,51 @@ before re-running.
   390×844, 360×640, 320×568 and 844×390: **0 page overflow**; host
   `scrollWidth === clientWidth` at every size. Preview browser only, not a
   physical phone.
+
+## 46. Fortieth pass — short-phone onboarding lane and Piano Roll header fit
+
+### 46.1 What changed
+
+- **Verified first, then fixed the onboarding lane.** `.comp-mobile-start` is
+  in normal flow above the surface (it does not overlap the canvas), but at
+  360×640 its collapsed form was a 106 px two-row card and the surface coach
+  was another 69 px: 175 px above the Arrangement surface. On short portrait
+  phones (`max-width: 480px`, `max-height: 700px`, portrait) the collapsed
+  lane is now a single 58 px row with the Vibes toggle and starter, and the
+  coach is a 52 px card (54 px host) with the tip kept on one ellipsized line.
+  Both controls keep the 44 px touch floor; the expanded lane is unchanged.
+- **Verified first, then fixed the Piano Roll header.** At 360×640
+  `.pr-header` was 164 px because the final `max-width: 480px` rule wrapped
+  `.pr-header-tools` into two 44 px lines. Its fixed `.pr-canvas-row` is
+  60vh (384 px), so only about 103 px of the grid was visible inside the
+  268 px host with the coach. On the same short-portrait phones the tool row
+  is now one horizontally scrollable line (52 px, `scrollWidth` 475 inside
+  a 320 px row) with every tool still 44×44. The header is **115 px**.
+
+### 46.2 Measurements at 360×640 (preview Chromium)
+
+| Item | Before | After |
+| --- | --- | --- |
+| Collapsed onboarding lane | 106 px | **58 px** |
+| Surface coach host / card | 69 px / — | **54 px / 52 px** |
+| Arrangement `.comp-view` | 200 px | **265 px** |
+| Piano Roll header | 164 px | **115 px** |
+| Visible grid, Pro + coach (host 268 → 329 px) | 103 px | **213 px** |
+| Visible grid, Beginner mode (host 339 px) | not separately measured | **223 px** |
+| Page / document overflow | 0 px | **0 px** |
+
+- The tool row scrolls horizontally (`475 > 320` client width), all eight
+  header tools measure 44 px high, and the header itself does not overflow.
+- 320×568: 0 page overflow, lane 58 px, coach 54 px, Arrangement view 193 px,
+  Piano Roll visible grid 151 px (Beginner) / 141 px (Pro + coach), tools
+  single-row scroll with 44 px touch targets.
+- 390×844 and 844×390 keep their existing layouts: 0 page overflow on Piano
+  Roll and Arrangement. Preview browser only, not a physical phone.
+
+### 46.3 Checks
+
+- `studio.component.spec.ts`, `surface-coach.component.spec.ts` and
+  `piano-roll.component.spec.ts`: **247 tests / 3 suites passed**.
+- Development build passed. `git diff --check` clean. The local Playwright
+  browser binary is not installed in this VM, so layout checks ran in the
+  preview Chromium session after the rebuild.

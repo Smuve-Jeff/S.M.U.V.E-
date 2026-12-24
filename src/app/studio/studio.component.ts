@@ -659,6 +659,47 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           font-size: 18px;
         }
       }
+      /* Short portrait phones: the collapsed lane becomes one compact launch
+         row (vibes toggle + starter) instead of stacking two rows over the
+         surface. Both controls keep the 44px touch floor. */
+      @media (max-width: 480px) and (max-height: 700px) and (orientation: portrait) {
+        .comp-mobile-start:not(.comp-mobile-start-open) {
+          display: flex;
+          flex-direction: row;
+          align-items: center;
+          gap: 6px;
+          margin: 4px 8px 2px;
+          padding: 6px 8px;
+          border-radius: 12px;
+        }
+        .comp-mobile-start:not(.comp-mobile-start-open) .comp-mobile-start-copy {
+          display: flex;
+          flex: 0 0 auto;
+          gap: 0;
+        }
+        .comp-mobile-start:not(.comp-mobile-start-open) .comp-mobile-start-kicker,
+        .comp-mobile-start:not(.comp-mobile-start-open) .comp-mobile-start-badge {
+          display: none;
+        }
+        .comp-mobile-start:not(.comp-mobile-start-open) .comp-mobile-start-toggle {
+          margin-left: 0;
+          min-height: 44px;
+          padding: 2px 8px;
+        }
+        .comp-mobile-start:not(.comp-mobile-start-open) .comp-mobile-start-action {
+          flex: 1 1 auto;
+          min-width: 0;
+          min-height: 44px;
+          gap: 6px;
+          padding: 4px 8px;
+        }
+        .comp-mobile-start:not(.comp-mobile-start-open) .comp-mobile-start-action .material-symbols-outlined {
+          width: 30px;
+          height: 30px;
+          flex-basis: 30px;
+          font-size: 18px;
+        }
+      }
     `,
   ],
 })
