@@ -219,9 +219,17 @@ export class LiveEngineService {
   arpeggiatorSwing = signal(0);
   /** Note-repeat velocity humanization, 0..0.5 (0 = off, preserves takes). */
   arpeggiatorHumanize = signal(0);
-  /** Wall-clock target of the next repeat tick; keeps long runs from drifting. */
-  private arpNextAtMs: number | null = null;
-  /** Recursive timeout so swing can vary each interval. */
+  /** Audio-clock time (seconds) of the next repeat hit not queued yet. */
+  private arpNextAtSec: number | null = null;
+  /** Audio-clock time of the most recently queued hit. */
+  private arpLastScheduledAtSec: number | null = null;
+  /** Hits already queued on the audio clock, so stop can release future ones. */
+  private arpScheduledHits: { note: string; atSec: number }[] = [];
+  /** Pending note-event timers, so a cancelled hit is not published. */
+  private arpPublishTimers = new Set<ReturnType<typeof setTimeout>>();
+  /** Queue hits this far ahead of the audio clock to absorb timer jitter. */
+  private readonly arpLookaheadSec = 0.06;
+  /** Recursive timeout that feeds the audio-clock lookahead window. */
   private arpTimer: ReturnType<typeof setTimeout> | null = null;
   private arpStep = 0;
   /** Notes currently arpeggiated, in press order. */
@@ -1496,9 +1504,11 @@ export class LiveEngineService {
     if (this.arpTimer !== null) {
       clearTimeout(this.arpTimer);
       this.arpTimer = null;
+      this.cancelScheduledArpHits();
       this.arpStep = 0;
-      this.arpNextAtMs = null;
-      // queueArpTick derives the target from the new rate + current swing.
+      const now = this.audioClockNowSec();
+      this.arpLastScheduledAtSec = now;
+      this.arpNextAtSec = now + this.nextRepeatIntervalMs() / 1000;
       this.queueArpTick();
     }
   }
@@ -1541,20 +1551,24 @@ export class LiveEngineService {
     }
   }
 
-  private repeatNowMs(): number {
-    return typeof performance !== 'undefined' &&
-      typeof performance.now === 'function'
-      ? performance.now()
-      : Date.now();
+  /** Current time on the same audio clock used for note scheduling. */
+  private audioClockNowSec(): number {
+    const now = Number(Tone.now());
+    return Number.isFinite(now) ? now : 0;
   }
 
-  /** Point the repeat clock at one swung interval from now. */
+  /** Point the repeat clock at one swung interval after the last queued hit. */
   private retargetRepeatClock(): void {
     if (this.arpTimer === null || !this.heldNotes.length) {
-      this.arpNextAtMs = null;
+      this.arpNextAtSec = null;
       return;
     }
-    this.arpNextAtMs = this.repeatNowMs() + this.nextRepeatIntervalMs();
+    const now = this.audioClockNowSec();
+    const base = Math.max(now, this.arpLastScheduledAtSec ?? now);
+    this.arpNextAtSec = base + this.nextRepeatIntervalMs() / 1000;
+    clearTimeout(this.arpTimer);
+    this.arpTimer = null;
+    this.queueArpTick();
   }
 
   /** Swung interval for the upcoming step, before it plays. */
@@ -1568,39 +1582,96 @@ export class LiveEngineService {
   private startArpeggiator(): void {
     if (this.arpTimer !== null) return;
     this.arpStep = 0;
-    this.arpTick();
+    this.arpScheduledHits = [];
+    const now = this.audioClockNowSec();
+    this.scheduleArpStep(now);
     if (this.heldNotes.length) {
-      this.arpNextAtMs =
-        this.repeatNowMs() + this.nextRepeatIntervalMs();
+      this.arpLastScheduledAtSec = now;
+      this.arpNextAtSec = now + this.nextRepeatIntervalMs() / 1000;
       this.queueArpTick();
     }
   }
 
   /**
-   * Schedule one tick at a time: the next delay depends on the step, so a
-   * swung pair is long-short instead of a fixed interval that cannot groove.
-   * The delay is measured against a wall-clock target so timer drift cannot
-   * accumulate over a long take; a tab that slept simply retargets.
+   * Lookahead scheduler on the audio clock. A timer only wakes the queue when
+   * the next hit enters the lookahead window; each hit is then placed at an
+   * absolute audio time, so timer jitter cannot move or accumulate on onsets.
+   * Swing changes the interval for the next unscheduled step.
    */
   private queueArpTick(): void {
     if (this.arpTimer !== null || !this.heldNotes.length) return;
-    const now = this.repeatNowMs();
-    let target = this.arpNextAtMs;
-    if (target === null || target - now > 10_000 || now - target > 2_000) {
-      target = now + this.nextRepeatIntervalMs();
-      this.arpNextAtMs = target;
+    if (this.arpNextAtSec === null) {
+      this.arpNextAtSec =
+        this.audioClockNowSec() + this.nextRepeatIntervalMs() / 1000;
     }
-    const delay = Math.max(20, (this.arpNextAtMs as number) - now);
+    const now = this.audioClockNowSec();
+    if (this.arpNextAtSec <= now + this.arpLookaheadSec) {
+      this.drainArpWindow();
+      return;
+    }
+    const delayMs = Math.max(
+      5,
+      Math.ceil((this.arpNextAtSec - this.arpLookaheadSec - now) * 1000),
+    );
     this.arpTimer = setTimeout(() => {
       this.arpTimer = null;
-      this.arpTick();
-      if (this.arpTimer === null && this.heldNotes.length) {
-        this.arpNextAtMs =
-          (this.arpNextAtMs ?? this.repeatNowMs()) +
-          this.nextRepeatIntervalMs();
-        this.queueArpTick();
+      this.drainArpWindow();
+    }, delayMs);
+  }
+
+  /** Queue every hit inside the lookahead window at its audio-clock time. */
+  private drainArpWindow(): void {
+    if (!this.heldNotes.length || !this.currentInstrumentNode) {
+      this.stopArpeggiator();
+      return;
+    }
+    const now = this.audioClockNowSec();
+    if (this.arpNextAtSec === null) {
+      this.arpNextAtSec = now + this.nextRepeatIntervalMs() / 1000;
+    }
+    // A slept tab or stalled context can miss the whole window. Restart from
+    // now instead of firing a burst of overdue hits.
+    if (this.arpNextAtSec < now - this.arpLookaheadSec) {
+      this.arpNextAtSec = now + this.nextRepeatIntervalMs() / 1000;
+    }
+    const horizon = now + this.arpLookaheadSec;
+    let guard = 0;
+    while (
+      this.arpNextAtSec !== null &&
+      this.arpNextAtSec <= horizon &&
+      guard < 32
+    ) {
+      const atSec = Math.max(this.arpNextAtSec, now);
+      this.scheduleArpStep(atSec);
+      if (!this.heldNotes.length) return;
+      this.arpLastScheduledAtSec = atSec;
+      this.arpNextAtSec = atSec + this.nextRepeatIntervalMs() / 1000;
+      guard += 1;
+    }
+    this.arpScheduledHits = this.arpScheduledHits.filter(
+      (hit) => hit.atSec > now - 0.5,
+    );
+    this.queueArpTick();
+  }
+
+  private cancelScheduledArpHits(): void {
+    const now = this.audioClockNowSec();
+    const node: any = this.currentInstrumentNode;
+    if (node && typeof node.triggerRelease === 'function') {
+      for (const hit of this.arpScheduledHits) {
+        if (hit.atSec <= now) continue;
+        try {
+          // A queued attack has no cancel API; release it at the same audio time
+          // so the pending voice does not sound after the key lifts.
+          node.triggerRelease(hit.note, hit.atSec);
+        } catch {
+          /* the hit was already released */
+        }
       }
-    }, delay);
+    }
+    this.arpScheduledHits = [];
+    for (const timer of this.arpPublishTimers) clearTimeout(timer);
+    this.arpPublishTimers.clear();
   }
 
   private stopArpeggiator(): void {
@@ -1608,7 +1679,9 @@ export class LiveEngineService {
       clearTimeout(this.arpTimer);
       this.arpTimer = null;
     }
-    this.arpNextAtMs = null;
+    this.arpNextAtSec = null;
+    this.arpLastScheduledAtSec = null;
+    this.cancelScheduledArpHits();
     const node = this.currentInstrumentNode;
     if (node) {
       const time = Tone.now();
@@ -1624,7 +1697,7 @@ export class LiveEngineService {
     this.arpStep = 0;
   }
 
-  private arpTick(): void {
+  private scheduleArpStep(atSec: number): void {
     if (!this.heldNotes.length || !this.currentInstrumentNode) {
       this.stopArpeggiator();
       return;
@@ -1655,6 +1728,7 @@ export class LiveEngineService {
     this.playOneShot(
       this.heldNotes[index],
       this.humanizedRepeatVelocity(step, this.heldVelocity),
+      atSec,
     );
     this.arpStep = (step + 1) % 100000;
   }
@@ -1674,24 +1748,30 @@ export class LiveEngineService {
   }
 
   /** One repeated note, short enough that consecutive ticks do not overlap. */
-  private playOneShot(note: string, velocity: number): void {
+  private playOneShot(note: string, velocity: number, atSec: number): void {
     const node: any = this.currentInstrumentNode;
     if (!node) return;
     const duration = Math.max(0.05, (this.arpIntervalMs() / 1000) * 0.9);
+    const now = this.audioClockNowSec();
+    const when = Math.max(atSec, now);
     try {
       if (typeof node.triggerAttackRelease === 'function') {
-        node.triggerAttackRelease(note, duration, Tone.now(), velocity);
-        this.publishNote('on', note, velocity, 'repeat', 0, duration * 1000);
-        return;
+        node.triggerAttackRelease(note, duration, when, velocity);
+      } else {
+        node.triggerAttack(note, when, velocity);
+        node.triggerRelease(note, when + duration);
       }
-      node.triggerAttack(note, Tone.now(), velocity);
-      setTimeout(() => {
-        try {
-          node.triggerRelease(note, Tone.now());
-        } catch {
-          /* the note was already released */
-        }
-      }, duration * 1000);
+      this.arpScheduledHits.push({ note, atSec: when });
+      const leadMs = Math.max(0, (when - this.audioClockNowSec()) * 1000);
+      if (leadMs <= 1) {
+        this.publishNote('on', note, velocity, 'repeat', 0, duration * 1000);
+      } else {
+        const timer = setTimeout(() => {
+          this.arpPublishTimers.delete(timer);
+          this.publishNote('on', note, velocity, 'repeat', 0, duration * 1000);
+        }, leadMs);
+        this.arpPublishTimers.add(timer);
+      }
     } catch (err) {
       this.logger.warn('LiveEngine: note repeat could not trigger', err);
     }

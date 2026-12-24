@@ -107,11 +107,20 @@ playback-hinted context. `aux-audio-context.service.spec.ts` pins engine reuse,
 the closed-engine fallback and that aux teardown never closes the engine
 context; `audio-engine.service.spec.ts` pins the registration.
 
+**Closed in part (verified 2026-12-24) — recorder input monitoring shares the
+engine graph.** `AudioRecorderViewComponent` now builds its input meter, noise
+gate, capture destination and monitor path on the open Studio engine
+`AudioContext`. It closes only a fallback context it created itself, so
+stopping a take never closes the engine graph; when the engine is absent or
+its context is closed, the fallback still asks for `interactive`. The
+component spec pins capture through the engine graph and asserts the engine
+context is left open on destroy.
+
 **Still open on this item:** the owned one-shot graphs (co-write preview, haptic
-click, recorder input meter, call analyser and stem-separation worklet) still use
-their own contexts, so a call or a separation run can still add an output stream
-rather than reusing the one the Studio already has. Routing those through the
-engine graph is a design change, not a `latencyHint`.
+click, call analyser and stem-separation worklet) still use their own contexts,
+so a call or a separation run can still add an output stream rather than reusing
+the one the Studio already has. Routing those through the engine graph is a
+design change, not a `latencyHint`.
 
 **Closed (verified 2026-12-19) — sample-rate normalisation.** Decoded imports
 (`FileLoaderService.decodeToAudioBuffer`, edited re-decodes and fallback paths
@@ -540,9 +549,11 @@ pulls a node that reaches the destination, so the call analyser (and a
 `numberOfInputs: 0` worklet) reported silence until it was wired through this;
 the recording engine already relied on the same trick.
 - The graphs a human hears immediately keep constructing inline with an explicit
-  `{ latencyHint: 'interactive' }` — the co-write preview, the haptic feedback
-click and the recorder's input monitoring — and the policy's doc comment says
-why, so the reasoning lives in one place rather than in three comments.
+  `{ latencyHint: 'interactive' }` when no engine graph exists — the co-write
+  preview and the haptic feedback click — and the policy's doc comment says why,
+  so the reasoning lives in one place. The recorder now shares the open engine
+  graph for its input monitoring and falls back to an explicit interactive
+  context only when the engine graph is unavailable.
 - `PeerNetworkingService.endCall()` now closes the analyser context (it stayed
 open and running for the life of the app after the first call) and the
 separation worklet closes its context on every exit path (success, message

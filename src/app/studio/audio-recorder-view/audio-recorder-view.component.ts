@@ -277,6 +277,8 @@ export class AudioRecorderViewComponent
   private analyserNode: AnalyserNode | null = null;
   private meterSourceNode: MediaStreamAudioSourceNode | null = null;
   private audioContext: AudioContext | null = null;
+  /** True only when this view created the context and must close it. */
+  private ownsAudioContext = false;
   private waveformTaskCleanup: (() => void) | null = null;
   private recordingFinishedSubscription: Subscription | null = null;
   private stopFallbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1469,9 +1471,10 @@ export class AudioRecorderViewComponent
     }
     this.monitorGainNode = null;
     this.monitoringEnabled.set(false);
-    if (this.audioContext && this.audioContext.state !== "closed") {
+    if (this.ownsAudioContext && this.audioContext && this.audioContext.state !== "closed") {
       this.audioContext.close().catch(() => {});
     }
+    this.ownsAudioContext = false;
     this.audioContext = null;
   }
 
@@ -1727,9 +1730,24 @@ export class AudioRecorderViewComponent
       const restoreMonitoring = this.monitoringEnabled();
       this.closeAudioGraph();
       this.monitoringEnabled.set(restoreMonitoring);
-      // Input monitoring is heard in real time, so the meter graph asks for an
-      // interactive buffer explicitly (see AuxAudioContextService).
-      this.audioContext = new AudioContext({ latencyHint: 'interactive' });
+      // Reuse the Studio engine graph when it is open so the input meter and
+      // monitor path do not add a second output stream on the same device.
+      // The engine owns that context; this view only closes a fallback it made.
+      const engineCtx = this.audioEngine?.ctx;
+      if (
+        engineCtx &&
+        engineCtx.state !== "closed" &&
+        typeof engineCtx.createMediaStreamSource === "function" &&
+        typeof engineCtx.createMediaStreamDestination === "function"
+      ) {
+        this.audioContext = engineCtx;
+        this.ownsAudioContext = false;
+      } else {
+        // Input monitoring is heard in real time, so the fallback asks for an
+        // interactive buffer explicitly (see AuxAudioContextService).
+        this.audioContext = new AudioContext({ latencyHint: 'interactive' });
+        this.ownsAudioContext = true;
+      }
       this.analyserNode = this.audioContext.createAnalyser();
       this.analyserNode.fftSize = 256;
       const source = this.audioContext.createMediaStreamSource(stream);

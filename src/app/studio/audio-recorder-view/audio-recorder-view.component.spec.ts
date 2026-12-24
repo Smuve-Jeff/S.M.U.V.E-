@@ -1049,6 +1049,57 @@ describe("AudioRecorderViewComponent", () => {
     }
   });
 
+  it("uses the engine audio graph for input capture and leaves it open", async () => {
+    const captureStream = { id: "engine-gated-stream" };
+    const makeNode = () => ({
+      gain: { value: 1, setTargetAtTime: jest.fn() },
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+    });
+    const engineCtx: any = {
+      currentTime: 0,
+      state: "running",
+      destination: {},
+      createMediaStreamSource: jest.fn(() => ({
+        connect: jest.fn(),
+        disconnect: jest.fn(),
+      })),
+      createAnalyser: jest.fn(() => ({
+        fftSize: 0,
+        frequencyBinCount: 128,
+        getByteTimeDomainData: jest.fn(),
+        getByteFrequencyData: jest.fn(),
+      })),
+      createGain: jest.fn(() => makeNode()),
+      createMediaStreamDestination: jest.fn(() => ({ stream: captureStream })),
+      resume: jest.fn().mockResolvedValue(undefined),
+      close: jest.fn().mockResolvedValue(undefined),
+    };
+    const originalCtx = mockAudioEngine.ctx;
+    mockAudioEngine.ctx = engineCtx;
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: jest.fn().mockResolvedValue({
+          getAudioTracks: () => [],
+          getTracks: () => [],
+        }),
+      },
+      configurable: true,
+    });
+
+    try {
+      await component.toggleRecord();
+
+      expect(engineCtx.createMediaStreamSource).toHaveBeenCalled();
+      expect(mockRecorder.startRecording).toHaveBeenCalledWith(captureStream);
+
+      component.ngOnDestroy();
+      expect(engineCtx.close).not.toHaveBeenCalled();
+    } finally {
+      mockAudioEngine.ctx = originalCtx;
+    }
+  });
+
   it("stops recording when already armed", () => {
     mockRecorder.isRecording.set(true);
     component.toggleRecord();

@@ -6,6 +6,16 @@ import { InstrumentsService } from './instruments.service';
 import { AudioEngineService } from './audio-engine.service';
 
 // Mock Tone.js
+function useMockAudioClock(): () => void {
+  const now = Tone.now as jest.Mock;
+  const previous = now.getMockImplementation();
+  now.mockImplementation(() => performance.now() / 1000);
+  return () => {
+    if (previous) now.mockImplementation(previous);
+    else now.mockReturnValue(0);
+  };
+}
+
 function captureSampleFetchSignals(): {
   signals: AbortSignal[];
   restore: () => void;
@@ -942,6 +952,7 @@ describe('LiveEngineService live performance controls', () => {
 
   it('publishes every note repeat retrigger as its own note', async () => {
     jest.useFakeTimers();
+    const restoreClock = useMockAudioClock();
     const events: any[] = [];
     let sub: { unsubscribe: () => void } | null = null;
     try {
@@ -957,6 +968,7 @@ describe('LiveEngineService live performance controls', () => {
       jest.advanceTimersByTime(1000);
     } finally {
       sub?.unsubscribe();
+      restoreClock();
       jest.useRealTimers();
     }
 
@@ -970,6 +982,7 @@ describe('LiveEngineService live performance controls', () => {
 
   it('keeps repeating after release while Note Repeat is latched', async () => {
     jest.useFakeTimers();
+    const restoreClock = useMockAudioClock();
     try {
       await service.setInstrument('analog-warmth');
       const node = (service as any).currentInstrumentNode;
@@ -986,12 +999,14 @@ describe('LiveEngineService live performance controls', () => {
       jest.advanceTimersByTime(500);
       expect(node.triggerAttackRelease).toHaveBeenCalledTimes(3);
     } finally {
+      restoreClock();
       jest.useRealTimers();
     }
   });
 
-  it('swings alternate Note Repeat intervals', async () => {
+  it('swings alternate Note Repeat intervals on the audio clock', async () => {
     jest.useFakeTimers();
+    const restoreClock = useMockAudioClock();
     try {
       await service.setInstrument('analog-warmth');
       const node = (service as any).currentInstrumentNode;
@@ -1000,21 +1015,52 @@ describe('LiveEngineService live performance controls', () => {
       service.setArpeggiatorEnabled(true);
       service.triggerNoteStart(60, 0.7);
 
+      jest.advanceTimersByTime(600);
+      const times = node.triggerAttackRelease.mock.calls.map(
+        (call: any[]) => call[2] as number,
+      );
+      expect(times).toHaveLength(3);
       // First gap 312.5 ms (long), second 187.5 ms (short).
-      jest.advanceTimersByTime(300);
-      expect(node.triggerAttackRelease).toHaveBeenCalledTimes(1);
-      jest.advanceTimersByTime(20);
-      expect(node.triggerAttackRelease).toHaveBeenCalledTimes(2);
-      jest.advanceTimersByTime(200);
-      expect(node.triggerAttackRelease).toHaveBeenCalledTimes(3);
+      expect(times[1] - times[0]).toBeCloseTo(0.3125, 5);
+      expect(times[2] - times[1]).toBeCloseTo(0.1875, 5);
       service.triggerNoteEnd(60);
     } finally {
+      restoreClock();
+      jest.useRealTimers();
+    }
+  });
+
+  it('queues repeat hits ahead on the audio clock and cancels pending hits on stop', async () => {
+    jest.useFakeTimers();
+    const restoreClock = useMockAudioClock();
+    try {
+      await service.setInstrument('analog-warmth');
+      const node = (service as any).currentInstrumentNode;
+      service.setArpeggiatorRate('8n'); // 250 ms at 120 BPM
+      service.setArpeggiatorEnabled(true);
+      service.triggerNoteStart(60, 0.7);
+
+      // By 450 ms, the hit at 500 ms is inside the 60 ms lookahead window.
+      jest.advanceTimersByTime(450);
+      const calls = node.triggerAttackRelease.mock.calls;
+      expect(calls).toHaveLength(3);
+      expect(calls[1][2] - calls[0][2]).toBeCloseTo(0.25, 5);
+      expect(calls[2][2] - calls[0][2]).toBeCloseTo(0.5, 5);
+
+      // Releasing the key cancels the queued hit at its audio-clock time.
+      service.triggerNoteEnd(60);
+      expect(node.triggerRelease).toHaveBeenCalledWith('C4', calls[2][2]);
+      jest.advanceTimersByTime(600);
+      expect(node.triggerAttackRelease).toHaveBeenCalledTimes(3);
+    } finally {
+      restoreClock();
       jest.useRealTimers();
     }
   });
 
   it('leaves repeat velocity untouched while humanize is off', async () => {
     jest.useFakeTimers();
+    const restoreClock = useMockAudioClock();
     const events: any[] = [];
     let sub: { unsubscribe: () => void } | null = null;
     try {
@@ -1028,6 +1074,7 @@ describe('LiveEngineService live performance controls', () => {
       service.triggerNoteEnd(60);
     } finally {
       sub?.unsubscribe();
+      restoreClock();
       jest.useRealTimers();
     }
     const repeats = events.filter((event) => event.type === 'on');
@@ -1037,6 +1084,7 @@ describe('LiveEngineService live performance controls', () => {
 
   it('varies repeat velocity with an accent when humanize is on', async () => {
     jest.useFakeTimers();
+    const restoreClock = useMockAudioClock();
     const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.75);
     const events: any[] = [];
     let sub: { unsubscribe: () => void } | null = null;
@@ -1052,6 +1100,7 @@ describe('LiveEngineService live performance controls', () => {
     } finally {
       sub?.unsubscribe();
       randomSpy.mockRestore();
+      restoreClock();
       jest.useRealTimers();
     }
     const repeats = events.filter((event) => event.type === 'on');
@@ -1079,6 +1128,7 @@ describe('LiveEngineService live performance controls', () => {
 
   it('retriggers held notes while note repeat is on and stops on release', async () => {
     jest.useFakeTimers();
+    const restoreClock = useMockAudioClock();
     try {
       await service.setInstrument('analog-warmth');
       const node = (service as any).currentInstrumentNode;
@@ -1096,6 +1146,7 @@ describe('LiveEngineService live performance controls', () => {
       expect(node.triggerAttackRelease).toHaveBeenCalledTimes(3);
       expect((service as any).arpTimer).toBeNull();
     } finally {
+      restoreClock();
       jest.useRealTimers();
     }
   });

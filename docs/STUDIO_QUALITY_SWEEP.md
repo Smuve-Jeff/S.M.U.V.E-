@@ -2075,8 +2075,8 @@ overflow, and the row reads `STEP 1 OF 6 · Pick a Beat · ↩ Steps`. Taller ph
 
 - **Chord clips are still baked notes** (see 30.6).
 - **No offline-audio render** (see 30.6).
-- **Repeat is still wall-clock, not audio-clock scheduled** — the target stops
-  drift but does not sample-align hits.
+- ~~Repeat is still wall-clock, not audio-clock scheduled~~ **closed
+  2026-12-24** (§43): hits are queued ahead at absolute Tone audio-clock times.
 - **The Piano Roll is still only ~317 px at 360×640** (see §32). The short-phone
   tier reclaimed 52 px; what is left is status strip 22 + topbar 50 + rail 48 +
   guided step 33 + assistant reserve 56 + dock 65 + tab bar 56.
@@ -2588,3 +2588,29 @@ alone resolves every band and the test passed on the broken build.
 A rebuild of the CSS takes the dev server ~15s; a test run started before that
 window silently exercises the previous stylesheet, so wait for the rebuild log
 before re-running.
+
+## 43. Thirty-seventh pass — audio-clock repeat and shared recorder graph
+
+### 43.1 What changed
+
+- **Note Repeat is queued on the audio clock.** `LiveEngineService` now runs a
+  60 ms lookahead scheduler against `Tone.now()`. Each hit is passed to
+  `triggerAttackRelease` (or `triggerRelease`) at an absolute audio time, its
+  note event is published at the scheduled time, and queued future hits are
+  released when repeat stops. Swing and rate changes retarget from the last
+  queued hit; a slept tab restarts from now instead of firing overdue hits.
+- **Recorder input monitoring shares the engine graph.**
+  `AudioRecorderViewComponent` uses the open Studio engine `AudioContext` for
+  its meter, gate, capture destination and monitor path. It closes only a
+  fallback context it created; stopping a take leaves the engine graph open.
+
+### 43.2 Checks
+
+- `live-engine.service.spec.ts` and `audio-recorder-view.component.spec.ts`:
+  **111 tests passed**. New assertions cover audio-clock target times, queued
+  hit cancellation on release, engine-graph capture and keeping that graph open.
+- Development build passed. Phone layout at 390×844, 360×640, 320×568 and
+  844×390: 0 page overflow on Audio Recorder and Performer; recorder root width
+  equals viewport width, and the Performer Repeat knobs stay inside the width.
+- Remaining separate graphs: co-write preview, call analyser, haptic click and
+the stem-separation worklet.
