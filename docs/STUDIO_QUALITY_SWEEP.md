@@ -167,8 +167,12 @@ numbers are noisy in a CI browser — **no specific speedup is claimed**.
 
 ## 5. Known limitations (documented honestly)
 
-- **Phase correlation**: reported `UNAVAILABLE` because the app has one mono
-  analyser per track; a real correlation meter needs a stereo analysis tap.
+- ~~**Phase correlation**: reported `UNAVAILABLE` because the app has one mono
+  analyser per track; a real correlation meter needs a stereo analysis tap.~~
+  **Closed 2026-12-24 (§65).** The engine now keeps a stereo analysis tap: the
+  master meter compares L/R samples, `getTrackCorrelation()` opens a stereo
+  splitter for each track, and the mixer reads the live value instead of
+  `UNAVAILABLE`.
 - **Offline export cap**: 10 minutes per render; longer arrangements throw a
   guidance error instead of producing a truncated file.
 - **WAV export supports 16-bit and 24-bit PCM** (`wav-16`/`wav-24`, plus
@@ -3634,7 +3638,7 @@ component catalogue and rail unit tests.
 
 - §63 moved Performer into Mix & Polish and removed the More Tools group; its
   unit tests passed, but the rail was not viewed in a browser yet.
-- §12.4 listed no browser or   e2e pass for the chat flow. Driving `/ai totalcontrol`, `/track add Bass` and
+- §12.4 listed no browser or e2e pass for the chat flow. Driving `/ai totalcontrol`, `/track add Bass` and
   `/tracks list` in preview Chromium worked, but the natural-language request
   `mute the bass` while the onboarding question
 was on screen also produced `Filed — Experience level: mute the bass`. The
@@ -3673,3 +3677,54 @@ without blocking the action.
 The e2e spec was not run through the local Playwright runner this pass; its web
 server was previously killed by the host memory limit. The same flow was run in
 preview Chromium against the rebuilt bundle instead.
+
+
+## 65. Fifty-ninth pass — music requests out of interview capture and phase limitation
+
+### 65.1 What was verified before the pass
+
+`interviewAnswerCandidate()` rejected explicit app and navigation commands, but
+it did not ask the music router whether the reply was a music-creation request.
+During onboarding, `add a bass` therefore reached `ChatMusicCommandEngineService`
+and could also be filed as an interview answer (`Experience level: add a bass`).
+The music service already had the routing logic in `tryExecute()`, but that
+method mutates the session, so interview capture needed a pure screen.
+
+### 65.2 What changed
+
+- Added `ChatMusicCommandEngineService.isMusicRequest(text)`, a pure screen for
+the composition intents and the slash/natural music command families. It never
+mutates tracks, tempo or undo history and ignores pending confirmations.
+- `ChatbotComponent.interviewAnswerCandidate()` now rejects
+  `this.chatMusic?.isMusicRequest(trimmed)` alongside explicit app control.
+- Added unit coverage for `add a bass`, `write me a melody`, chord playback,
+  slash commands and composition intents, plus non-music replies such as genre
+  and experience answers.
+- Added a second browser test in `tests/e2e/chatbot-control-flow.spec.ts`: with
+  the onboarding card live, `add a bass` must reach the music engine and leave
+  no `Filed —` note, then `/tracks list` must show the Bass track.
+
+### 65.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/services/chat-music-command-engine.service.spec.ts src/app/components/chatbot/chatbot.component.spec.ts --runInBand --silent` | **166/166 passed** |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `npx playwright test tests/e2e/chatbot-control-flow.spec.ts --list` | **2 tests listed** |
+| Preview Chromium after rebuild | onboarding card was live; `add a bass` created `Bassline planted in C minor`, `/tracks list` showed `1. Bass (midi)`, no `Filed —` note; after Full-Control was toggled off, another `add a bass` showed the Full-Control warning and still no `Filed —` note |
+| Development build | **passed** |
+| `git diff --check` | **clean** |
+
+The second e2e test was not run through the local Playwright runner; its flow was
+run in preview Chromium against the rebuilt bundle.
+
+### 65.4 Next open gap closed: phase correlation limitation
+
+§5 still claimed phase correlation reported `UNAVAILABLE` for lack of a stereo
+tap. Code verification shows the opposite: `lufsSplitter` feeds separate
+`lufsAnalyserLeft` and `lufsAnalyserRight` analysers and `pollOutputMeters()`
+writes `phaseCorrelation(left, right)` into `outputCorrelation`;
+`AudioEngineService.getTrackCorrelation()` builds a per-track stereo splitter
+with left/right analysers; and `MixerComponent` reads the engine signal with
+`phaseCorrelationAvailable = true` (covered by
+`mixer.component.spec.ts`). §5 is updated to closed with this evidence.

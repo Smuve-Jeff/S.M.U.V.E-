@@ -1947,6 +1947,10 @@ describe('ChatbotComponent', () => {
       'mute the bass',
       'delete the bass track',
       'switch to the mixer',
+      'add a bass',
+      'write me a melody',
+      'play C - Am - F - G',
+      'drop some drums',
       'make it louder right now please '.repeat(10),
     ]) {
       expect((component as any).interviewAnswerCandidate(text)).toBeNull();

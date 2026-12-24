@@ -50,4 +50,41 @@ test.describe('S.M.U.V.E advisor control flow', () => {
     await expect(log).toContainText('1. bass (midi) [MUTED]');
     await expect(log).toHaveAttribute('aria-busy', 'false');
   });
+
+  test('keeps a music-creation request out of interview answers', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockAppApi(page);
+    await seedAuthenticatedSession(page);
+    await page.goto('/hub');
+    await expect(page.locator('app-hub .hub-command-center')).toBeVisible();
+
+    await page
+      .getByRole('button', { name: 'Toggle S.M.U.V.E advisor' })
+      .click();
+    const chat = page.locator('app-chatbot .chatbot-container');
+    await expect(chat).toBeVisible();
+    const input = chat.getByLabel('Artist request');
+    const log = chat.getByRole('log');
+
+    await input.fill('/ai totalcontrol');
+    await input.press('Enter');
+    await expect(log).toContainText('S.M.U.V.E TOTAL CONTROL: ACTIVATED.');
+    await expect(log).toHaveAttribute('aria-busy', 'false');
+    await expect(log).toContainText('GETTING TO KNOW YOU');
+
+    // The onboarding question is live. This music request must reach the
+    // music engine without also being filed as an interview answer.
+    await input.fill('add a bass');
+    await input.press('Enter');
+    await expect(log).toContainText('Bassline planted in');
+    await expect(log).not.toContainText('Filed —');
+    await expect(log).toHaveAttribute('aria-busy', 'false');
+
+    await input.fill('/tracks list');
+    await input.press('Enter');
+    await expect(log).toContainText('1. Bass (midi)');
+    await expect(log).toHaveAttribute('aria-busy', 'false');
+  });
 });

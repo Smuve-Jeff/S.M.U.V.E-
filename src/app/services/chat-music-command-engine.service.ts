@@ -318,6 +318,81 @@ export class ChatMusicCommandEngineService {
   private lastCommandLabel = '';
 
   /**
+   * Pure screen for whether the music router would claim this text: the
+   * composition intents or the slash/natural command families. It never
+   * mutates the session and ignores pending confirmations, so the chatbot can
+   * keep music requests out of interview answer capture.
+   */
+  isMusicRequest(input: string): boolean {
+    const trimmed = (input || '').trim();
+    if (!trimmed) return false;
+    const lower = trimmed.toLowerCase().replace(/\s+/g, ' ');
+    if (
+      this.detectCompositionCompareIntent(trimmed) ||
+      this.detectCompositionHistoryIntent(trimmed) ||
+      this.detectComposeIntent(trimmed)
+    ) {
+      return true;
+    }
+    if (
+      !lower.startsWith('/') &&
+      /^(?:what|why|how|when|where|which|who|explain|teach|tell|discuss|should|could|can|do|does|is|are|i\s+(?:want to know|wonder)|don['’]?t|do not)\b/.test(
+        lower
+      )
+    ) {
+      return false;
+    }
+    if (
+      /^(?:play|make|drop|give me)\s+(?:the\s+)?(?:mixer|console|studio|master|track list)\b/.test(
+        lower
+      )
+    ) {
+      return false;
+    }
+    if (
+      /^\/(?:music|make|drums?|bass(?:line)?|chords|melody|tempo|bpm)(?:\s|$)/.test(
+        lower
+      )
+    ) {
+      return true;
+    }
+    if (
+      /^\/(?:preview|play|stop|undo)(?:\s+(?:it|music))?$/.test(lower) ||
+      /^\/clear[- ]music$/.test(lower)
+    ) {
+      return true;
+    }
+    if (
+      /^(?:preview(?: it)?|play (?:it|that|the beat|my beat|the track|the music)|let me hear it|hear it|stop(?: the music| playback| the beat)?|cut the sound)$/.test(
+        lower
+      ) ||
+      /^(?:undo(?: that| last| it)?|take that back)$/.test(lower)
+    ) {
+      return true;
+    }
+    const creationLead =
+      /^(?:make|create|build|play|drop|cook up|give me|add|write|set|tempo|bass(?:line)?|bass line|chords?|progression|melody|lead line|riff|drums?|clear|wipe|erase)\b/.test(
+        lower
+      );
+    const musicNoun =
+      /\b(?:beat|beats|banger|loop|track|idea|vibe|instrumental|drums?|bass|bassline|bass line|chords?|progression|melody|lead line|riff|tempo|bpm|music|pattern|notes)\b/.test(
+        lower
+      );
+    if (creationLead && musicNoun) return true;
+    if (
+      /^(?:play|play the chords|give me)\s+/.test(lower) &&
+      /(?:^|\s)[a-g](?:#|b)?(?:\s*(?:major|maj|minor|min|m))?(?:\s|$)/.test(
+        lower
+      )
+    ) {
+      return true;
+    }
+    return /(?:clear|wipe|erase)\s+(?:the\s+)?(?:music|pattern|tracks|notes)/.test(
+      lower
+    );
+  }
+
+  /**
    * Parse + execute a chat message. Returns null when the message is not a
    * music command so the chatbot can fall through to its other intents.
    */
