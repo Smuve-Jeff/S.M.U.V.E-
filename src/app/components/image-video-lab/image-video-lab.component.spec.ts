@@ -153,6 +153,18 @@ describe('ImageVideoLabComponent', () => {
       bpm: signal(120),
       beatSeconds: signal(0.5),
       barSeconds: signal(2),
+      beatTicks: jest.fn((from: number, to: number, maxTicks = 200) => {
+        const beat = 0.5;
+        const start = Math.max(0, Math.min(from, to));
+        const end = Math.max(from, to);
+        if (end <= start || (end - start) / beat > maxTicks) return [];
+        const ticks: { time: number; index: number; isBar: boolean }[] = [];
+        let index = Math.ceil(start / beat);
+        for (let t = index * beat; t <= end + 1e-6; t += beat, index += 1) {
+          ticks.push({ time: t, index, isBar: index % 4 === 0 });
+        }
+        return ticks;
+      }),
       musicBarsPerPart: signal(16),
       productionMode: signal<'movie' | 'music' | 'stream' | 'vlog'>('movie'),
       deliveryPreset: signal({
@@ -1637,6 +1649,66 @@ describe('ImageVideoLabComponent', () => {
       expect(play.preventDefault).not.toHaveBeenCalled();
     });
 
+    it('keeps beat lines but thins ruler numbers to readable gaps at default zoom', async () => {
+      const { component } = await createComponent();
+      component.onTimelineScroll({
+        target: { scrollLeft: 0, clientWidth: 390 },
+      } as unknown as Event);
+
+      const ticks = component.rulerTicks();
+      const labels = ticks.filter((tick) => tick.showLabel);
+
+      expect(ticks.length).toBeGreaterThan(60);
+      expect(ticks.some((tick) => !tick.isBar)).toBe(true);
+      expect(labels.length).toBeGreaterThan(5);
+      expect(labels.length).toBeLessThan(15);
+      expect(labels.every((tick) => tick.isBar)).toBe(true);
+      for (let i = 1; i < labels.length; i += 1) {
+        expect(
+          (labels[i].time - labels[i - 1].time) * component.pxPerSecond()
+        ).toBeGreaterThanOrEqual(32 - 1e-6);
+      }
+      // Default 120 BPM: 2s bars are 20px apart, so every second bar prints.
+      expect(labels[0].time).toBe(0);
+      expect(labels[1].time).toBe(4);
+      expect(ticks.filter((tick) => !tick.showLabel).length).toBeGreaterThan(50);
+    });
+
+    it('labels every bar once zoom makes room', async () => {
+      const { component } = await createComponent();
+      component.onTimelineScroll({
+        target: { scrollLeft: 0, clientWidth: 390 },
+      } as unknown as Event);
+      component.zoomLevel.set(2);
+
+      const labels = component.rulerTicks().filter((tick) => tick.showLabel);
+
+      expect(component.pxPerSecond()).toBe(20);
+      expect(labels[1].time - labels[0].time).toBe(2);
+      expect(labels.length).toBeGreaterThan(15);
+    });
+
+    it('thins bar labels in the zoomed-out fallback while keeping bar lines', async () => {
+      const { component } = await createComponent();
+      component.zoomLevel.set(0.25);
+      component.onTimelineScroll({
+        target: { scrollLeft: 0, clientWidth: 390 },
+      } as unknown as Event);
+
+      const ticks = component.rulerTicks();
+      const labels = ticks.filter((tick) => tick.showLabel);
+
+      expect(ticks.length).toBeGreaterThan(0);
+      expect(ticks.every((tick) => tick.isBar)).toBe(true);
+      expect(labels.length).toBeGreaterThan(2);
+      expect(labels[1].time - labels[0].time).toBe(16);
+      for (let i = 1; i < labels.length; i += 1) {
+        expect(
+          (labels[i].time - labels[i - 1].time) * component.pxPerSecond()
+        ).toBeGreaterThanOrEqual(32 - 1e-6);
+      }
+    });
+
     it('a post-drag synthetic click on a marker seeks nowhere', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(900);
@@ -2644,6 +2716,8 @@ describe('ImageVideoLabComponent', () => {
       expect(ruler).not.toContain('onTickClick');
       expect(ruler).not.toMatch(/<button[^>]*timeline-tick/);
       expect(ruler).toMatch(/<span\s+class="timeline-tick"[\s\S]*aria-hidden="true"/);
+      expect(ruler).toContain('[class.labelled]="tick.showLabel"');
+      expect(ruler).toMatch(/@if \(tick\.showLabel\)/);
     });
 
     it('keeps lane labels pinned to the lane viewport while panning', () => {

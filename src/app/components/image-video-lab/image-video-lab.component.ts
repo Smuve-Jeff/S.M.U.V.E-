@@ -60,6 +60,11 @@ interface EditHistoryEntry {
   audioBed: AudioOverlay | null;
 }
 
+interface RulerTick extends BeatTick {
+  /** False keeps the beat line but drops the number until there is room. */
+  showLabel: boolean;
+}
+
 /** A clip whose cut survived a reopen or recovery but whose bytes did not. */
 interface OfflineClip {
   id: string;
@@ -297,6 +302,8 @@ const FRAME_STEP_SECONDS = 1 / 30;
 const MIN_TRIM_HANDLE_CLIP_WIDTH = 96;
 /** Ruler density cap: past this, the beat grid steps up by whole bars. */
 const MAX_RULER_TICKS = 120;
+/** Narrowest gap in pixels between two printed ruler numbers. */
+const MIN_RULER_LABEL_GAP_PX = 32;
 /** Countdown length when the host fires the broadcast cue. */
 const BROADCAST_CUE_SECONDS = 3;
 /**
@@ -1293,10 +1300,11 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   });
 
   /** Beat/bar lines for the visible window, thinned so the DOM stays light. */
-  rulerTicks = computed<BeatTick[]>(() => {
+  rulerTicks = computed<RulerTick[]>(() => {
     const { start, span } = this.timelineViewport();
+    const pxPerSecond = this.pxPerSecond();
     const ticks = this.videoEngine.beatTicks(start, start + span, MAX_RULER_TICKS);
-    if (ticks.length > 0) return ticks;
+    if (ticks.length > 0) return this.labelRulerTicks(ticks, pxPerSecond);
     // Too dense (or zoomed far out): fall back to whole bars only.
     const bar = this.videoEngine.barSeconds();
     if (!Number.isFinite(bar) || bar <= 0) return [];
@@ -1307,8 +1315,41 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       lines.push({ time: barIndex * bar, index: barIndex * 4, isBar: true });
       if (lines.length >= MAX_RULER_TICKS) break;
     }
-    return lines;
+    return this.labelRulerTicks(lines, pxPerSecond);
   });
+
+  /**
+   * Keep every beat line, but print numbers only on bars far enough apart to
+   * read. The stride doubles as zoom drops so spacing stays at 32px or more.
+   */
+  private labelRulerTicks(
+    ticks: BeatTick[],
+    pxPerSecond: number
+  ): RulerTick[] {
+    if (!ticks.some((tick) => tick.isBar)) {
+      let lastLabelX = Number.NEGATIVE_INFINITY;
+      return ticks.map((tick) => {
+        const x = tick.time * pxPerSecond;
+        const showLabel = x - lastLabelX >= MIN_RULER_LABEL_GAP_PX;
+        if (showLabel) lastLabelX = x;
+        return { ...tick, showLabel };
+      });
+    }
+    const barPx = this.videoEngine.barSeconds() * pxPerSecond;
+    let stride = 1;
+    while (
+      Number.isFinite(barPx) &&
+      barPx > 0 &&
+      barPx * stride < MIN_RULER_LABEL_GAP_PX &&
+      stride < 1024
+    ) {
+      stride *= 2;
+    }
+    return ticks.map((tick) => ({
+      ...tick,
+      showLabel: tick.isBar && tick.index % (4 * stride) === 0,
+    }));
+  }
 
   /** Markers inside the visible window (a 2-hour film can hold hundreds). */
   visibleMarkers = computed<SceneMarker[]>(() => {

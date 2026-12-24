@@ -1452,9 +1452,12 @@
                 <span
                   class="timeline-tick"
                   [class.bar]="tick.isBar"
+                  [class.labelled]="tick.showLabel"
                   [style.left.px]="tick.time * pxPerSecond()"
                   aria-hidden="true"
-                >{{ tick.time | number: '1.0-0' }}</span>
+                >@if (tick.showLabel) {
+                  {{ tick.time | number: '1.0-0' }}
+                }</span>
               }
               <!--
                 Marker controls stop their own pointerdown: the ruler captures
