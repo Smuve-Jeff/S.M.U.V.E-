@@ -365,23 +365,31 @@ async-windowed, and `AudioImportService.prepareImportedAudio()` uses the Blob
 path before its byte fallback. Compressed AIFF-C codecs and >2-channel layouts
 still use the full-byte fallback.
 
-**Closed 24 Dec 2026 — matching-rate compressed comp renders.**
-`SmartRecordingService.openCompSource()` now opens compressed takes at the
-session sample rate through MediaBunny and decodes bounded 10 s windows during
-the render. Mismatched-rate takes and unsupported codecs still fall back to a
-full decode because the comp timeline needs resampling.
+**Closed 24 Dec 2026 — compressed comp renders and mismatched-rate takes.**
+`SmartRecordingService.openCompSource()` opens compressed takes at their native
+rate through MediaBunny and decodes bounded 10 s windows during the render.
+`resampleCompSource()` maps native-rate frames to the session rate with linear
+interpolation while fetching only the needed source frames, so both WAV and
+compressed takes at other sample rates render without a full decode. Unsupported
+containers still fall back to a full decode.
 
 **Closed 24 Dec 2026 — compressed vocal comp waveforms.**
 `computeCompressedPeaksFromBlob()` now draws compressed take peaks packet by
 packet through MediaBunny with the same buckets as `computeWaveformPeaks()`.
 `VocalCompViewComponent.loadTakePeaks()` uses it before the decode fallback.
 
+**Closed 24 Dec 2026 — non-WAV take stats read bounded packets.**
+`measureCompressedSignalFromBlob()` measures duration, L/R peaks and RMS from
+MediaBunny packets one at a time. `SmartRecordingService.measureTake()` and
+`AudioRecorderViewComponent.measureBlob()` use it after the WAV slice reader
+and keep decode only for unreadable containers.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
 full-buffer vocal/mastering processing such as take edits and mastering
-reference analysis, comp renders for mismatched-rate takes or unsupported
-containers, and editor imports that need full PCM such as stem separation)
-still load whole files. The new readout makes their heap cost visible; moving
-those paths onto the streamer is the remaining work.
+reference analysis, non-WAV take placement/transcription fallbacks, and editor
+imports that need full PCM such as stem separation) still load whole files. The
+new readout makes their heap cost visible; moving those paths onto the streamer
+is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

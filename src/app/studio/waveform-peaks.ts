@@ -529,6 +529,80 @@ export async function measureWavSignalFromBlob(
   };
 }
 
+/**
+ * Measure duration, channel peaks and RMS from a compressed blob by consuming
+ * MediaBunny packets one at a time. Only running sums stay in memory; the
+ * source is disposed in `finally`. Returns null for unreadable or unsupported
+ * blobs so the caller can keep its decode fallback.
+ */
+export async function measureCompressedSignalFromBlob(
+  blob: Blob | null | undefined,
+): Promise<WavSignalSummary | null> {
+  if (!blob || blob.size === 0) return null;
+  let source: Awaited<ReturnType<typeof openCompressedAudioSource>>;
+  try {
+    source = await openCompressedAudioSource(blob);
+  } catch {
+    return null;
+  }
+  if (!source) return null;
+  const sampleRate = source.sampleRate;
+  const durationSeconds = source.duration;
+  if (!(durationSeconds > 0) || !(sampleRate > 0)) {
+    source.dispose?.();
+    return null;
+  }
+
+  const channelPeaks: number[] = [];
+  let channels = 0;
+  let peak = 0;
+  let energy = 0;
+  let count = 0;
+  let received = false;
+  try {
+    for await (const item of source.buffers(0, durationSeconds)) {
+      const buffer = item.buffer;
+      if (!buffer || buffer.numberOfChannels <= 0) continue;
+      const bufferChannels = buffer.numberOfChannels;
+      channels = Math.max(channels, bufferChannels);
+      while (channelPeaks.length < bufferChannels) channelPeaks.push(0);
+      const frames = buffer.length || buffer.getChannelData(0)?.length || 0;
+      if (!(frames > 0)) continue;
+      for (let channel = 0; channel < bufferChannels; channel++) {
+        const data = buffer.getChannelData(channel);
+        const limit = Math.min(frames, data.length);
+        let channelPeak = channelPeaks[channel];
+        for (let i = 0; i < limit; i++) {
+          const sample = data[i];
+          if (!Number.isFinite(sample)) continue;
+          const magnitude = sample < 0 ? -sample : sample;
+          if (magnitude > channelPeak) channelPeak = magnitude;
+          if (magnitude > peak) peak = magnitude;
+          energy += sample * sample;
+          count += 1;
+        }
+        channelPeaks[channel] = channelPeak;
+      }
+      received = true;
+    }
+  } catch {
+    return null;
+  } finally {
+    source.dispose?.();
+  }
+  if (!received || !(count > 0)) return null;
+  const peakLeft = channelPeaks[0] ?? 0;
+  return {
+    durationSeconds,
+    sampleRate,
+    channels: Math.max(1, channels),
+    peak,
+    peakLeft,
+    peakRight: channelPeaks[1] ?? peakLeft,
+    rms: Math.sqrt(energy / count),
+  };
+}
+
 export interface WavPcmFrames {
   left: Float32Array;
   right: Float32Array;

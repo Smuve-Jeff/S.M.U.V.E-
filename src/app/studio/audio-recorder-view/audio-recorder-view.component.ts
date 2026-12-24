@@ -43,7 +43,10 @@ import {
   resolveInputDeviceId,
 } from "../input-device-prefs";
 import { Subscription } from "rxjs";
-import { measureWavSignalFromBlob } from "../waveform-peaks";
+import {
+  measureCompressedSignalFromBlob,
+  measureWavSignalFromBlob,
+} from "../waveform-peaks";
 import {
   TakeLevel,
   classifyTakeLevel,
@@ -1332,7 +1335,9 @@ export class AudioRecorderViewComponent
   private async measureBlob(
     blob: Blob,
   ): Promise<{ level: TakeLevel; peak?: number } | null> {
-    const summary = await measureWavSignalFromBlob(blob);
+    const summary =
+      (await measureWavSignalFromBlob(blob)) ??
+      (await measureCompressedSignalFromBlob(blob));
     if (summary) {
       const signal = { peak: summary.peak, rms: summary.rms };
       const level = classifyTakeLevel(signal);

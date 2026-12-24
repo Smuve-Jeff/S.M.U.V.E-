@@ -6,7 +6,11 @@ import { LocalStorageService } from "../services/local-storage.service";
 import { StudioRecordingEngineService } from "./studio-recording-engine.service";
 import { WavEncoder } from "./wav-encoder.util";
 import { WavStreamWriter, peakDbFs } from "./wav-stream-encoder.util";
-import { measureWavSignalFromBlob, openWavPcmReader } from "./waveform-peaks";
+import {
+  measureCompressedSignalFromBlob,
+  measureWavSignalFromBlob,
+  openWavPcmReader,
+} from "./waveform-peaks";
 import { openCompressedAudioSource } from "../services/compressed-audio-source";
 
 /** A single recorded take within a comp group */
@@ -716,16 +720,19 @@ export class SmartRecordingService {
   }
 
   /**
-   * Measure a take's real length + peaks. Recorded WAV takes are read in
-   * bounded slices; other blobs fall back to one decode. Falls back to the
-   * caller's wall-clock length (and silence) when the blob cannot be measured.
-   * The decoded buffer is not retained — only the derived numbers are.
+   * Measure a take's real length + peaks. WAV takes are read in bounded
+   * slices; compressed takes read bounded packets. Other blobs fall back to
+   * one decode. Falls back to the caller's wall-clock length (and silence)
+   * when the blob cannot be measured. The samples are never retained — only
+   * the derived numbers are.
    */
   private async measureTake(
     blob: Blob,
     fallbackDurationMs = 0,
   ): Promise<{ durationMs: number; peakDbL: number; peakDbR: number }> {
-    const summary = await measureWavSignalFromBlob(blob);
+    const summary =
+      (await measureWavSignalFromBlob(blob)) ??
+      (await measureCompressedSignalFromBlob(blob));
     if (summary) {
       return {
         durationMs: Math.round(summary.durationSeconds * 1000),
@@ -749,21 +756,26 @@ export class SmartRecordingService {
   }
 
   /**
-   * Open a take for comp rendering. Matching-rate WAV blobs read frames from
-   * bounded slices; matching-rate compressed takes read bounded MediaBunny
-   * windows. Other blobs fall back to a full decode because they need
-   * resampling or a container the bounded readers cannot parse.
+   * Open a take for comp rendering. WAV blobs read frames from bounded slices;
+   * compressed takes read bounded MediaBunny windows. Both are resampled to
+   * the session rate with a bounded wrapper, so mismatched rates stay windowed.
+   * Other blobs fall back to a full decode because the bounded readers cannot
+   * parse their container.
    */
   private async openCompSource(
     blob: Blob,
     sampleRate: number,
   ): Promise<CompAudioSource | null> {
     const reader = await openWavPcmReader(blob);
-    if (reader && reader.sampleRate === sampleRate) {
-      return {
-        length: reader.totalFrames,
-        readFrames: (start, count) => reader.readFrames(start, count),
-      };
+    if (reader) {
+      return this.resampleCompSource(
+        {
+          length: reader.totalFrames,
+          readFrames: (start, count) => reader.readFrames(start, count),
+        },
+        reader.sampleRate,
+        sampleRate,
+      );
     }
 
     const compressed = await this.openCompressedCompSource(blob, sampleRate);
@@ -791,10 +803,73 @@ export class SmartRecordingService {
   }
 
   /**
-   * Open a compressed comp take at the session sample rate. Only the current
-   * 10 s window is decoded; adjacent blocks reuse it so the render never holds
-   * the full decoded take. Other sample rates return null because the comp
-   * timeline would need resampling.
+   * Map a native-rate frame source onto the session sample rate with bounded
+   * linear interpolation. Each target read fetches only the source frames it
+   * needs, so a mismatched take never decodes or holds full PCM.
+   */
+  private resampleCompSource(
+    source: CompAudioSource,
+    sourceRate: number,
+    targetRate: number,
+  ): CompAudioSource {
+    if (
+      !(sourceRate > 0) ||
+      !(targetRate > 0) ||
+      Math.abs(sourceRate - targetRate) < 1e-6
+    ) {
+      return source;
+    }
+    const ratio = sourceRate / targetRate;
+    const length = Math.max(1, Math.round(source.length / ratio));
+    return {
+      length,
+      async readFrames(start, count) {
+        const from = Math.max(0, Math.floor(start));
+        const to = Math.min(length, from + Math.max(0, Math.floor(count)));
+        if (to <= from) {
+          return { left: new Float32Array(0), right: new Float32Array(0) };
+        }
+        const outCount = to - from;
+        const sourceStart = Math.max(0, Math.floor(from * ratio));
+        const sourceEnd = Math.min(
+          source.length,
+          Math.floor((to - 1) * ratio) + 2,
+        );
+        if (sourceEnd <= sourceStart) return null;
+        const pcm = await source.readFrames(
+          sourceStart,
+          sourceEnd - sourceStart,
+        );
+        if (!pcm || pcm.left.length === 0 || pcm.right.length === 0) {
+          return null;
+        }
+        const left = new Float32Array(outCount);
+        const right = new Float32Array(outCount);
+        const leftLength = pcm.left.length;
+        const rightLength = pcm.right.length;
+        for (let i = 0; i < outCount; i++) {
+          const position = (from + i) * ratio - sourceStart;
+          const l0 = Math.max(0, Math.min(leftLength - 1, Math.floor(position)));
+          const l1 = Math.min(leftLength - 1, l0 + 1);
+          const lFrac = Math.max(0, Math.min(1, position - l0));
+          left[i] = pcm.left[l0] + (pcm.left[l1] - pcm.left[l0]) * lFrac;
+          const r0 = Math.max(0, Math.min(rightLength - 1, Math.floor(position)));
+          const r1 = Math.min(rightLength - 1, r0 + 1);
+          const rFrac = Math.max(0, Math.min(1, position - r0));
+          right[i] = pcm.right[r0] + (pcm.right[r1] - pcm.right[r0]) * rFrac;
+        }
+        return { left, right };
+      },
+      dispose() {
+        source.dispose?.();
+      },
+    };
+  }
+
+  /**
+   * Open a compressed comp take at its native rate. Only the current 10 s
+   * window is decoded; adjacent blocks reuse it so the render never holds the
+   * full decoded take. The returned source is resampled to the session rate.
    */
   private async openCompressedCompSource(
     blob: Blob,
@@ -807,15 +882,13 @@ export class SmartRecordingService {
       return null;
     }
     if (!source) return null;
-    if (source.sampleRate !== sampleRate || !(source.duration > 0)) {
+    const sourceRate = source.sampleRate;
+    if (!(sourceRate > 0) || !(source.duration > 0)) {
       source.dispose();
       return null;
     }
-    const totalFrames = Math.max(
-      1,
-      Math.round(source.duration * source.sampleRate),
-    );
-    const windowFrames = Math.max(1, Math.floor(10 * sampleRate));
+    const totalFrames = Math.max(1, Math.round(source.duration * sourceRate));
+    const windowFrames = Math.max(1, Math.floor(10 * sourceRate));
     const cache = new Map<
       number,
       { left: Float32Array; right: Float32Array }
@@ -840,14 +913,14 @@ export class SmartRecordingService {
           if (!frameCount) return null;
           const left = new Float32Array(frameCount);
           const right = new Float32Array(frameCount);
-          const startSeconds = startFrame / sampleRate;
-          const endSeconds = endFrame / sampleRate;
+          const startSeconds = startFrame / sourceRate;
+          const endSeconds = endFrame / sourceRate;
           let received = false;
           for await (const item of source.buffers(startSeconds, endSeconds)) {
             if (disposed) return null;
             const itemBuffer = item.buffer;
             if (!itemBuffer || itemBuffer.numberOfChannels <= 0) continue;
-            const itemRate = itemBuffer.sampleRate || sampleRate;
+            const itemRate = itemBuffer.sampleRate || sourceRate;
             const offset = Math.round((item.timestamp - startSeconds) * itemRate);
             const sourceChannelL = itemBuffer.getChannelData(0);
             const sourceChannelR =
@@ -895,7 +968,7 @@ export class SmartRecordingService {
       });
     };
 
-    return {
+    const nativeSource: CompAudioSource = {
       length: totalFrames,
       async readFrames(start, count) {
         const from = Math.max(0, Math.floor(start));
@@ -929,6 +1002,7 @@ export class SmartRecordingService {
         source.dispose();
       },
     };
+    return this.resampleCompSource(nativeSource, sourceRate, sampleRate);
   }
 
   /**

@@ -3,6 +3,7 @@ import {
   computeWaveformPeaks,
   computeWavPeaksFromBlob,
   foldChannelsToPeak,
+  measureCompressedSignalFromBlob,
   measureWavSignalFromBlob,
   openWavPcmReader,
 } from "./waveform-peaks";
@@ -398,5 +399,72 @@ describe("computeCompressedPeaksFromBlob", () => {
     await expect(
       computeCompressedPeaksFromBlob(new Blob(["bad"]), 48),
     ).resolves.toBeNull();
+  });
+});
+
+describe("measureCompressedSignalFromBlob", () => {
+  afterEach(() => openCompressedMock.mockReset());
+
+  it("measures duration, L/R peaks and RMS packet by packet", async () => {
+    const sampleRate = 8;
+    const left = Float32Array.from([0.5, -0.5, 0.5, -0.5, 0.5, 0, 0, 0, 0, 0]);
+    const right = Float32Array.from([-0.25, 0.25, 0, 0, 0.25, -0.25, 0, 0, 0, 0]);
+    const ranges: Array<[number, number]> = [
+      [0, 4],
+      [4, 10],
+    ];
+    const dispose = jest.fn();
+    const buffers = jest.fn(async function* () {
+      for (const [start, end] of ranges) {
+        const partL = left.slice(start, end);
+        const partR = right.slice(start, end);
+        yield {
+          timestamp: start / sampleRate,
+          duration: (end - start) / sampleRate,
+          buffer: {
+            numberOfChannels: 2,
+            sampleRate,
+            length: end - start,
+            duration: (end - start) / sampleRate,
+            getChannelData: (channel: number) =>
+              channel === 0 ? partL : partR,
+          } as unknown as AudioBuffer,
+        };
+      }
+    });
+    openCompressedMock.mockResolvedValue({
+      duration: left.length / sampleRate,
+      sampleRate,
+      channels: 2,
+      buffers,
+      dispose,
+    });
+
+    const summary = await measureCompressedSignalFromBlob(new Blob(["mp3"]));
+
+    expect(summary).toBeTruthy();
+    expect(summary!.durationSeconds).toBeCloseTo(1.25, 5);
+    expect(summary!.sampleRate).toBe(sampleRate);
+    expect(summary!.channels).toBe(2);
+    expect(summary!.peak).toBeCloseTo(0.5, 5);
+    expect(summary!.peakLeft).toBeCloseTo(0.5, 5);
+    expect(summary!.peakRight).toBeCloseTo(0.25, 5);
+    const squares = [...left, ...right].reduce((sum, value) => sum + value * value, 0);
+    expect(summary!.rms).toBeCloseTo(Math.sqrt(squares / 20), 5);
+    expect(buffers).toHaveBeenCalledWith(0, left.length / sampleRate);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns null and disposes when the compressed source cannot open", async () => {
+    openCompressedMock.mockRejectedValue(new Error("unsupported"));
+
+    await expect(
+      measureCompressedSignalFromBlob(new Blob(["bad"])),
+    ).resolves.toBeNull();
+  });
+
+  it("returns null for an empty blob without opening a source", async () => {
+    await expect(measureCompressedSignalFromBlob(new Blob([]))).resolves.toBeNull();
+    expect(openCompressedMock).not.toHaveBeenCalled();
   });
 });

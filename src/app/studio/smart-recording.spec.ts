@@ -533,6 +533,54 @@ describe("SmartRecordingService", () => {
       expect(take!.peakDbR).toBeCloseTo(-12.4, 0);
     });
 
+    it("measures a compressed take from bounded packets without full decode", async () => {
+      const sampleRate = 48000;
+      const frames = 96000;
+      const left = new Float32Array(frames).fill(0.8);
+      const right = new Float32Array(frames).fill(0.4);
+      const buffers = jest.fn(async function* () {
+        yield {
+          timestamp: 0,
+          duration: frames / sampleRate,
+          buffer: {
+            numberOfChannels: 2,
+            sampleRate,
+            length: frames,
+            duration: frames / sampleRate,
+            getChannelData: (channel: number) =>
+              channel === 0 ? left : right,
+          } as unknown as AudioBuffer,
+        };
+      });
+      const dispose = jest.fn();
+      openCompressedMock.mockResolvedValue({
+        duration: frames / sampleRate,
+        sampleRate,
+        channels: 2,
+        buffers,
+        dispose,
+      });
+      const decodeAudioData = jest
+        .fn()
+        .mockRejectedValue(new Error("compressed measurement should not decode"));
+      (service as any).audioEngine.ctx.decodeAudioData = decodeAudioData;
+      try {
+        const take = await service.addTakeFromRecording({
+          blob: new Blob(["compressed-take"]),
+          durationMs: 5000,
+        });
+
+        expect(decodeAudioData).not.toHaveBeenCalled();
+        expect(buffers).toHaveBeenCalledWith(0, frames / sampleRate);
+        expect(dispose).toHaveBeenCalledTimes(1);
+        expect(take!.durationMs).toBe(2000);
+        expect(take!.peakDbL).toBeCloseTo(-2, 0);
+        expect(take!.peakDbR).toBeCloseTo(-8, 0);
+      } finally {
+        openCompressedMock.mockReset();
+      }
+    });
+
     it("measures a fed take from the decoded audio", async () => {
       const fakeChannel = (value: number) =>
         new Float32Array(48000).fill(value);
@@ -1244,14 +1292,38 @@ describe("SmartRecordingService", () => {
       }
     });
 
-    it("falls back to decode for a WAV take at another sample rate", async () => {
+    it("resamples native-rate frames onto the session rate with bounded reads", async () => {
+      const left = Float32Array.from([0.1, 0.2, 0.3, 0.4]);
+      const right = Float32Array.from([-0.4, -0.3, -0.2, -0.1]);
+      const source = {
+        length: 4,
+        readFrames: jest.fn(async (start: number, count: number) => ({
+          left: left.slice(start, start + count),
+          right: right.slice(start, start + count),
+        })),
+      };
+      const resampled = (service as any).resampleCompSource(source, 2, 4);
+
+      expect(resampled.length).toBe(8);
+      const frames = await resampled.readFrames(0, 8);
+
+      expect(source.readFrames).toHaveBeenCalledWith(0, 4);
+      expect(frames.left[0]).toBeCloseTo(0.1, 5);
+      expect(frames.left[2]).toBeCloseTo(0.2, 5);
+      expect(frames.left[4]).toBeCloseTo(0.3, 5);
+      expect(frames.left[7]).toBeCloseTo(0.4, 5);
+      expect(frames.right[2]).toBeCloseTo(-0.3, 5);
+    });
+
+    it("renders a 44.1 kHz WAV take at 48 kHz with bounded resampling", async () => {
       const wav = makeWavBlobFromChannels(
         [new Array(2 * framesPerBar).fill(0.5)],
         44100,
       );
-      const decode = installDecoder({
-        82: new Float32Array(2 * framesPerBar).fill(0.5),
-      });
+      const decode = jest
+        .fn()
+        .mockRejectedValue(new Error("mismatched WAV should not decode"));
+      (service as any).audioEngine.ctx.decodeAudioData = decode;
       service.compGroups.set([
         makeGroup(
           [makeTake("a", 9, 1, 3, { blob: wav })],
@@ -1261,9 +1333,82 @@ describe("SmartRecordingService", () => {
 
       const { channels } = await renderChannels();
 
-      expect(decode).toHaveBeenCalledTimes(1);
+      expect(decode).not.toHaveBeenCalled();
+      expect(channels[0]).toHaveLength(2 * framesPerBar);
       expect(channels[0][0]).toBeCloseTo(0.5, 3);
+      expect(channels[0][framesPerBar]).toBeCloseTo(0.5, 3);
       expect(channels[0][channels[0].length - 1]).toBeCloseTo(0.5, 3);
+      expect(channels[1][0]).toBeCloseTo(0.5, 3);
+    });
+
+    it("renders a mismatched-rate compressed take from bounded decode windows", async () => {
+      const sourceRate = 44100;
+      const sourceFrameCount = 2 * framesPerBar;
+      const sourceFrames = new Float32Array(sourceFrameCount).fill(0.5);
+      const buffers = jest.fn(async function* (
+        startSeconds: number,
+        endSeconds: number,
+      ) {
+        const start = Math.round(startSeconds * sourceRate);
+        const end = Math.min(
+          sourceFrameCount,
+          Math.round(endSeconds * sourceRate),
+        );
+        if (end <= start) return;
+        const part = sourceFrames.slice(start, end);
+        yield {
+          timestamp: start / sourceRate,
+          duration: part.length / sourceRate,
+          buffer: {
+            numberOfChannels: 2,
+            sampleRate: sourceRate,
+            length: part.length,
+            duration: part.length / sourceRate,
+            getChannelData: (channel: number) =>
+              channel === 0 ? part : new Float32Array(part.length).fill(0.25),
+          } as unknown as AudioBuffer,
+        };
+      });
+      const dispose = jest.fn();
+      openCompressedMock.mockResolvedValue({
+        duration: sourceFrameCount / sourceRate,
+        sampleRate: sourceRate,
+        channels: 2,
+        buffers,
+        dispose,
+      });
+      const decode = jest
+        .fn()
+        .mockRejectedValue(new Error("mismatched compressed should not decode"));
+      (service as any).audioEngine.ctx.decodeAudioData = decode;
+      service.compGroups.set([
+        makeGroup(
+          [
+            makeTake("c", 7, 1, 3, {
+              blob: new Blob(["compressed-mismatched"]),
+            }),
+          ],
+          [{ id: "s1", startBar: 1, endBar: 3, takeId: "c" }],
+        ),
+      ]);
+
+      try {
+        const { channels } = await renderChannels();
+
+        expect(decode).not.toHaveBeenCalled();
+        expect(buffers).toHaveBeenCalled();
+        for (const [start, end] of buffers.mock.calls) {
+          expect(end - start).toBeLessThanOrEqual(10);
+        }
+        expect(channels[0]).toHaveLength(2 * framesPerBar);
+        expect(channels[0][0]).toBeCloseTo(0.5, 3);
+        expect(channels[0][framesPerBar]).toBeCloseTo(0.5, 3);
+        expect(channels[0][channels[0].length - 1]).toBeCloseTo(0.5, 3);
+        expect(channels[1][0]).toBeCloseTo(0.25, 3);
+        expect(dispose).toHaveBeenCalledTimes(1);
+      } finally {
+        openCompressedMock.mockReset();
+      }
     });
 
     it("skips a segment whose take cannot be decoded and still renders the rest", async () => {

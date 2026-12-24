@@ -16,6 +16,13 @@ import {
   makeWavBlob,
   makeWavBlobFromChannels,
 } from "../../testing/mocks/wav-fixture";
+import { openCompressedAudioSource } from "../../services/compressed-audio-source";
+
+jest.mock("../../services/compressed-audio-source", () => ({
+  openCompressedAudioSource: jest.fn(),
+}));
+
+const openCompressedMock = openCompressedAudioSource as jest.Mock;
 
 describe("AudioRecorderViewComponent", () => {
   let component: AudioRecorderViewComponent;
@@ -925,6 +932,59 @@ describe("AudioRecorderViewComponent", () => {
         expect.any(Number),
       );
     } finally {
+      (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
+    }
+  });
+
+  it("measures a compressed take level from bounded packets without full decode", async () => {
+    const sampleRate = 48000;
+    const frames = 48000;
+    const samples = new Float32Array(frames).fill(0.7);
+    const dispose = jest.fn();
+    openCompressedMock.mockResolvedValue({
+      duration: 1,
+      sampleRate,
+      channels: 1,
+      buffers: async function* () {
+        yield {
+          timestamp: 0,
+          duration: 1,
+          buffer: {
+            numberOfChannels: 1,
+            sampleRate,
+            length: frames,
+            duration: 1,
+            getChannelData: () => samples,
+          } as unknown as AudioBuffer,
+        };
+      },
+      dispose,
+    });
+    const originalDecode = (mockAudioEngine.ctx as any).decodeAudioData;
+    const decodeAudioData = jest
+      .fn()
+      .mockRejectedValue(new Error("compressed level should not decode"));
+    (mockAudioEngine.ctx as any).decodeAudioData = decodeAudioData;
+    try {
+      (component as any).handleRecordingFinished({
+        id: "rec_mp3_level",
+        blob: new Blob(["compressed-take"]),
+        url: "blob:rec_mp3_level",
+        name: "Compressed Take",
+        durationSec: 1,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(decodeAudioData).not.toHaveBeenCalled();
+      expect(dispose).toHaveBeenCalledTimes(1);
+      expect(component.takeLevels()["rec_mp3_level"]).toBe("ok");
+      expect(mockRecorder.setRecordingLevel).toHaveBeenCalledWith(
+        "rec_mp3_level",
+        "ok",
+        expect.any(Number),
+      );
+    } finally {
+      openCompressedMock.mockReset();
       (mockAudioEngine.ctx as any).decodeAudioData = originalDecode;
     }
   });

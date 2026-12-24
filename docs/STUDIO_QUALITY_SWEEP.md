@@ -4549,3 +4549,59 @@ compressed take just to draw 48 bars.
 | New tests | Compressed packets split at 37 frames match `computeWaveformPeaks` exactly for 48 buckets; a short 4-frame compressed take maps every bar like the decoded path; an unsupported source returns null; the vocal comp view draws a compressed take with **0 `decodeAudioData` calls**, **0 full Blob reads** and one `dispose()` call |
 | Production build | **passed** (exit 0); existing budget warning (1.63 MB, over by 16.77 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 89. Mismatched-rate comps resample bounded sources
+
+### 89.1 Change
+
+WAV and compressed comp takes at another sample rate used to full-decode
+because the comp timeline expected session-rate frames.
+
+- `SmartRecordingService.resampleCompSource()` wraps a native-rate
+  `CompAudioSource` and maps target-rate frame reads to the source frames they
+  need with linear interpolation. Length is scaled to the session rate.
+- `openCompSource()` keeps WAV takes on bounded slices even at another rate;
+  `openCompressedCompSource()` keeps compressed takes on 10 s MediaBunny
+  windows at their native rate and wraps them in the same resampler.
+- Dispose still clears the compressed window cache and releases MediaBunny.
+  The full-decode fallback remains only for containers the bounded readers
+  cannot open.
+
+### 89.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`smart-recording`, `waveform-peaks`, `vocal-comp-view`, `audio-recorder-view`) | **4 suites, 192/192 passed** |
+| New tests | Direct resampler test pins target length and linear interpolation with one bounded source read; a 44.1 kHz WAV take renders at 48 kHz with **0 `decodeAudioData` calls** and the full 4 s length; a 44.1 kHz compressed take renders through bounded `buffers()` windows (each ≤ 10 s) with **0 `decodeAudioData` calls**, correct stereo levels and one `dispose()` call |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |
+
+---
+
+## 90. Non-WAV take stats read bounded compressed packets
+
+### 90.1 Change
+
+`SmartRecordingService.measureTake()` and
+`AudioRecorderViewComponent.measureBlob()` read WAV stats from bounded slices
+but full-decoded every compressed take just for duration and level.
+
+- `measureCompressedSignalFromBlob()` in `waveform-peaks.ts` consumes
+  MediaBunny packets one at a time and keeps only running peak, L/R peak, RMS
+  and sample count. It disposes the source in `finally` and returns null for
+  unreadable blobs so the decode fallback stays.
+- Both callers try the WAV slice summary, then the compressed packet summary,
+  then fall back to decode only when neither reader can open the blob.
+
+### 90.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`smart-recording`, `waveform-peaks`, `vocal-comp-view`, `audio-recorder-view`) | **4 suites, 192/192 passed** |
+| New tests | Compressed packets split across ranges give the expected duration, channel peaks and RMS and dispose once; an unsupported source and an empty blob return null; `SmartRecordingService` measures a compressed take with **0 `decodeAudioData` calls**; the recorder view banks a compressed take level with **0 `decodeAudioData` calls** |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |
