@@ -1905,9 +1905,12 @@ pre-existing and unrelated (the suite passes).
   drove the Performer and Piano Roll at 1440×900, 1024×800, 390×844 and 360×640
   in the Cloud browser; the mixer, sampler import and MIDI-mapping screens still
   rely on jsdom coverage.
-- **Scale Lock and Note Repeat ship off.** They now do what they say, but turning
+- ~~**Scale Lock and Note Repeat ship off.** They now do what they say, but turning
   them on changes what a key press produces, so they remain opt-in; there is no
-  persisted preference for either yet.
+  persisted preference for either yet.~~ **Closed 2026-12-24 (§59).** Both still
+  ship off with no saved record; toggling either now saves a local preference
+  that a fresh engine restores on reload, and an invalid record falls back to
+  off.
 - **Note repeat is monophonic per tick** by design (one held tone per interval,
   selected by the pattern); a chord is arpeggiated, not restruck as a block.
 - **CC7/CC10 affect the live instrument's own output**, not the project track
@@ -3402,3 +3405,43 @@ already carried `synthParams.lfo`, which the Synth view and Channel Rack share.
 
 Preview Chromium only, not a physical phone. The LFO output is the existing
 engine graph path; no audio listening pass was done.
+
+
+## 59. Fifty-third pass — persisted Scale Lock and Note Repeat preferences
+
+### 59.1 What was verified before the pass
+
+§29.6 recorded that Scale Lock and Note Repeat stay opt-in and had no persisted
+preference. In code, `LiveEngineService` initialized `scaleLock` and
+`arpeggiatorEnabled` to `false`; `setScaleLock()` and
+`setArpeggiatorEnabled()` only wrote those signals, and the service neither
+read nor wrote local storage. The Performer and Transport Note Repeat both use
+this engine state.
+
+### 59.2 What changed
+
+- Added `live-performance-prefs.ts` with a versioned JSON record
+  (`smuve_studio_live_performance_prefs`) holding `scaleLock` and `noteRepeat`.
+  Parsing drops malformed or non-boolean fields and returns `{}` for corrupt
+  records, so first-time sessions still ship both toggles off.
+- `LiveEngineService` now reads the saved record in its constructor and writes
+  it whenever Scale Lock or Note Repeat changes. A fresh engine restores both
+  opt-ins across a reload, including Note Repeat started from the Transport bar.
+- Set restores still apply the set's own saved live rig; a malformed local
+  preference never throws inside the engine constructor.
+- Added pure parser/serializer specs and engine specs for off defaults, save and
+  restore on a fresh engine, partial preference writes and corrupt records.
+
+### 59.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/services/live-performance-prefs.spec.ts src/app/services/live-engine.service.spec.ts --runInBand --silent` | **56/56 passed** (new preference and restore cases) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Development build | **passed** |
+| Preview reload check | Not run: the managed browser returned the cloud environment resource limit after the first call; the fresh-engine restore is covered by the Jest reload test |
+| `git diff --check` | **clean** |
+
+No audio device or physical phone was used. The engine already had the live
+Note Repeat and Scale Lock paths; this pass only persists and restores their
+opt-in state.

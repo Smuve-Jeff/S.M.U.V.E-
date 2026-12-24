@@ -10,6 +10,12 @@ import {
 } from './instruments.service';
 import { AudioEngineService } from './audio-engine.service';
 import { HardwareService } from './hardware.service';
+import { saveString } from './guarded-storage';
+import {
+  LIVE_PERFORMANCE_PREFS_KEY,
+  parseLivePerformancePrefs,
+  serializeLivePerformancePrefs,
+} from './live-performance-prefs';
 
 export type LiveInstrumentType = string;
 export type LiveScaleMode =
@@ -132,6 +138,10 @@ export class LiveEngineService {
   private instrumentsService = inject(InstrumentsService);
   private audioEngine = inject(AudioEngineService);
   private hardwareService = inject(HardwareService);
+
+  constructor() {
+    this.restorePerformancePrefs();
+  }
 
   private currentInstrumentNode:
     | Tone.PolySynth
@@ -1456,9 +1466,45 @@ export class LiveEngineService {
     }
   }
 
+  /**
+   * Restore the artist's opt-in Scale Lock and Note Repeat preferences. With
+   * no saved record both stay off, so a first-time session still ships opt-in.
+   */
+  private restorePerformancePrefs(): void {
+    try {
+      const prefs = parseLivePerformancePrefs(
+        localStorage.getItem(LIVE_PERFORMANCE_PREFS_KEY),
+      );
+      if (prefs.scaleLock !== undefined) this.scaleLock.set(prefs.scaleLock);
+      if (prefs.noteRepeat !== undefined) {
+        this.arpeggiatorEnabled.set(prefs.noteRepeat);
+      }
+    } catch {
+      // Private mode / locked storage: the opt-in defaults stay off.
+    }
+  }
+
+  /** Save the current Scale Lock and Note Repeat choices across reloads. */
+  private persistPerformancePrefs(): void {
+    try {
+      saveString(
+        LIVE_PERFORMANCE_PREFS_KEY,
+        serializeLivePerformancePrefs({
+          scaleLock: this.scaleLock(),
+          noteRepeat: this.arpeggiatorEnabled(),
+        }),
+      );
+    } catch {
+      // Quota or a locked store: the toggles still work for this session.
+    }
+  }
+
   /** Scale Lock snaps incoming notes to the selected scale when enabled. */
   setScaleLock(enabled: boolean): void {
-    this.scaleLock.set(!!enabled);
+    const next = !!enabled;
+    if (this.scaleLock() === next) return;
+    this.scaleLock.set(next);
+    this.persistPerformancePrefs();
   }
 
   /** Enable/disable Smart Chords and release any latched chord when off. */
@@ -1494,9 +1540,12 @@ export class LiveEngineService {
    * whatever it was repeating.
    */
   setArpeggiatorEnabled(enabled: boolean): void {
-    this.arpeggiatorEnabled.set(!!enabled);
-    if (enabled) this.releaseLatchedChord(true);
-    if (!enabled) this.stopArpeggiator();
+    const next = !!enabled;
+    const changed = this.arpeggiatorEnabled() !== next;
+    this.arpeggiatorEnabled.set(next);
+    if (changed) this.persistPerformancePrefs();
+    if (next) this.releaseLatchedChord(true);
+    if (!next) this.stopArpeggiator();
   }
 
   setArpeggiatorRate(rate: string): void {

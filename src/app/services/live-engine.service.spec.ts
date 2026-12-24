@@ -4,6 +4,7 @@ import { LiveEngineService } from './live-engine.service';
 import { LoggingService } from './logging.service';
 import { InstrumentsService } from './instruments.service';
 import { AudioEngineService } from './audio-engine.service';
+import { LIVE_PERFORMANCE_PREFS_KEY } from './live-performance-prefs';
 
 // Mock Tone.js
 function useMockAudioClock(): () => void {
@@ -114,7 +115,7 @@ jest.mock('tone', () => {
 describe('LiveEngineService', () => {
   let service: LiveEngineService;
 
-  beforeEach(() => {
+  const configure = (): LiveEngineService => {
     const mockAudioEngine = {
       ctx: { currentTime: 0, state: 'running' } as any,
       tempo: { set: jest.fn(), value: 120 } as any,
@@ -135,11 +136,47 @@ describe('LiveEngineService', () => {
         { provide: AudioEngineService, useValue: mockAudioEngine },
       ],
     });
-    service = TestBed.inject(LiveEngineService);
+    return TestBed.inject(LiveEngineService);
+  };
+
+  beforeEach(() => {
+    localStorage.removeItem(LIVE_PERFORMANCE_PREFS_KEY);
+    service = configure();
   });
 
   it('should be created', () => {
     expect(service).toBeTruthy();
+  });
+
+  it('keeps Scale Lock and Note Repeat off with no saved preference', () => {
+    expect(service.scaleLock()).toBe(false);
+    expect(service.arpeggiatorEnabled()).toBe(false);
+  });
+
+  it('remembers Scale Lock and Note Repeat across a fresh engine', () => {
+    service.setScaleLock(true);
+    service.setArpeggiatorEnabled(true);
+    expect(
+      JSON.parse(localStorage.getItem(LIVE_PERFORMANCE_PREFS_KEY)!),
+    ).toEqual({ v: 1, scaleLock: true, noteRepeat: true });
+
+    TestBed.resetTestingModule();
+    service = configure();
+    expect(service.scaleLock()).toBe(true);
+    expect(service.arpeggiatorEnabled()).toBe(true);
+
+    service.setScaleLock(false);
+    expect(
+      JSON.parse(localStorage.getItem(LIVE_PERFORMANCE_PREFS_KEY)!),
+    ).toEqual({ v: 1, scaleLock: false, noteRepeat: true });
+  });
+
+  it('falls back to off when saved preferences are unreadable', () => {
+    localStorage.setItem(LIVE_PERFORMANCE_PREFS_KEY, '{not json');
+    TestBed.resetTestingModule();
+    service = configure();
+    expect(service.scaleLock()).toBe(false);
+    expect(service.arpeggiatorEnabled()).toBe(false);
   });
 
   it('should set instrument', async () => {
