@@ -2755,3 +2755,59 @@ before re-running.
 - Development build passed. `git diff --check` clean. The local Playwright
   browser binary is not installed in this VM, so layout checks ran in the
   preview Chromium session after the rebuild.
+
+## 47. Forty-first pass — landscape Piano Roll starts inside its host
+
+### 47.1 Verified in code first
+
+At 844×390 the Piano Roll host was **151 px** tall, but `.pr-header` was
+**113 px** because `.pr-header-tools` missed a one-line fit by 15 px and wrapped.
+Outside the header, `.pr-selection-status` (26 px) and `.pr-key-scale-bar`
+(97 px) stayed visible: the `769–932px` landscape rule hid `.pr-secondary` and
+disclosed the header tools, but never hid the separate `.pr-secondary-panel`
+blocks that portrait phones hide. The coach added another 68 px. The canvas row
+started at y=462 inside a host ending at y=376, so **0 px of the grid was
+visible**. The row's `46vh` rule also lost to the earlier landscape
+`min-height: 220px` rule because of lower specificity.
+
+### 47.2 What changed
+
+- **Landscape tools fit one line.** On `max-width: 932px`,
+  `orientation: landscape`, `max-height: 430px`, the leading piano glyph is
+  hidden, the header is single-line with `padding: 4px 8px`, and the tool row
+  takes the remaining width as a horizontal scroller. Every tool keeps a
+  44 px target (10 tools at 740×360, row scrolls 522 inside 484).
+- **Secondary panels follow Tools.** The selection strip and key/scale bar are
+  hidden until `.pr-tools-open`; opening Tools shows them (44 px scale chips),
+  matching the portrait phone disclosure.
+- **The canvas row height now wins.** The short-landscape rule uses
+  `.pr-canvas-row:not(.pr-canvas-row--inspector)` so its `46vh` and
+  `min-height: 0` override the earlier landscape floor.
+- **Coach fits the short landscape.** It is 52 px at 844×390 and 932×430, and
+  hidden at `max-height: 380px` (740×360, 667×375) where the tip cost the whole
+  editing grid. Portrait phones are unchanged.
+
+### 47.3 Measurements (preview Chromium, Pro mode unless noted)
+
+| Viewport | Header | Coach | Host | Visible grid before | Visible grid after |
+| --- | --- | --- | --- | --- | --- |
+| 844×390 | 113 → **59 px** | 68 → **52 px** | 151 → **167 px** | 0 px | **107 px** |
+| 844×390, Beginner | 113 → **59 px** | step 26 px | 193 px | 0 px | **133 px** |
+| 932×430 | — → **59 px** | 52 px | 201 px | — | **160 px** |
+| 740×360 | 113 → **59 px** | hidden | 77 → **129 px** | 13 px | **88 px** |
+| 667×375 | — → **59 px** | hidden | 144 px | — | **103 px** |
+| 360×640 portrait | 115 px | 54 px | 329 px | 213 px | **213 px** |
+| 390×844 portrait | 164 px | 69 px | 474 px | 309 px | **309 px** |
+
+- 0 page overflow (`scrollWidth === clientWidth`) at 667×375, 740×360,
+  844×390, 932×430, 360×640 and 390×844 on Piano Roll and Arrangement.
+- Opening Tools at 844×390 shows the selection strip and key/scale bar; all
+  five scale buttons measure 44 px high and the page still has 0 horizontal
+  overflow. At 844×390 the 9 visible header tools are each 44 px high.
+- Preview browser only, not a physical phone.
+
+### 47.4 Checks
+
+- `piano-roll.component.spec.ts` and `surface-coach.component.spec.ts`:
+  **88 tests / 2 suites passed**.
+- Development build passed. `git diff --check` clean.

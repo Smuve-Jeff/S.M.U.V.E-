@@ -2819,8 +2819,9 @@ text also stops selecting or opening the long-press menu mid-session. */
 @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
   /* A fixed share of the view height, not `flex: 1`: the row is inside a shell that
      scrolls, so a flexible row just takes its content height back (1717px) while a
-     zero basis crushed it to 1px at 740 under the ≤768px `min-height: 200px` grid. */
-  .pr-canvas-row {
+     zero basis crushed it to 1px at 740 under the ≤768px `min-height: 200px` grid.
+     The `:not` selector outranks the earlier landscape min-height: 220px rule. */
+  .pr-canvas-row:not(.pr-canvas-row--inspector) {
     flex: 0 0 auto;
     height: 46vh;
     min-height: 0;
@@ -2838,8 +2839,61 @@ text also stops selecting or opening the long-press menu mid-session. */
     display: none;
   }
 
+  /* The tool row missed a one-line fit by 15px at 844px, so it wrapped and
+     made a 113px header; with the leading glyph removed it stays on one line,
+     and the row scrolls horizontally on narrower landscape phones. */
   .pr-header {
-    padding: 6px 10px;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+  }
+
+  .pr-header-left {
+    flex: 0 0 auto;
+    gap: 8px;
+  }
+
+  .pr-header-left > .material-symbols-outlined {
+    display: none;
+  }
+
+  .pr-header-tools {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .pr-header-tools::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pr-header-tools .pr-tool,
+  .pr-header-tools .pr-tool-sm {
+    flex: 0 0 44px;
+  }
+
+  .pr-zoom-group {
+    flex: 0 0 auto;
+  }
+
+  /* On landscape phones the selection strip and key/scale bar were still
+     visible outside the header, adding 123px above the grid and pushing the
+     canvas below the 151px host. Disclose them with Tools like portrait
+     phones so the editing grid starts inside the host. */
+  .pr-secondary-panel {
+    display: none;
+  }
+
+  .pr-shell.pr-tools-open .pr-selection-status {
+    display: block;
+  }
+
+  .pr-shell.pr-tools-open .pr-key-scale-bar {
+    display: flex;
   }
 }
 

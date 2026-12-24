@@ -181,6 +181,57 @@ import { Component, EventEmitter, Input, Output } from "@angular/core";
           padding: 4px 8px;
         }
       }
+
+      /* Short landscape phones: keep the tip on one compact row so it leaves
+         room for the Piano Roll grid inside the short workspace. */
+      @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+        :host {
+          padding: 0 8px;
+        }
+
+        .surface-coach {
+          gap: 6px;
+          min-height: 44px;
+          padding: 3px 4px 3px 8px;
+          border-radius: 8px;
+        }
+
+        .surface-coach-icon {
+          font-size: 16px;
+        }
+
+        .surface-coach-copy {
+          gap: 0;
+        }
+
+        .surface-coach-title {
+          font-size: 0.72rem;
+          line-height: 1.15;
+        }
+
+        .surface-coach-text {
+          display: block;
+          overflow: hidden;
+          font-size: 0.68rem;
+          line-height: 1.2;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .surface-coach-dismiss {
+          min-height: 44px;
+          padding: 4px 8px;
+        }
+      }
+
+      /* Very short landscape phones (740×360, 667×375): the optional tip costs
+         the whole Piano Roll grid, so keep the editing surface instead. It
+         stays visible at 390px landscape and taller. */
+      @media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
+        :host {
+          display: none;
+        }
+      }
     `,
   ],
 })
