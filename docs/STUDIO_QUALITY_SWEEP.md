@@ -4518,7 +4518,34 @@ bounded slices but full-decoded every compressed take before rendering a comp.
 | Check | Result |
 | --- | --- |
 | `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
-| Focused suites (`smart-recording`, plus 5 shared suites) | **6 suites, 128/128 passed** |
-| New tests | A 4 s matching-rate compressed take renders to the expected stereo comp with **0 `decodeAudioData` calls**, bounded `buffers()` requests, a 0.5/0.25 stereo pass-through and one `dispose()` call; mismatched-rate WAV still falls back to decode |
-| Production build | **passed** (exit 0); existing budget warning (1.62 MB, over by 14.11 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| Focused suites (`smart-recording`, `waveform-peaks`, `vocal-comp-view`) | **3 suites, 116/116 passed** |
+| New tests | A 4 s matching-rate compressed take renders to the expected stereo comp with **0 `decodeAudioData` calls**, bounded `buffers()` requests, a 0.5/0.25 stereo pass-through and one `dispose()` call; a 22 s compressed take crosses the 10 s and 20 s windows at exact samples with calls `[0,10]`, `[10,20]`, `[20,22]`; reading window 0 after window 2 re-decodes it through MediaBunny, proving the 2-window cache evicts the oldest window; mismatched-rate WAV still falls back to decode |
+| Production build | **passed** (exit 0); existing budget warning (1.63 MB, over by 16.77 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
+| `git diff --check` | **clean** |
+
+---
+
+## 88. Compressed vocal comp waveforms use bounded packets
+
+### 88.1 Change
+
+The vocal comp view drew WAV peaks from bounded slices but full-decoded every
+compressed take just to draw 48 bars.
+
+- `computeCompressedPeaksFromBlob()` in `waveform-peaks.ts` consumes
+  MediaBunny packets one at a time and folds channel peaks by max into the same
+  buckets as `computeWaveformPeaks()`. Short takes map every bar through a tiny
+  frame buffer, and the compressed source is disposed in `finally`.
+- `VocalCompViewComponent.loadTakePeaks()` tries the compressed reader after
+  the WAV slice reader and keeps the decode fallback only for unreadable or
+  unsupported blobs.
+
+### 88.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`waveform-peaks`, `vocal-comp-view`, `smart-recording`) | **3 suites, 116/116 passed** |
+| New tests | Compressed packets split at 37 frames match `computeWaveformPeaks` exactly for 48 buckets; a short 4-frame compressed take maps every bar like the decoded path; an unsupported source returns null; the vocal comp view draws a compressed take with **0 `decodeAudioData` calls**, **0 full Blob reads** and one `dispose()` call |
+| Production build | **passed** (exit 0); existing budget warning (1.63 MB, over by 16.77 kB) and `Unable to locate stylesheet: /assets/fonts/fonts.css` warning |
 | `git diff --check` | **clean** |

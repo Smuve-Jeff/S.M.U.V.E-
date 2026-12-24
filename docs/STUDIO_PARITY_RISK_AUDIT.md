@@ -371,11 +371,17 @@ session sample rate through MediaBunny and decodes bounded 10 s windows during
 the render. Mismatched-rate takes and unsupported codecs still fall back to a
 full decode because the comp timeline needs resampling.
 
+**Closed 24 Dec 2026 — compressed vocal comp waveforms.**
+`computeCompressedPeaksFromBlob()` now draws compressed take peaks packet by
+packet through MediaBunny with the same buckets as `computeWaveformPeaks()`.
+`VocalCompViewComponent.loadTakePeaks()` uses it before the decode fallback.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
-vocal/mastering processing, comp renders for mismatched-rate takes or
-unsupported containers, and editor imports that need full PCM such as stem
-separation) still load whole files. The new readout makes their heap cost
-visible; moving those paths onto the streamer is the remaining work.
+full-buffer vocal/mastering processing such as take edits and mastering
+reference analysis, comp renders for mismatched-rate takes or unsupported
+containers, and editor imports that need full PCM such as stem separation)
+still load whole files. The new readout makes their heap cost visible; moving
+those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

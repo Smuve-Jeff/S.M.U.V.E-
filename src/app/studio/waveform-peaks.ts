@@ -1,3 +1,5 @@
+import { openCompressedAudioSource } from '../services/compressed-audio-source';
+
 /**
  * Peak data for a waveform strip.
  *
@@ -312,6 +314,101 @@ export async function computeWavPeaksFromBlob(
     peaks[bucket] = Math.min(1, peaks[bucket]);
   }
   return peaks;
+}
+
+/**
+ * Draw peak buckets for a compressed take by consuming MediaBunny packets one
+ * at a time. Channel peaks fold by max, matching {@link computeWaveformPeaks};
+ * only the bucket array (and a tiny frame array for very short takes) stays in
+ * memory. Returns null for non-compressed or unreadable data so the caller can
+ * keep its decode fallback.
+ */
+export async function computeCompressedPeaksFromBlob(
+  blob: Blob | null | undefined,
+  buckets: number,
+): Promise<number[] | null> {
+  const bucketCount = Math.floor(buckets);
+  if (!blob || bucketCount <= 0) return null;
+  let source: Awaited<ReturnType<typeof openCompressedAudioSource>>;
+  try {
+    source = await openCompressedAudioSource(blob);
+  } catch {
+    return null;
+  }
+  if (!source) return null;
+  if (!(source.duration > 0) || !(source.sampleRate > 0)) {
+    source.dispose?.();
+    return null;
+  }
+
+  try {
+    const sampleRate = source.sampleRate;
+    const totalFrames = Math.max(1, Math.round(source.duration * sampleRate));
+    const peaks = new Array<number>(bucketCount).fill(0);
+    const shortTake = totalFrames < bucketCount;
+    const framePeaks = shortTake ? new Float32Array(totalFrames) : null;
+    let received = false;
+
+    for await (const item of source.buffers(0, source.duration)) {
+      const buffer = item.buffer;
+      if (!buffer || buffer.numberOfChannels <= 0) continue;
+      const channels = Array.from(
+        { length: buffer.numberOfChannels },
+        (_, channel) => buffer.getChannelData(channel),
+      );
+      const frames = Math.min(
+        buffer.length || channels[0]?.length || 0,
+        ...channels.map((channel) => channel.length),
+      );
+      if (frames <= 0) continue;
+      const startFrame = Math.max(
+        0,
+        Math.round((item.timestamp || 0) * sampleRate),
+      );
+      for (let i = 0; i < frames; i++) {
+        const globalFrame = startFrame + i;
+        if (globalFrame >= totalFrames) break;
+        let amplitude = 0;
+        for (const channel of channels) {
+          const value = Math.abs(channel[i]);
+          if (Number.isFinite(value) && value > amplitude) amplitude = value;
+        }
+        if (amplitude <= 0) continue;
+        if (shortTake && framePeaks) {
+          if (amplitude > framePeaks[globalFrame]) framePeaks[globalFrame] = amplitude;
+        } else {
+          const bucket = Math.min(
+            bucketCount - 1,
+            Math.max(
+              0,
+              Math.ceil(((globalFrame + 1) * bucketCount) / totalFrames) - 1,
+            ),
+          );
+          if (amplitude > peaks[bucket]) peaks[bucket] = amplitude;
+        }
+      }
+      received = true;
+    }
+
+    if (!received) return null;
+    if (shortTake && framePeaks) {
+      for (let bucket = 0; bucket < bucketCount; bucket++) {
+        const frame = Math.min(
+          totalFrames - 1,
+          Math.floor((bucket * totalFrames) / bucketCount),
+        );
+        peaks[bucket] = framePeaks[frame] ?? 0;
+      }
+    }
+    for (let bucket = 0; bucket < bucketCount; bucket++) {
+      peaks[bucket] = Math.min(1, peaks[bucket]);
+    }
+    return peaks;
+  } catch {
+    return null;
+  } finally {
+    source.dispose?.();
+  }
 }
 
 export interface WavSignalSummary {

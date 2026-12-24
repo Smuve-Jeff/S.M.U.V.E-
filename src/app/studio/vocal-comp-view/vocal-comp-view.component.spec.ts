@@ -12,6 +12,13 @@ import { MusicManagerService } from "../../services/music-manager.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { LoggingService } from "../../services/logging.service";
 import { makeWavBlob } from "../../testing/mocks/wav-fixture";
+import { openCompressedAudioSource } from "../../services/compressed-audio-source";
+
+jest.mock("../../services/compressed-audio-source", () => ({
+  openCompressedAudioSource: jest.fn(),
+}));
+
+const openCompressedMock = openCompressedAudioSource as jest.Mock;
 
 describe("VocalCompViewComponent", () => {
   let component: VocalCompViewComponent;
@@ -342,6 +349,73 @@ describe("VocalCompViewComponent", () => {
     expect(peaks).toHaveLength(48);
     expect(Math.max(...peaks)).toBeCloseTo(0.9, 3);
     expect(peaks.some((bar) => bar === 0)).toBe(true);
+  });
+
+  it("draws a compressed take in bounded packets without full decoding", async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    audioEngine.ctx.decodeAudioData.mockClear();
+    const sampleRate = 96;
+    const frames = 96;
+    const left = new Float32Array(frames);
+    left[10] = 0.1;
+    const right = new Float32Array(frames);
+    right[10] = -0.9;
+    const dispose = jest.fn();
+    const buffers = jest.fn(async function* () {
+      for (let start = 0; start < frames; start += 32) {
+        const end = Math.min(frames, start + 32);
+        const partL = left.slice(start, end);
+        const partR = right.slice(start, end);
+        yield {
+          timestamp: start / sampleRate,
+          duration: (end - start) / sampleRate,
+          buffer: {
+            numberOfChannels: 2,
+            sampleRate,
+            length: end - start,
+            duration: (end - start) / sampleRate,
+            getChannelData: (channel: number) =>
+              channel === 0 ? partL : partR,
+          } as unknown as AudioBuffer,
+        };
+      }
+    });
+    openCompressedMock.mockResolvedValue({
+      duration: 1,
+      sampleRate,
+      channels: 2,
+      buffers,
+      dispose,
+    });
+    const compressedBlob = {
+      size: 10,
+      arrayBuffer: jest.fn(),
+    } as unknown as Blob;
+    const compressedTake: CompTake = {
+      ...mockTakes[0],
+      id: "take-compressed",
+      blob: compressedBlob,
+      url: "blob:mock-compressed",
+    };
+    mockCompGroups.set([
+      { ...mockGroup, takes: [compressedTake], selectedTakeId: "take-compressed" },
+    ]);
+    fixture.detectChanges();
+    try {
+      for (let i = 0; i < 12; i++) await Promise.resolve();
+
+      const peaks = component.takePeaks(compressedTake);
+
+      expect(audioEngine.ctx.decodeAudioData).not.toHaveBeenCalled();
+      expect(compressedBlob.arrayBuffer).not.toHaveBeenCalled();
+      expect(buffers).toHaveBeenCalledWith(0, 1);
+      expect(peaks).toHaveLength(48);
+      expect(peaks[5]).toBeCloseTo(0.9, 3);
+      expect(peaks.some((bar) => bar === 0)).toBe(true);
+      expect(dispose).toHaveBeenCalledTimes(1);
+    } finally {
+      openCompressedMock.mockReset();
+    }
   });
 
   it("keeps a take with no stored blob flat instead of inventing a shape", () => {

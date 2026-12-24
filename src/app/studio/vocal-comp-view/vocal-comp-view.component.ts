@@ -19,6 +19,7 @@ import { SnackbarService } from "../../services/snackbar.service";
 import { LoggingService } from "../../services/logging.service";
 import { createWavSampleStreamer } from "../../services/sample-streamer.service";
 import {
+  computeCompressedPeaksFromBlob,
   computeWaveformPeaks,
   computeWavPeaksFromBlob,
 } from "../waveform-peaks";
@@ -483,9 +484,10 @@ export class VocalCompViewComponent implements OnDestroy {
   /**
    * Draw a take's peaks once and cache them.
    *
-   * Recorded takes are PCM WAV: read the waveform in bounded Blob slices so a
-   * long comp take never decodes its whole PCM into an AudioBuffer just to draw
-   * 48 bars. Compressed or foreign blobs keep the decode fallback.
+   * Recorded takes are PCM WAV or a compressed container: read the waveform in
+   * bounded Blob slices/packets so a long comp take never decodes its whole
+   * PCM into an AudioBuffer just to draw 48 bars. Foreign or unreadable blobs
+   * keep the decode fallback.
    *
    * Failures are remembered per take so a blob the browser cannot decode (an
    * unsupported codec, a truncated write) is not retried on every change
@@ -504,6 +506,9 @@ export class VocalCompViewComponent implements OnDestroy {
     this.peaksPending.add(take.id);
     try {
       let peaks = await computeWavPeaksFromBlob(take.blob, WAVEFORM_BARS);
+      if (peaks === null) {
+        peaks = await computeCompressedPeaksFromBlob(take.blob, WAVEFORM_BARS);
+      }
       if (peaks === null) {
         const context = this.audioEngine.ctx;
         if (!context?.decodeAudioData) {

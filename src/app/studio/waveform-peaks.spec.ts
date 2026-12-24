@@ -1,10 +1,18 @@
 import {
+  computeCompressedPeaksFromBlob,
   computeWaveformPeaks,
   computeWavPeaksFromBlob,
   foldChannelsToPeak,
   measureWavSignalFromBlob,
   openWavPcmReader,
 } from "./waveform-peaks";
+import { openCompressedAudioSource } from "../services/compressed-audio-source";
+
+jest.mock("../services/compressed-audio-source", () => ({
+  openCompressedAudioSource: jest.fn(),
+}));
+
+const openCompressedMock = openCompressedAudioSource as jest.Mock;
 
 /** Blob stand-in with the slice/arrayBuffer reads the WAV path uses. */
 function bytesBlob(bytes: Uint8Array): Blob {
@@ -299,5 +307,96 @@ describe("openWavPcmReader", () => {
     const mp3 = new Uint8Array(64).fill(0x44);
     await expect(openWavPcmReader(bytesBlob(mp3))).resolves.toBeNull();
     expect(await openWavPcmReader(null)).toBeNull();
+  });
+});
+
+describe("computeCompressedPeaksFromBlob", () => {
+  afterEach(() => openCompressedMock.mockReset());
+
+  it("folds compressed packets into the same buckets as decoded channels", async () => {
+    const sampleRate = 8;
+    const frames = 96;
+    const left = Float32Array.from({ length: frames }, (_, index) =>
+      index % 13 === 0 ? 0.4 : 0,
+    );
+    const right = Float32Array.from({ length: frames }, (_, index) =>
+      index === 50 ? -0.9 : index % 17 === 0 ? 0.7 : 0,
+    );
+    const expected = computeWaveformPeaks([left, right], 48);
+    const ranges: Array<[number, number]> = [
+      [0, 37],
+      [37, 96],
+    ];
+    const dispose = jest.fn();
+    const buffers = jest.fn(async function* () {
+      for (const [start, end] of ranges) {
+        const partL = left.slice(start, end);
+        const partR = right.slice(start, end);
+        yield {
+          timestamp: start / sampleRate,
+          duration: (end - start) / sampleRate,
+          buffer: {
+            numberOfChannels: 2,
+            sampleRate,
+            length: end - start,
+            duration: (end - start) / sampleRate,
+            getChannelData: (channel: number) =>
+              channel === 0 ? partL : partR,
+          } as unknown as AudioBuffer,
+        };
+      }
+    });
+    openCompressedMock.mockResolvedValue({
+      duration: frames / sampleRate,
+      sampleRate,
+      channels: 2,
+      buffers,
+      dispose,
+    });
+
+    const peaks = await computeCompressedPeaksFromBlob(new Blob(["mp3"]), 48);
+
+    expect(peaks).toEqual(expected);
+    expect(buffers).toHaveBeenCalledWith(0, frames / sampleRate);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps a short compressed take to every bar", async () => {
+    const sampleRate = 4;
+    const samples = Float32Array.from([0.2, -0.8, 0.1, 0.5]);
+    const expected = computeWaveformPeaks([samples], 8);
+    const dispose = jest.fn();
+    openCompressedMock.mockResolvedValue({
+      duration: samples.length / sampleRate,
+      sampleRate,
+      channels: 1,
+      buffers: async function* () {
+        yield {
+          timestamp: 0,
+          duration: samples.length / sampleRate,
+          buffer: {
+            numberOfChannels: 1,
+            sampleRate,
+            length: samples.length,
+            duration: samples.length / sampleRate,
+            getChannelData: () => samples,
+          } as unknown as AudioBuffer,
+        };
+      },
+      dispose,
+    });
+
+    const peaks = await computeCompressedPeaksFromBlob(new Blob(["mp3"]), 8);
+
+    expect(peaks).toEqual(expected);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns null when the compressed source cannot open", async () => {
+    openCompressedMock.mockRejectedValue(new Error("unsupported"));
+
+    await expect(
+      computeCompressedPeaksFromBlob(new Blob(["bad"]), 48),
+    ).resolves.toBeNull();
   });
 });

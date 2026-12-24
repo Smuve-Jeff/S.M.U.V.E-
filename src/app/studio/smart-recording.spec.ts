@@ -1105,6 +1105,145 @@ describe("SmartRecordingService", () => {
       openCompressedMock.mockReset();
     });
 
+    it("renders a compressed take longer than 10 seconds across decode windows", async () => {
+      const frames = 11 * framesPerBar;
+      const compressedTake = makeTake("c", 8, 1, 12, {
+        blob: new Blob(["compressed-c-long"]),
+      });
+      const buffers = jest.fn(async function* (
+        startSeconds: number,
+        endSeconds: number,
+      ) {
+        const start = Math.round(startSeconds * 48000);
+        const end = Math.min(frames, Math.round(endSeconds * 48000));
+        if (end <= start) return;
+        const part = new Float32Array(end - start);
+        for (let i = 0; i < part.length; i++) {
+          part[i] = (start + i) % 48000 === 0 ? 0.75 : 0.25;
+        }
+        yield {
+          timestamp: start / 48000,
+          duration: part.length / 48000,
+          buffer: {
+            numberOfChannels: 2,
+            sampleRate: 48000,
+            length: part.length,
+            duration: part.length / 48000,
+            getChannelData: (channel: number) =>
+              channel === 0
+                ? part
+                : new Float32Array(part.length).fill(0.5),
+          } as unknown as AudioBuffer,
+        };
+      });
+      const dispose = jest.fn();
+      openCompressedMock.mockResolvedValue({
+        duration: frames / 48000,
+        sampleRate: 48000,
+        channels: 2,
+        buffers,
+        dispose,
+      });
+      const decode = installDecoder({ 8: 0 });
+      service.compGroups.set([
+        makeGroup(
+          [compressedTake],
+          [{ id: "s1", startBar: 1, endBar: 12, takeId: "c" }],
+        ),
+      ]);
+      try {
+        const { channels, blob } = await renderChannels();
+
+        expect(decode).not.toHaveBeenCalled();
+        expect(buffers.mock.calls).toEqual([
+          [0, 10],
+          [10, 20],
+          [20, 22],
+        ]);
+        expect(blob.size).toBe(44 + frames * 2 * 2);
+        expect(channels[0]).toHaveLength(frames);
+        // Exact samples on both sides of the 10 s and 20 s window boundaries.
+        expect(channels[0][10 * 48000 - 1]).toBeCloseTo(0.25, 3);
+        expect(channels[0][10 * 48000]).toBeCloseTo(0.75, 3);
+        expect(channels[0][10 * 48000 + 1]).toBeCloseTo(0.25, 3);
+        expect(channels[0][20 * 48000 - 1]).toBeCloseTo(0.25, 3);
+        expect(channels[0][20 * 48000]).toBeCloseTo(0.75, 3);
+        expect(channels[0][20 * 48000 + 1]).toBeCloseTo(0.25, 3);
+        expect(channels[1][10 * 48000]).toBeCloseTo(0.5, 3);
+        expect(channels[0][frames - 1]).toBeCloseTo(0.25, 3);
+        expect(dispose).toHaveBeenCalledTimes(1);
+      } finally {
+        openCompressedMock.mockReset();
+      }
+    });
+
+    it("evicts the oldest compressed decode window after two 10 s windows", async () => {
+      const frames = 11 * framesPerBar;
+      const buffers = jest.fn(async function* (
+        startSeconds: number,
+        endSeconds: number,
+      ) {
+        const start = Math.round(startSeconds * 48000);
+        const end = Math.min(frames, Math.round(endSeconds * 48000));
+        if (end <= start) return;
+        const part = new Float32Array(end - start);
+        for (let i = 0; i < part.length; i++) {
+          part[i] = (start + i) % 48000 === 0 ? 0.75 : 0.25;
+        }
+        yield {
+          timestamp: start / 48000,
+          duration: part.length / 48000,
+          buffer: {
+            numberOfChannels: 1,
+            sampleRate: 48000,
+            length: part.length,
+            duration: part.length / 48000,
+            getChannelData: () => part,
+          } as unknown as AudioBuffer,
+        };
+      });
+      const dispose = jest.fn();
+      openCompressedMock.mockResolvedValue({
+        duration: frames / 48000,
+        sampleRate: 48000,
+        channels: 1,
+        buffers,
+        dispose,
+      });
+      try {
+        const source = await (service as any).openCompressedCompSource(
+          new Blob(["compressed-c-long"]),
+          48000,
+        );
+        expect(source).toBeTruthy();
+        const atTen = await source.readFrames(10 * 48000 - 1, 2);
+        expect(atTen.left[0]).toBeCloseTo(0.25, 3);
+        expect(atTen.left[1]).toBeCloseTo(0.75, 3);
+        const atTwenty = await source.readFrames(20 * 48000 - 1, 2);
+        expect(atTwenty.left[0]).toBeCloseTo(0.25, 3);
+        expect(atTwenty.left[1]).toBeCloseTo(0.75, 3);
+        expect(buffers.mock.calls).toEqual([
+          [0, 10],
+          [10, 20],
+          [20, 22],
+        ]);
+        // Window 0 was evicted when window 2 loaded, so reading it again
+        // re-decodes it through MediaBunny.
+        const startAgain = await source.readFrames(0, 1);
+        expect(startAgain.left[0]).toBeCloseTo(0.75, 3);
+        expect(buffers.mock.calls).toEqual([
+          [0, 10],
+          [10, 20],
+          [20, 22],
+          [0, 10],
+        ]);
+        source.dispose();
+        expect(dispose).toHaveBeenCalledTimes(1);
+      } finally {
+        openCompressedMock.mockReset();
+      }
+    });
+
     it("falls back to decode for a WAV take at another sample rate", async () => {
       const wav = makeWavBlobFromChannels(
         [new Array(2 * framesPerBar).fill(0.5)],
