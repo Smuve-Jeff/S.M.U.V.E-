@@ -458,6 +458,37 @@
               </span>
             </label>
           </div>
+          <div
+            class="effects-rack-mod-matrix"
+            role="group"
+            aria-label="LFO modulation matrix"
+          >
+            <div class="effects-rack-mod-matrix-head">
+              <span class="effects-rack-lfo-label">Modulation matrix</span>
+              <small>send this LFO to one or more destinations</small>
+            </div>
+            <label
+              class="effects-rack-mod-row"
+              *ngFor="let target of modMatrixTargets"
+            >
+              <span class="effects-rack-lfo-label">{{ target }}</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                [ngModel]="modRouteDepth(track, target)"
+                (ngModelChange)="updateModRoute(target, $event)"
+                [attr.aria-label]="
+                  'LFO ' + target + ' matrix depth for ' +
+                  (track.name || 'selected track')
+                "
+              />
+              <span class="effects-rack-lfo-value">
+                {{ modRouteDepth(track, target) * 100 | number: '1.0-0' }}%
+              </span>
+            </label>
+          </div>
         </section>
       </ng-container>
 

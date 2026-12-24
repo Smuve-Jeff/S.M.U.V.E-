@@ -263,12 +263,27 @@ interface LivePluginInsert {
   poll: ReturnType<typeof setInterval> | null;
 }
 
+/** Destinations an LFO route can target in the modulation matrix. */
+export type LfoRouteTarget = 'cutoff' | 'pitch' | 'volume' | 'pan';
+
+/** One LFO-to-destination route with its own depth (0..1). */
+export interface LfoRoute {
+  target: LfoRouteTarget;
+  depth: number;
+}
+
 /** Synth LFO settings (Synth view → Filter Modulation). */
 export interface LfoState {
   wave: string;
   rate: number;
   depth: number;
   target: string;
+  /**
+   * Optional modulation matrix. When present, it replaces the legacy single
+   * `target` / `depth` route, so one LFO can drive several destinations with
+   * independent depths.
+   */
+  routes?: Partial<Record<LfoRouteTarget, number>>;
 }
 
 const DEFAULT_LFO_STATE: LfoState = {
@@ -293,6 +308,30 @@ export function clampFinite(
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, n));
+}
+
+const LFO_ROUTE_TARGETS: LfoRouteTarget[] = ['cutoff', 'pitch', 'volume', 'pan'];
+
+/**
+ * Resolve the LFO's active routes. A saved matrix wins; otherwise the legacy
+ * single target/depth pair becomes one route. Depth 0 routes are omitted, so
+ * an empty result means the LFO stays fully bypassed.
+ */
+export function resolveLfoRoutes(state?: Partial<LfoState> | null): LfoRoute[] {
+  if (!state) return [];
+  const routes = state.routes;
+  if (routes && typeof routes === 'object' && !Array.isArray(routes)) {
+    return LFO_ROUTE_TARGETS.map((target) => ({
+      target,
+      depth: clampFinite(routes[target], 0, 1, 0),
+    })).filter((route) => route.depth > 0);
+  }
+  const depth = clampFinite(state.depth, 0, 1, 0);
+  if (depth <= 0) return [];
+  const target = LFO_ROUTE_TARGETS.includes(state.target as LfoRouteTarget)
+    ? (state.target as LfoRouteTarget)
+    : 'cutoff';
+  return [{ target, depth }];
 }
 
 /**
@@ -4471,13 +4510,8 @@ export class AudioEngineService {
       ...this.ensureLfoState(),
       ...((p.lfo as Partial<LfoState> | undefined) ?? {}),
     } as LfoState;
-    const lfoDepth = clampFinite(lfoState.depth, 0, 1, 0);
-    const lfoTarget = lfoState.target || "cutoff";
-    const lfoSweepsFilter =
-      lfoDepth > 0 &&
-      lfoTarget !== "pitch" &&
-      lfoTarget !== "volume" &&
-      lfoTarget !== "pan";
+    const lfoRoutes = resolveLfoRoutes(lfoState);
+    const lfoSweepsFilter = lfoRoutes.some((route) => route.target === "cutoff");
     // CC1 routing comes from the track's synth patch. The old code hard-wired
     // it to 5.5 Hz / 25 cents of vibrato, so the wheel could not drive the
     // filter, volume or pan.
@@ -4606,33 +4640,39 @@ export class AudioEngineService {
     // graph the offline bounce uses, so a wobble survives an export. Depth 0
     // keeps it fully bypassed.
     let lfoOsc: OscillatorNode | null = null;
-    if (lfoDepth > 0) {
-      let lfoDestination: AudioParam | null = null;
-      let lfoAmount = 0;
-      if (lfoTarget === "pitch") {
-        lfoDestination = osc.detune;
-        lfoAmount = 100 * lfoDepth; // cents — a semitone at full depth
-      } else if (lfoTarget === "volume") {
-        lfoDestination = vca.gain;
-        lfoAmount = peak * lfoDepth;
-      } else if (lfoTarget === "pan") {
-        lfoDestination = panner.pan;
-        lfoAmount = lfoDepth;
-      } else if (filter) {
-        lfoDestination = filter.frequency;
-        lfoAmount = baseCutoffValue * 0.8 * lfoDepth;
+    if (lfoRoutes.length > 0) {
+      const oscLfo = ctx.createOscillator();
+      oscLfo.type = (lfoState.wave as OscillatorType) || "sine";
+      const lfoRate = clampFinite(lfoState.rate, 0.01, 40, 1);
+      oscLfo.frequency.setValueAtTime(lfoRate, time);
+      let connected = false;
+      for (const route of lfoRoutes) {
+        let destination: AudioParam | null = null;
+        let amount = 0;
+        if (route.target === "pitch") {
+          destination = osc.detune;
+          amount = 100 * route.depth; // cents — a semitone at full depth
+        } else if (route.target === "volume") {
+          destination = vca.gain;
+          amount = peak * route.depth;
+        } else if (route.target === "pan") {
+          destination = panner.pan;
+          amount = route.depth;
+        } else if (filter) {
+          destination = filter.frequency;
+          amount = baseCutoffValue * 0.8 * route.depth;
+        }
+        if (!destination) continue;
+        const routeDepthGain = ctx.createGain();
+        routeDepthGain.gain.setValueAtTime(amount, time);
+        oscLfo.connect(routeDepthGain);
+        routeDepthGain.connect(destination);
+        connected = true;
       }
-      if (lfoDestination) {
-        lfoOsc = ctx.createOscillator();
-        lfoOsc.type = (lfoState.wave as OscillatorType) || "sine";
-        const lfoRate = clampFinite(lfoState.rate, 0.01, 40, 1);
-        lfoOsc.frequency.setValueAtTime(lfoRate, time);
-        const lfoDepthGain = ctx.createGain();
-        lfoDepthGain.gain.setValueAtTime(lfoAmount, time);
-        lfoOsc.connect(lfoDepthGain);
-        lfoDepthGain.connect(lfoDestination);
-        lfoOsc.start(time);
-        lfoOsc.stop(stopAt);
+      if (connected) {
+        lfoOsc = oscLfo;
+        oscLfo.start(time);
+        oscLfo.stop(stopAt);
       }
     }
 

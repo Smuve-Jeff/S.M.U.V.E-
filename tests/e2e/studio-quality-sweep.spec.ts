@@ -483,6 +483,39 @@ test('Performance pad MIDI mapping panel edits and stores a pad note', async ({ 
   expect(Object.values(stored.pads as Record<string, number>)).toContain(42);
 });
 
+test('Effects Rack modulation matrix saves several LFO routes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/studio-classic?view=effects-rack');
+  const rack = page.locator('app-effects-rack-ui');
+  await expect(rack.locator('.effects-rack-mod-matrix')).toBeVisible();
+  const rows = rack.locator('.effects-rack-mod-row');
+  await expect(rows).toHaveCount(4);
+
+  const cutoff = rack.locator('input[aria-label^="LFO cutoff matrix depth"]');
+  await cutoff.evaluate((element: HTMLInputElement) => {
+    element.value = '0.25';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const pitch = rack.locator('input[aria-label^="LFO pitch matrix depth"]');
+  await pitch.evaluate((element: HTMLInputElement) => {
+    element.value = '0.5';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const studio = (window as any).ng.getComponent(
+          document.querySelector('app-studio'),
+        );
+        return studio.musicManager.selectedTrack()?.synthParams?.lfo?.routes ?? null;
+      }),
+    )
+    .toEqual({ cutoff: 0.25, pitch: 0.5, volume: 0, pan: 0 });
+  await expect(rows.nth(0)).toContainText('25%');
+  await expect(rows.nth(1)).toContainText('50%');
+});
+
 test('cloud version history lists saved versions for the current project', async ({ page }) => {
   await page.goto('/studio-classic?view=arrangement');
   await expect(page.locator('[data-studio-workspace]')).toHaveAttribute('data-studio-workspace', 'arrangement');

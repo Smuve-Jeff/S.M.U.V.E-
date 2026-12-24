@@ -1997,11 +1997,63 @@
 }
 
 .effects-rack-lfo-btn:focus-visible,
-.effects-rack-lfo-slider input:focus-visible {
+.effects-rack-lfo-slider input:focus-visible,
+.effects-rack-mod-row input:focus-visible {
   position: relative;
   z-index: 2;
   outline: 2px solid var(--fx-teal);
   outline-offset: 1px;
+}
+
+/* LFO modulation matrix: one source, independent destination depths. */
+.effects-rack-mod-matrix {
+  display: grid;
+  flex: 1 0 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--fx-teal) 18%, transparent);
+}
+
+.effects-rack-mod-matrix-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  grid-column: 1 / -1;
+}
+
+.effects-rack-mod-matrix-head small {
+  color: var(--fx-muted);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+}
+
+.effects-rack-mod-row {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.effects-rack-mod-row input {
+  width: 100%;
+  min-width: 44px;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--fx-teal);
+}
+
+.effects-rack-mod-row .effects-rack-lfo-value {
+  text-align: right;
+  font-size: 10px;
+}
+
+@media (max-width: 560px) {
+  .effects-rack-mod-matrix {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 560px) {
@@ -2018,6 +2070,10 @@
   .effects-rack-lfo-btn {
     min-width: 36px;
     min-height: 36px;
+  }
+
+  .effects-rack-mod-row input {
+    height: 36px;
   }
 }
 

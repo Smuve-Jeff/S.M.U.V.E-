@@ -557,9 +557,13 @@ Launchpad (Novation), Groovepad, Ableton Note.
   underneath the note's length. The master compressor is in the path; if a
   project that used long pads starts clipping, the mixer faders — not the voice
   builder — are the right place to trim.
-- The LFO is per-track through the patch; the engine-wide LFO state remains only
-  as the fallback for patch-less preview voices. LFO controls now appear in the
-  Synth view, Channel Rack and Effects Rack; there is still no modulation matrix.
+- ~~The LFO is per-track through the patch; the engine-wide LFO state remains
+  only as the fallback for patch-less preview voices. LFO controls now appear
+  in the Synth view, Channel Rack and Effects Rack; there is still no
+  modulation matrix.~~ **Closed 2026-12-24 (§67).** Effects Rack now has a
+  four-destination modulation matrix (cutoff, pitch, volume, pan) with separate
+  depths. `resolveLfoRoutes()` lets one LFO drive several destinations in the
+  voice graph, and the route map saves with the track patch.
 - ~~Drum pad **saturation** was not verified end-to-end this pass (cutoff and
   resonance were); treat it as unconfirmed.~~ **Closed 2026-12-24 (§62).**
   Per-pad saturation now reaches live pad hits and sequenced drum notes through
@@ -3779,3 +3783,39 @@ stored value `42`, stored version `1`.
 
 The MIDI mapping browser test was not run through the local Playwright runner;
 its flow was run in preview Chromium against the rebuilt bundle.
+
+
+## 67. Sixty-first pass — per-track LFO modulation matrix
+
+### 67.1 Verified gap
+
+§10.4 said the per-track LFO had three rack controls but no modulation matrix.
+Code verification agreed: `LfoState` held one `target` and one `depth`, and
+`buildVoiceGraph()` created one LFO depth gain for that single destination.
+
+### 67.2 What changed
+
+- `LfoState` now accepts an optional `routes` map for cutoff, pitch, volume and
+  pan. `resolveLfoRoutes()` returns active routes; when no matrix exists it
+  falls back to the legacy single target/depth route.
+- `buildVoiceGraph()` creates one LFO oscillator and one depth gain per active
+  matrix route. Each route writes its own depth into filter cutoff, pitch,
+  volume or pan. A saved matrix replaces the legacy single route.
+- Effects Rack adds a **Modulation matrix** block under Track LFO with four
+  depth sliders. Edits save into the selected track's `synthParams.lfo.routes`.
+  The single Target/Depth controls in Effects Rack, Channel Rack and Synth view
+  clear the matrix when touched, so they return to one destination.
+
+### 67.3 Checks
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/services/audio-engine.service.spec.ts src/app/studio/effects-rack-ui/effects-rack-ui.component.spec.ts src/app/studio/channel-rack/channel-rack.component.spec.ts src/app/studio/synthesizer/synthesizer.component.spec.ts --runInBand --silent` | **181/181 passed** |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `npx playwright test tests/e2e/studio-quality-sweep.spec.ts --list` | **84 tests listed**, including the new modulation matrix test |
+| Preview Chromium after rebuild | Effects Rack showed 4 matrix rows for Velvet Rhodes; setting cutoff 25% and pitch 50% stored `routes: {cutoff: 0.25, pitch: 0.5, volume: 0, pan: 0}` and both values survived a reload |
+| Development build | **passed** |
+| `git diff --check` | **clean** |
+
+The modulation matrix browser test was not run through the local Playwright
+runner; the flow was run in preview Chromium against the rebuilt bundle.

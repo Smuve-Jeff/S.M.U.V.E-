@@ -18,6 +18,7 @@ import {
 } from "../../services/music-manager.service";
 import {
   AudioEngineService,
+  LfoRouteTarget,
   LfoState,
 } from "../../services/audio-engine.service";
 import {
@@ -78,6 +79,29 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
     { value: "sawtooth", label: "Buzz", icon: "⋋" },
   ];
   readonly lfoTargets = ["cutoff", "pitch", "volume"];
+  readonly modMatrixTargets: LfoRouteTarget[] = [
+    "cutoff",
+    "pitch",
+    "volume",
+    "pan",
+  ];
+
+  private routeDepth(value: unknown): number {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+  }
+
+  /** Effective matrix depth for one destination (legacy route included). */
+  modRouteDepth(track: any, target: LfoRouteTarget): number {
+    const lfo = track?.synthParams?.lfo ?? {};
+    const routes = lfo.routes;
+    if (routes && typeof routes === "object" && !Array.isArray(routes)) {
+      return this.routeDepth(routes[target]);
+    }
+    return (lfo.target ?? "cutoff") === target
+      ? this.routeDepth(lfo.depth)
+      : 0;
+  }
 
   /** Write one LFO parameter onto the selected track's synth patch. */
   updateLfoParam(param: keyof LfoState, value: string | number): void {
@@ -91,6 +115,42 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
       ...(track.synthParams.lfo || {}),
       [param]:
         param === "rate" || param === "depth" ? Number(value) : value,
+    };
+    // The single target/depth controls replace the matrix with one route.
+    if (param === "target" || param === "depth") delete nextLfo.routes;
+    this.musicManager.updateSynthParams(track.id, { lfo: nextLfo });
+  }
+
+  /** Set one destination depth in the LFO modulation matrix. */
+  updateModRoute(target: LfoRouteTarget, value: string | number): void {
+    const track = this.selectedTrack();
+    if (!track?.synthParams) return;
+    const current: Partial<LfoState> = track.synthParams.lfo || {};
+    const routes: Partial<Record<LfoRouteTarget, number>> = {};
+    const storedRoutes = current.routes;
+    const hasMatrix =
+      !!storedRoutes &&
+      typeof storedRoutes === "object" &&
+      !Array.isArray(storedRoutes);
+    for (const candidate of this.modMatrixTargets) {
+      routes[candidate] = hasMatrix
+        ? this.routeDepth(storedRoutes?.[candidate])
+        : this.modRouteDepth(track, candidate);
+    }
+    routes[target] = this.routeDepth(value);
+    const active = this.modMatrixTargets
+      .map((candidate) => ({
+        target: candidate,
+        depth: routes[candidate] ?? 0,
+      }))
+      .filter((route) => route.depth > 0);
+    const nextLfo: Partial<LfoState> = {
+      wave: "sine",
+      rate: 5,
+      ...current,
+      routes,
+      target: active[0]?.target ?? current.target ?? "cutoff",
+      depth: active[0]?.depth ?? 0,
     };
     this.musicManager.updateSynthParams(track.id, { lfo: nextLfo });
   }

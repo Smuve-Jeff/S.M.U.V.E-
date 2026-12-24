@@ -32,6 +32,7 @@ interface LfoParams {
   rate: number;
   depth: number;
   target: string;
+  routes?: Partial<Record<"cutoff" | "pitch" | "volume" | "pan", number>>;
 }
 
 /** Tooltip metadata for each synth parameter */
@@ -518,6 +519,10 @@ export class SynthesizerComponent implements OnInit, AfterViewInit, OnDestroy {
     const normalized =
       param === "rate" || param === "depth" ? Number(value) : value;
     (this.lfoParams as any)[param] = normalized;
+    // The single target/depth controls replace the matrix with one route.
+    if (param === "target" || param === "depth") {
+      delete (this.lfoParams as any).routes;
+    }
     this.logger.info(`LFO ${param}: ${normalized}`);
     // Push the whole snapshot, not just the changed key: touching any single
     // LFO control engages the modulation with the depth the section is

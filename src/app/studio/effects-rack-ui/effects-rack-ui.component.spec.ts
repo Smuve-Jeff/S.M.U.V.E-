@@ -246,6 +246,62 @@ describe("EffectsRackUiComponent", () => {
     );
   });
 
+  it("writes a multi-destination LFO modulation matrix on the track patch", async () => {
+    (track as any).synthParams = {
+      type: "sawtooth",
+      lfo: { wave: "sine", rate: 5, depth: 0.3, target: "cutoff" },
+    };
+    tracksSignal.set([{ ...track }]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const rows = fixture.nativeElement.querySelectorAll(
+      ".effects-rack-mod-row",
+    ) as NodeListOf<HTMLElement>;
+    expect(rows).toHaveLength(4);
+    const cutoffSlider = fixture.nativeElement.querySelector(
+      'input[aria-label="LFO cutoff matrix depth for Lead Vox"]',
+    ) as HTMLInputElement;
+    expect(cutoffSlider.value).toBe("0.3");
+
+    component.updateModRoute("cutoff", 0.25);
+    expect(musicManagerMock.updateSynthParams).toHaveBeenLastCalledWith(
+      "track-1",
+      {
+        lfo: expect.objectContaining({
+          target: "cutoff",
+          depth: 0.25,
+          routes: { cutoff: 0.25, pitch: 0, volume: 0, pan: 0 },
+        }),
+      },
+    );
+
+    const pitchSlider = fixture.nativeElement.querySelector(
+      'input[aria-label="LFO pitch matrix depth for Lead Vox"]',
+    ) as HTMLInputElement;
+    pitchSlider.value = "0.5";
+    pitchSlider.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    expect(musicManagerMock.updateSynthParams).toHaveBeenLastCalledWith(
+      "track-1",
+      {
+        lfo: expect.objectContaining({
+          target: "cutoff",
+          depth: 0.25,
+          routes: { cutoff: 0.25, pitch: 0.5, volume: 0, pan: 0 },
+        }),
+      },
+    );
+
+    // The single target control replaces the matrix with one route.
+    component.updateLfoParam("target", "pan");
+    const lastLfo = musicManagerMock.updateSynthParams.mock.calls.at(-1)?.[1]
+      ?.lfo;
+    expect(lastLfo.target).toBe("pan");
+    expect(lastLfo.routes).toBeUndefined();
+  });
+
   it("marks a bypassed live insert without removing it", () => {
     track.pluginIds = ["smuve.reverb.v2"];
     (track as any).bypassedPluginIds = ["smuve.reverb.v2"];

@@ -2110,6 +2110,42 @@ describe('AudioEngineService.buildVoiceGraph (live/offline voice parity)', () =>
       // A pan-only LFO must not force a filter into the dry voice.
       expect(ctx.createBiquadFilter).not.toHaveBeenCalled();
     });
+
+    it('routes one LFO to several matrix destinations with separate depths', () => {
+      const { svc, ctx, osc } = makeVoiceHarness();
+
+      svc.buildVoiceGraph(ctx, dest(), 200, 0, 1, 1, 0, {
+        cutoff: 1000,
+        sustain: 0.5,
+        lfo: {
+          wave: 'triangle',
+          rate: 3,
+          depth: 0.9,
+          target: 'volume',
+          routes: { cutoff: 0.25, pitch: 0.5, pan: 0.4, volume: 0 },
+        },
+      });
+
+      expect(ctx.createOscillator).toHaveBeenCalledTimes(1);
+      const lfo = ctx.createOscillator.mock.results[0].value;
+      expect(lfo.type).toBe('triangle');
+      expect(lfo.frequency.setValueAtTime).toHaveBeenCalledWith(3, 0);
+      expect(lfo.connect).toHaveBeenCalledTimes(3);
+      const gains = ctx.createGain.mock.results.map((result) => result.value);
+      const filter = ctx.createBiquadFilter.mock.results[0].value;
+      const panner = ctx.createStereoPanner.mock.results[0].value;
+      // Matrix wins over the legacy single-target depth of 0.9 on volume.
+      expect(gains[1].gain.setValueAtTime).toHaveBeenCalledWith(
+        1000 * 0.8 * 0.25,
+        0
+      );
+      expect(gains[1].connect).toHaveBeenCalledWith(filter.frequency);
+      expect(gains[2].gain.setValueAtTime).toHaveBeenCalledWith(50, 0);
+      expect(gains[2].connect).toHaveBeenCalledWith(osc.detune);
+      expect(gains[3].gain.setValueAtTime).toHaveBeenCalledWith(0.4, 0);
+      expect(gains[3].connect).toHaveBeenCalledWith(panner.pan);
+      expect(gains.some((gain) => gain.connect.mock.calls.some(([target]: any[]) => target === gains[0].gain))).toBe(false);
+    });
   });
 
   it('clamps and round-trips the LFO snapshot', () => {

@@ -211,6 +211,8 @@ export class ChannelRackComponent implements OnInit, OnDestroy {
       [param]:
         param === "rate" || param === "depth" ? Number(value) : value,
     };
+    // The single target/depth controls replace the matrix with one route.
+    if (param === "target" || param === "depth") delete nextLfo.routes;
     if (typeof this.musicManager.updateSynthParams === "function") {
       this.musicManager.updateSynthParams(trackId, { lfo: nextLfo });
     } else {
