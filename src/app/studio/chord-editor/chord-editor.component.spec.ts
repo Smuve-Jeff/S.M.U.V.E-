@@ -8,6 +8,10 @@ describe("ChordEditorComponent", () => {
   let component: ChordEditorComponent;
   let fixture: any;
   let haptic: { light: jest.Mock; medium: jest.Mock };
+  let musicManagerMock: {
+    selectedTrackId: jest.Mock;
+    applyChordStamp: jest.Mock;
+  };
 
   const chord = (label: string, rootMidi: number) => ({
     label,
@@ -23,6 +27,10 @@ describe("ChordEditorComponent", () => {
       .spyOn(HTMLCanvasElement.prototype, "getContext")
       .mockReturnValue(null);
     haptic = { light: jest.fn(), medium: jest.fn() };
+    musicManagerMock = {
+      selectedTrackId: jest.fn(() => "track-1"),
+      applyChordStamp: jest.fn(() => "chord-1"),
+    };
     await TestBed.configureTestingModule({
       imports: [ChordEditorComponent],
       providers: [
@@ -33,7 +41,7 @@ describe("ChordEditorComponent", () => {
         },
         {
           provide: MusicManagerService,
-          useValue: { selectedTrackId: () => null, addNoteToTrack: jest.fn() },
+          useValue: musicManagerMock,
         },
       ],
     }).compileComponents();
@@ -114,6 +122,23 @@ describe("ChordEditorComponent", () => {
     ) as HTMLElement;
     card.dispatchEvent(
       new MouseEvent("pointerdown", { bubbles: true, button: 2 }),
+    );
+    expect(component.draggingIndex()).toBeNull();
+  });
+
+  it("stamps a chord through a chord object with the selected voicing", () => {
+    component.voicing.set("open");
+
+    component.applyChordToPianoRoll(component.progression()[0], 1);
+
+    expect(musicManagerMock.applyChordStamp).toHaveBeenCalledWith(
+      "track-1",
+      60,
+      4,
+      "maj",
+      4,
+      0.9,
+      "open",
     );
     expect(component.draggingIndex()).toBeNull();
   });

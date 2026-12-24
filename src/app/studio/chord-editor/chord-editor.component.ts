@@ -14,7 +14,10 @@ import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { HapticService } from "../../services/haptic.service";
 import { SnackbarService } from "../../services/snackbar.service";
-import { MusicManagerService } from "../../services/music-manager.service";
+import {
+  CHORD_STAMP_INTERVALS,
+  MusicManagerService,
+} from "../../services/music-manager.service";
 
 export interface ChordProgressionItem {
   /** Chord root as scale degree, e.g. 'I', 'ii', 'IV', 'V7' */
@@ -25,6 +28,8 @@ export interface ChordProgressionItem {
   intervals: number[];
   /** Chord quality description */
   quality: string;
+  /** Standard stamp key (maj, min, dom7, aug...), when known. */
+  typeValue?: string;
 }
 
 @Component({
@@ -948,6 +953,7 @@ export class ChordEditorComponent implements OnDestroy {
         rootMidi,
         intervals,
         quality: qualityLabel,
+        typeValue: type.value,
       },
     ]);
     this.haptic.light();
@@ -971,7 +977,7 @@ export class ChordEditorComponent implements OnDestroy {
 
   loadPreset(chords: string[]) {
     const newProg: ChordProgressionItem[] = chords
-      .map((ch) => {
+      .map((ch): ChordProgressionItem | null => {
         // Parse chord root and quality
         const match = ch.match(/^([A-G][b#]?)(.*)$/);
         if (!match) return null;
@@ -989,6 +995,7 @@ export class ChordEditorComponent implements OnDestroy {
           rootMidi,
           intervals,
           quality: qual || "maj",
+          typeValue: type?.value ?? "maj",
         };
       })
       .filter((x): x is ChordProgressionItem => x !== null);
@@ -1012,18 +1019,40 @@ export class ChordEditorComponent implements OnDestroy {
       this.navigateToPianoRoll.emit();
       return;
     }
+    const quality = this.chordStampQuality(chord);
+    const chordId = this.musicManager.applyChordStamp(
+      trackId,
+      chord.rootMidi,
+      index * 4,
+      quality,
+      4,
+      0.9,
+      this.voicing(),
+    );
+    if (!chordId) {
+      this.snackbar.info("Could not stamp chord");
+      return;
+    }
     const notes = this.applyVoicing(chord.intervals, chord.rootMidi);
-    notes.forEach((midi, i) => {
-      this.musicManager.addNoteToTrack(trackId, {
-        id: `chord-editor-${Date.now()}-${i}`,
-        midi,
-        step: index * 4 + i, // Spread across the bar
-        length: 4,
-        velocity: i === 0 ? 0.9 : 0.75,
-      });
-    });
     this.snackbar.success(`Stamped ${chord.label} (${notes.length} notes)`);
     this.navigateToPianoRoll.emit();
+  }
+
+  /** Resolve a progression item to a quality key the chord store knows. */
+  private chordStampQuality(chord: ChordProgressionItem): string {
+    if (chord.typeValue && CHORD_STAMP_INTERVALS[chord.typeValue]) {
+      return chord.typeValue;
+    }
+    const byIntervals = this.chordTypes.find(
+      (type) => type.intervals.join(",") === chord.intervals.join(","),
+    );
+    if (byIntervals) return byIntervals.value;
+    const label = chord.quality.trim().toLowerCase();
+    const byLabel = this.chordTypes.find(
+      (type) => type.label.toLowerCase() === label || type.value.toLowerCase() === label,
+    );
+    if (byLabel) return byLabel.value;
+    return CHORD_STAMP_INTERVALS[label] ? label : "maj";
   }
 
   // ── Reorder ────────────────────────────────────────────

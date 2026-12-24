@@ -91,19 +91,31 @@ export interface ChordStamp {
   length: number;
   quality: string;
   velocity: number;
+  /** Optional chord-editor voicing; changing quality keeps the voicing. */
+  voicing?: 'close' | 'open' | 'wide';
 }
 
-/** Semitone offsets for chord qualities accepted by the stamp tool. */
+/** Semitone offsets for every chord quality used by the three stamp tools. */
 export const CHORD_STAMP_INTERVALS: Record<string, number[]> = {
   major: [0, 4, 7],
   minor: [0, 3, 7],
   maj: [0, 4, 7],
   min: [0, 3, 7],
   min7: [0, 3, 7, 10],
+  m7: [0, 3, 7, 10],
   maj7: [0, 4, 7, 11],
   dom7: [0, 4, 7, 10],
+  '7': [0, 4, 7, 10],
   sus4: [0, 5, 7],
+  sus2: [0, 2, 7],
   dim: [0, 3, 6],
+  aug: [0, 4, 8],
+  maj9: [0, 4, 7, 11, 14],
+  m9: [0, 3, 7, 10, 14],
+  m11: [0, 3, 7, 10, 14, 17],
+  '7sus4': [0, 5, 7, 10],
+  '7alt': [0, 4, 7, 10, 14],
+  '13': [0, 4, 7, 10, 14, 17],
 };
 
 export interface RandomizeTrackOptions {
@@ -199,6 +211,7 @@ export interface PatternVersion {
   name: string;
   steps: boolean[];
   notes: TrackNote[];
+  chordStamps?: ChordStamp[];
 }
 
 /** What a cell waits for before it starts. `null`/missing means grid default. */
@@ -2419,23 +2432,61 @@ export class MusicManagerService {
     if (!track) return;
 
     const before = (track.notes ?? []).map((n) => this.clone(n));
+    const beforeStamps = (track.chordStamps ?? []).map((s) => this.clone(s));
     const after = notes.map((n) => this.clone(n));
-    if (before.length === 0 && after.length === 0) return;
+    const pruned = this.pruneChordStamps(after, track.chordStamps);
+    if (before.length === 0 && after.length === 0 && beforeStamps.length === 0 && pruned.chordStamps.length === 0) return;
 
     this.runCommand(
       `${actionName} · ${track.name}`,
-      () => this.applyTrackNotes(trackId, after),
-      () => this.applyTrackNotes(trackId, before)
+      () => this.applyTrackNotes(trackId, pruned.notes, pruned.chordStamps),
+      () => this.applyTrackNotes(trackId, before, beforeStamps)
     );
   }
 
   /** Low-level note write used by `replaceTrackNotes` execute/undo. */
-  private applyTrackNotes(trackId: string, notes: TrackNote[]): void {
+  private applyTrackNotes(
+    trackId: string,
+    notes: TrackNote[],
+    chordStamps?: ChordStamp[]
+  ): void {
     this.tracks.update((ts) =>
-      ts.map((t) =>
-        t.id === trackId ? { ...t, notes: notes.map((n) => this.clone(n)) } : t
-      )
+      ts.map((t) => {
+        if (t.id !== trackId) return t;
+        const pruned = this.pruneChordStamps(notes, chordStamps ?? t.chordStamps);
+        return {
+          ...t,
+          notes: pruned.notes.map((n) => this.clone(n)),
+          chordStamps: pruned.chordStamps.map((s) => this.clone(s)),
+        };
+      })
     );
+  }
+
+  /**
+   * Drop chord objects with no notes left and strip stale chordId tags from
+   * notes whose chord object was deleted. Called on every note removal path.
+   */
+  private pruneChordStamps(
+    notes: TrackNote[],
+    stamps: ChordStamp[] | undefined
+  ): { notes: TrackNote[]; chordStamps: ChordStamp[] } {
+    const stampList = stamps ?? [];
+    const known = new Map(stampList.map((s) => [s.id, s]));
+    const used = new Set<string>();
+    const nextNotes = notes.map((note) => {
+      if (!note.chordId) return note;
+      if (known.has(note.chordId)) {
+        used.add(note.chordId);
+        return note;
+      }
+      const { chordId: _stale, ...rest } = note;
+      return rest as TrackNote;
+    });
+    return {
+      notes: nextNotes,
+      chordStamps: stampList.filter((s) => used.has(s.id)),
+    };
   }
 
   addNoteToTrack(trackId: string, note: TrackNote) {
@@ -2464,27 +2515,14 @@ export class MusicManagerService {
   removeNotes(trackId: string, noteIds: string[]) {
     const track = this.tracks().find((t) => t.id === trackId);
     if (!track || noteIds.length === 0) return;
-    const removed = this.clone(
-      track.notes.filter((n) => noteIds.includes(n.id))
-    );
+    const beforeNotes = track.notes.map((n) => this.clone(n));
+    const beforeStamps = (track.chordStamps ?? []).map((s) => this.clone(s));
+    const remaining = track.notes.filter((n) => !noteIds.includes(n.id));
+    const pruned = this.pruneChordStamps(remaining, track.chordStamps);
     this.runCommand(
       'Delete ' + noteIds.length + ' Note' + (noteIds.length === 1 ? '' : 's'),
-      () => {
-        this.tracks.update((ts) =>
-          ts.map((t) =>
-            t.id === trackId
-              ? { ...t, notes: t.notes.filter((n) => !noteIds.includes(n.id)) }
-              : t
-          )
-        );
-      },
-      () => {
-        this.tracks.update((ts) =>
-          ts.map((t) =>
-            t.id === trackId ? { ...t, notes: [...t.notes, ...removed] } : t
-          )
-        );
-      }
+      () => this.applyChordState(trackId, pruned.notes, pruned.chordStamps),
+      () => this.applyChordState(trackId, beforeNotes, beforeStamps)
     );
   }
 
@@ -2690,7 +2728,8 @@ export class MusicManagerService {
     step: number,
     chordType: string,
     length = 1,
-    velocity = 0.8
+    velocity = 0.8,
+    voicing?: ChordStamp['voicing']
   ): string | null {
     const track = this.tracks().find((t) => t.id === trackId);
     const intervals = CHORD_STAMP_INTERVALS[chordType];
@@ -2703,6 +2742,7 @@ export class MusicManagerService {
       length: Math.max(0.01, length),
       quality: chordType,
       velocity: Math.max(0.05, Math.min(1, velocity)),
+      ...(voicing ? { voicing } : {}),
     };
     const notes = this.notesForChordStamp(stamp, intervals);
     const beforeNotes = track.notes.map((n) => this.clone(n));
@@ -2749,7 +2789,7 @@ export class MusicManagerService {
   private notesForChordStamp(stamp: ChordStamp, intervals: number[]): TrackNote[] {
     const rootVelocity = Math.max(0.05, Math.min(1, stamp.velocity));
     const toneVelocity = Math.round(rootVelocity * 0.84 * 100) / 100;
-    return intervals
+    return this.applyChordVoicing(intervals, stamp.voicing)
       .map((interval, index) => ({ interval, index }))
       .filter(({ interval }) => {
         const midi = stamp.rootMidi + interval;
@@ -2763,6 +2803,29 @@ export class MusicManagerService {
         velocity: index === 0 ? rootVelocity : toneVelocity,
         chordId: stamp.id,
       }));
+  }
+
+  /** Same close/open/wide transform the Chord Editor preview uses. */
+  private applyChordVoicing(
+    intervals: number[],
+    voicing: ChordStamp['voicing']
+  ): number[] {
+    if (!voicing || voicing === 'close' || intervals.length < 3) return intervals;
+    if (voicing === 'open') {
+      return [
+        intervals[0],
+        ...intervals.slice(1, -1).map((n) => n + 12),
+        intervals[intervals.length - 1],
+      ];
+    }
+    return [
+      intervals[0],
+      intervals[2] - 12,
+      ...intervals
+        .slice(1)
+        .filter((_, i) => i !== 1)
+        .map((n) => n + 12),
+    ];
   }
 
   private applyChordState(
@@ -3380,6 +3443,7 @@ export class MusicManagerService {
               name: 'auto ' + (slotCount + 1),
               steps: [...(t.steps || [])],
               notes: this.clone(t.notes || []),
+              chordStamps: this.clone(t.chordStamps || []),
             };
             // Snapshot the pattern being LEFT before switching the active
             // slot. Without this, a clip still pointing at the old slot would
@@ -3407,6 +3471,7 @@ export class MusicManagerService {
                       name: 'v1',
                       steps: [...(t.steps || [])],
                       notes: this.clone(t.notes || []),
+                      chordStamps: this.clone(t.chordStamps || []),
                     },
                   ],
                 },
@@ -4553,6 +4618,7 @@ export class MusicManagerService {
                     name: 'auto',
                     steps: [...t.steps],
                     notes: this.clone(t.notes || []),
+                    chordStamps: this.clone(t.chordStamps || []),
                   },
                 ],
               };
@@ -4562,6 +4628,7 @@ export class MusicManagerService {
               activePatternSlotId: slotId,
               patternSlots: carried,
               notes: this.clone(latest?.notes ?? []),
+              chordStamps: this.clone(latest?.chordStamps ?? t.chordStamps ?? []),
               steps: [...(latest?.steps ?? t.steps)],
             };
           })
@@ -5097,6 +5164,7 @@ export class MusicManagerService {
           name: versionName,
           steps: [...t.steps],
           notes: this.clone(t.notes),
+          chordStamps: this.clone(t.chordStamps || []),
         };
         return {
           ...t,
@@ -5114,7 +5182,12 @@ export class MusicManagerService {
     this.tracks.update((ts) =>
       ts.map((t) =>
         t.id === id
-          ? { ...t, steps: new Array(t.steps.length).fill(false), notes: [] }
+          ? {
+              ...t,
+              steps: new Array(t.steps.length).fill(false),
+              notes: [],
+              chordStamps: [],
+            }
           : t
       )
     );
@@ -5125,6 +5198,7 @@ export class MusicManagerService {
     // Nothing captured for this scene yet — nothing to recall.
     if (!before || !slot || slot.versions.length === 0) return;
     const notesBefore = this.clone(before.notes);
+    const stampsBefore = this.clone(before.chordStamps ?? []);
     const stepsBefore = [...before.steps];
     const activeBefore = before.activePatternSlotId;
     this.runCommand(
@@ -5137,10 +5211,15 @@ export class MusicManagerService {
             if (!current) return t;
             // Restore the most recently saved version so new snapshots are recalled.
             const version = current.versions[current.versions.length - 1];
+            const restored = this.pruneChordStamps(
+              version?.notes || t.notes,
+              version?.chordStamps ?? t.chordStamps
+            );
             return {
               ...t,
               steps: [...(version?.steps || t.steps)],
-              notes: this.clone(version?.notes || t.notes),
+              notes: restored.notes.map((n) => this.clone(n)),
+              chordStamps: restored.chordStamps.map((s) => this.clone(s)),
               activePatternSlotId: slotId,
             };
           })
@@ -5153,6 +5232,7 @@ export class MusicManagerService {
               ? {
                   ...t,
                   notes: this.clone(notesBefore),
+                  chordStamps: this.clone(stampsBefore),
                   steps: [...stepsBefore],
                   activePatternSlotId: activeBefore,
                 }
@@ -5186,6 +5266,7 @@ export class MusicManagerService {
               name,
               steps: [...t.steps],
               notes: this.clone(t.notes),
+              chordStamps: this.clone(t.chordStamps || []),
             };
             const slots = [...(t.patternSlots || [])];
             const existingIdx = slots.findIndex((s) => s.id === slotId);

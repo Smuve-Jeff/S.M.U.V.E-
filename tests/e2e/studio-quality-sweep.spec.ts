@@ -208,6 +208,9 @@ test('real offline render voices an audible synth patch and applies its filter c
 test('live Tone synth produces audible audio through the live engine graph', async ({ page }) => {
   await page.goto('/studio?view=performer');
   await expect(page.locator('app-performer')).toBeVisible();
+  // A real click gives this page its own user gesture before any AudioContext
+  // starts; the test must not inherit a gesture from another tab.
+  await page.locator('app-performer .perf-header h1').click();
   const result = await page.evaluate(async () => {
     const performer = (window as any).ng.getComponent(
       document.querySelector('app-performer'),
@@ -250,6 +253,8 @@ test('live Tone synth produces audible audio through the live engine graph', asy
     return {
       state: ctx.state,
       preset: live.activeInstrument(),
+      activated:
+        (navigator as any).userActivation?.hasBeenActive ?? true,
       silence,
       during,
       after,
@@ -258,6 +263,7 @@ test('live Tone synth produces audible audio through the live engine graph', asy
 
   expect(result.state).toBe('running');
   expect(result.preset).toBe('analog-warmth');
+  expect(result.activated).toBe(true);
   expect(result.silence.peak).toBeLessThan(0.01);
   expect(result.during.rms).toBeGreaterThan(0.02);
   expect(result.during.peak).toBeGreaterThan(0.05);

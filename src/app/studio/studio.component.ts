@@ -40,8 +40,8 @@ import { AiService } from "../services/ai.service";
 import { UIService } from "../services/ui.service";
 import {
   MusicManagerService,
+  CHORD_STAMP_INTERVALS,
   type LaunchQuantize,
-  type TrackNote,
 } from "../services/music-manager.service";
 import { ProjectService } from "../services/project.service";
 import { HapticService } from "../services/haptic.service";
@@ -5151,10 +5151,11 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     const progression = this.chordProgression();
     if (progression.length === 0) return [];
     const firstChord = progression[0];
-    const notes = this.chordToNotes(firstChord, 0);
-    if (notes.length === 0) return [];
-
-    const baseNotes = notes.map((n) => n.note);
+    const spec = this.chordToStampSpec(firstChord, 0);
+    if (!spec) return [];
+    const baseNotes = CHORD_STAMP_INTERVALS[spec.quality].map(
+      (interval) => spec.rootMidi + interval,
+    );
     const voicing = this.chordVoicing();
 
     if (voicing === "close") return baseNotes;
@@ -5194,8 +5195,8 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   /** Apply a chord to the piano roll via musicManager */
   applyChordToPianoRoll(chord: string, index: number) {
     this.haptic.light();
-    const notes = this.chordToNotes(chord, index);
-    if (notes.length === 0) {
+    const spec = this.chordToStampSpec(chord, index);
+    if (!spec) {
       this.snackbarService.error(`Could not parse chord: ${chord}`);
       return;
     }
@@ -5213,35 +5214,35 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
     }
     if (!trackId) return;
 
-    const stamped: TrackNote[] = notes.map((n, i) => ({
-      id: `chord_${Date.now()}_${index}_${i}`,
-      midi: n.note,
-      step: n.startStep,
-      length: n.durationSteps,
-      velocity: n.velocity,
-    }));
-    const existing = this.musicManager.tracks().find((t) => t.id === trackId);
-    this.musicManager.replaceTrackNotes(
+    const chordId = this.musicManager.applyChordStamp(
       trackId,
-      [...(existing?.notes ?? []), ...stamped],
-      `Stamp Chord · ${chord}`,
+      spec.rootMidi,
+      spec.step,
+      spec.quality,
+      spec.length,
+      0.9,
     );
+    if (!chordId) {
+      this.snackbarService.error(`Could not stamp chord: ${chord}`);
+      return;
+    }
     this.musicManager.selectedTrackId.set(trackId);
     this.snackbarService.success(
-      `Applied ${chord} — ${notes.length} notes at bar ${index + 1}`,
+      `Applied ${chord} — ${spec.noteCount} notes at bar ${index + 1}`,
     );
   }
 
-  /** Convert a chord symbol (e.g. 'Imaj7') to MIDI notes */
-  private chordToNotes(
+  /** Parse a chord symbol (e.g. 'Imaj7') into a chord-object stamp. */
+  private chordToStampSpec(
     chord: string,
     position: number,
-  ): Array<{
-    note: number;
-    velocity: number;
-    startStep: number;
-    durationSteps: number;
-  }> {
+  ): {
+    rootMidi: number;
+    quality: string;
+    step: number;
+    length: number;
+    noteCount: number;
+  } | null {
     const ROOTS: Record<string, number> = {
       I: 0,
       i: 0,
@@ -5258,43 +5259,26 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       VII: 11,
       vii: 11,
     };
-    const INTERVALS: Record<string, number[]> = {
-      maj7: [0, 4, 7, 11],
-      "7": [0, 4, 7, 10],
-      m7: [0, 3, 7, 10],
-      maj9: [0, 4, 7, 11, 14],
-      m9: [0, 3, 7, 10, 14],
-      m11: [0, 3, 7, 10, 14, 17],
-      "7sus4": [0, 5, 7, 10],
-      "7alt": [0, 4, 7, 10, 14],
-      "13": [0, 4, 7, 10, 14, 17],
-      sus2: [0, 2, 7],
-      sus4: [0, 5, 7],
-    };
 
     const match = chord.match(/^([IViv]+)(.*)$/);
-    if (!match) return [];
+    if (!match) return null;
     const rootName = match[1];
     const qualifier = match[2];
     const root = ROOTS[rootName];
-    if (root === undefined) return [];
+    if (root === undefined) return null;
 
-    const intervals = INTERVALS[qualifier] || [0, 4, 7]; // default triad
-    const baseNote = 48 + root; // C3 base
-    const stepStart =
+    const quality = CHORD_STAMP_INTERVALS[qualifier] ? qualifier : "major";
+    const step =
       this.audioEngine.stepAtBar?.(position) ?? position * 16;
     const barSteps =
-      this.audioEngine.stepsPerBarAt?.(stepStart) ?? 16;
-
-    return intervals.map((interval, i) => ({
-      note: baseNote + interval,
-      velocity: 80 + (i === 0 ? 20 : 0), // root note slightly louder
-      startStep: stepStart,
-      durationSteps:
-        i === intervals.length - 1
-          ? barSteps
-          : Math.max(1, barSteps - 2), // let ring
-    }));
+      this.audioEngine.stepsPerBarAt?.(step) ?? 16;
+    return {
+      rootMidi: 48 + root,
+      quality,
+      step,
+      length: Math.max(1, barSteps),
+      noteCount: CHORD_STAMP_INTERVALS[quality].length,
+    };
   }
 
   // ── Comp Take Preview & Export ─────────────────────────

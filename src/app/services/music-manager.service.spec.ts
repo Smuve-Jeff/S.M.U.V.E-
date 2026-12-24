@@ -4457,6 +4457,55 @@ describe('MusicManagerService chord stamp objects', () => {
     expect(service.updateChordStampQuality('track-1', chordId, 'nope')).toBe(false);
     expect(service.tracks()[0].notes.map((n) => n.midi)).toEqual([60, 64, 67]);
   });
+
+  it('cleans the chord object when all of its notes are deleted, and undo restores both', () => {
+    const chordId = service.applyChordStamp('track-1', 60, 0, 'major')!;
+    const ids = service.tracks()[0].notes.map((n) => n.id);
+    expect(service.tracks()[0].notes.every((n) => n.chordId === chordId)).toBe(true);
+
+    service.removeNotes('track-1', ids);
+    expect(service.tracks()[0].notes).toEqual([]);
+    expect(service.tracks()[0].chordStamps).toEqual([]);
+
+    history.undo();
+    expect(service.tracks()[0].notes.map((n) => n.midi)).toEqual([60, 64, 67]);
+    expect(service.tracks()[0].notes.every((n) => n.chordId === chordId)).toBe(true);
+    expect(service.tracks()[0].chordStamps?.[0].id).toBe(chordId);
+    history.redo();
+    expect(service.tracks()[0].chordStamps).toEqual([]);
+  });
+
+  it('cleans orphaned chord objects when notes are replaced or a pattern lane is cleared', () => {
+    const chordId = service.applyChordStamp('track-1', 60, 0, 'major')!;
+    service.replaceTrackNotes('track-1', [], 'Clear notes');
+    expect(service.tracks()[0].chordStamps).toEqual([]);
+    expect(service.tracks()[0].notes).toEqual([]);
+    history.undo();
+    expect(service.tracks()[0].chordStamps?.[0].id).toBe(chordId);
+
+    service.clearPatternLane('track-1');
+    expect(service.tracks()[0].chordStamps).toEqual([]);
+  });
+
+  it('strips stale chordId tags from incoming notes whose chord object is gone', () => {
+    service.replaceTrackNotes(
+      'track-1',
+      [{ id: 'stale', midi: 60, step: 0, length: 1, velocity: 0.8, chordId: 'missing' }],
+      'Import stale note',
+    );
+    expect(service.tracks()[0].notes[0].chordId).toBeUndefined();
+    expect(service.tracks()[0].chordStamps).toEqual([]);
+  });
+
+  it('keeps voicing when a themed chord changes quality', () => {
+    const chordId = service.applyChordStamp('track-1', 60, 0, 'maj', 4, 0.9, 'open')!;
+    expect(service.tracks()[0].notes.map((n) => n.midi)).toEqual([60, 76, 67]);
+    service.updateChordStampQuality('track-1', chordId, 'min7');
+    const track = service.tracks()[0];
+    expect(track.chordStamps?.[0].voicing).toBe('open');
+    // Open voicing lifts the inner tones: root, +12 third, +12 fifth, last.
+    expect(track.notes.map((n) => n.midi)).toEqual([60, 75, 79, 70]);
+  });
 });
 
 describe('MusicManagerService slide glide + pad tune', () => {

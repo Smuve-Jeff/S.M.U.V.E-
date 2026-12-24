@@ -2000,9 +2000,10 @@ the keyboard.
 ### 30.6 Still open
 
 - ~~**Chord clips are still baked notes.**~~ **Closed 2026-12-24 (§45)** —
-  stamped chords are chord objects (`track.chordStamps`) with generated notes
-  tagged by `chordId`; the piano-roll chord tool changes the quality of the
-  existing chord in place, with undo/redo.
+  every chord stamp path (piano roll, Studio chord stamp and Chord Editor)
+  writes a chord object (`track.chordStamps`) with generated notes tagged by
+  `chordId`; changing quality re-voices the chord in place, and deleting its
+  notes removes the orphaned chord object with undo/redo.
 - ~~**No offline-audio render.**~~ **Closed 2026-12-24 (§44)** — the browser
   e2e suite now renders an audible sawtooth patch on a real
   `OfflineAudioContext` and checks that closing its low-pass filter changes the
@@ -2077,7 +2078,8 @@ overflow, and the row reads `STEP 1 OF 6 · Pick a Beat · ↩ Steps`. Taller ph
 ### 31.5 Still open
 
 - ~~**Chord clips are still baked notes**~~ **closed 2026-12-24 (§45)** —
-  stamped chords keep a chord object and re-voice in place.
+  all three stamp paths use chord objects, re-voice in place and prune
+  deleted chord objects.
 - ~~**No offline-audio render**~~ **closed 2026-12-24 (§44)** — real offline
   render check added to the quality-sweep e2e spec.
 - ~~Repeat is still wall-clock, not audio-clock scheduled~~ **closed
@@ -2654,31 +2656,43 @@ before re-running.
 
 ### 45.1 What changed
 
-- **Live Tone audio test.** `tests/e2e/studio-quality-sweep.spec.ts` now opens
-  the Performer, initializes the real `analog-warmth` Tone synth, taps the live
-  engine output (`live.outputNode`) with an `AnalyserNode`, triggers MIDI 57
-  and asserts the output is silent, then audible, then released. The same body
-  ran in the preview Chromium session: state `running`, silence RMS/peak `0`,
-  during RMS **0.2804** / peak **0.6851**, after RMS **0.000389**.
-- **Non-destructive chord objects.** `TrackNote.chordId` and
-  `TrackModel.chordStamps` store each stamped chord with its root, step,
-  length, quality and velocity. `MusicManagerService.applyChordStamp()` writes
-  the chord object and its generated notes in one undoable command;
-  `updateChordStampQuality()` re-voices that same chord in place. The
-  piano-roll chord tool now creates chords through `applyChordStamp()` and,
-  when a note of an existing stamped chord is tapped with a new quality,
-  updates the chord instead of adding baked notes. Unknown qualities are
-  rejected.
+- **Live Tone audio test.** `tests/e2e/studio-quality-sweep.spec.ts` opens
+  the Performer, performs a real click on the Performer header (so this page has
+  its own user gesture), initializes the real `analog-warmth` Tone synth, taps
+  the live engine output (`live.outputNode`) with an `AnalyserNode`, triggers
+  MIDI 57 and asserts the output is silent, then audible, then released. It
+  also checks `navigator.userActivation.hasBeenActive`. The same body ran in
+  preview Chromium with a header click: state `running`, silence RMS/peak `0`,
+  during RMS **0.2861** / peak **0.6846**, after RMS **0.000329**.
+- **Non-destructive chord objects on every stamp path.** `TrackNote.chordId`
+  and `TrackModel.chordStamps` store each stamped chord with its root, step,
+  length, quality, velocity and optional voicing. `MusicManagerService`
+  exposes `applyChordStamp()` and `updateChordStampQuality()`; all three stamp
+  paths use them: the piano-roll chord tool (including changing an existing
+  chord's quality in place), the Studio `applyChordToPianoRoll()` chord stamp,
+  and the Chord Editor stamp (preserving close/open/wide voicing). Unknown
+  qualities are rejected.
+- **Deleted chord objects are cleaned.** Removing the last notes of a chord
+  (normal note deletion, wholesale note replacement, clearing a pattern lane,
+  or pattern recall) drops the orphaned `chordStamps` object and strips stale
+  `chordId` tags from notes. Pattern versions store chord objects too, and undo
+  restores both the notes and their chord object.
 
 ### 45.2 Checks
 
-- `music-manager.service.spec.ts` and `piano-roll.component.spec.ts`:
-  **251 tests passed** (includes chord creation, quality change, undo/redo and
-  unknown-quality coverage).
+- `music-manager.service.spec.ts`, `piano-roll.component.spec.ts`,
+  `studio.component.spec.ts` and `chord-editor.component.spec.ts`: **420 tests
+  passed** (includes all stamp paths, open voicing, quality change, cleanup on
+  deletion/replacement/pattern clear, undo/redo and unknown-quality coverage).
 - Development build passed. `npx playwright test
   tests/e2e/studio-quality-sweep.spec.ts --list` lists **38 tests**; the live
   Tone test body ran directly in preview Chromium, as the local Playwright
   browser binary is not installed in this VM.
-- Phone layout after this pass on Piano Roll and Performer at 390×844, 360×640,
-  320×568 and 844×390: **0 page overflow**; host `scrollWidth === clientWidth`
-  at every size. Preview browser only, not a physical phone.
+- Preview runs: Studio stamp produced `maj7` chord object with notes `[48, 52,
+  55, 59]`; Chord Editor open `min7` produced notes `[57, 72, 76, 67]` at step
+  8; deleting those four notes removed the chord object (`stampCount` 1 for the
+  remaining Studio chord) and undo restored `[57, 72, 76, 67]`.
+- Phone layout after this pass on Piano Roll, Chord Editor and Performer at
+  390×844, 360×640, 320×568 and 844×390: **0 page overflow**; host
+  `scrollWidth === clientWidth` at every size. Preview browser only, not a
+  physical phone.

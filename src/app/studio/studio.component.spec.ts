@@ -85,6 +85,7 @@ describe("StudioComponent", () => {
     applyGeneratedRecipe: jest.fn(),
     newProject: jest.fn(),
     addTrack: jest.fn(() => "track-1"),
+    applyChordStamp: jest.fn(() => "chord-test"),
     replaceTrackNotes: jest.fn(),
     crossLinkRequest: signal(null),
     launchQuantize: signal<"none" | "1bar" | "2bar" | "4bar">("none"),
@@ -1275,7 +1276,7 @@ describe("StudioComponent", () => {
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
   });
 
-  it("stamps an applied chord into a fresh keys track on the piano roll", () => {
+  it("stamps an applied chord object into a fresh keys track on the piano roll", () => {
     mockMusicManager.selectedTrackId.set(null);
     mockMusicManager.tracks.set([]);
 
@@ -1285,11 +1286,15 @@ describe("StudioComponent", () => {
       "Chords",
       "grand-piano",
     );
-    expect(mockMusicManager.replaceTrackNotes).toHaveBeenCalledTimes(1);
-    const [trackIdArg, notesArg] =
-      mockMusicManager.replaceTrackNotes.mock.calls[0];
-    expect(trackIdArg).toBe("track-1");
-    expect(notesArg).toHaveLength(4);
+    expect(mockMusicManager.applyChordStamp).toHaveBeenCalledWith(
+      "track-1",
+      48,
+      0,
+      "maj7",
+      16,
+      0.9,
+    );
+    expect(mockMusicManager.replaceTrackNotes).not.toHaveBeenCalled();
     expect(mockMusicManager.selectedTrackId()).toBe("track-1");
     expect(mockSnackbar.success).toHaveBeenCalled();
   });
