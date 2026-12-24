@@ -61,6 +61,13 @@ describe("EffectsRackUiComponent", () => {
       },
     ),
     toggleFxSlot: jest.fn(),
+    updateSynthParams: jest.fn((_trackId: string, params: any) => {
+      (track as any).synthParams = {
+        ...((track as any).synthParams || {}),
+        ...params,
+      };
+      tracksSignal.set([{ ...track }]);
+    }),
   };
 
   const audioEngineMock = {
@@ -128,6 +135,7 @@ describe("EffectsRackUiComponent", () => {
     track.pluginIds = [];
     delete (track as any).bypassedPluginIds;
     delete (track as any).insertsBypassed;
+    delete (track as any).synthParams;
     tracksSignal.set([{ ...track }]);
     wasmPresetMock.presetsFor.mockReturnValue([]);
 
@@ -152,6 +160,90 @@ describe("EffectsRackUiComponent", () => {
 
   it("creates", () => {
     expect(component).toBeTruthy();
+  });
+
+  it("wires the Effects Rack LFO controls to the selected track patch", () => {
+    expect(fixture.nativeElement.querySelector(".effects-rack-lfo")).toBeNull();
+
+    (track as any).synthParams = {
+      type: "sawtooth",
+      lfo: { wave: "sine", rate: 5, depth: 0, target: "cutoff" },
+    };
+    tracksSignal.set([{ ...track }]);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector(".effects-rack-lfo"),
+    ).toBeTruthy();
+    const waveButtons = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        ".effects-rack-lfo-wave",
+      ) as NodeListOf<HTMLButtonElement>,
+    );
+    expect(waveButtons).toHaveLength(4);
+    const square = waveButtons.find(
+      (button) => button.getAttribute("aria-label") === "Chop LFO waveform",
+    )!;
+    expect(square.getAttribute("aria-pressed")).toBe("false");
+    square.click();
+    fixture.detectChanges();
+
+    expect(musicManagerMock.updateSynthParams).toHaveBeenLastCalledWith(
+      "track-1",
+      {
+        lfo: expect.objectContaining({
+          wave: "square",
+          target: "cutoff",
+          rate: 5,
+          depth: 0,
+        }),
+      },
+    );
+    expect(square.getAttribute("aria-pressed")).toBe("true");
+
+    const targetButtons = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        ".effects-rack-lfo-target",
+      ) as NodeListOf<HTMLButtonElement>,
+    );
+    const pitch = targetButtons.find(
+      (button) => button.getAttribute("aria-label") === "pitch LFO target",
+    )!;
+    pitch.click();
+    fixture.detectChanges();
+    expect(musicManagerMock.updateSynthParams).toHaveBeenLastCalledWith(
+      "track-1",
+      {
+        lfo: expect.objectContaining({ target: "pitch", wave: "square" }),
+      },
+    );
+    expect(pitch.getAttribute("aria-pressed")).toBe("true");
+
+    const rate = fixture.nativeElement.querySelector(
+      'input[aria-label="LFO rate for Lead Vox"]',
+    ) as HTMLInputElement;
+    rate.value = "12.5";
+    rate.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    expect(musicManagerMock.updateSynthParams).toHaveBeenLastCalledWith(
+      "track-1",
+      {
+        lfo: expect.objectContaining({ rate: 12.5 }),
+      },
+    );
+
+    const depth = fixture.nativeElement.querySelector(
+      'input[aria-label="LFO depth for Lead Vox"]',
+    ) as HTMLInputElement;
+    depth.value = "0.75";
+    depth.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    expect(musicManagerMock.updateSynthParams).toHaveBeenLastCalledWith(
+      "track-1",
+      {
+        lfo: expect.objectContaining({ depth: 0.75 }),
+      },
+    );
   });
 
   it("marks a bypassed live insert without removing it", () => {

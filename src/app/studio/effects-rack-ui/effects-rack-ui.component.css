@@ -1881,6 +1881,146 @@
   }
 }
 
+/* ── Track LFO ─────────────────────────────────────────────── */
+.effects-rack-lfo {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--fx-teal) 28%, var(--fx-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fx-teal) 5%, var(--fx-surface));
+}
+
+.effects-rack-lfo-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--fx-teal);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.effects-rack-lfo-head .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.effects-rack-lfo-head small {
+  color: var(--fx-muted);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.effects-rack-lfo-controls {
+  display: flex;
+  flex: 1 1 360px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 12px;
+  min-width: 0;
+}
+
+.effects-rack-lfo-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.effects-rack-lfo-label {
+  color: var(--fx-muted);
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.effects-rack-lfo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 7px;
+  border: 1px solid var(--fx-line);
+  border-radius: 8px;
+  background: var(--fx-panel);
+  color: var(--fx-muted);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.effects-rack-lfo-wave {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.effects-rack-lfo-btn:hover,
+.effects-rack-lfo-btn:focus-visible {
+  border-color: var(--fx-teal);
+  color: var(--fx-teal);
+}
+
+.effects-rack-lfo-btn.is-active {
+  border-color: var(--fx-teal);
+  background: color-mix(in srgb, var(--fx-teal) 16%, var(--fx-surface));
+  color: var(--fx-teal);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fx-teal) 30%, transparent);
+}
+
+.effects-rack-lfo-slider {
+  display: flex;
+  flex: 1 1 130px;
+  align-items: center;
+  gap: 6px;
+  min-width: 112px;
+}
+
+.effects-rack-lfo-slider input {
+  flex: 1;
+  min-width: 64px;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--fx-teal);
+}
+
+.effects-rack-lfo-value {
+  color: var(--fx-teal);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.effects-rack-lfo-btn:focus-visible,
+.effects-rack-lfo-slider input:focus-visible {
+  position: relative;
+  z-index: 2;
+  outline: 2px solid var(--fx-teal);
+  outline-offset: 1px;
+}
+
+@media (max-width: 560px) {
+  .effects-rack-lfo {
+    gap: 7px 9px;
+    padding: 8px 9px;
+  }
+
+  .effects-rack-lfo-controls {
+    flex-basis: 100%;
+    gap: 6px 9px;
+  }
+
+  .effects-rack-lfo-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+
 /* ── Per-insert presets ─────────────────────────────────────── */
 .er-preset-browser {
   display: flex;

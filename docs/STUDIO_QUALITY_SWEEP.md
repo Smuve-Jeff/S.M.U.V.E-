@@ -548,8 +548,8 @@ Launchpad (Novation), Groovepad, Ableton Note.
   project that used long pads starts clipping, the mixer faders — not the voice
   builder — are the right place to trim.
 - The LFO is per-track through the patch; the engine-wide LFO state remains only
-  as the fallback for patch-less preview voices. There is no LFO UI outside the
-  Synth view yet, and no modulation matrix.
+  as the fallback for patch-less preview voices. LFO controls now appear in the
+  Synth view, Channel Rack and Effects Rack; there is still no modulation matrix.
 - Drum pad **saturation** was not verified end-to-end this pass (cutoff and
   resonance were); treat it as unconfirmed.
 - Verification is Jest/jsdom only — no Playwright pass and no device run in this
@@ -566,7 +566,7 @@ Launchpad (Novation), Groovepad, Ableton Note.
 ### 10.5 Recommended next milestones
 
 1. ~~**Scene-row launch** in the performance grid (Ableton Note / FL clip mode):~~ **Closed 2026-12-24 (§57).** `selectedRow` and `launchRow()` now have a visible, row-aligned launch rail beside the track columns; captured scene rows launch across tracks and empty rows stay disabled.
-2. **Per-track LFO surface** in the Channel Rack ✅ — added LFO wave/target/rate/depth controls per track, stored on the track's synthParams patch, with `updateLfoParam` method. Effects Rack LFO surface planned for follow-up.
+2. **Per-track LFO surface** in the Channel Rack ✅ — added LFO wave/target/rate/depth controls per track, stored on the track's synthParams patch, with `updateLfoParam` method. ~~**Effects Rack LFO surface:**~~ **Closed 2026-12-24 (§58).** Effects Rack now shows the selected track's LFO controls and writes the same patch fields.
 3. **Audition the drum kits** after the pad-filter fix and retune per-kit
    defaults if needed.
 4. **Re-run the template/AOT gate** (`ng build`) and the Playwright Studio
@@ -3361,3 +3361,44 @@ stayed `null` throughout.
 | `git diff --check` | **clean** |
 
 Preview Chromium only, not a physical phone.
+
+
+## 58. Fifty-second pass — Effects Rack per-track LFO surface
+
+### 58.1 What was verified before the pass
+
+§10.5 milestone 2 closed the per-track LFO controls in the Channel Rack and
+left the Effects Rack surface as a follow-up. In code, `EffectsRackUiComponent`
+had no LFO state, methods or template controls, and live at 1440×900 the rack
+showed only inserts, slots and effect parameters. The selected synth track
+already carried `synthParams.lfo`, which the Synth view and Channel Rack share.
+
+### 58.2 What changed
+
+- Added a compact Track LFO strip at the top of the Effects Rack parameters
+  pane for any selected track with `synthParams`. It exposes the same four
+  waveforms, cutoff/pitch/volume targets, rate and depth controls as the
+  Channel Rack.
+- `updateLfoParam()` merges with the track's existing LFO defaults and writes
+  through `MusicManagerService.updateSynthParams(track.id, { lfo })`, so the
+  value stays undoable, persists in the project snapshot and matches the Synth
+  view and Channel Rack. The strip is hidden for tracks without `synthParams`.
+- Styled for the existing rack theme, dark mode variables, narrow phones,
+  coarse pointers, focus-visible rings and reduced-motion scope.
+- Added a component spec that checks the strip is absent without a synth patch,
+  mounts it with one, clicks waveform and target buttons, drives the range
+  inputs and asserts the manager receives the updated LFO fields.
+
+### 58.3 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/studio/effects-rack-ui/effects-rack-ui.component.spec.ts --runInBand --silent` | **25/25 passed** (new LFO wiring case) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Development build | **passed** |
+| Preview 1440×900, Velvet Rhodes | strip 934×52 at y596, inside the 239px params pane; 0 page overflow; click and input set square/pitch/12.5/0.75 on the track |
+| Preview 390×844 phone | strip 332×156 inside the params scroller; all 9 controls within 36px buttons / 32px sliders; 0 page overflow |
+| `git diff --check` | **clean** |
+
+Preview Chromium only, not a physical phone. The LFO output is the existing
+engine graph path; no audio listening pass was done.

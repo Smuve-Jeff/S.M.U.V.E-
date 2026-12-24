@@ -16,7 +16,10 @@ import {
   MusicManagerService,
   FxSlot,
 } from "../../services/music-manager.service";
-import { AudioEngineService } from "../../services/audio-engine.service";
+import {
+  AudioEngineService,
+  LfoState,
+} from "../../services/audio-engine.service";
 import {
   PluginStoreService,
   DspPluginManifest,
@@ -67,6 +70,30 @@ export class EffectsRackUiComponent implements OnChanges, AfterViewInit {
 
   selectedTrack = this.musicManager.selectedTrack;
   activeSlot = signal(1);
+
+  readonly lfoWaves = [
+    { value: "sine", label: "Smooth", icon: "∿" },
+    { value: "triangle", label: "Ramp", icon: "△" },
+    { value: "square", label: "Chop", icon: "⊓" },
+    { value: "sawtooth", label: "Buzz", icon: "⋋" },
+  ];
+  readonly lfoTargets = ["cutoff", "pitch", "volume"];
+
+  /** Write one LFO parameter onto the selected track's synth patch. */
+  updateLfoParam(param: keyof LfoState, value: string | number): void {
+    const track = this.selectedTrack();
+    if (!track?.synthParams) return;
+    const nextLfo: Partial<LfoState> = {
+      wave: "sine",
+      rate: 5,
+      depth: 0,
+      target: "cutoff",
+      ...(track.synthParams.lfo || {}),
+      [param]:
+        param === "rate" || param === "depth" ? Number(value) : value,
+    };
+    this.musicManager.updateSynthParams(track.id, { lfo: nextLfo });
+  }
 
   ngOnChanges(changes: SimpleChanges): void {
     const slot = Number(changes["focusSlot"]?.currentValue);

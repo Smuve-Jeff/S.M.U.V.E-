@@ -384,6 +384,83 @@
 
     <!-- Parameters panel -->
     <section class="er-params studio-module-scroll effects-rack-params" aria-label="Effect parameters">
+      <!-- Per-track synth LFO: the selected track's patch is shared with the
+           Synth view and Channel Rack, so depth 0 stays fully bypassed. -->
+      <ng-container *ngIf="selectedTrack() as track">
+        <section
+          class="effects-rack-lfo"
+          *ngIf="track.synthParams"
+          [attr.aria-label]="'Track LFO for ' + (track.name || 'selected track')"
+        >
+          <div class="effects-rack-lfo-head">
+            <span class="material-symbols-outlined">waves</span>
+            <b>Track LFO</b>
+            <small>synth modulation</small>
+          </div>
+          <div class="effects-rack-lfo-controls">
+            <div class="effects-rack-lfo-group" role="group" aria-label="LFO waveform">
+              <span class="effects-rack-lfo-label">Wave</span>
+              <button
+                *ngFor="let wave of lfoWaves"
+                type="button"
+                class="effects-rack-lfo-btn effects-rack-lfo-wave"
+                [class.is-active]="(track.synthParams.lfo?.wave ?? 'sine') === wave.value"
+                [attr.aria-pressed]="(track.synthParams.lfo?.wave ?? 'sine') === wave.value"
+                [attr.aria-label]="wave.label + ' LFO waveform'"
+                [attr.title]="wave.label + ' LFO waveform'"
+                (click)="updateLfoParam('wave', wave.value)"
+              >
+                {{ wave.icon }}
+              </button>
+            </div>
+            <div class="effects-rack-lfo-group" role="group" aria-label="LFO target">
+              <span class="effects-rack-lfo-label">Target</span>
+              <button
+                *ngFor="let target of lfoTargets"
+                type="button"
+                class="effects-rack-lfo-btn effects-rack-lfo-target"
+                [class.is-active]="(track.synthParams.lfo?.target ?? 'cutoff') === target"
+                [attr.aria-pressed]="(track.synthParams.lfo?.target ?? 'cutoff') === target"
+                [attr.aria-label]="target + ' LFO target'"
+                (click)="updateLfoParam('target', target)"
+              >
+                {{ target }}
+              </button>
+            </div>
+            <label class="effects-rack-lfo-slider">
+              <span class="effects-rack-lfo-label">Rate</span>
+              <input
+                type="range"
+                min="0.01"
+                max="20"
+                step="0.01"
+                [ngModel]="track.synthParams.lfo?.rate ?? 5"
+                (ngModelChange)="updateLfoParam('rate', $event)"
+                [attr.aria-label]="'LFO rate for ' + (track.name || 'selected track')"
+              />
+              <span class="effects-rack-lfo-value">
+                {{ (track.synthParams.lfo?.rate ?? 5) | number: '1.0-2' }} Hz
+              </span>
+            </label>
+            <label class="effects-rack-lfo-slider">
+              <span class="effects-rack-lfo-label">Depth</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                [ngModel]="track.synthParams.lfo?.depth ?? 0"
+                (ngModelChange)="updateLfoParam('depth', $event)"
+                [attr.aria-label]="'LFO depth for ' + (track.name || 'selected track')"
+              />
+              <span class="effects-rack-lfo-value">
+                {{ (track.synthParams.lfo?.depth ?? 0) * 100 | number: '1.0-0' }}%
+              </span>
+            </label>
+          </div>
+        </section>
+      </ng-container>
+
       <ng-container *ngIf="activeFxSlot() as slot; else emptyParams">
         <div class="er-params-title">
           {{ slot.type }} · Slot {{ activeSlot() }}
