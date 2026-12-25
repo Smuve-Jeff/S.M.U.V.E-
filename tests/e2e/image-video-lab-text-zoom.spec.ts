@@ -2,6 +2,7 @@ import { test, expect, devices, type Page } from '@playwright/test';
 import {
   expectAcademyDialogFits,
   expectPopulatedProjectsFit,
+  expectResumeOverlayFits,
   mockAppApi,
   seedAuthenticatedSession,
 } from './helpers';
@@ -1201,7 +1202,7 @@ for (const profile of zoomProfiles) {
       expect(pageErrors).toEqual([]);
     });
 
-    test('keeps the Academy lesson dialog and its controls inside the viewport', async ({
+    test('keeps the resume overlay and Academy lesson dialog inside the viewport', async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -1224,6 +1225,7 @@ for (const profile of zoomProfiles) {
         )
         .toBe('32px');
 
+      await expectResumeOverlayFits(page);
       await expectAcademyDialogFits(page);
       expect(pageErrors).toEqual([]);
     });
@@ -1258,7 +1260,7 @@ test.describe('200% text zoom on 320×800', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('keeps the Academy lesson dialog and its controls inside the viewport', async ({
+  test('keeps the resume overlay and Academy lesson dialog inside the viewport', async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -1279,7 +1281,23 @@ test.describe('200% text zoom on 320×800', () => {
       )
       .toBe('32px');
 
+    await expectResumeOverlayFits(page);
     await expectAcademyDialogFits(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('keeps the resume gate viewport-fixed while the route enters', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expectResumeOverlayFits(page, { duringEntry: true });
     expect(pageErrors).toEqual([]);
   });
 });

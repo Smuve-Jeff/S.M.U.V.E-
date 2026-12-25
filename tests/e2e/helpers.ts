@@ -541,3 +541,204 @@ export async function expectAcademyDialogFits(page: Page) {
   await close.click();
   await expect(page.locator('.learn-overlay')).toHaveCount(0);
 }
+
+/**
+ * While a saved project loads, the fixed resume gate must track the viewport
+ * from the first frame (not the tall page), keep a long project name inside
+ * the card, and stay put when the route scroller moves.
+ */
+export async function expectResumeOverlayFits(
+  page: Page,
+  options: { duringEntry?: boolean } = {}
+) {
+  if (options.duringEntry) {
+    // Trigger the gate on the first frame of the Lab route enter animation so
+    // a transform on the host cannot trap the fixed overlay for 320ms.
+    await page.goto('/image-video-lab', { waitUntil: 'commit' });
+    await page.waitForFunction(
+      () => {
+        const host = document.querySelector(
+          'app-image-video-lab'
+        ) as HTMLElement | null;
+        const ng = (window as any).ng;
+        if (!host || !host.classList.contains('ng-animating') || !ng?.getComponent) {
+          return false;
+        }
+        const component = ng.getComponent(host);
+        if (!component) return false;
+        component.resumingProjectName.set(
+          'THE LAST ORCHESTRA OF THE NORTHERN COAST — DIRECTOR CUT'
+        );
+        component.resumingProject.set(true);
+        return true;
+      },
+      null,
+      { timeout: 60_000 }
+    );
+    await expect(page.locator('.cinema-resume-overlay')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+    const stillEntering = await page.evaluate(
+      () =>
+        document
+          .querySelector('app-image-video-lab')
+          ?.classList.contains('ng-animating') ?? false
+    );
+    expect(stillEntering, 'Lab host still entering').toBe(true);
+  } else {
+    await page.evaluate(() => {
+      const host = document.querySelector('app-image-video-lab');
+      const component = (window as any).ng?.getComponent?.(host);
+      if (!component) throw new Error('Lab component not found');
+      component.resumingProjectName.set(
+        'THE LAST ORCHESTRA OF THE NORTHERN COAST — DIRECTOR CUT'
+      );
+      component.resumingProject.set(true);
+    });
+    await expect(page.locator('.cinema-resume-overlay')).toBeVisible();
+  }
+
+  const layout = await page.evaluate(() => {
+    const root = document.querySelector(
+      '.cinema-resume-overlay'
+    ) as HTMLElement;
+    if (!root) throw new Error('Resume overlay not found');
+    const card = root.querySelector('.cinema-resume-card') as HTMLElement;
+    const pulse = root.querySelector('.cinema-resume-pulse') as HTMLElement;
+    const copy = root.querySelector('.cinema-resume-copy') as HTMLElement;
+    const eyebrow = root.querySelector(
+      '.cinema-resume-eyebrow'
+    ) as HTMLElement;
+    const title = root.querySelector('.cinema-resume-title') as HTMLElement;
+    const detail = root.querySelector('.cinema-resume-detail') as HTMLElement;
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    const label = (el: Element) =>
+      (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
+      el.className;
+    const rootRect = root.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const escaped: string[] = [];
+    const clipped: string[] = [];
+    const overlaps: string[] = [];
+    if (
+      Math.abs(rootRect.left) > 1 ||
+      Math.abs(rootRect.top) > 1 ||
+      Math.abs(rootRect.width - window.innerWidth) > 1 ||
+      Math.abs(rootRect.height - window.innerHeight) > 1
+    ) {
+      escaped.push(
+        `overlay ${Math.round(rootRect.width)}x${Math.round(rootRect.height)} at ${Math.round(rootRect.left)},${Math.round(rootRect.top)}`
+      );
+    }
+    for (const el of [card, pulse, copy, eyebrow, title, detail].filter(
+      visible
+    )) {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      if (
+        rect.left < -1 ||
+        rect.right > window.innerWidth + 1 ||
+        rect.top < -1 ||
+        rect.bottom > window.innerHeight + 1
+      ) {
+        escaped.push(`${label(el)} leaves the viewport`);
+      }
+      if (
+        el !== card &&
+        (rect.left < cardRect.left - 1 ||
+          rect.right > cardRect.right + 1 ||
+          rect.top < cardRect.top - 1 ||
+          rect.bottom > cardRect.bottom + 1)
+      ) {
+        escaped.push(`${label(el)} escapes the card`);
+      }
+      if (
+        el !== card &&
+        el.scrollWidth > el.clientWidth + 1 &&
+        /(hidden|clip)/.test(style.overflowX)
+      ) {
+        clipped.push(`${label(el)} sw=${el.scrollWidth} cw=${el.clientWidth}`);
+      }
+    }
+    const pulseRect = pulse.getBoundingClientRect();
+    const copyRect = copy.getBoundingClientRect();
+    if (
+      Math.min(pulseRect.right, copyRect.right) -
+        Math.max(pulseRect.left, copyRect.left) >
+        1 &&
+      Math.min(pulseRect.bottom, copyRect.bottom) -
+        Math.max(pulseRect.top, copyRect.top) >
+        1
+    ) {
+      overlaps.push('pulse overlaps copy');
+    }
+    return {
+      escaped: [...new Set(escaped)],
+      clipped: [...new Set(clipped)],
+      overlaps: [...new Set(overlaps)],
+      overlayScrollWidth: root.scrollWidth,
+      overlayClientWidth: root.clientWidth,
+      cardScrollWidth: card.scrollWidth,
+      cardClientWidth: card.clientWidth,
+      copyScrollWidth: copy.scrollWidth,
+      copyClientWidth: copy.clientWidth,
+    };
+  });
+  expect(layout.escaped).toEqual([]);
+  expect(layout.clipped).toEqual([]);
+  expect(layout.overlaps).toEqual([]);
+  expect(layout.overlayScrollWidth).toBeLessThanOrEqual(
+    layout.overlayClientWidth + 1
+  );
+  expect(layout.cardScrollWidth).toBeLessThanOrEqual(
+    layout.cardClientWidth + 1
+  );
+  expect(layout.copyScrollWidth).toBeLessThanOrEqual(layout.copyClientWidth + 1);
+
+  // The gate must stay on the viewport when the route scroller moves.
+  const scrolled = await page.evaluate(async () => {
+    const scroller = document.querySelector(
+      '.route-anim-host'
+    ) as HTMLElement | null;
+    const root = document.querySelector(
+      '.cinema-resume-overlay'
+    ) as HTMLElement;
+    const before = root.getBoundingClientRect();
+    if (scroller) scroller.scrollTop = 220;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+    const after = root.getBoundingClientRect();
+    if (scroller) scroller.scrollTop = 0;
+    return {
+      sameTop: Math.abs(after.top - before.top) <= 1,
+      sameHeight: Math.abs(after.height - before.height) <= 1,
+      viewport: window.innerHeight,
+      height: after.height,
+    };
+  });
+  expect(scrolled.sameTop).toBe(true);
+  expect(scrolled.sameHeight).toBe(true);
+  expect(Math.abs(scrolled.height - scrolled.viewport)).toBeLessThanOrEqual(1);
+
+  await page.evaluate(() => {
+    const host = document.querySelector('app-image-video-lab');
+    const component = (window as any).ng?.getComponent?.(host);
+    component?.resumingProject?.set(false);
+    component?.resumingProjectName?.set('');
+  });
+  await expect(page.locator('.cinema-resume-overlay')).toHaveCount(0);
+}

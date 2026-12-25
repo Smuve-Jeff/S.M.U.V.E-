@@ -213,6 +213,20 @@ describe('ImageVideoLab device CSS', () => {
     expect(zoom).toContain('grid-template-columns: 1.5rem minmax(0, 1fr) 1.1rem');
   });
 
+  it('keeps the resume card inside a 200% text phone and centers it with auto margins', () => {
+    const overlay = blockAt('.cinema-resume-overlay {');
+    expect(overlay).toContain('display: flex');
+    expect(overlay).toContain('overflow-y: auto');
+    const card = blockAt('.cinema-resume-card {');
+    expect(card).toContain('margin: auto');
+    expect(card).toContain('min-width: 0');
+    const zoom = blockAt('@media (max-width: 16em) {');
+    expect(zoom).toContain('.cinema-resume-overlay');
+    expect(zoom).toContain('.cinema-resume-card');
+    expect(zoom).toContain('flex-direction: column');
+    expect(zoom).toContain('width: 100%');
+  });
+
   it('keeps the ruler slider and scrub bubble bound to the touch surface', () => {
     const track = blockAt('.timeline-ruler-track {');
     expect(track).toContain('position: absolute');

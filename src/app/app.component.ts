@@ -95,6 +95,16 @@ import { masterclassRouteTarget } from './studio/studio-guide/masterclass-route-
  */
 const STUDIO_ROUTE_PATHS = new Set(['studio', 'studio-classic']);
 
+/** The Lab and its legacy aliases share one enter animation rule. */
+const LAB_ROUTE_PATHS = [
+  'image-video-lab',
+  'image-editor',
+  'video-editor',
+] as const;
+const LAB_ROUTE_ENTER = LAB_ROUTE_PATHS.map((path) => `* => ${path}`).join(
+  ', '
+);
+
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
   readonly userChoice: Promise<{
@@ -137,6 +147,27 @@ const MOBILE_NAV_SHORT_LABELS: Record<string, string> = {
   styleUrls: ['./app.component.css'],
   animations: [
     trigger('routeAnim', [
+      /*
+        The Lab opens a fixed resume gate while a saved project loads. A route
+        enter transform makes the entering host the containing block for fixed
+        children, so the gate centred on the tall page instead of the viewport
+        for the first 320ms. Fade the Lab in without a transform; other routes
+        keep the slide.
+      */
+      transition(LAB_ROUTE_ENTER, [
+          query(
+            ':enter',
+            [
+              style({ opacity: 0 }),
+              animate(
+                '320ms cubic-bezier(0.22, 1, 0.36, 1)',
+                style({ opacity: 1 })
+              ),
+            ],
+            { optional: true }
+          ),
+        ]
+      ),
       transition('* <=> *', [
         query(
           ':enter',
@@ -1021,11 +1052,9 @@ export class AppComponent {
 
   /** `/image-video-lab` and its two legacy editor aliases. */
   private isLabShellRoute(): boolean {
-    return [
-      'image-video-lab',
-      'image-editor',
-      'video-editor',
-    ].includes(this.activeRoutePath());
+    return (LAB_ROUTE_PATHS as readonly string[]).includes(
+      this.activeRoutePath()
+    );
   }
 
   /**

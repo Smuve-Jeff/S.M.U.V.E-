@@ -8,6 +8,7 @@ import {
 import {
   expectAcademyDialogFits,
   expectPopulatedProjectsFit,
+  expectResumeOverlayFits,
   mockAppApi,
   seedAuthenticatedSession,
 } from './helpers';
@@ -416,10 +417,32 @@ for (const profile of touchProfiles) {
       // must stay inside the sidebar without pushing Delete offscreen.
       await expectPopulatedProjectsFit(page);
 
-      // The Academy dialog keeps its header, chapters and Close inside the
-      // viewport on a normal-size phone and tablets.
+      // The resume gate stays viewport-fixed, and the Academy dialog keeps
+      // its header, chapters and Close inside the viewport.
+      await expectResumeOverlayFits(page);
       await expectAcademyDialogFits(page);
       expect(pageErrors).toEqual([]);
     });
   });
 }
+
+test.describe('320×800 phone', () => {
+  test.use({ ...pixel7, viewport: { width: 320, height: 800 } });
+
+  test('keeps the resume overlay and Academy dialog inside the viewport', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/image-video-lab');
+    await expect(page.locator('.learn-launch')).toBeVisible({
+      timeout: 60_000,
+    });
+
+    await expectResumeOverlayFits(page);
+    await expectAcademyDialogFits(page);
+    expect(pageErrors).toEqual([]);
+  });
+});

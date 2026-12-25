@@ -104,6 +104,11 @@ describe('ImageVideoLabComponent section disclosures', () => {
       expect(template).toContain('role="status"');
       expect(template).toContain('resumingProjectName()');
       expect(template).toContain('Reopening your last project');
+      // The gate is a sibling of the transformed shell, never a fixed child
+      // that would anchor to the tall page instead of the viewport.
+      const resumeAt = template.indexOf('class="cinema-resume-overlay"');
+      expect(resumeAt).toBeGreaterThan(template.indexOf('@if (scrubBubble()'));
+      expect(resumeAt).toBeLessThan(template.indexOf('@if (learnOpen())'));
     });
 
     it('keeps the folded groups labelled for assistive tech', () => {

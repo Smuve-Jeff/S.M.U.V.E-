@@ -3694,8 +3694,11 @@ canvas {
   position: fixed;
   inset: 0;
   z-index: 80;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  /* Auto margins on the card center it when it fits and let it scroll from
+     the top when 200% text makes it taller than a short landscape viewport. */
+  overflow-y: auto;
   /* Fixed overlay over a cover-fit viewport: keep its card off the notch and
      the home indicator, never tighter than the desktop padding. */
   padding: max(1.5rem, env(safe-area-inset-top, 0px))
@@ -3709,8 +3712,12 @@ canvas {
 .cinema-resume-card {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 1rem;
   width: min(26rem, 100%);
+  max-width: 100%;
+  min-width: 0;
+  margin: auto;
   padding: 1.25rem 1.4rem;
   border: 1px solid rgba(16, 185, 129, 0.35);
   border-radius: 1rem;
@@ -3744,6 +3751,7 @@ canvas {
   font-weight: 800;
   letter-spacing: 0.16em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .cinema-resume-title {
@@ -3757,6 +3765,7 @@ canvas {
   color: #94a3b8;
   font-size: 0.8rem;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 @keyframes cinema-resume-spin {
@@ -4869,6 +4878,18 @@ app-live-relay-strip {
     border-left: 0;
     border-top: 1px solid rgba(148, 163, 184, 0.16);
     border-radius: 0 0 0.75rem 0.75rem;
+  }
+
+  .cinema-resume-overlay {
+    padding: 0.75rem;
+  }
+
+  .cinema-resume-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.75rem;
   }
 
   .learn-shell {
