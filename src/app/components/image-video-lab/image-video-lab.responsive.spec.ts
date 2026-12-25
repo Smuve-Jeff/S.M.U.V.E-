@@ -238,6 +238,20 @@ describe('ImageVideoLab device CSS', () => {
     );
   });
 
+  it('wraps the AI VFX actions and monitor transport at large text zoom', () => {
+    expect(template).toMatch(
+      /class="ai-vfx-actions"[\s\S]*?\(click\)="applyAiVfxToSelected\(\)"/
+    );
+    const actions = blockAt('.ai-vfx-actions {');
+    expect(actions).toContain('display: flex');
+    expect(actions).toContain('flex-wrap: wrap');
+    expect(blockAt('.ai-vfx-actions > button {')).toContain('flex: 1 1 4rem');
+    // At 200% zoom the transport buttons no longer fit beside the scrubber in
+    // a two-column layout, so they wrap inside the bar instead of sliding over
+    // the AI Director panel.
+    expect(blockAt('.monitor-transport-bar {')).toContain('flex-wrap: wrap');
+  });
+
   it('wraps the timeline title row and clip names at large text zoom', () => {
     expect(template).toContain(
       'class="timeline-head-title flex items-center gap-4 md:gap-6"'
