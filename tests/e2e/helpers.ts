@@ -364,3 +364,180 @@ export async function expectPopulatedProjectsFit(page: Page) {
     expect(hit.disabled, `Delete ${index + 1} enabled`).toBe(false);
   }
 }
+
+/**
+ * The Academy dialog must keep its head, chapters and actions inside the
+ * shell at normal and 200% text sizes. At 200% on a phone, the shell scrolls
+ * as one surface so the lesson body never shrinks to a sliver.
+ */
+export async function expectAcademyDialogFits(page: Page) {
+  await page.locator('.learn-launch').click();
+  await expect(page.locator('.learn-overlay')).toBeVisible();
+
+  const audit = (lesson: string) =>
+    page.evaluate((lesson) => {
+      const root = document.querySelector('.learn-overlay') as HTMLElement;
+      if (!root) throw new Error('Academy dialog not found');
+      const shell = root.querySelector('.learn-shell') as HTMLElement;
+      const head = root.querySelector('.learn-head') as HTMLElement;
+      const body = root.querySelector('.learn-body') as HTMLElement;
+      const player = root.querySelector('.learn-player') as HTMLElement;
+      const detail = root.querySelector('.learn-detail') as HTMLElement;
+      const actions = root.querySelector(
+        '.learn-head-actions'
+      ) as HTMLElement;
+      const close = root.querySelector('.learn-close') as HTMLElement;
+      const progress = root.querySelector(
+        '.learn-progress-label'
+      ) as HTMLElement;
+      const show = root.querySelector('.learn-show') as HTMLElement;
+      const master = root.querySelector('.learn-master') as HTMLElement;
+      const video = root.querySelector('.learn-video') as HTMLElement;
+      const visible = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          style.opacity !== '0'
+        );
+      };
+      const label = (el: Element) =>
+        (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
+        el.tagName.toLowerCase();
+      const shellRect = shell.getBoundingClientRect();
+      const escaped: string[] = [];
+      const clipped: string[] = [];
+      const overlaps: string[] = [];
+      const scoped = [
+        head,
+        body,
+        player,
+        detail,
+        actions,
+        close,
+        progress,
+        ...root.querySelectorAll(
+          'button, .learn-head h2, .learn-head p, .learn-chapter-copy > *, .learn-player-caption > span, .learn-detail > *'
+        ),
+      ];
+      for (const el of scoped.filter(visible)) {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        if (rect.left < -1 || rect.right > window.innerWidth + 1) {
+          escaped.push(`${label(el)} leaves the viewport`);
+        }
+        if (
+          rect.left < shellRect.left - 1 ||
+          rect.right > shellRect.right + 1
+        ) {
+          escaped.push(`${label(el)} escapes the dialog`);
+        }
+        if (
+          el.scrollWidth > el.clientWidth + 1 &&
+          /(hidden|clip)/.test(style.overflowX)
+        ) {
+          clipped.push(`${label(el)} sw=${el.scrollWidth} cw=${el.clientWidth}`);
+        }
+      }
+      const compare = (a: Element, b: Element) => {
+        const ar = a.getBoundingClientRect();
+        const br = b.getBoundingClientRect();
+        const overlapX =
+          Math.min(ar.right, br.right) - Math.max(ar.left, br.left);
+        const overlapY =
+          Math.min(ar.bottom, br.bottom) - Math.max(ar.top, br.top);
+        if (overlapX > 1 && overlapY > 1) {
+          overlaps.push(`${label(a)} overlaps ${label(b)}`);
+        }
+      };
+      if (visible(progress) && visible(close)) compare(progress, close);
+      if (visible(show) && visible(master)) compare(show, master);
+      const shellStyle = getComputedStyle(shell);
+      const videoRect = video.getBoundingClientRect();
+      const closeRect = close.getBoundingClientRect();
+      return {
+        lesson,
+        escaped: [...new Set(escaped)],
+        clipped: [...new Set(clipped)],
+        overlaps: [...new Set(overlaps)],
+        bodyHeight: body.getBoundingClientRect().height,
+        videoVisible:
+          videoRect.width > 0 &&
+          videoRect.height > 0 &&
+          videoRect.bottom > 1 &&
+          videoRect.top < window.innerHeight - 1,
+        closeInViewport:
+          closeRect.left >= -1 &&
+          closeRect.right <= window.innerWidth + 1 &&
+          closeRect.top >= -1 &&
+          closeRect.bottom <= window.innerHeight + 1,
+        shellScrollWidth: shell.scrollWidth,
+        shellClientWidth: shell.clientWidth,
+        bodyScrollWidth: body.scrollWidth,
+        bodyClientWidth: body.clientWidth,
+        playerScrollWidth: player.scrollWidth,
+        playerClientWidth: player.clientWidth,
+        canScroll:
+          shell.scrollHeight <= shell.clientHeight + 1 ||
+          /(auto|scroll)/.test(shellStyle.overflowY),
+      };
+    }, lesson);
+
+  const check = async (lesson: string, opening = false) => {
+    const layout = await audit(lesson);
+    expect(layout.escaped, lesson).toEqual([]);
+    expect(layout.clipped, lesson).toEqual([]);
+    expect(layout.overlaps, lesson).toEqual([]);
+    expect(layout.bodyHeight, lesson).toBeGreaterThan(0);
+    expect(layout.canScroll, lesson).toBe(true);
+    expect(layout.shellScrollWidth, lesson).toBeLessThanOrEqual(
+      layout.shellClientWidth + 1
+    );
+    expect(layout.bodyScrollWidth, lesson).toBeLessThanOrEqual(
+      layout.bodyClientWidth + 1
+    );
+    expect(layout.playerScrollWidth, lesson).toBeLessThanOrEqual(
+      layout.playerClientWidth + 1
+    );
+    if (opening) {
+      expect(layout.videoVisible, lesson).toBe(true);
+      expect(layout.closeInViewport, lesson).toBe(true);
+    }
+  };
+
+  await check('opening lesson', true);
+  await page.locator('.learn-chapter').last().click();
+  await expect(page.locator('.learn-detail h3')).toContainText(
+    'Calibrate the display'
+  );
+  await check('display reference');
+
+  const close = page.locator('.learn-close');
+  await close.scrollIntoViewIfNeeded();
+  const hit = await close.evaluate((el) => {
+    const control = el as HTMLButtonElement;
+    control.focus();
+    const rect = control.getBoundingClientRect();
+    const target = document.elementFromPoint(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2
+    );
+    return {
+      focused: document.activeElement === control,
+      uncovered: target === control || control.contains(target),
+      inViewport:
+        rect.left >= -1 &&
+        rect.right <= window.innerWidth + 1 &&
+        rect.top >= -1 &&
+        rect.bottom <= window.innerHeight + 1,
+    };
+  });
+  expect(hit.focused, 'Academy close focus').toBe(true);
+  expect(hit.uncovered, 'Academy close uncovered').toBe(true);
+  expect(hit.inViewport, 'Academy close in viewport').toBe(true);
+  await close.click();
+  await expect(page.locator('.learn-overlay')).toHaveCount(0);
+}

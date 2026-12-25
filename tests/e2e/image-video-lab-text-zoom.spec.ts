@@ -1,5 +1,6 @@
 import { test, expect, devices, type Page } from '@playwright/test';
 import {
+  expectAcademyDialogFits,
   expectPopulatedProjectsFit,
   mockAppApi,
   seedAuthenticatedSession,
@@ -1199,6 +1200,33 @@ for (const profile of zoomProfiles) {
       await expectPopulatedProjectsFit(page);
       expect(pageErrors).toEqual([]);
     });
+
+    test('keeps the Academy lesson dialog and its controls inside the viewport', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.learn-launch')).toBeVisible({
+        timeout: 60_000,
+      });
+      const client = await page.context().newCDPSession(page);
+      await client.send('Page.setFontSizes', {
+        fontSizes: { standard: 32, fixed: 26 },
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => getComputedStyle(document.documentElement).fontSize
+          )
+        )
+        .toBe('32px');
+
+      await expectAcademyDialogFits(page);
+      expect(pageErrors).toEqual([]);
+    });
   });
 }
 
@@ -1227,6 +1255,31 @@ test.describe('200% text zoom on 320×800', () => {
       .toBe('32px');
 
     await expectPopulatedProjectsFit(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('keeps the Academy lesson dialog and its controls inside the viewport', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/image-video-lab');
+    await expect(page.locator('.learn-launch')).toBeVisible({
+      timeout: 60_000,
+    });
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+
+    await expectAcademyDialogFits(page);
     expect(pageErrors).toEqual([]);
   });
 });

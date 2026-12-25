@@ -6,6 +6,7 @@ import {
   type Page,
 } from '@playwright/test';
 import {
+  expectAcademyDialogFits,
   expectPopulatedProjectsFit,
   mockAppApi,
   seedAuthenticatedSession,
@@ -414,6 +415,10 @@ for (const profile of touchProfiles) {
       // Returning users see populated project cards; long names and warnings
       // must stay inside the sidebar without pushing Delete offscreen.
       await expectPopulatedProjectsFit(page);
+
+      // The Academy dialog keeps its header, chapters and Close inside the
+      // viewport on a normal-size phone and tablets.
+      await expectAcademyDialogFits(page);
       expect(pageErrors).toEqual([]);
     });
   });

@@ -3887,6 +3887,15 @@ canvas {
   color: #94a3b8;
 }
 
+/* Shown in the scrollable lesson body when the 16em header drops the intro. */
+.learn-intro-body {
+  display: none;
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: #94a3b8;
+}
+
 .learn-head-actions {
   display: flex;
   align-items: center;
@@ -4835,11 +4844,10 @@ app-live-relay-strip {
 }
 
 /*
-  At 200% text zoom a 360–412px phone matches 16em. The 2.75rem delete column
-  would leave under 100px for the project details, breaking words mid-way and
-  making one card taller than the screen. Give the body the full width, trim
-  the card padding so the 32px title still fits, and put Delete on its own
-  bottom row. Normal 320px phones stay above 16em.
+  At 200% text zoom a 360–412px phone matches 16em. The Projects card drops
+  Delete below its body, and the Academy dialog scrolls as one surface so its
+  32px title, progress row and chapters do not push Close or the lesson body
+  offscreen. Normal 320px phones stay above 16em.
 */
 @media (max-width: 16em) {
   .project-console {
@@ -4861,5 +4869,76 @@ app-live-relay-strip {
     border-left: 0;
     border-top: 1px solid rgba(148, 163, 184, 0.16);
     border-radius: 0 0 0.75rem 0.75rem;
+  }
+
+  .learn-shell {
+    overflow-y: auto;
+  }
+
+  .learn-head {
+    padding: 0.6rem;
+    gap: 0.5rem;
+  }
+
+  .learn-head p {
+    display: none;
+  }
+
+  .learn-intro-body {
+    display: block;
+  }
+
+  .learn-head-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.4rem 0.75rem;
+  }
+
+  .learn-progress-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .learn-close {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+
+  .learn-body {
+    flex: 0 0 auto;
+    min-height: auto;
+    padding: 0.75rem;
+    overflow: visible;
+  }
+
+  .learn-player {
+    min-width: 0;
+  }
+
+  .learn-player-caption {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .learn-player-caption > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .learn-chapter {
+    grid-template-columns: 1.5rem minmax(0, 1fr) 1.1rem;
+    gap: 0.4rem;
+    padding: 0.5rem 0.55rem;
+  }
+
+  .learn-chapter-num {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .learn-check {
+    width: 1.1rem;
+    height: 1.1rem;
   }
 }

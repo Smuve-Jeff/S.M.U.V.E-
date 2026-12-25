@@ -200,6 +200,19 @@ describe('ImageVideoLab device CSS', () => {
     expect(title).not.toContain('text-overflow: ellipsis');
   });
 
+  it('scrolls the Academy dialog and moves its intro into the body at 200% text zoom on a phone', () => {
+    const zoom = blockAt('@media (max-width: 16em) {');
+    expect(zoom).toContain('.learn-shell');
+    expect(zoom).toContain('overflow-y: auto');
+    expect(zoom).toContain('.learn-body');
+    expect(zoom).toContain('flex: 0 0 auto');
+    expect(zoom).toContain('.learn-head p');
+    expect(zoom).toContain('.learn-intro-body');
+    expect(zoom).toContain('display: block');
+    expect(zoom).toContain('.learn-chapter {');
+    expect(zoom).toContain('grid-template-columns: 1.5rem minmax(0, 1fr) 1.1rem');
+  });
+
   it('keeps the ruler slider and scrub bubble bound to the touch surface', () => {
     const track = blockAt('.timeline-ruler-track {');
     expect(track).toContain('position: absolute');
