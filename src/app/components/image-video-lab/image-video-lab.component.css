@@ -1696,8 +1696,14 @@ canvas {
   line-height: 1.2;
 }
 
+/*
+  A saved project name is no-wrap and the active-project badge can be long.
+  A bounded single track keeps both inside the aside: the auto track used to
+  widen to the name, pushing every card and its delete button offscreen.
+*/
 .project-console {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
   padding: 1rem;
   border: 1px solid rgba(148, 163, 184, 0.16);
@@ -1707,6 +1713,7 @@ canvas {
 
 .project-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   margin: 0;
   padding: 0;
@@ -1716,6 +1723,7 @@ canvas {
 .project-card {
   display: flex;
   align-items: stretch;
+  min-width: 0;
   gap: 0.35rem;
   border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 0.75rem;
@@ -1744,6 +1752,7 @@ canvas {
 
 .project-open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 2.75rem;
   gap: 0.2rem;
   flex: 1 1 auto;
@@ -1777,6 +1786,7 @@ canvas {
 }
 
 .project-maker span:first-child {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1815,6 +1825,7 @@ canvas {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .project-resume-last {
@@ -1846,6 +1857,7 @@ canvas {
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 /* A restore report has to be actionable, not a line in a toast. */
@@ -3249,7 +3261,10 @@ canvas {
    toggle is hidden, so this wrapper is transparent. */
 .section-head-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   gap: 0.5rem;
 }
 
@@ -4816,5 +4831,35 @@ app-live-relay-strip {
 
   .film-maker-length {
     grid-area: length;
+  }
+}
+
+/*
+  At 200% text zoom a 360–412px phone matches 16em. The 2.75rem delete column
+  would leave under 100px for the project details, breaking words mid-way and
+  making one card taller than the screen. Give the body the full width, trim
+  the card padding so the 32px title still fits, and put Delete on its own
+  bottom row. Normal 320px phones stay above 16em.
+*/
+@media (max-width: 16em) {
+  .project-console {
+    padding: 0.5rem;
+  }
+
+  .project-card {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .project-body {
+    flex-basis: 100%;
+  }
+
+  .project-delete {
+    width: 100%;
+    min-height: 2.75rem;
+    border-left: 0;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 0 0 0.75rem 0.75rem;
   }
 }

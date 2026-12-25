@@ -1,5 +1,9 @@
 import { test, expect, devices, type Page } from '@playwright/test';
-import { mockAppApi, seedAuthenticatedSession } from './helpers';
+import {
+  expectPopulatedProjectsFit,
+  mockAppApi,
+  seedAuthenticatedSession,
+} from './helpers';
 
 /**
  * The Lab at 200% text zoom, with a clip selected and the FX Rack open.
@@ -8,9 +12,9 @@ import { mockAppApi, seedAuthenticatedSession } from './helpers';
  * doubles rem spacing and text, so the timeline title row, the clip label,
  * the selected-clip hint, every FX Rack dial hint, the Lab header's export
  * states, the Film Maker section rows, the AI VFX actions, the monitor
- * transport and the CGI stage controls must still fit without overlap,
- * horizontal overflow or clipped text. The CGI test also covers an imported
- * model, a selected keyframe and the no-selection state.
+ * transport, populated project cards and the CGI stage controls must still
+ * fit without overlap, horizontal overflow or clipped text. The CGI test also
+ * covers an imported model, a selected keyframe and the no-selection state.
  */
 
 const ingestStill = async (page: Page, name: string) => {
@@ -1051,7 +1055,7 @@ for (const profile of zoomProfiles) {
       expect(pageErrors).toEqual([]);
     });
 
-    test('keeps AI VFX actions and monitor transport inside their rows', async ({
+    test('keeps action rows and populated project cards inside their columns', async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -1189,7 +1193,40 @@ for (const profile of zoomProfiles) {
       expect(rows.shellScrollWidth).toBeLessThanOrEqual(
         rows.shellClientWidth + 1
       );
+
+      // Returning users see saved projects, not the empty-state copy. Long
+      // names and media warnings must stay inside the sidebar cards.
+      await expectPopulatedProjectsFit(page);
       expect(pageErrors).toEqual([]);
     });
   });
 }
+
+test.describe('200% text zoom on 320×800', () => {
+  test.use({ ...pixel7, viewport: { width: 320, height: 800 } });
+
+  test('keeps populated project cards and the heading inside the aside', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/image-video-lab');
+    await expect(page.locator('.project-console')).toBeVisible({
+      timeout: 60_000,
+    });
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+
+    await expectPopulatedProjectsFit(page);
+    expect(pageErrors).toEqual([]);
+  });
+});

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { APP_SECURITY_CONFIG } from '../../src/app/app.security';
 
 /**
@@ -95,4 +95,272 @@ export async function seedAuthenticatedSession(page: Page) {
     },
     { authSession: session }
   );
+}
+
+/**
+ * Seed three saved projects, including long names, an active project and a
+ * media warning, so the Projects panel renders the same populated cards a
+ * returning user sees. Display-only fixture: it skips IndexedDB, so a real
+ * Delete click would reload an empty list from storage.
+ */
+export async function seedPopulatedProjects(page: Page) {
+  await page.evaluate(() => {
+    const host = document.querySelector('app-image-video-lab');
+    const component = (window as any).ng?.getComponent?.(host);
+    if (!component) throw new Error('Lab component not found');
+    const now = Date.now();
+    const make = (
+      id: string,
+      name: string,
+      productionMode: 'film' | 'music',
+      presetName: string,
+      clipCount: number,
+      markerCount: number,
+      musicBarsPerPart: number,
+      needsMediaCount: number
+    ) => ({
+      id,
+      name,
+      createdAt: now - 8_000_000,
+      updatedAt: now - Number(id.slice(1)) * 600_000,
+      productionMode,
+      presetName,
+      clipCount,
+      markerCount,
+      musicBarsPerPart,
+      needsMediaCount,
+    });
+    component.cinemaProjects.projects.set([
+      make(
+        'p1',
+        'THE LAST ORCHESTRA OF THE NORTHERN COAST — DIRECTOR CUT',
+        'film',
+        'Cinema Wide 2.39:1',
+        12,
+        34,
+        8,
+        3
+      ),
+      make(
+        'p2',
+        'Midnight Bassline Music Video Master Extended',
+        'music',
+        'Vertical 9:16',
+        4,
+        7,
+        16,
+        0
+      ),
+      make('p3', 'Quick test', 'film', 'Square 1:1', 1, 0, 8, 0),
+    ]);
+    component.cinemaProjects.activeProjectId.set('p2');
+  });
+  await expect(page.locator('app-image-video-lab .project-card')).toHaveCount(
+    3
+  );
+}
+
+/**
+ * Populated Projects cards must stay inside the aside at normal and zoomed
+ * text sizes: long names ellipsize, metadata wraps, and Delete stays visible.
+ * Below 16em (a phone at 200% text zoom) Delete moves below the card body.
+ */
+export async function expectPopulatedProjectsFit(page: Page) {
+  const collapsed = page.locator(
+    '.project-console .section-toggle[aria-expanded="false"]'
+  );
+  if ((await collapsed.count()) > 0) {
+    await collapsed.first().click();
+    await expect(collapsed).toHaveCount(0);
+  }
+  await seedPopulatedProjects(page);
+  const layout = await page.evaluate(() => {
+    const shell = document.querySelector('.cinema-shell') as HTMLElement;
+    const consoleEl = document.querySelector('.project-console') as HTMLElement;
+    const heading = document.querySelector(
+      '.director-console-heading'
+    ) as HTMLElement;
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    const label = (el: Element) =>
+      (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
+      el.tagName.toLowerCase();
+    const headingRect = heading.getBoundingClientRect();
+    const headingEscaped: string[] = [];
+    if (heading.scrollWidth > heading.clientWidth + 1) {
+      headingEscaped.push(
+        `heading sw=${heading.scrollWidth} cw=${heading.clientWidth}`
+      );
+    }
+    for (const el of [...heading.querySelectorAll('*')].filter(visible)) {
+      const rect = el.getBoundingClientRect();
+      if (
+        rect.left < headingRect.left - 1 ||
+        rect.right > headingRect.right + 1
+      ) {
+        headingEscaped.push(`${label(el)} escapes the heading`);
+      }
+    }
+    const cards = [...document.querySelectorAll('.project-card')]
+      .filter(visible)
+      .map((card) => {
+        const cardEl = card as HTMLElement;
+        const cardRect = cardEl.getBoundingClientRect();
+        const name = (
+          card.querySelector('.project-name')?.textContent ?? ''
+        ).trim();
+        const body = card.querySelector('.project-body') as HTMLElement;
+        const del = card.querySelector('.project-delete') as HTMLElement;
+        const open = card.querySelector('.project-open') as HTMLElement;
+        const maker = card.querySelector('.project-maker') as HTMLElement;
+        const bodyRect = body.getBoundingClientRect();
+        const delRect = del.getBoundingClientRect();
+        const escaped: string[] = [];
+        const overlaps: string[] = [];
+        const clipped: string[] = [];
+        if (cardEl.scrollWidth > cardEl.clientWidth + 1) {
+          escaped.push(`card sw=${cardEl.scrollWidth} cw=${cardEl.clientWidth}`);
+        }
+        const inside = [
+          body,
+          del,
+          open,
+          maker,
+          ...card.querySelectorAll(
+            '.project-open > *, .project-maker > *'
+          ),
+        ];
+        for (const el of inside.filter(visible)) {
+          const rect = el.getBoundingClientRect();
+          if (rect.left < cardRect.left - 1 || rect.right > cardRect.right + 1) {
+            escaped.push(`${label(el)} escapes the card`);
+          }
+          if (rect.left < -1 || rect.right > window.innerWidth + 1) {
+            escaped.push(`${label(el)} leaves the viewport`);
+          }
+        }
+        for (const el of [
+          open,
+          maker,
+          ...card.querySelectorAll('.project-meta, .project-warning'),
+        ].filter(visible)) {
+          if (el.scrollWidth > el.clientWidth + 1) {
+            clipped.push(
+              `${label(el)} sw=${el.scrollWidth} cw=${el.clientWidth}`
+            );
+          }
+        }
+        const compare = (a: Element, b: Element) => {
+          const ar = a.getBoundingClientRect();
+          const br = b.getBoundingClientRect();
+          const overlapX =
+            Math.min(ar.right, br.right) - Math.max(ar.left, br.left);
+          const overlapY =
+            Math.min(ar.bottom, br.bottom) - Math.max(ar.top, br.top);
+          if (overlapX > 1 && overlapY > 1) {
+            overlaps.push(`${label(a)} overlaps ${label(b)}`);
+          }
+        };
+        for (const block of [open, maker].filter(visible)) {
+          compare(block, del);
+        }
+        for (const parent of [open, maker]) {
+          const kids = [...parent.children].filter(visible);
+          for (let i = 0; i < kids.length; i += 1) {
+            for (let j = i + 1; j < kids.length; j += 1) {
+              compare(kids[i], kids[j]);
+            }
+          }
+        }
+        const placement =
+          delRect.top >= bodyRect.bottom - 1
+            ? 'below'
+            : delRect.left >= bodyRect.right - 1
+              ? 'side'
+              : 'overlap';
+        return {
+          name,
+          placement,
+          deleteWidth: delRect.width,
+          cardScrollWidth: cardEl.scrollWidth,
+          cardClientWidth: cardEl.clientWidth,
+          escaped: [...new Set(escaped)],
+          overlaps: [...new Set(overlaps)],
+          clipped: [...new Set(clipped)],
+        };
+      });
+    return {
+      narrowLayout: matchMedia('(max-width: 16em)').matches,
+      cards,
+      headingEscaped: [...new Set(headingEscaped)],
+      headingScrollWidth: heading.scrollWidth,
+      headingClientWidth: heading.clientWidth,
+      consoleScrollWidth: consoleEl.scrollWidth,
+      consoleClientWidth: consoleEl.clientWidth,
+      shellScrollWidth: shell.scrollWidth,
+      shellClientWidth: shell.clientWidth,
+      docScrollWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    };
+  });
+  expect(layout.cards).toHaveLength(3);
+  expect(layout.headingEscaped).toEqual([]);
+  expect(layout.headingScrollWidth).toBeLessThanOrEqual(
+    layout.headingClientWidth + 1
+  );
+  expect(layout.consoleScrollWidth).toBeLessThanOrEqual(
+    layout.consoleClientWidth + 1
+  );
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(
+    layout.viewportWidth + 1
+  );
+  for (const card of layout.cards) {
+    expect(card.cardScrollWidth, card.name).toBeLessThanOrEqual(
+      card.cardClientWidth + 1
+    );
+    expect(card.escaped, card.name).toEqual([]);
+    expect(card.overlaps, card.name).toEqual([]);
+    expect(card.clipped, card.name).toEqual([]);
+    expect(card.deleteWidth, card.name).toBeGreaterThanOrEqual(44);
+    expect(card.placement, card.name).toBe(
+      layout.narrowLayout ? 'below' : 'side'
+    );
+  }
+
+  // Geometry is not enough: each Delete button must also take focus and be
+  // the element hit at its center, with no overlay covering it.
+  const deletes = page.locator('.project-delete');
+  for (let index = 0; index < 3; index += 1) {
+    const button = deletes.nth(index);
+    await button.scrollIntoViewIfNeeded();
+    const hit = await button.evaluate((el) => {
+      const control = el as HTMLButtonElement;
+      control.focus();
+      const rect = control.getBoundingClientRect();
+      const target = document.elementFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2
+      );
+      return {
+        focused: document.activeElement === control,
+        uncovered: target === control || control.contains(target),
+        disabled: control.disabled,
+      };
+    });
+    expect(hit.focused, `Delete ${index + 1} focus`).toBe(true);
+    expect(hit.uncovered, `Delete ${index + 1} uncovered`).toBe(true);
+    expect(hit.disabled, `Delete ${index + 1} enabled`).toBe(false);
+  }
 }

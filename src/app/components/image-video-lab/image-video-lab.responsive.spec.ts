@@ -238,6 +238,39 @@ describe('ImageVideoLab device CSS', () => {
     );
   });
 
+  it('keeps populated project cards and their delete button inside the aside', () => {
+    const consoleBlock = blockAt('.project-console {');
+    expect(consoleBlock).toContain('grid-template-columns: minmax(0, 1fr)');
+    expect(blockAt('.project-list {')).toContain(
+      'grid-template-columns: minmax(0, 1fr)'
+    );
+    expect(blockAt('.project-card {')).toContain('min-width: 0');
+    expect(blockAt('.project-open {')).toContain(
+      'grid-template-columns: minmax(0, 1fr)'
+    );
+    expect(blockAt('.project-maker span:first-child {')).toContain(
+      'min-width: 0'
+    );
+    expect(blockAt('.project-meta {')).toContain('overflow-wrap: anywhere');
+    expect(blockAt('.project-warning {')).toContain('overflow-wrap: anywhere');
+    const heading = blockAt('.section-head-actions {');
+    expect(heading).toContain('flex-wrap: wrap');
+    expect(heading).toContain('min-width: 0');
+    expect(heading).toContain('max-width: 100%');
+    // A phone at 200% text zoom matches 16em; Delete drops below the body so
+    // the project details keep the full card width. Normal 320px phones do not.
+    const narrow = blockAt('@media (max-width: 16em) {');
+    expect(narrow).toContain('.project-console');
+    expect(narrow).toContain('padding: 0.5rem');
+    expect(narrow).toContain('.project-card');
+    expect(narrow).toContain('flex-wrap: wrap');
+    expect(narrow).toContain('row-gap: 0');
+    expect(narrow).toContain('.project-body');
+    expect(narrow).toContain('flex-basis: 100%');
+    expect(narrow).toContain('.project-delete');
+    expect(narrow).toContain('width: 100%');
+  });
+
   it('wraps the AI VFX actions and monitor transport at large text zoom', () => {
     expect(template).toMatch(
       /class="ai-vfx-actions"[\s\S]*?\(click\)="applyAiVfxToSelected\(\)"/

@@ -5,17 +5,21 @@ import {
   type CDPSession,
   type Page,
 } from '@playwright/test';
-import { mockAppApi, seedAuthenticatedSession } from './helpers';
+import {
+  expectPopulatedProjectsFit,
+  mockAppApi,
+  seedAuthenticatedSession,
+} from './helpers';
 
 /**
  * Real touch coverage for the Image & Video Lab on tablets and a phone.
  *
  * These checks exercise what jsdom cannot: coarse-pointer layout, the 44px
- * touch floor, the object list no longer trapping rows in an 8rem scroller,
- * and the ruler scrub driven through Chrome DevTools touch events. The marker
- * tap after a scrub is the regression guard for Android omitting the synthetic
- * release click: a marker press must clear the stale click suppression so the
- * jump still lands.
+ * touch floor, populated project cards staying inside the sidebar, the object
+ * list no longer trapping rows in an 8rem scroller, and the ruler scrub driven
+ * through Chrome DevTools touch events. The marker tap after a scrub is the
+ * regression guard for Android omitting the synthetic release click: a marker
+ * press must clear the stale click suppression so the jump still lands.
  */
 
 type Point = { x: number; y: number };
@@ -88,7 +92,7 @@ for (const profile of touchProfiles) {
   test.describe(profile.name, () => {
     test.use(profile.options);
 
-    test('keeps the Lab, CGI list, ruler scrub and marker tap usable by touch', async ({
+    test('keeps the Lab, project cards, CGI list, ruler scrub and marker tap usable by touch', async ({
       page,
     }) => {
       test.setTimeout(180_000);
@@ -407,6 +411,9 @@ for (const profile of touchProfiles) {
         })
         .toBeLessThan(0.06);
 
+      // Returning users see populated project cards; long names and warnings
+      // must stay inside the sidebar without pushing Delete offscreen.
+      await expectPopulatedProjectsFit(page);
       expect(pageErrors).toEqual([]);
     });
   });
