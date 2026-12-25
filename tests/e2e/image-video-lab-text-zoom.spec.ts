@@ -439,6 +439,130 @@ const expectCaptureDeckFits = async (
   }
 };
 
+const FX_APPLY_BUTTON_LABELS = [
+  'APPLY FX TO ACTIVE CLIPS',
+  'GRADE WHOLE TIMELINE',
+  'APPLY FX RACK',
+  'APPLY TO SELECTED CLIP',
+  'LOAD SELECTED CARD',
+  'CUT LANE INTO SCENES',
+];
+
+/**
+ * Audit the six full-width FX apply buttons at 200% text zoom.
+ *
+ * On phone widths their labels wrap to two or three lines. Inside the 16em
+ * block they must grow past the fixed h-10 / 88px height so the text stays
+ * inside each button and never overlaps the controls around it.
+ */
+const expectFxApplyButtonsFit = async (page: Page) => {
+  const buttons = await page.evaluate(() => {
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    return [...document.querySelectorAll('.fx-apply-button')]
+      .filter(visible)
+      .map((el) => {
+        const box = el.getBoundingClientRect();
+        const parent = el.parentElement as HTMLElement;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        return {
+          label: (el.textContent ?? '').trim().replace(/\s+/g, ' '),
+          box: {
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom,
+            height: box.height,
+          },
+          parent: {
+            left: parent.getBoundingClientRect().left,
+            right: parent.getBoundingClientRect().right,
+            scrollWidth: parent.scrollWidth,
+            clientWidth: parent.clientWidth,
+          },
+          scrollWidth: (el as HTMLElement).scrollWidth,
+          clientWidth: (el as HTMLElement).clientWidth,
+          scrollHeight: (el as HTMLElement).scrollHeight,
+          clientHeight: (el as HTMLElement).clientHeight,
+          text: {
+            left: text.left,
+            right: text.right,
+            top: text.top,
+            bottom: text.bottom,
+          },
+        };
+      });
+  });
+
+  expect(buttons.map((button) => button.label)).toEqual(
+    FX_APPLY_BUTTON_LABELS
+  );
+  for (const button of buttons) {
+    const label = button.label;
+    expect(button.box.height, `${label} height`).toBeGreaterThanOrEqual(
+      43.5
+    );
+    expect(button.box.left, `${label} parent left`).toBeGreaterThanOrEqual(
+      button.parent.left - 1
+    );
+    expect(button.box.right, `${label} parent right`).toBeLessThanOrEqual(
+      button.parent.right + 1
+    );
+    expect(
+      button.parent.scrollWidth,
+      `${label} parent overflow`
+    ).toBeLessThanOrEqual(button.parent.clientWidth + 1);
+    expect(
+      button.scrollWidth,
+      `${label} horizontal overflow`
+    ).toBeLessThanOrEqual(button.clientWidth + 1);
+    expect(
+      button.scrollHeight,
+      `${label} vertical overflow`
+    ).toBeLessThanOrEqual(button.clientHeight + 1);
+    expect(button.text.left, `${label} text left`).toBeGreaterThanOrEqual(
+      button.box.left - 1.5
+    );
+    expect(button.text.right, `${label} text right`).toBeLessThanOrEqual(
+      button.box.right + 1.5
+    );
+    expect(button.text.top, `${label} text top`).toBeGreaterThanOrEqual(
+      button.box.top - 1.5
+    );
+    expect(button.text.bottom, `${label} text bottom`).toBeLessThanOrEqual(
+      button.box.bottom + 1.5
+    );
+  }
+  const overlaps: string[] = [];
+  for (let first = 0; first < buttons.length; first += 1) {
+    for (let second = first + 1; second < buttons.length; second += 1) {
+      const a = buttons[first].box;
+      const b = buttons[second].box;
+      const overlapX =
+        Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const overlapY =
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (overlapX > 1 && overlapY > 1) {
+        overlaps.push(
+          `${buttons[first].label} overlaps ${buttons[second].label}`
+        );
+      }
+    }
+  }
+  expect(overlaps).toEqual([]);
+};
+
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
 const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
 delete pixel7.defaultBrowserType;
@@ -683,6 +807,7 @@ for (const profile of zoomProfiles) {
       }
 
       await expectCaptureDeckFits(page, { columns: 1, wrap: 'wrap' });
+      await expectFxApplyButtonsFit(page);
       expect(pageErrors).toEqual([]);
     });
 
@@ -1723,6 +1848,7 @@ test.describe('200% text zoom on 320×800', () => {
     await expect(page.locator('app-cgi-scene-panel .cgi-card')).toBeVisible();
 
     await expectCaptureDeckFits(page, { columns: 1, wrap: 'wrap' });
+    await expectFxApplyButtonsFit(page);
 
     const panelLayout = await page.evaluate(() => {
       const rectOf = (el: Element) => {
@@ -2099,3 +2225,61 @@ test.describe('200% text zoom on 320×800', () => {
     expect(pageErrors).toEqual([]);
   });
 });
+
+const fxApplyBoundaryProfiles = [
+  {
+    name: '500×900',
+    options: { ...pixel7, viewport: { width: 500, height: 900 } },
+  },
+  {
+    name: '540×900',
+    options: { ...pixel7, viewport: { width: 540, height: 900 } },
+  },
+];
+
+for (const profile of fxApplyBoundaryProfiles) {
+  test.describe(`200% text zoom on ${profile.name} phone`, () => {
+    test.use(profile.options);
+
+    test('keeps the FX apply buttons inside their racks across the 16em boundary', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+      const client = await page.context().newCDPSession(page);
+      await client.send('Page.setFontSizes', {
+        fontSizes: { standard: 32, fixed: 26 },
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => getComputedStyle(document.documentElement).fontSize
+          )
+        )
+        .toBe('32px');
+      const expandFx = page.getByRole('button', {
+        name: 'Expand the FX matrix',
+        exact: true,
+      });
+      if ((await expandFx.count()) > 0) {
+        await expandFx.first().tap();
+        await expect(expandFx).toHaveCount(0);
+      }
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+
+      await expectFxApplyButtonsFit(page);
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}

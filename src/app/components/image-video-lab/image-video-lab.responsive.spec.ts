@@ -377,10 +377,7 @@ describe('ImageVideoLab device CSS', () => {
       /\.fx-action-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s
     );
     expect(zoom).toMatch(
-      /\.fx-action-grid > button\s*\{[^}]*height:\s*auto/s
-    );
-    expect(zoom).toMatch(
-      /\.fx-action-grid > button\s*\{[^}]*white-space:\s*normal/s
+      /\.fx-action-grid > button\s*\{[^}]*padding:\s*0\.35rem 0/s
     );
     expect(zoom).toMatch(
       /\.director-plan-meta \.director-state\s*\{[^}]*flex:\s*1 0 100%/s
@@ -395,5 +392,39 @@ describe('ImageVideoLab device CSS', () => {
     expect(zoom).toMatch(
       /\.production-directive-row\s*\{[^}]*padding:\s*0\.65rem 0\.75rem/s
     );
+  });
+
+  it('lets the wide FX apply buttons grow and wrap inside the 16em zoom block', () => {
+    const handlers = [
+      'applyEnhancementsToActiveClips',
+      'gradeWholeTimeline',
+      'applyFxRackToActiveClips',
+      'applyMotionToSelectedClip',
+      'loadSelectedTitleIntoEditor',
+      'cutTimelineIntoScenes',
+    ];
+    expect(template.match(/fx-apply-button/g)).toHaveLength(6);
+    for (const handler of handlers) {
+      expect(template).toMatch(
+        new RegExp(`fx-apply-button[^>]*\\(click\\)="${handler}\\(\\)"`)
+      );
+    }
+
+    const zoom = blockAt('@media (max-width: 16em) {');
+    expect(zoom).toMatch(
+      /\.fx-action-grid > button,\s*\.fx-apply-button\s*\{[^}]*height:\s*auto/s
+    );
+    expect(zoom).toMatch(
+      /\.fx-action-grid > button,\s*\.fx-apply-button\s*\{[^}]*white-space:\s*normal/s
+    );
+    expect(zoom).toMatch(
+      /\.fx-apply-button\s*\{[^}]*padding:\s*0\.35rem 0\.5rem/s
+    );
+    // Normal phones keep the compact one-line action sizing.
+    expect(
+      blockAt(
+        '@media (max-width: 767.98px) {\n  .fx-action-grid > button {'
+      )
+    ).not.toContain('.fx-apply-button');
   });
 });

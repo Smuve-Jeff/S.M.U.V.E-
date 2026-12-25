@@ -4985,13 +4985,21 @@ app-live-relay-strip {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .fx-action-grid > button {
+  .fx-action-grid > button,
+  .fx-apply-button {
     height: auto;
-    padding: 0.35rem 0;
     font-size: 0.8rem;
     line-height: 1.2;
     letter-spacing: 0.02em;
     white-space: normal;
+  }
+
+  .fx-action-grid > button {
+    padding: 0.35rem 0;
+  }
+
+  .fx-apply-button {
+    padding: 0.35rem 0.5rem;
   }
 
   .safe-zone-toggle {
