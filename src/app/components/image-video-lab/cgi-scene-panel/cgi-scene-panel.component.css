@@ -1,5 +1,8 @@
 .cgi-card {
   display: grid;
+  /* Keep the card track inside the FX panel instead of sizing to the widest
+     child at 320px / 200% text zoom. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.65rem;
   padding: 0.75rem;
   border: 1px solid rgba(148, 163, 184, 0.22);
@@ -16,6 +19,7 @@
 }
 
 .cgi-head {
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.5rem;
 }

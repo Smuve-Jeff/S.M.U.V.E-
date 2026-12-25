@@ -328,4 +328,72 @@ describe('ImageVideoLab device CSS', () => {
     expect(name).toContain('overflow-wrap: anywhere');
     expect(name).toContain('line-height: 1.2');
   });
+
+  it('stacks the Capture Deck below 63.99em and keeps its panes shrinkable', () => {
+    const stacked = blockAt('@media (max-width: 63.99em) {');
+
+    expect(stacked).toMatch(
+      /\.capture-deck-row\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s
+    );
+    expect(stacked).toMatch(/\.capture-shutters\s*\{[^}]*flex-wrap:\s*wrap/s);
+    expect(stacked).toMatch(
+      /\.capture-shutters\s*\{[^}]*justify-content:\s*center/s
+    );
+    expect(blockAt('.director-console,')).toContain(
+      'grid-template-columns: minmax(0, 1fr)'
+    );
+    expect(blockAt('.director-console > *,')).toContain('min-width: 0');
+    expect(blockAt('.production-directives-panel {')).toContain(
+      'grid-template-columns: minmax(0, 1fr)'
+    );
+  });
+
+  it('lets the Title Cards and Voice Overlay buttons grow on normal phones', () => {
+    const phones = blockAt(
+      '@media (max-width: 767.98px) {\n  .fx-action-grid > button {'
+    );
+
+    expect(phones).toMatch(/\.fx-action-grid > button\s*\{[^}]*height:\s*auto/s);
+    expect(phones).toMatch(
+      /\.fx-action-grid > button\s*\{[^}]*padding:\s*0\.35rem 0\.25rem/s
+    );
+    expect(phones).toMatch(
+      /\.fx-action-grid > button\s*\{[^}]*white-space:\s*normal/s
+    );
+  });
+
+  it('keeps the 320px zoomed FX action grids, consoles and directives inside their cards', () => {
+    const grids = [
+      ...template.matchAll(/class="fx-action-grid[^"]*"[\s\S]*?<\/div>/g),
+    ].map((match) => match[0]);
+    expect(grids).toHaveLength(2);
+    expect(grids[0]).toContain('addTitleCard()');
+    expect(grids[0]).toContain('updateSelectedTitle()');
+    expect(grids[1]).toContain('addNarrationLine()');
+    expect(grids[1]).toContain('speakSelectedVoiceover()');
+
+    const zoom = blockAt('@media (max-width: 16em) {');
+    expect(zoom).toMatch(
+      /\.fx-action-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s
+    );
+    expect(zoom).toMatch(
+      /\.fx-action-grid > button\s*\{[^}]*height:\s*auto/s
+    );
+    expect(zoom).toMatch(
+      /\.fx-action-grid > button\s*\{[^}]*white-space:\s*normal/s
+    );
+    expect(zoom).toMatch(
+      /\.director-plan-meta \.director-state\s*\{[^}]*flex:\s*1 0 100%/s
+    );
+    expect(zoom).toMatch(
+      /\.director-plan-meta \.director-state\s*\{[^}]*white-space:\s*normal/s
+    );
+    expect(zoom).toMatch(
+      /\.broadcast-step-list li\s*\{[^}]*grid-template-columns:\s*1\.25rem minmax\(0, 1fr\)/s
+    );
+    expect(zoom).toMatch(/\.safe-zone-toggle\s*\{[^}]*max-width:\s*100%/s);
+    expect(zoom).toMatch(
+      /\.production-directive-row\s*\{[^}]*padding:\s*0\.65rem 0\.75rem/s
+    );
+  });
 });

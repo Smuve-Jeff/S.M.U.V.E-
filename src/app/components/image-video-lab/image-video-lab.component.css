@@ -192,6 +192,7 @@ canvas {
 
 .production-directives-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
 }
 
@@ -213,11 +214,19 @@ canvas {
 .director-console,
 .broadcast-console {
   display: grid;
+  /* One shrinkable track: a grid item's min-content width must not push the
+     console past the sidebar at 200% text zoom. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.8rem;
   padding: 1rem;
   border: 1px solid rgba(16, 185, 129, 0.18);
   border-radius: 1rem;
   background: linear-gradient(145deg, rgba(16, 185, 129, 0.08), rgba(15, 23, 42, 0.72));
+}
+
+.director-console > *,
+.broadcast-console > * {
+  min-width: 0;
 }
 
 .broadcast-console {
@@ -3036,6 +3045,24 @@ canvas {
   }
 }
 
+/*
+  At 200% text zoom the three-column deck no longer fits beside the rem-scaled
+  sidebar: the shutters alone need 440px and squeeze the settings and tray
+  columns to 0px. Stack the deck below 63.99em (2048px at 200%, 1024px at
+  normal text, where the 1023.98px rule already stacks it). Three columns
+  return above that with enough width for the Capture quality select.
+*/
+@media (max-width: 63.99em) {
+  .capture-deck-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .capture-shutters {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+
 /* ── Touch / narrow layouts ──────────────────────────────────── */
 
 @media (max-width: 1023.98px) {
@@ -3333,6 +3360,20 @@ canvas {
   border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 0.75rem;
   background: rgba(2, 6, 23, 0.35);
+}
+
+/*
+  Phone widths: Title Cards and Voice Overlay actions share two columns, so
+  their labels wrap. Let the button grow past h-10 / 44px instead of spilling
+  text above and below its border. The 16em block refines this at 200% text.
+*/
+@media (max-width: 767.98px) {
+  .fx-action-grid > button {
+    height: auto;
+    padding: 0.35rem 0.25rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
 }
 
 .fx-rack-title {
@@ -4878,6 +4919,106 @@ app-live-relay-strip {
     border-left: 0;
     border-top: 1px solid rgba(148, 163, 184, 0.16);
     border-radius: 0 0 0.75rem 0.75rem;
+  }
+
+  /*
+    At 320px / 200% text the console cards have about 190px inside their
+    padding. Give every grid one shrinkable track, let buttons and headings
+    wrap, and stop the FX action buttons and three shutters spilling past
+    their cards.
+  */
+  .director-console,
+  .broadcast-console {
+    padding: 0.5rem;
+  }
+
+  .director-console-heading,
+  .director-field,
+  .broadcast-steps,
+  .broadcast-preview-panel,
+  .viewer-health-editor,
+  .viewer-health-grid {
+    min-width: 0;
+  }
+
+  .broadcast-steps,
+  .broadcast-preview-panel,
+  .viewer-health-editor,
+  .viewer-health-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .director-console-title {
+    overflow-wrap: anywhere;
+  }
+
+  .director-field input,
+  .director-field select,
+  .director-field textarea {
+    min-width: 0;
+  }
+
+  .director-plan-meta .director-state {
+    flex: 1 0 100%;
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+  }
+
+  .broadcast-steps {
+    padding: 0.5rem;
+  }
+
+  .broadcast-step-list li {
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+    gap: 0.35rem;
+    overflow-wrap: anywhere;
+  }
+
+  .broadcast-preview-note,
+  .broadcast-preview-warning,
+  .broadcast-next-step {
+    overflow-wrap: anywhere;
+  }
+
+  .fx-action-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fx-action-grid > button {
+    height: auto;
+    padding: 0.35rem 0;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    white-space: normal;
+  }
+
+  .safe-zone-toggle {
+    max-width: 100%;
+    padding-inline: 0.5rem;
+  }
+
+  .production-directives-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .production-directive-row {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .capture-shutters {
+    gap: 0.25rem;
+  }
+
+  .capture-shutters .capture-shutter {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .capture-shutter-label {
+    letter-spacing: 0.05em;
   }
 
   .cinema-resume-overlay {

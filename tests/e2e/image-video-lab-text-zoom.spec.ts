@@ -14,9 +14,12 @@ import {
  * doubles rem spacing and text, so the timeline title row, the clip label,
  * the selected-clip hint, every FX Rack dial hint, the Lab header's export
  * states, the Film Maker section rows, the AI VFX actions, the monitor
- * transport, populated project cards and the CGI stage controls must still
- * fit without overlap, horizontal overflow or clipped text. The CGI test also
- * covers an imported model, a selected keyframe and the no-selection state.
+ * transport, the Capture Deck, populated project cards and the CGI stage
+ * controls must still fit without overlap, horizontal overflow or clipped
+ * text. At 320px the Title Cards and Voice Overlay action grids and the
+ * Director, Broadcast Kit and CGI cards are measured with every section open.
+ * The CGI test also covers an imported model, a selected keyframe and the
+ * no-selection state.
  */
 
 const ingestStill = async (page: Page, name: string) => {
@@ -219,6 +222,222 @@ const auditCgiPanel = (page: Page) =>
       viewportWidth: window.innerWidth,
     };
   });
+
+/**
+ * Audit the Capture Deck at normal or 200% text zoom.
+ *
+ * At 200% text zoom the three-column deck must stack. It used to size its row
+ * to the 440px shutter group, squeezing Settings and Session Captures to 0px
+ * and spilling into the AI Director. At normal desktop width it keeps three
+ * columns. Every shutter, setting and tray stays inside the deck.
+ */
+const expectCaptureDeckFits = async (
+  page: Page,
+  expected: { columns: 1 | 3; wrap: 'wrap' | 'nowrap' }
+) => {
+  const deck = await page.evaluate(() => {
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    const rectOf = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const deckEl = document.querySelector('.capture-deck') as HTMLElement | null;
+    const main = document.querySelector('.cinema-main') as HTMLElement | null;
+    const aside = document.querySelector('.cinema-aside') as HTMLElement | null;
+    const row = document.querySelector('.capture-deck-row') as HTMLElement | null;
+    const shutters = document.querySelector('.capture-shutters') as HTMLElement | null;
+    const settings = document.querySelector('.capture-settings') as HTMLElement | null;
+    const tray = document.querySelector('.capture-tray') as HTMLElement | null;
+    const rail = document.querySelector('.capture-angle-rail') as HTMLElement | null;
+    if (!deckEl || !main || !aside || !row || !shutters || !settings || !tray || !rail) {
+      throw new Error('missing Capture Deck element');
+    }
+    const deckRect = rectOf(deckEl);
+    const asideRect = rectOf(aside);
+    const overlapAside =
+      Math.min(deckRect.right, asideRect.right) -
+        Math.max(deckRect.left, asideRect.left) >
+        1 &&
+      Math.min(deckRect.bottom, asideRect.bottom) -
+        Math.max(deckRect.top, asideRect.top) >
+        1;
+    const controls = [
+      ...deckEl.querySelectorAll('button, select, input'),
+    ]
+      .filter(
+        (el) =>
+          visible(el) &&
+          !el.closest('.capture-angle-rail') &&
+          !el.closest('.capture-tray-list') &&
+          !el.matches('input[type="file"]')
+      )
+      .map((el) => ({
+        label:
+          (el.getAttribute('aria-label') || el.textContent || '')
+            .trim()
+            .replace(/\s+/g, ' ')
+            .slice(0, 40) || el.tagName.toLowerCase(),
+        ...rectOf(el),
+      }));
+    const shutterItems = [...shutters.querySelectorAll('.capture-shutter')]
+      .filter(visible)
+      .map((el) => {
+        const label = el.querySelector('.capture-shutter-label');
+        return {
+          name:
+            (el.getAttribute('aria-label') || el.textContent || '')
+              .trim()
+              .replace(/\s+/g, ' ') || 'shutter',
+          ...rectOf(el),
+          scrollWidth: (el as HTMLElement).scrollWidth,
+          clientWidth: (el as HTMLElement).clientWidth,
+          label: label
+            ? {
+                text: (label.textContent || '').trim(),
+                ...rectOf(label),
+                scrollWidth: (label as HTMLElement).scrollWidth,
+                clientWidth: (label as HTMLElement).clientWidth,
+              }
+            : null,
+        };
+      });
+    return {
+      viewportWidth: window.innerWidth,
+      docScrollWidth: document.documentElement.scrollWidth,
+      main: {
+        ...rectOf(main),
+        scrollWidth: main.scrollWidth,
+        clientWidth: main.clientWidth,
+      },
+      deck: {
+        ...deckRect,
+        scrollWidth: deckEl.scrollWidth,
+        clientWidth: deckEl.clientWidth,
+      },
+      row: {
+        ...rectOf(row),
+        scrollWidth: row.scrollWidth,
+        clientWidth: row.clientWidth,
+        columns: getComputedStyle(row)
+          .gridTemplateColumns.trim()
+          .split(/\s+/)
+          .filter(Boolean).length,
+      },
+      shutters: {
+        ...rectOf(shutters),
+        scrollWidth: shutters.scrollWidth,
+        clientWidth: shutters.clientWidth,
+        flexWrap: getComputedStyle(shutters).flexWrap,
+        items: shutterItems,
+      },
+      settings: {
+        ...rectOf(settings),
+        scrollWidth: settings.scrollWidth,
+        clientWidth: settings.clientWidth,
+      },
+      tray: {
+        ...rectOf(tray),
+        scrollWidth: tray.scrollWidth,
+        clientWidth: tray.clientWidth,
+      },
+      rail: rectOf(rail),
+      overlapAside,
+      controls,
+    };
+  });
+
+  expect(deck.docScrollWidth, 'page horizontal overflow').toBeLessThanOrEqual(
+    deck.viewportWidth + 1
+  );
+  expect(deck.overlapAside, 'Capture Deck overlaps the AI Director').toBe(
+    false
+  );
+  expect(deck.main.scrollWidth, 'main column overflow').toBeLessThanOrEqual(
+    deck.main.clientWidth + 1
+  );
+  expect(deck.deck.scrollWidth, 'Capture Deck overflow').toBeLessThanOrEqual(
+    deck.deck.clientWidth + 1
+  );
+  expect(
+    deck.row.scrollWidth,
+    'Capture Deck row overflow'
+  ).toBeLessThanOrEqual(deck.row.clientWidth + 1);
+  expect(deck.row.columns, 'Capture Deck columns').toBe(expected.columns);
+  expect(deck.shutters.flexWrap, 'Capture Deck shutter wrap').toBe(
+    expected.wrap
+  );
+  expect(
+    deck.shutters.scrollWidth,
+    'shutter row overflow'
+  ).toBeLessThanOrEqual(deck.shutters.clientWidth + 1);
+  expect(deck.settings.width, 'settings column collapsed').toBeGreaterThan(
+    100
+  );
+  expect(deck.tray.width, 'capture tray collapsed').toBeGreaterThan(100);
+  for (const pane of [deck.settings, deck.tray]) {
+    expect(pane.scrollWidth, 'Capture Deck pane overflow').toBeLessThanOrEqual(
+      pane.clientWidth + 2
+    );
+    expect(pane.left, 'Capture Deck pane left').toBeGreaterThanOrEqual(
+      deck.deck.left - 1
+    );
+    expect(pane.right, 'Capture Deck pane right').toBeLessThanOrEqual(
+      deck.deck.right + 1
+    );
+  }
+  expect(deck.rail.left, 'angle rail left').toBeGreaterThanOrEqual(
+    deck.settings.left - 1
+  );
+  expect(deck.rail.right, 'angle rail right').toBeLessThanOrEqual(
+    deck.settings.right + 1
+  );
+  expect(deck.shutters.items, 'shutter count').toHaveLength(3);
+  for (const item of deck.shutters.items) {
+    const label = `shutter ${item.name}`;
+    expect(item.width, `${label} width`).toBeGreaterThanOrEqual(43.5);
+    expect(item.height, `${label} height`).toBeGreaterThanOrEqual(43.5);
+    expect(item.left, `${label} left`).toBeGreaterThanOrEqual(
+      deck.shutters.left - 1
+    );
+    expect(item.right, `${label} right`).toBeLessThanOrEqual(
+      deck.shutters.right + 1
+    );
+    expect(item.scrollWidth, `${label} overflow`).toBeLessThanOrEqual(
+      item.clientWidth + 1
+    );
+    expect(item.label, `${label} label`).not.toBeNull();
+    expect(item.label!.text, `${label} text`).not.toBe('');
+    expect(
+      item.label!.scrollWidth,
+      `${label} label overflow`
+    ).toBeLessThanOrEqual(item.label!.clientWidth + 1);
+  }
+  for (const control of deck.controls) {
+    expect(control.left, `${control.label} left`).toBeGreaterThanOrEqual(
+      deck.deck.left - 1
+    );
+    expect(control.right, `${control.label} right`).toBeLessThanOrEqual(
+      deck.deck.right + 1
+    );
+  }
+};
 
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
 const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
@@ -463,6 +682,7 @@ for (const profile of zoomProfiles) {
         );
       }
 
+      await expectCaptureDeckFits(page, { columns: 1, wrap: 'wrap' });
       expect(pageErrors).toEqual([]);
     });
 
@@ -1232,6 +1452,164 @@ for (const profile of zoomProfiles) {
   });
 }
 
+const mouseDesktopZoomProfiles = [
+  {
+    name: '1024×768',
+    options: { viewport: { width: 1024, height: 768 } },
+  },
+  {
+    name: '1280×800',
+    options: { viewport: { width: 1280, height: 800 } },
+  },
+];
+
+for (const profile of mouseDesktopZoomProfiles) {
+  test.describe(`200% text zoom on ${profile.name} mouse desktop`, () => {
+    test.use(profile.options);
+
+    test('stacks the Capture Deck inside the main column', async ({ page }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+      const client = await page.context().newCDPSession(page);
+      await client.send('Page.setFontSizes', {
+        fontSizes: { standard: 32, fixed: 26 },
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => getComputedStyle(document.documentElement).fontSize
+          )
+        )
+        .toBe('32px');
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+
+      await expectCaptureDeckFits(page, { columns: 1, wrap: 'wrap' });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+const normalDesktopProfiles = [
+  {
+    name: '1024×768',
+    options: { viewport: { width: 1024, height: 768 } },
+  },
+  {
+    name: '1280×800',
+    options: { viewport: { width: 1280, height: 800 } },
+  },
+];
+
+for (const profile of normalDesktopProfiles) {
+  test.describe(`normal mouse desktop ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps the three-column Capture Deck inside the main column', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+
+      await expectCaptureDeckFits(page, { columns: 3, wrap: 'nowrap' });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+const deckBoundaryProfiles = [
+  {
+    name: '2047×900',
+    options: { viewport: { width: 2047, height: 900 } },
+    columns: 1 as const,
+    wrap: 'wrap' as const,
+  },
+  {
+    name: '2048×900',
+    options: { viewport: { width: 2048, height: 900 } },
+    columns: 3 as const,
+    wrap: 'nowrap' as const,
+  },
+];
+
+for (const profile of deckBoundaryProfiles) {
+  test.describe(`200% text zoom on ${profile.name} mouse desktop`, () => {
+    test.use(profile.options);
+
+    test('switches the Capture Deck to three columns only when its selects fit', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+      const client = await page.context().newCDPSession(page);
+      await client.send('Page.setFontSizes', {
+        fontSizes: { standard: 32, fixed: 26 },
+      });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => getComputedStyle(document.documentElement).fontSize
+          )
+        )
+        .toBe('32px');
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+
+      await expectCaptureDeckFits(page, {
+        columns: profile.columns,
+        wrap: profile.wrap,
+      });
+      if (profile.columns === 3) {
+        const selects = await page.evaluate(() =>
+          Array.from(
+            document.querySelectorAll<HTMLSelectElement>(
+              '.capture-settings select'
+            )
+          ).map((select) => ({
+            label: select.getAttribute('aria-label') || 'select',
+            scrollWidth: select.scrollWidth,
+            clientWidth: select.clientWidth,
+          }))
+        );
+        expect(selects.length).toBeGreaterThan(0);
+        for (const select of selects) {
+          expect(
+            select.scrollWidth,
+            `${select.label} text overflow`
+          ).toBeLessThanOrEqual(select.clientWidth + 1);
+        }
+      }
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
 test.describe('200% text zoom on 320×800', () => {
   test.use({ ...pixel7, viewport: { width: 320, height: 800 } });
 
@@ -1298,6 +1676,426 @@ test.describe('200% text zoom on 320×800', () => {
       fontSizes: { standard: 32, fixed: 26 },
     });
     await expectResumeOverlayFits(page, { duringEntry: true });
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('keeps the Capture Deck, FX actions, Director panels and CGI card inside the phone', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/image-video-lab');
+    await expect(page.locator('.project-console')).toBeVisible({
+      timeout: 60_000,
+    });
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+    const settle = () =>
+      page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+    await settle();
+
+    // Stacked phone sections start folded; open them so the FX racks, Director
+    // console, Capture Deck and CGI card all render for measurement.
+    for (let index = 0; index < 24; index += 1) {
+      const collapsed = page.locator(
+        '.cinema-shell button.section-toggle[aria-expanded="false"]'
+      );
+      if ((await collapsed.count()) === 0) break;
+      await collapsed.first().evaluate((el: HTMLElement) => el.click());
+      await page.waitForTimeout(60);
+    }
+    await expect(page.locator('#title-editor-title')).toBeVisible();
+    await expect(page.locator('#narration-title')).toBeVisible();
+    await expect(page.locator('app-cgi-scene-panel .cgi-card')).toBeVisible();
+
+    await expectCaptureDeckFits(page, { columns: 1, wrap: 'wrap' });
+
+    const panelLayout = await page.evaluate(() => {
+      const rectOf = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      };
+      const measureGrid = (title: string) => {
+        const racks = [...document.querySelectorAll('.fx-rack')];
+        const rack = racks.find((candidate) =>
+          (candidate.querySelector('.fx-rack-title')?.textContent ?? '')
+            .trim()
+            .toLowerCase()
+            .includes(title)
+        );
+        const grid = rack?.querySelector('.fx-action-grid') as HTMLElement | null;
+        if (!grid) throw new Error(`missing ${title} action grid`);
+        return {
+          box: rectOf(grid),
+          scrollWidth: grid.scrollWidth,
+          clientWidth: grid.clientWidth,
+          columns: getComputedStyle(grid)
+            .gridTemplateColumns.trim()
+            .split(/\s+/)
+            .filter(Boolean).length,
+          buttons: [...grid.querySelectorAll('button')].map((button) => {
+            const box = rectOf(button);
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const text = range.getBoundingClientRect();
+            return {
+              label: (button.textContent ?? '').trim().replace(/\s+/g, ' '),
+              box,
+              scrollWidth: button.scrollWidth,
+              clientWidth: button.clientWidth,
+              scrollHeight: button.scrollHeight,
+              clientHeight: button.clientHeight,
+              text: {
+                left: text.left,
+                right: text.right,
+                top: text.top,
+                bottom: text.bottom,
+              },
+            };
+          }),
+        };
+      };
+      const cgiCard = document.querySelector(
+        'app-cgi-scene-panel .cgi-card'
+      ) as HTMLElement | null;
+      const cgiHead = cgiCard?.querySelector('.cgi-head') as HTMLElement | null;
+      if (!cgiCard || !cgiHead) throw new Error('missing CGI card');
+      const cgi = {
+        box: rectOf(cgiCard),
+        scrollWidth: cgiCard.scrollWidth,
+        clientWidth: cgiCard.clientWidth,
+        nodes: [...cgiCard.children, ...cgiHead.children].map((el) => ({
+          label: String(
+            (el as HTMLElement).className || el.tagName.toLowerCase()
+          )
+            .split(/\s+/)
+            .slice(0, 2)
+            .join('.'),
+          ...rectOf(el),
+          scrollWidth: (el as HTMLElement).scrollWidth,
+          clientWidth: (el as HTMLElement).clientWidth,
+        })),
+      };
+      const director = document.querySelector(
+        '.director-console'
+      ) as HTMLElement | null;
+      const planMeta = director?.querySelector(
+        '.director-plan-meta'
+      ) as HTMLElement | null;
+      const sectionState = planMeta?.querySelector(
+        '.director-state'
+      ) as HTMLElement | null;
+      const directives = document.querySelector(
+        '.production-directives-panel'
+      ) as HTMLElement | null;
+      if (!director || !planMeta || !sectionState || !directives) {
+        throw new Error('missing Director panel');
+      }
+      return {
+        viewportWidth: window.innerWidth,
+        docScrollWidth: document.documentElement.scrollWidth,
+        titleGrid: measureGrid('title cards'),
+        voiceGrid: measureGrid('voice overlay'),
+        cgi,
+        director: {
+          box: rectOf(director),
+          scrollWidth: director.scrollWidth,
+          clientWidth: director.clientWidth,
+          meta: {
+            box: rectOf(planMeta),
+            scrollWidth: planMeta.scrollWidth,
+            clientWidth: planMeta.clientWidth,
+            children: [...planMeta.children].map((el) => ({
+              label: (el.textContent ?? '').trim().replace(/\s+/g, ' '),
+              ...rectOf(el),
+              scrollWidth: (el as HTMLElement).scrollWidth,
+              clientWidth: (el as HTMLElement).clientWidth,
+            })),
+          },
+          state: {
+            label: (sectionState.textContent ?? '')
+              .trim()
+              .replace(/\s+/g, ' '),
+            ...rectOf(sectionState),
+            scrollWidth: sectionState.scrollWidth,
+            clientWidth: sectionState.clientWidth,
+            overflowX: getComputedStyle(sectionState).overflowX,
+            whiteSpace: getComputedStyle(sectionState).whiteSpace,
+          },
+        },
+        directives: {
+          ...rectOf(directives),
+          scrollWidth: directives.scrollWidth,
+          clientWidth: directives.clientWidth,
+          rows: [
+            ...directives.querySelectorAll('.production-directive-row'),
+          ].map((el) => ({
+            label: (el.textContent ?? '')
+              .trim()
+              .replace(/\s+/g, ' ')
+              .slice(0, 40),
+            ...rectOf(el),
+            scrollWidth: (el as HTMLElement).scrollWidth,
+            clientWidth: (el as HTMLElement).clientWidth,
+          })),
+        },
+      };
+    });
+
+    expect(panelLayout.docScrollWidth).toBeLessThanOrEqual(
+      panelLayout.viewportWidth + 1
+    );
+
+    const expectedButtons: Record<string, string[]> = {
+      'Title Cards': ['CUT TITLE IN', 'UPDATE SELECTED'],
+      'Voice Overlay': ['CUT NARRATION IN', 'SPEAK SELECTED'],
+    };
+    for (const [name, grid] of [
+      ['Title Cards', panelLayout.titleGrid],
+      ['Voice Overlay', panelLayout.voiceGrid],
+    ] as const) {
+      expect(grid.columns, `${name} columns`).toBe(1);
+      expect(grid.scrollWidth, `${name} grid overflow`).toBeLessThanOrEqual(
+        grid.clientWidth + 1
+      );
+      expect(grid.buttons.map((button) => button.label), name).toEqual(
+        expectedButtons[name]
+      );
+      for (const button of grid.buttons) {
+        const label = `${name}: ${button.label}`;
+        expect(button.box.left, `${label} left`).toBeGreaterThanOrEqual(
+          grid.box.left - 1
+        );
+        expect(button.box.right, `${label} right`).toBeLessThanOrEqual(
+          grid.box.right + 1
+        );
+        expect(button.box.height, `${label} height`).toBeGreaterThanOrEqual(
+          43.5
+        );
+        expect(
+          button.scrollWidth,
+          `${label} horizontal overflow`
+        ).toBeLessThanOrEqual(button.clientWidth + 1);
+        expect(
+          button.scrollHeight,
+          `${label} vertical overflow`
+        ).toBeLessThanOrEqual(button.clientHeight + 1);
+        expect(button.text.left, `${label} text left`).toBeGreaterThanOrEqual(
+          button.box.left - 1
+        );
+        expect(button.text.right, `${label} text right`).toBeLessThanOrEqual(
+          button.box.right + 1
+        );
+        expect(button.text.top, `${label} text top`).toBeGreaterThanOrEqual(
+          button.box.top - 1
+        );
+        expect(
+          button.text.bottom,
+          `${label} text bottom`
+        ).toBeLessThanOrEqual(button.box.bottom + 1);
+      }
+      const [first, second] = grid.buttons;
+      expect(
+        Math.min(first.box.right, second.box.right) -
+          Math.max(first.box.left, second.box.left) >
+          1 &&
+          Math.min(first.box.bottom, second.box.bottom) -
+            Math.max(first.box.top, second.box.top) >
+            1,
+        `${name} buttons overlap`
+      ).toBe(false);
+    }
+
+    expect(
+      panelLayout.cgi.scrollWidth,
+      'CGI card overflow'
+    ).toBeLessThanOrEqual(panelLayout.cgi.clientWidth + 1);
+    for (const node of panelLayout.cgi.nodes) {
+      expect(node.left, `${node.label} left`).toBeGreaterThanOrEqual(
+        panelLayout.cgi.box.left - 1
+      );
+      expect(node.right, `${node.label} right`).toBeLessThanOrEqual(
+        panelLayout.cgi.box.right + 1
+      );
+      expect(node.scrollWidth, `${node.label} overflow`).toBeLessThanOrEqual(
+        node.clientWidth + 1
+      );
+    }
+
+    expect(
+      panelLayout.director.scrollWidth,
+      'Director console overflow'
+    ).toBeLessThanOrEqual(panelLayout.director.clientWidth + 1);
+    expect(
+      panelLayout.director.meta.scrollWidth,
+      'Director plan meta overflow'
+    ).toBeLessThanOrEqual(panelLayout.director.meta.clientWidth + 1);
+    expect(panelLayout.director.state.label).toBe('0 sections');
+    expect(panelLayout.director.state.overflowX).not.toBe('hidden');
+    expect(panelLayout.director.state.whiteSpace).not.toBe('nowrap');
+    expect(
+      panelLayout.director.state.scrollWidth,
+      'Director state clipped'
+    ).toBeLessThanOrEqual(panelLayout.director.state.clientWidth + 1);
+    for (const child of panelLayout.director.meta.children) {
+      expect(child.left, `${child.label} meta left`).toBeGreaterThanOrEqual(
+        panelLayout.director.meta.box.left - 1
+      );
+      expect(child.right, `${child.label} meta right`).toBeLessThanOrEqual(
+        panelLayout.director.meta.box.right + 1
+      );
+      expect(
+        child.scrollWidth,
+        `${child.label} meta overflow`
+      ).toBeLessThanOrEqual(child.clientWidth + 1);
+    }
+
+    expect(
+      panelLayout.directives.scrollWidth,
+      'Mode Directives overflow'
+    ).toBeLessThanOrEqual(panelLayout.directives.clientWidth + 1);
+    expect(panelLayout.directives.rows.length).toBeGreaterThan(0);
+    for (const row of panelLayout.directives.rows) {
+      expect(row.left, `${row.label} row left`).toBeGreaterThanOrEqual(
+        panelLayout.directives.left - 1
+      );
+      expect(row.right, `${row.label} row right`).toBeLessThanOrEqual(
+        panelLayout.directives.right + 1
+      );
+      expect(row.scrollWidth, `${row.label} row overflow`).toBeLessThanOrEqual(
+        row.clientWidth + 1
+      );
+    }
+
+    // Switch to Social Streaming so the Broadcast Kit renders in the stacked sidebar.
+    await page
+      .locator('.production-mode-card', { hasText: 'Social Streaming' })
+      .click();
+    await expect(page.locator('.broadcast-console')).toBeVisible();
+    await settle();
+    for (let index = 0; index < 24; index += 1) {
+      const collapsed = page.locator(
+        '.cinema-shell button.section-toggle[aria-expanded="false"]'
+      );
+      if ((await collapsed.count()) === 0) break;
+      await collapsed.first().evaluate((el: HTMLElement) => el.click());
+      await page.waitForTimeout(60);
+    }
+    const broadcast = await page.evaluate(() => {
+      const visible = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          style.opacity !== '0'
+        );
+      };
+      const rectOf = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      };
+      const labelOf = (el: Element) =>
+        (el.getAttribute('aria-label') || el.textContent || '')
+          .trim()
+          .replace(/\s+/g, ' ')
+          .slice(0, 40) || el.tagName.toLowerCase();
+      const consoleEl = document.querySelector(
+        '.broadcast-console'
+      ) as HTMLElement | null;
+      if (!consoleEl) throw new Error('missing Broadcast Kit');
+      const box = rectOf(consoleEl);
+      const blocks = [
+        ...consoleEl.querySelectorAll(
+          '.director-console-heading, .broadcast-steps, .broadcast-step-list, .broadcast-step-list li, .broadcast-preview-panel, .broadcast-preview-note, .viewer-health-editor, .viewer-health-grid, .director-field'
+        ),
+      ]
+        .filter(visible)
+        .map((el) => ({
+          label: labelOf(el),
+          ...rectOf(el),
+          scrollWidth: (el as HTMLElement).scrollWidth,
+          clientWidth: (el as HTMLElement).clientWidth,
+        }));
+      const controls = [
+        ...consoleEl.querySelectorAll('button, a[href], input, select, textarea'),
+      ]
+        .filter(visible)
+        .map((el) => ({ label: labelOf(el), ...rectOf(el) }));
+      return {
+        viewportWidth: window.innerWidth,
+        docScrollWidth: document.documentElement.scrollWidth,
+        box,
+        scrollWidth: consoleEl.scrollWidth,
+        clientWidth: consoleEl.clientWidth,
+        blocks,
+        controls,
+      };
+    });
+
+    expect(broadcast.docScrollWidth).toBeLessThanOrEqual(
+      broadcast.viewportWidth + 1
+    );
+    expect(
+      broadcast.scrollWidth,
+      'Broadcast Kit overflow'
+    ).toBeLessThanOrEqual(broadcast.clientWidth + 1);
+    for (const block of broadcast.blocks) {
+      expect(block.scrollWidth, `${block.label} overflow`).toBeLessThanOrEqual(
+        block.clientWidth + 2
+      );
+      expect(block.left, `${block.label} left`).toBeGreaterThanOrEqual(
+        broadcast.box.left - 1
+      );
+      expect(block.right, `${block.label} right`).toBeLessThanOrEqual(
+        broadcast.box.right + 1
+      );
+    }
+    expect(broadcast.controls.length).toBeGreaterThan(10);
+    for (const control of broadcast.controls) {
+      expect(control.left, `${control.label} left`).toBeGreaterThanOrEqual(
+        broadcast.box.left - 1
+      );
+      expect(control.right, `${control.label} right`).toBeLessThanOrEqual(
+        broadcast.box.right + 1
+      );
+      expect(control.right, `${control.label} viewport`).toBeLessThanOrEqual(
+        broadcast.viewportWidth + 1
+      );
+      expect(control.height, `${control.label} height`).toBeGreaterThanOrEqual(
+        43.5
+      );
+    }
     expect(pageErrors).toEqual([]);
   });
 });

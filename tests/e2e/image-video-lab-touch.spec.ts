@@ -59,6 +59,129 @@ const expectNoPageOverflow = async (page: Page) => {
   expect(metrics.shellScrollWidth).toBeLessThanOrEqual(metrics.shellClientWidth + 1);
 };
 
+/**
+ * Audit the two-column Title Cards and Voice Overlay action rows at normal
+ * text size. On a phone the labels wrap, so the button must grow to fit the
+ * text instead of clipping it against a fixed 44px height.
+ */
+const expectFxActionGridsFit = async (page: Page) => {
+  await expect(page.locator('#title-editor-title')).toBeVisible();
+  await expect(page.locator('#narration-title')).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const rectOf = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const groups = [...document.querySelectorAll('.fx-action-grid')].map(
+      (grid) => {
+        const box = rectOf(grid);
+        return {
+          box,
+          scrollWidth: (grid as HTMLElement).scrollWidth,
+          clientWidth: (grid as HTMLElement).clientWidth,
+          columns: getComputedStyle(grid)
+            .gridTemplateColumns.trim()
+            .split(/\s+/)
+            .filter(Boolean).length,
+          buttons: [...grid.querySelectorAll('button')].map((button) => {
+            const buttonBox = rectOf(button);
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const text = range.getBoundingClientRect();
+            return {
+              label: (button.textContent ?? '')
+                .trim()
+                .replace(/\s+/g, ' '),
+              box: buttonBox,
+              scrollWidth: button.scrollWidth,
+              clientWidth: button.clientWidth,
+              scrollHeight: button.scrollHeight,
+              clientHeight: button.clientHeight,
+              text: {
+                left: text.left,
+                right: text.right,
+                top: text.top,
+                bottom: text.bottom,
+              },
+            };
+          }),
+        };
+      }
+    );
+    return {
+      viewportWidth: window.innerWidth,
+      docScrollWidth: document.documentElement.scrollWidth,
+      groups,
+    };
+  });
+
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+  expect(layout.groups).toHaveLength(2);
+  expect(
+    layout.groups.map((group) => group.buttons.map((button) => button.label))
+  ).toEqual([
+    ['CUT TITLE IN', 'UPDATE SELECTED'],
+    ['CUT NARRATION IN', 'SPEAK SELECTED'],
+  ]);
+  for (const group of layout.groups) {
+    const title = group.buttons[0].label;
+    expect(group.columns, `${title} columns`).toBe(2);
+    expect(group.scrollWidth, `${title} grid overflow`).toBeLessThanOrEqual(
+      group.clientWidth + 1
+    );
+    for (const button of group.buttons) {
+      const label = `${title}: ${button.label}`;
+      expect(button.box.left, `${label} left`).toBeGreaterThanOrEqual(
+        group.box.left - 1
+      );
+      expect(button.box.right, `${label} right`).toBeLessThanOrEqual(
+        group.box.right + 1
+      );
+      expect(button.box.height, `${label} height`).toBeGreaterThanOrEqual(
+        43.5
+      );
+      expect(
+        button.scrollWidth,
+        `${label} horizontal overflow`
+      ).toBeLessThanOrEqual(button.clientWidth + 1);
+      expect(
+        button.scrollHeight,
+        `${label} vertical overflow`
+      ).toBeLessThanOrEqual(button.clientHeight + 1);
+      expect(button.text.left, `${label} text left`).toBeGreaterThanOrEqual(
+        button.box.left - 1
+      );
+      expect(button.text.right, `${label} text right`).toBeLessThanOrEqual(
+        button.box.right + 1
+      );
+      expect(button.text.top, `${label} text top`).toBeGreaterThanOrEqual(
+        button.box.top - 1
+      );
+      expect(
+        button.text.bottom,
+        `${label} text bottom`
+      ).toBeLessThanOrEqual(button.box.bottom + 1);
+    }
+    const [first, second] = group.buttons;
+    expect(
+      Math.min(first.box.right, second.box.right) -
+        Math.max(first.box.left, second.box.left) >
+        1 &&
+        Math.min(first.box.bottom, second.box.bottom) -
+          Math.max(first.box.top, second.box.top) >
+          1,
+      `${title} buttons overlap`
+    ).toBe(false);
+  }
+};
+
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
 const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
 delete pixel7.defaultBrowserType;
@@ -421,6 +544,47 @@ for (const profile of touchProfiles) {
       // its header, chapters and Close inside the viewport.
       await expectResumeOverlayFits(page);
       await expectAcademyDialogFits(page);
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+const normalPhoneProfiles = [
+  {
+    name: '320×800 phone',
+    options: { ...pixel7, viewport: { width: 320, height: 800 } },
+  },
+  {
+    name: '360×800 phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+  },
+];
+
+for (const profile of normalPhoneProfiles) {
+  test.describe(profile.name, () => {
+    test.use(profile.options);
+
+    test('keeps the Title Cards and Voice Overlay labels inside their buttons', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+      const fxToggle = page.getByRole('button', {
+        name: 'Expand the FX matrix',
+        exact: true,
+      });
+      if ((await fxToggle.count()) > 0) {
+        await fxToggle.first().tap();
+        await expect(fxToggle).toHaveCount(0);
+      }
+
+      await expectFxActionGridsFit(page);
       expect(pageErrors).toEqual([]);
     });
   });

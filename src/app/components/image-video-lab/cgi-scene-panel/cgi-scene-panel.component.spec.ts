@@ -649,6 +649,13 @@ describe('CgiScenePanel touch CSS', () => {
     expect(list).toContain('max-height: none');
     expect(list).toContain('overflow: visible');
   });
+
+  it('keeps the CGI card and header inside the FX panel at 320px / 200% zoom', () => {
+    expect(css).toMatch(
+      /\.cgi-card\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s,
+    );
+    expect(css).toMatch(/\.cgi-head\s*\{[^}]*flex-wrap:\s*wrap/s);
+  });
 });
 
 describe('CgiScenePanel visible hints', () => {
