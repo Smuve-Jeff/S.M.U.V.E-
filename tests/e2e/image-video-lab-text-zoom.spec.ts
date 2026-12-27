@@ -1939,6 +1939,273 @@ const expectDirectorLongTextFits = async (
   expect(layout.issues).toEqual([]);
 };
 
+/**
+ * Audit the provider-answer sidebar surfaces: the AI feedback quote and the
+ * AI Special Effects, Vision and Director's Coach cards.
+ *
+ * An unbroken provider recipe name (60 chars) or description (180 chars), a
+ * long coach report, a long frame answer and the full-size canvas frame grab
+ * used to widen each card to 840-1076px and push the sidebar past the phone
+ * and desktop shell. The real buttons are pressed against a mocked provider
+ * so all three cards are tested through their live paths.
+ */
+const expectProviderCardsFit = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const recipeName = `Recipe_${'G'.repeat(53)}`;
+  const recipeDescription = `Description_${'H'.repeat(168)}`;
+  const coach = {
+    headline: `Headline_${'D'.repeat(81)}`,
+    narration: `Narration_${'E'.repeat(690)}`,
+    nextAction: `Next_${'F'.repeat(215)}`,
+  };
+  const visionAnswer = `Vision answer with an unbroken frame URL https://smuve.live/frames/${'J'.repeat(160)}`;
+
+  await page.route('**/api/ai/**', async (route) => {
+    const request = route.request();
+    const reply = (payload: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(payload),
+      });
+    if (request.method() !== 'POST') return reply({ ok: true });
+    if (request.url().endsWith('/ai/vision')) {
+      return reply({ text: visionAnswer });
+    }
+    const body = request.postData() ?? '';
+    if (body.includes('director-teacher')) {
+      return reply({ text: JSON.stringify(coach) });
+    }
+    if (body.includes('Design a special-effects recipe')) {
+      return reply({
+        text: JSON.stringify({
+          name: recipeName,
+          description: recipeDescription,
+          grade: 'none',
+          pulseBpm: 120,
+          passes: [{ id: 'halftone', intensity: 0.8 }],
+        }),
+      });
+    }
+    return reply({ ok: true });
+  });
+
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await settle();
+
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(50);
+  }
+  await expect(page.locator('.ai-vfx-card')).toBeVisible();
+  await expect(page.locator('.vision-card')).toBeVisible();
+  await expect(page.locator('.coach-card')).toBeVisible();
+
+  // A still on the timeline sizes the monitor canvas so Vision can grab it.
+  await ingestStill(page, 'provider-answer-frame.png');
+  await settle();
+
+  await page
+    .locator('.vision-card')
+    .getByRole('button', { name: 'Ask the Director', exact: true })
+    .click();
+  await expect(page.locator('.vision-card')).toContainText(
+    'Vision answer with an unbroken frame URL'
+  );
+  await expect(page.locator('.vision-card img')).toBeVisible();
+  await expect
+    .poll(() =>
+      page
+        .locator('.vision-card img')
+        .evaluate(
+          (img: HTMLImageElement) => img.complete && img.naturalWidth > 0
+        )
+    )
+    .toBe(true);
+
+  await page
+    .locator('.coach-card')
+    .getByRole('button', { name: 'Ask the Director', exact: true })
+    .click();
+  await expect(page.locator('.coach-card')).toContainText(/Headline_/i);
+  await expect(page.locator('.coach-card')).toContainText(/Narration_/i);
+  await expect(page.locator('.coach-card')).toContainText(/Next_/i);
+  await expect(page.locator('.ai-feedback-card')).toContainText(
+    /COACHED — HEADLINE_/i
+  );
+
+  await page
+    .locator('.ai-vfx-card')
+    .getByRole('button', { name: 'Generate AI VFX', exact: true })
+    .click();
+  await expect(page.locator('.ai-vfx-card')).toContainText(
+    `RECIPE_${'G'.repeat(53)}`
+  );
+  await expect(page.locator('.ai-vfx-card')).toContainText(
+    'Description_'
+  );
+  await expect(page.locator('.ai-vfx-card')).toContainText('Halftone 80%');
+  await settle();
+
+  const layout = await page.evaluate(() => {
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    const rectOf = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const labelOf = (el: Element) =>
+      (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
+      el.tagName.toLowerCase();
+    const issues: string[] = [];
+    const shell = document.querySelector('.cinema-shell') as HTMLElement;
+    const aside = document.querySelector('.cinema-aside') as HTMLElement;
+    const asideBox = rectOf(aside);
+    const cards: Array<{ name: string; scrollWidth: number; clientWidth: number }> =
+      [];
+    for (const [name, selector] of [
+      ['AI feedback', '.ai-feedback-card'],
+      ["AI Special Effects", '.ai-vfx-card'],
+      ['Vision', '.vision-card'],
+      ["Director's Coach", '.coach-card'],
+    ] as const) {
+      const card = document.querySelector(selector) as HTMLElement | null;
+      if (!card) {
+        issues.push(`missing ${name} card`);
+        continue;
+      }
+      const box = rectOf(card);
+      cards.push({
+        name,
+        scrollWidth: card.scrollWidth,
+        clientWidth: card.clientWidth,
+      });
+      if (card.scrollWidth > card.clientWidth + 1) {
+        issues.push(
+          `${name} overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
+        );
+      }
+      if (
+        box.left < asideBox.left - 1 ||
+        box.right > asideBox.right + 1 ||
+        box.left < -1 ||
+        box.right > window.innerWidth + 1
+      ) {
+        issues.push(
+          `${name} escapes aside left=${box.left.toFixed(1)} right=${box.right.toFixed(1)} aside=${asideBox.left.toFixed(1)}-${asideBox.right.toFixed(1)}`
+        );
+      }
+      for (const child of [...card.querySelectorAll('*')].filter(visible)) {
+        const rect = rectOf(child);
+        if (rect.left < box.left - 2 || rect.right > box.right + 2) {
+          issues.push(
+            `${name} child escapes ${labelOf(child)} left=${rect.left.toFixed(1)} right=${rect.right.toFixed(1)} card=${box.left.toFixed(1)}-${box.right.toFixed(1)}`
+          );
+        }
+        const element = child as HTMLElement;
+        if (
+          !['INPUT', 'SELECT', 'TEXTAREA'].includes(child.tagName) &&
+          element.scrollWidth > element.clientWidth + 2
+        ) {
+          issues.push(
+            `${name} child overflow ${labelOf(child)} sw=${element.scrollWidth} cw=${element.clientWidth}`
+          );
+        }
+        if (child.tagName === 'BUTTON') {
+          const range = document.createRange();
+          range.selectNodeContents(child);
+          const text = range.getBoundingClientRect();
+          if (
+            text.width > 0 &&
+            (text.left < rect.left - 1.5 ||
+              text.right > rect.right + 1.5 ||
+              text.top < rect.top - 1.5 ||
+              text.bottom > rect.bottom + 1.5)
+          ) {
+            issues.push(`${name} button text escapes ${labelOf(child)}`);
+          }
+        }
+      }
+    }
+    const image = document.querySelector(
+      '.vision-card img'
+    ) as HTMLImageElement | null;
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      cards,
+      image: image
+        ? {
+            naturalWidth: image.naturalWidth,
+            naturalHeight: image.naturalHeight,
+            ...rectOf(image),
+          }
+        : null,
+      shellScrollWidth: shell.scrollWidth,
+      shellClientWidth: shell.clientWidth,
+      docScrollWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    };
+  });
+
+  expect(layout.issues).toEqual([]);
+  expect(layout.cards).toHaveLength(4);
+  for (const card of layout.cards) {
+    expect(card.scrollWidth, `${card.name} card`).toBeLessThanOrEqual(
+      card.clientWidth + 1
+    );
+  }
+  expect(layout.image?.naturalWidth).toBeGreaterThan(0);
+  expect(layout.image?.width).toBeGreaterThan(0);
+  expect(layout.image?.height).toBeGreaterThan(0);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
 const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
 delete pixel7.defaultBrowserType;
@@ -3845,7 +4112,7 @@ for (const profile of liveBroadcastProfiles) {
   });
 }
 
-const directorLongTextProfiles: Array<{
+const longTextProfiles: Array<{
   name: string;
   options: any;
   zoom: boolean;
@@ -3877,7 +4144,7 @@ const directorLongTextProfiles: Array<{
   },
 ];
 
-for (const profile of directorLongTextProfiles) {
+for (const profile of longTextProfiles) {
   test.describe(`Director Console long text on ${profile.name}`, () => {
     test.use(profile.options);
 
@@ -3892,6 +4159,23 @@ for (const profile of directorLongTextProfiles) {
         zoom: profile.zoom,
         coarse: profile.coarse,
       });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+for (const profile of longTextProfiles) {
+  test.describe(`provider answer cards on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps AI Special Effects, Vision and Director Coach answers inside their cards', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectProviderCardsFit(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });

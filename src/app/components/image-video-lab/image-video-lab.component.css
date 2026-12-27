@@ -5235,6 +5235,56 @@ app-live-relay-strip {
 }
 
 /*
+  AI Special Effects, Vision and Director's Coach show provider answers and a
+  frame grab. An unbroken answer or a full-size frame used to widen the card
+  grid to 840-1076px and push the sidebar past the phone and desktop shell.
+  One shrinkable track, shrinkable children, capped media and anywhere
+  wrapping keep each answer inside its own card.
+*/
+.ai-vfx-card,
+.vision-card,
+.coach-card,
+.vision-card figure,
+.coach-card ol,
+.coach-report {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ai-feedback-card,
+.ai-vfx-card > *,
+.ai-vfx-card-head,
+.ai-vfx-card-head > span,
+.vision-card > *,
+.vision-card figure > *,
+.coach-card > *,
+.coach-card li,
+.coach-card li > span,
+.coach-report > * {
+  min-width: 0;
+}
+
+.vision-card img {
+  max-width: 100%;
+}
+
+.ai-vfx-card-head {
+  flex-wrap: wrap;
+}
+
+.ai-feedback-card p,
+.ai-vfx-card p,
+.ai-vfx-card button,
+.vision-card p,
+.vision-card span,
+.vision-card button,
+.vision-card figcaption,
+.coach-card p,
+.coach-card li span,
+.coach-card button {
+  overflow-wrap: anywhere;
+}
+
+/*
   Photo Studio, its talking-head panel and the Audio Overlay bed name. A long
   filename has no spaces: without wrapping and a minmax(0, 1fr) track it grew
   the Photo Studio grid to 410px inside a 224px phone card and a 254px desktop

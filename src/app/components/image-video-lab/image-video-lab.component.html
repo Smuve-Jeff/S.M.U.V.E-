@@ -1690,7 +1690,7 @@
         </h2>
 
         <div
-          class="p-4 rounded-xl bg-brand-primary/5 border border-brand-primary/10 border-l-4 border-l-brand-primary italic"
+          class="ai-feedback-card p-4 rounded-xl bg-brand-primary/5 border border-brand-primary/10 border-l-4 border-l-brand-primary italic"
         >
           <p
             class="text-[9px] md:text-[10px] text-text-main leading-relaxed uppercase font-bold"
@@ -2811,8 +2811,10 @@
             passes (cartoon / animation / avatar / action / music video) and
             the renderer composites it into the preview and the export.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
-            <div class="flex items-center justify-between gap-2">
+          <div
+            class="ai-vfx-card rounded-xl border border-border bg-surface p-3 grid gap-2"
+          >
+            <div class="ai-vfx-card-head flex items-center justify-between gap-2">
               <span
                 class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
                 >AI Special Effects</span
@@ -2962,7 +2964,9 @@
             director about it. The answer names a frame that exists —
             an unviewed frame gets no opinion at all.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+          <div
+            class="vision-card rounded-xl border border-border bg-surface p-3 grid gap-2"
+          >
             <span
               class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
             >
@@ -3128,7 +3132,9 @@
             journey strip is computed from verified console state — the
             narration can never outrun the edit.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+          <div
+            class="coach-card rounded-xl border border-border bg-surface p-3 grid gap-2"
+          >
             <span
               class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
             >
@@ -3170,7 +3176,7 @@
               {{ coachBusy() ? 'LISTENING…' : 'Ask the Director' }}
             </button>
             @if (coachReport(); as report) {
-              <div class="grid gap-1">
+              <div class="coach-report grid gap-1">
                 <p class="m-0 text-[11px] font-black uppercase text-brand-primary">
                   {{ report.headline }}
                 </p>
