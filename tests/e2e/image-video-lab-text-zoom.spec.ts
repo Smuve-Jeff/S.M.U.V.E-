@@ -2333,6 +2333,17 @@ for (const profile of [
       test.setTimeout(120_000);
       await expectLiveViewfinderFits(page, { zoom: true });
     });
+
+    test('keeps a portrait live viewfinder top edge, flip and HUD in view', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveViewfinderFits(page, {
+        zoom: true,
+        frame: { width: 1080, height: 1920 },
+        checkInView: true,
+      });
+    });
   });
 }
 
@@ -2476,6 +2487,28 @@ test.describe('camera viewfinder on 1280×800 desktop', () => {
   }) => {
     test.setTimeout(120_000);
     await expectLiveViewfinderFits(page, { zoom: false });
+  });
+
+  test('keeps a portrait live viewfinder top edge, flip and HUD in view', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await expectLiveViewfinderFits(page, {
+      zoom: false,
+      frame: { width: 1080, height: 1920 },
+      checkInView: true,
+    });
+  });
+
+  test('keeps a 200% text portrait live viewfinder top edge, flip and HUD in view', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await expectLiveViewfinderFits(page, {
+      zoom: true,
+      frame: { width: 1080, height: 1920 },
+      checkInView: true,
+    });
   });
 });
 

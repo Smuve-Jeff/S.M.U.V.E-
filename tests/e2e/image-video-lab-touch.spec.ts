@@ -650,6 +650,17 @@ for (const profile of [
       test.setTimeout(120_000);
       await expectLiveViewfinderFits(page, { zoom: false });
     });
+
+    test('keeps a portrait live viewfinder top edge, flip and HUD in view', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveViewfinderFits(page, {
+        zoom: false,
+        frame: { width: 1080, height: 1920 },
+        checkInView: true,
+      });
+    });
   });
 }
 

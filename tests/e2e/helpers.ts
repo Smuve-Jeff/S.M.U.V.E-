@@ -1151,8 +1151,9 @@ async function gotoLabAtText(page: Page, options: { zoom?: boolean }) {
 }
 
 /**
- * Short landscape phones scroll inside `.route-anim-host`; the monitor top
- * edge, flip button and HUD must sit inside that visible strip after a start.
+ * Phones and desktop scroll inside `.route-anim-host`; the monitor top edge,
+ * flip button and HUD must sit inside that visible strip after a live start,
+ * flip or rotation.
  */
 async function expectMonitorInView(page: Page) {
   const readInView = () =>

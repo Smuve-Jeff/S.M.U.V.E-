@@ -1724,9 +1724,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     });
 
     // Every live camera surface — started from the empty viewfinder, the deck
-    // shutter, a hotkey or a retry, on a short landscape phone — lands with the
-    // monitor top edge, flip button and HUD inside the routed scroller strip.
-    // Leaving the live camera surface drops the measured height cap again.
+    // shutter, a hotkey or a retry, on portrait phones, landscape phones and
+    // desktop — lands with the monitor top edge, flip button and HUD inside the
+    // routed scroller strip. Leaving the live camera surface drops the measured
+    // height cap again.
     effect(() => {
       if (this.showCameraSurface() && this.camera.isLive()) {
         this.revealLiveViewfinder();
@@ -1746,7 +1747,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     ) {
       const refitLiveViewfinder = () => {
         if (this.showCameraSurface() && this.camera.isLive()) {
-          this.revealLiveViewfinder(true);
+          this.revealLiveViewfinder();
         }
       };
       window.addEventListener('resize', refitLiveViewfinder);
@@ -9327,14 +9328,15 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   }
 
   /**
-   * On a short landscape phone the routed view scrolls inside a small inner
-   * scroller. Starting a camera can leave the monitor's top edge — with the
-   * flip button and HUD — outside that visible strip. Fit the live card to the
-   * scroller's real height (42vh can still exceed it on a 320px-tall phone at
-   * 200% text) and put its top edge at the scroller top. Runs from the camera
+   * The routed view scrolls inside an inner scroller. Starting a camera can
+   * leave the monitor's top edge, flip button or HUD outside that visible
+   * strip on portrait phones and desktop as well as short landscape phones.
+   * Cap the live card to the scroller's real height (42vh can still exceed it
+   * on a 320px-tall phone at 200% text) and put its top edge at the scroller
+   * top. A tall card that already fits is not capped. Runs from the camera
    * surface effect so every start path lands the same way.
    */
-  private revealLiveViewfinder(alignWhenTall = false): void {
+  private revealLiveViewfinder(): void {
     if (
       typeof window === 'undefined' ||
       typeof window.matchMedia !== 'function' ||
@@ -9348,14 +9350,19 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       const scroller = card?.closest('.route-anim-host') as HTMLElement | null;
       if (!card || !scroller) return;
       this.observeLiveViewfinder(scroller);
-      if (!window.matchMedia('(max-height: 560px)').matches) {
-        card.style.removeProperty('max-height');
-        if (alignWhenTall) this.alignMonitorTop(card, scroller);
-        return;
-      }
       const strip = scroller.clientHeight;
-      const cap = Math.min(Math.floor(window.innerHeight * 0.42), strip);
-      if (cap > 0) card.style.maxHeight = `${cap}px`;
+      if (strip <= 0) return;
+      const shortViewport = window.matchMedia('(max-height: 560px)').matches;
+      // Measure without the inline cap so a tall card that already fits the
+      // strip (portrait phone, wide feed) keeps its natural height.
+      card.style.removeProperty('max-height');
+      const naturalHeight = card.getBoundingClientRect().height;
+      const cap = shortViewport
+        ? Math.min(Math.floor(window.innerHeight * 0.42), strip)
+        : strip;
+      if ((shortViewport || naturalHeight > strip + 1) && cap > 0) {
+        card.style.maxHeight = `${cap}px`;
+      }
       this.alignMonitorTop(card, scroller);
     });
   }
@@ -9384,7 +9391,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       if (size === lastSize) return;
       lastSize = size;
       if (this.showCameraSurface() && this.camera.isLive()) {
-        this.revealLiveViewfinder(true);
+        this.revealLiveViewfinder();
       }
     });
     observer.observe(scroller);
