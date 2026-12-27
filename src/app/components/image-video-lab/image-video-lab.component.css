@@ -3135,7 +3135,10 @@ canvas {
 }
 
 .capture-angle {
-  flex: 1 1 auto;
+  /* Grow to fill the rail, but never shrink: a long device label wraps
+     inside a full rail-width button and the rail scrolls to the next camera
+     instead of squeezing three cameras into one-character-wide columns. */
+  flex: 1 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3342,6 +3345,50 @@ canvas {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: rgba(148, 163, 184, 0.8);
+}
+
+/*
+  Camera device labels come from the user's hardware: USB capture cards and
+  virtual cameras often report long names with no spaces. The deck used to
+  widen to ~1097px on phones, and its Settings pane to 533px inside a 237px
+  desktop column, because the Input and Angle labels, the nowrap angle buttons
+  and the camera failure line had no break point. Keep every deck grid on a
+  shrinkable track, wrap device names anywhere, let each angle button fit the
+  rail that scrolls between cameras (with no flex shrink), and wrap long
+  camera errors inside the deck.
+*/
+.capture-deck,
+.capture-settings,
+.capture-field,
+.capture-angles {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.capture-deck-row > *,
+.capture-field > *,
+.capture-field-label,
+.capture-detail,
+.camera-error,
+.camera-warning {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.capture-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.capture-angle {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.capture-angle .material-symbols-outlined {
+  flex: 0 0 auto;
 }
 
 @media (hover: hover) {

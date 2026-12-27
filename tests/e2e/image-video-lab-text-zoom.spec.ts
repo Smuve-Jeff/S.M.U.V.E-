@@ -1004,6 +1004,302 @@ const expectPopulatedDeckAndRelinkFit = async (page: Page) => {
   expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
 };
 
+const CAPTURE_DEVICE_LABEL =
+  'USB_CAMERA_UNBROKEN_DEVICE_LABEL_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_2026';
+const CAPTURE_ERROR_NAME =
+  'UNBROKEN_CAMERA_FAILURE_TOKEN_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+/**
+ * Audit the Capture Deck with real camera labels that have no spaces and a
+ * camera start failure whose error name is also unbroken.
+ *
+ * Before this fix the Input and Angle labels, the nowrap angle buttons and the
+ * camera error line widened the deck to ~1097px on phones and the Settings
+ * pane to 533px inside a 237px desktop column. The fixture mocks mediaDevices
+ * before boot, so both states run through the real component path in
+ * production and development builds.
+ */
+const expectCaptureDeckDeviceLabelsFit = async (
+  page: Page,
+  options: { zoom: boolean; coarse: boolean; columns: 1 | 3 }
+) => {
+  await page.addInitScript(
+    ({ label, errorName }) => {
+      const md = navigator.mediaDevices as any;
+      if (!md) return;
+      md.enumerateDevices = async () =>
+        [1, 2, 3].map((n) => ({
+          deviceId: `cam-${n}`,
+          kind: 'videoinput',
+          label: `${n}_${label}`,
+          groupId: 'g1',
+          toJSON() {
+            return this;
+          },
+        }));
+      md.getUserMedia = async () => {
+        throw new DOMException('probe denial', errorName);
+      };
+      md.addEventListener = () => {};
+      md.removeEventListener = () => {};
+    },
+    { label: CAPTURE_DEVICE_LABEL, errorName: CAPTURE_ERROR_NAME }
+  );
+
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await settle();
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(50);
+  }
+  await expect(page.locator('.capture-deck')).toBeVisible();
+  await expect(
+    page.locator('.capture-field-label').filter({ hasText: 'Input ·' })
+  ).toContainText(CAPTURE_DEVICE_LABEL);
+  await expect(page.locator('.capture-angle')).toHaveCount(3);
+
+  const measure = (phase: string) =>
+    page.evaluate(
+      ({ stage, label, errorName }) => {
+        const scan = (window as any).__labLayoutScanner;
+        if (!scan) throw new Error('layout scanner not installed');
+        const rectOf = scan.box;
+        const labelOf = (el: Element) => scan.label(el, 44);
+        const issues: string[] = [];
+        const deck = document.querySelector('.capture-deck') as HTMLElement;
+        const main = document.querySelector('.cinema-main') as HTMLElement;
+        const row = deck.querySelector('.capture-deck-row') as HTMLElement;
+        const settings = deck.querySelector('.capture-settings') as HTMLElement;
+        const rail = deck.querySelector('.capture-angle-rail') as HTMLElement;
+        const deckBox = rectOf(deck);
+        const settingsBox = rectOf(settings);
+        const rowColumns = getComputedStyle(row)
+          .gridTemplateColumns.trim()
+          .split(/\s+/)
+          .filter(Boolean).length;
+        if (deck.scrollWidth > deck.clientWidth + 1) {
+          issues.push(
+            `deck overflow sw=${deck.scrollWidth} cw=${deck.clientWidth}`
+          );
+        }
+        if (main.scrollWidth > main.clientWidth + 1) {
+          issues.push(
+            `main overflow sw=${main.scrollWidth} cw=${main.clientWidth}`
+          );
+        }
+        for (const [name, node] of [
+          ['settings', settings],
+          ['deck row', row],
+        ] as Array<[string, HTMLElement]>) {
+          if (node.scrollWidth > node.clientWidth + 1) {
+            issues.push(
+              `${name} overflow sw=${node.scrollWidth} cw=${node.clientWidth}`
+            );
+          }
+          const box = rectOf(node);
+          if (box.left < deckBox.left - 1 || box.right > deckBox.right + 1) {
+            issues.push(`${name} escapes deck`);
+          }
+        }
+        for (const selector of [
+          '.capture-field',
+          '.capture-field-label',
+          '.capture-detail',
+          '.capture-angle-rail',
+          '.capture-angles',
+          '.capture-toggles',
+          '.capture-tray',
+          '.camera-error',
+          '.camera-warning',
+        ]) {
+          for (const el of [...deck.querySelectorAll(selector)]) {
+            const node = el as HTMLElement;
+            // The angle rail scrolls sideways between cameras by design; each
+            // button inside it must fit the rail width on its own.
+            const scrollable =
+              getComputedStyle(node).overflowX === 'auto' ||
+              getComputedStyle(node).overflowX === 'scroll';
+            if (
+              !scrollable &&
+              !el.matches('input, select') &&
+              node.scrollWidth > node.clientWidth + 1
+            ) {
+              issues.push(
+                `${selector} overflow sw=${node.scrollWidth} cw=${node.clientWidth} ${labelOf(el)}`
+              );
+            }
+            const box = rectOf(el);
+            if (box.left < deckBox.left - 2 || box.right > deckBox.right + 2) {
+              issues.push(
+                `${selector} escapes deck left=${box.left.toFixed(1)} right=${box.right.toFixed(1)} deck=${deckBox.left.toFixed(1)}-${deckBox.right.toFixed(1)} ${labelOf(el)}`
+              );
+            }
+          }
+        }
+        for (const field of [...deck.querySelectorAll('.capture-field')]) {
+          const fieldBox = rectOf(field);
+          if (
+            fieldBox.left < settingsBox.left - 1 ||
+            fieldBox.right > settingsBox.right + 1
+          ) {
+            issues.push(`capture field escapes settings ${labelOf(field)}`);
+          }
+        }
+        const fieldLabels = [
+          ...deck.querySelectorAll('.capture-field-label'),
+        ].map((el) => {
+          const node = el as HTMLElement;
+          const box = rectOf(el);
+          if (getComputedStyle(node).whiteSpace === 'nowrap') {
+            issues.push(`capture label is nowrap ${labelOf(el)}`);
+          }
+          if (
+            box.left < settingsBox.left - 1 ||
+            box.right > settingsBox.right + 1
+          ) {
+            issues.push(`capture label escapes settings ${labelOf(el)}`);
+          }
+          return {
+            text: (node.textContent ?? '').trim(),
+          };
+        });
+        const angles = [...deck.querySelectorAll('.capture-angle')].map(
+          (el) => {
+            const node = el as HTMLElement;
+            const box = rectOf(node);
+            if (box.width > rail.clientWidth + 1) {
+              issues.push(
+                `angle button wider than rail w=${box.width.toFixed(1)} rail=${rail.clientWidth} ${labelOf(el)}`
+              );
+            }
+            if (
+              node.scrollWidth > node.clientWidth + 1 ||
+              node.scrollHeight > node.clientHeight + 1
+            ) {
+              issues.push(
+                `angle button clips text sw=${node.scrollWidth} cw=${node.clientWidth} sh=${node.scrollHeight} ch=${node.clientHeight} ${labelOf(el)}`
+              );
+            }
+            if (box.height < 43.5) {
+              issues.push(
+                `angle button too short h=${box.height.toFixed(1)}`
+              );
+            }
+            if (getComputedStyle(node).whiteSpace === 'nowrap') {
+              issues.push(`angle button is nowrap ${labelOf(el)}`);
+            }
+            // A full rail-width button wraps the label in a few lines. Flex
+            // shrink once collapsed three cameras into one-character-wide
+            // lines ~1700px tall on a 320px phone and ~236px tall on desktop.
+            const textSpan = node.querySelector(
+              'span:last-child'
+            ) as HTMLElement | null;
+            const lineHeight = textSpan
+              ? parseFloat(getComputedStyle(textSpan).lineHeight)
+              : NaN;
+            const lines =
+              textSpan && Number.isFinite(lineHeight) && lineHeight > 0
+                ? Math.round(textSpan.clientHeight / lineHeight)
+                : 0;
+            if (lines < 1 || lines > 8) {
+              issues.push(
+                `angle button lines=${lines} expected 1..8 ${labelOf(el)}`
+              );
+            }
+            return {
+              text: (node.textContent ?? '').trim(),
+            };
+          }
+        );
+        const inputLabel = fieldLabels.find((entry) =>
+          entry.text.startsWith('Input ·')
+        );
+        if (!inputLabel || !inputLabel.text.includes(label)) {
+          issues.push('missing input device label');
+        }
+        const angleLabel = fieldLabels.find((entry) =>
+          entry.text.startsWith('Angle ·')
+        );
+        if (!angleLabel || !angleLabel.text.includes(label)) {
+          issues.push('missing angle device label');
+        }
+        if (angles.length !== 3) {
+          issues.push(`angle buttons=${angles.length}`);
+        }
+        for (const [index, angle] of angles.entries()) {
+          if (!angle.text.includes(`${index + 1}_${label}`)) {
+            issues.push(`angle ${index + 1} label missing device name`);
+          }
+        }
+        const error = deck.querySelector('.camera-error') as HTMLElement | null;
+        if (stage === 'failed') {
+          if (!error?.textContent?.includes(errorName)) {
+            issues.push('missing camera error text');
+          }
+        } else if (error && (error.textContent ?? '').includes(errorName)) {
+          issues.push('camera error shown before start');
+        }
+        return {
+          issues: [...new Set(issues)].slice(0, 30),
+          rowColumns,
+          coarse: scan.coarse(),
+          ...scan.pageOverflow(),
+        };
+      },
+      { stage: phase, label: CAPTURE_DEVICE_LABEL, errorName: CAPTURE_ERROR_NAME }
+    );
+
+  const idle = await measure('idle');
+  expect(idle.issues).toEqual([]);
+  expect(idle.rowColumns, 'idle Capture Deck columns').toBe(options.columns);
+  expect(idle.coarse).toBe(options.coarse);
+  expect(idle.shellScrollWidth).toBeLessThanOrEqual(idle.shellClientWidth + 1);
+  expect(idle.docScrollWidth).toBeLessThanOrEqual(idle.viewportWidth + 1);
+
+  const start = page.locator('.capture-shutter[aria-label="Start camera"]');
+  await expect(start).toBeEnabled();
+  await start.evaluate((el: HTMLButtonElement) => el.click());
+  await expect(page.locator('.capture-deck .camera-error')).toContainText(
+    `Camera could not start (${CAPTURE_ERROR_NAME}).`
+  );
+  await settle();
+
+  const failed = await measure('failed');
+  expect(failed.issues).toEqual([]);
+  expect(failed.rowColumns, 'failed Capture Deck columns').toBe(
+    options.columns
+  );
+  expect(failed.shellScrollWidth).toBeLessThanOrEqual(
+    failed.shellClientWidth + 1
+  );
+  expect(failed.docScrollWidth).toBeLessThanOrEqual(failed.viewportWidth + 1);
+};
+
 /**
  * Audit populated Photo Studio, Director's Coach, Audio Overlay and failed
  * concept prompt cards at normal or 200% text.
@@ -4271,6 +4567,71 @@ test.describe('200% text zoom on 320×800', () => {
     expect(pageErrors).toEqual([]);
   });
 });
+
+const captureDeckLabelProfiles: Array<{
+  name: string;
+  options: any;
+  zoom: boolean;
+  coarse: boolean;
+  columns: 1 | 3;
+}> = [
+  {
+    name: '320×800 200% phone',
+    options: { ...pixel7, viewport: { width: 320, height: 800 } },
+    zoom: true,
+    coarse: true,
+    columns: 1,
+  },
+  {
+    name: '540×900 200% phone',
+    options: { ...pixel7, viewport: { width: 540, height: 900 } },
+    zoom: true,
+    coarse: true,
+    columns: 1,
+  },
+  {
+    name: '360×800 normal touch phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+    zoom: false,
+    coarse: true,
+    columns: 1,
+  },
+  {
+    name: '1024×768 200% desktop',
+    options: { viewport: { width: 1024, height: 768 }, hasTouch: true },
+    zoom: true,
+    coarse: true,
+    columns: 1,
+  },
+  {
+    name: '1280×800 normal desktop',
+    options: { viewport: { width: 1280, height: 800 } },
+    zoom: false,
+    coarse: false,
+    columns: 3,
+  },
+];
+
+for (const profile of captureDeckLabelProfiles) {
+  test.describe(`Capture Deck device labels on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps long device names, angle buttons and camera errors inside the deck', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectCaptureDeckDeviceLabelsFit(page, {
+        zoom: profile.zoom,
+        coarse: profile.coarse,
+        columns: profile.columns,
+      });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
 
 const liveBroadcastProfiles: Array<{
   name: string;
