@@ -11,6 +11,7 @@ import {
   expectCameraRetryLiveInView,
   expectLiveCameraRotationInView,
   expectLiveViewfinderFits,
+  expectProgramMonitorAfterLiveInView,
   expectPopulatedProjectsFit,
   expectResumeOverlayFits,
   mockAppApi,
@@ -733,6 +734,30 @@ for (const profile of [
     }) => {
       test.setTimeout(120_000);
       await expectCameraRetryLiveInView(page, { zoom: false });
+    });
+
+    test('brings the PROGRAM monitor into view when switching from the live camera', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectProgramMonitorAfterLiveInView(page, {
+        zoom: false,
+        frame: { width: 1080, height: 1920 },
+      });
+    });
+
+    test('keeps the PROGRAM monitor in view when rotating portrait and back', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectProgramMonitorAfterLiveInView(page, {
+        zoom: false,
+        frame: { width: 1080, height: 1920 },
+        rotate: {
+          portrait: { width: 390, height: 844 },
+          landscape: profile.options.viewport,
+        },
+      });
     });
 
     test('keeps the live viewfinder fitted when rotating portrait and back', async ({

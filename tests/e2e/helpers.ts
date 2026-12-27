@@ -1570,3 +1570,126 @@ export async function expectLiveCameraRotationInView(
   page.off('pageerror', onError);
   expect(pageErrors).toEqual([]);
 }
+
+/**
+ * After switching to PROGRAM on a short landscape phone the program monitor
+ * card and its HUD must sit inside the routed scroller strip, not below it.
+ * Waits for the strip and card geometry to settle before asserting.
+ */
+async function expectProgramMonitorInView(page: Page) {
+  const readInView = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector('.route-anim-host');
+      const card = document.querySelector('.monitor-card');
+      const hud = document.querySelector('.monitor-hud');
+      if (!scroller || !card || !hud) {
+        return {
+          topEdgeInView: false,
+          cardInView: false,
+          hudInView: false,
+          scroller: '',
+          stripHeight: 0,
+          cardTop: 0,
+          cardHeight: 0,
+          cardBottom: 0,
+          hud: '',
+        };
+      }
+      const s = scroller.getBoundingClientRect();
+      const c = card.getBoundingClientRect();
+      const h = hud.getBoundingClientRect();
+      const inside = (r: DOMRect) =>
+        r.left >= s.left - 1 &&
+        r.right <= s.right + 1 &&
+        r.top >= s.top - 1 &&
+        r.bottom <= s.bottom + 1;
+      return {
+        topEdgeInView: c.top >= s.top - 1 && c.top <= s.bottom,
+        cardInView: inside(c),
+        hudInView: inside(h),
+        scroller: `${Math.round(s.top)}-${Math.round(s.bottom)}`,
+        stripHeight: Math.round(s.height * 10) / 10,
+        cardTop: Math.round(c.top),
+        cardHeight: Math.round(c.height * 10) / 10,
+        cardBottom: Math.round(c.bottom),
+        hud: `${Math.round(h.top)}-${Math.round(h.bottom)}`,
+      };
+    });
+  let view = await readInView();
+  let previousSnap = '';
+  let stableInView = 0;
+  for (let attempt = 0; attempt < 50 && stableInView < 2; attempt += 1) {
+    const inView =
+      view.topEdgeInView && view.cardInView && view.hudInView;
+    const snap = [
+      view.scroller,
+      view.stripHeight,
+      view.cardTop,
+      view.cardHeight,
+      view.cardBottom,
+      view.hud,
+    ].join('|');
+    if (inView && snap === previousSnap) {
+      stableInView += 1;
+    } else {
+      stableInView = 0;
+      previousSnap = snap;
+    }
+    if (stableInView >= 2) break;
+    await page.waitForTimeout(100);
+    view = await readInView();
+  }
+  expect(view, 'PROGRAM card and HUD in the scroller').toMatchObject({
+    topEdgeInView: true,
+    cardInView: true,
+    hudInView: true,
+  });
+}
+
+/**
+ * Starts a portrait live camera, switches the monitor to PROGRAM, and checks
+ * the program card and HUD stay inside the short-landscape scroller strip.
+ * Callers seed auth and API mocks first.
+ */
+export async function expectProgramMonitorAfterLiveInView(
+  page: Page,
+  options: {
+    zoom?: boolean;
+    frame?: { width: number; height: number };
+    /** Rotate to portrait and back, checking the program monitor each time. */
+    rotate?: {
+      portrait: { width: number; height: number };
+      landscape: { width: number; height: number };
+    };
+  } = {}
+) {
+  const pageErrors: string[] = [];
+  const onError = (error: Error) => pageErrors.push(error.message);
+  page.on('pageerror', onError);
+  await installLiveCameraStub(
+    page,
+    options.frame ?? { width: 1080, height: 1920 }
+  );
+  await gotoLabAtText(page, options);
+  await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
+  await page.locator('.monitor-empty-cta').click();
+  await expect(page.locator('.monitor-rec')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.camera-status-chip').first()).toHaveText('LIVE', {
+    timeout: 15_000,
+  });
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+  await page.locator('.monitor-tab', { hasText: 'PROGRAM' }).click();
+  await expect(page.locator('.monitor-tab.active')).toHaveText('PROGRAM');
+  await expect(page.locator('.monitor-flip')).toHaveCount(0);
+  await expect(page.locator('.monitor-rec')).toHaveCount(0);
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+  await expectProgramMonitorInView(page);
+  if (options.rotate) {
+    await page.setViewportSize(options.rotate.portrait);
+    await expectProgramMonitorInView(page);
+    await page.setViewportSize(options.rotate.landscape);
+    await expectProgramMonitorInView(page);
+  }
+  page.off('pageerror', onError);
+  expect(pageErrors).toEqual([]);
+}

@@ -1099,9 +1099,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   private canvasCtx: CanvasRenderingContext2D | null = null;
   private animFrame: number | null = null;
   private readonly destroyRef = inject(DestroyRef);
-  /** Watches the routed scroller's height while the live viewfinder is up. */
-  private liveViewfinderObserver: ResizeObserver | null = null;
-  private liveViewfinderScroller: HTMLElement | null = null;
+  /** Watches the routed scroller's height while a monitor fit is active. */
+  private monitorStripObserver: ResizeObserver | null = null;
+  private monitorStripScroller: HTMLElement | null = null;
   /** Throttles paint-failure logging so a persistent fault cannot flood it. */
   private lastPaintErrorAt = 0;
   /**
@@ -1721,6 +1721,11 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       if (live === cameraWasLive) return;
       cameraWasLive = live;
       this.monitorSource.set(live ? 'camera' : 'program');
+      if (live) {
+        this.clearProgramReveal();
+      } else {
+        this.revealProgramMonitor(true);
+      }
     });
 
     // Every live camera surface — started from the empty viewfinder, the deck
@@ -1732,7 +1737,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       if (this.showCameraSurface() && this.camera.isLive()) {
         this.revealLiveViewfinder();
       } else {
-        this.disconnectLiveViewfinderObserver();
+        this.disconnectMonitorStripObserver();
         this.clearLiveViewfinderReveal();
       }
     });
@@ -1740,22 +1745,25 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     // The fit depends on the viewport, not just the live state: rotating a live
     // phone from portrait to short landscape must reveal the strip, and
     // rotating back must drop the inline height cap and keep the monitor in
-    // view. The scroller animates its height, so observe it as well.
+    // view. PROGRAM on short landscape phones refits the same way. The scroller
+    // animates its height, so observe it as well.
     if (
       typeof window !== 'undefined' &&
       typeof window.addEventListener === 'function'
     ) {
-      const refitLiveViewfinder = () => {
+      const refitMonitorSurface = () => {
         if (this.showCameraSurface() && this.camera.isLive()) {
           this.revealLiveViewfinder();
+        } else if (this.showProgramSurface()) {
+          this.revealProgramMonitor(true);
         }
       };
-      window.addEventListener('resize', refitLiveViewfinder);
-      window.addEventListener('orientationchange', refitLiveViewfinder);
+      window.addEventListener('resize', refitMonitorSurface);
+      window.addEventListener('orientationchange', refitMonitorSurface);
       this.destroyRef.onDestroy(() => {
-        window.removeEventListener('resize', refitLiveViewfinder);
-        window.removeEventListener('orientationchange', refitLiveViewfinder);
-        this.disconnectLiveViewfinderObserver();
+        window.removeEventListener('resize', refitMonitorSurface);
+        window.removeEventListener('orientationchange', refitMonitorSurface);
+        this.disconnectMonitorStripObserver();
       });
     }
 
@@ -4693,7 +4701,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   setMonitorSource(source: 'program' | 'camera'): void {
     this.cgiReasonOpen.set(false);
     this.monitorSource.set(source);
-    if (source === 'camera') this.syncCameraElement();
+    if (source === 'camera') {
+      this.clearProgramReveal();
+      this.syncCameraElement();
+    } else {
+      this.revealProgramMonitor();
+    }
   }
 
   /** Scrub the transport from the monitor's own slider. */
@@ -9349,7 +9362,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       const card = this.stageSurface?.nativeElement;
       const scroller = card?.closest('.route-anim-host') as HTMLElement | null;
       if (!card || !scroller) return;
-      this.observeLiveViewfinder(scroller);
+      this.observeMonitorStrip(scroller);
       const strip = scroller.clientHeight;
       if (strip <= 0) return;
       const shortViewport = window.matchMedia('(max-height: 560px)').matches;
@@ -9361,6 +9374,43 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         ? Math.min(Math.floor(window.innerHeight * 0.42), strip)
         : strip;
       if ((shortViewport || naturalHeight > strip + 1) && cap > 0) {
+        card.style.maxHeight = `${cap}px`;
+      }
+      this.alignMonitorTop(card, scroller);
+    });
+  }
+
+  /**
+   * On short landscape phones the monitor head (title, tabs, badges) can push
+   * the PROGRAM card below the routed scroller strip when the operator switches
+   * away from the camera. Fit the card to the strip and put its top edge at the
+   * strip top. Tall viewports keep the card's natural height; a rotation or
+   * resize from a short strip re-aligns the card top so it stays in view.
+   */
+  private revealProgramMonitor(alignWhenTall = false): void {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function' ||
+      typeof window.requestAnimationFrame !== 'function'
+    ) {
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      if (!this.showProgramSurface()) return;
+      const card = this.stageSurface?.nativeElement;
+      const scroller = card?.closest('.route-anim-host') as HTMLElement | null;
+      if (!card || !scroller) return;
+      this.observeMonitorStrip(scroller);
+      card.style.removeProperty('max-height');
+      if (!window.matchMedia('(max-height: 560px)').matches) {
+        if (alignWhenTall) this.alignMonitorTop(card, scroller);
+        return;
+      }
+      const strip = scroller.clientHeight;
+      if (strip <= 0) return;
+      const naturalHeight = card.getBoundingClientRect().height;
+      const cap = Math.min(Math.floor(window.innerHeight * 0.42), strip);
+      if (naturalHeight > strip + 1 && cap > 0) {
         card.style.maxHeight = `${cap}px`;
       }
       this.alignMonitorTop(card, scroller);
@@ -9379,12 +9429,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * after a resize can still read the old strip. Watch the scroller itself and
    * fit again whenever its box settles to a new size.
    */
-  private observeLiveViewfinder(scroller: HTMLElement): void {
+  private observeMonitorStrip(scroller: HTMLElement): void {
     if (typeof ResizeObserver === 'undefined') return;
-    if (this.liveViewfinderObserver && this.liveViewfinderScroller === scroller) {
+    if (this.monitorStripObserver && this.monitorStripScroller === scroller) {
       return;
     }
-    this.disconnectLiveViewfinderObserver();
+    this.disconnectMonitorStripObserver();
     let lastSize = `${scroller.clientWidth}x${scroller.clientHeight}`;
     const observer = new ResizeObserver(() => {
       const size = `${scroller.clientWidth}x${scroller.clientHeight}`;
@@ -9392,21 +9442,28 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       lastSize = size;
       if (this.showCameraSurface() && this.camera.isLive()) {
         this.revealLiveViewfinder();
+      } else if (this.showProgramSurface()) {
+        this.revealProgramMonitor(true);
       }
     });
     observer.observe(scroller);
-    this.liveViewfinderObserver = observer;
-    this.liveViewfinderScroller = scroller;
+    this.monitorStripObserver = observer;
+    this.monitorStripScroller = scroller;
   }
 
-  private disconnectLiveViewfinderObserver(): void {
-    this.liveViewfinderObserver?.disconnect();
-    this.liveViewfinderObserver = null;
-    this.liveViewfinderScroller = null;
+  private disconnectMonitorStripObserver(): void {
+    this.monitorStripObserver?.disconnect();
+    this.monitorStripObserver = null;
+    this.monitorStripScroller = null;
   }
 
   /** Drop the live-only height cap when the monitor leaves the camera feed. */
   private clearLiveViewfinderReveal(): void {
+    this.stageSurface?.nativeElement.style.removeProperty('max-height');
+  }
+
+  /** Drop any short-strip cap that the PROGRAM fit applied. */
+  private clearProgramReveal(): void {
     this.stageSurface?.nativeElement.style.removeProperty('max-height');
   }
 
