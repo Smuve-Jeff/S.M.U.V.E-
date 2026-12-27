@@ -4685,6 +4685,10 @@ app-live-relay-strip {
   text-transform: uppercase;
 }
 
+.film-maker-head > div {
+  min-width: 0;
+}
+
 .film-maker-copy,
 .film-maker-help {
   margin: 0.35rem 0 0;
@@ -4692,6 +4696,7 @@ app-live-relay-strip {
   font-size: 0.6rem;
   font-weight: 600;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .film-maker-close,

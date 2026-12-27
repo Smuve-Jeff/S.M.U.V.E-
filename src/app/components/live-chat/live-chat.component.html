@@ -24,7 +24,7 @@
       name="liveChatMessage"
       maxlength="500"
       autocomplete="off"
-      [placeholder]="live.chatAvailable() ? 'Message the live room…' : 'Live chat unavailable'"
+      [placeholder]="live.chatAvailable() ? 'Message' : 'Offline'"
       [disabled]="!live.chatAvailable()"
       [ngModel]="draft()"
       (ngModelChange)="draft.set($event)"

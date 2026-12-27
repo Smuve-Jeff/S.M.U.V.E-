@@ -1711,6 +1711,66 @@ const expectPopulatedLiveBroadcastFits = async (
   }, options.zoom);
   expect(layout.coarse).toBe(options.coarse);
   expect(layout.issues).toEqual([]);
+
+  const measurePlaceholder = () =>
+    page.evaluate(() => {
+      const input = document.querySelector(
+        '.live-chat input'
+      ) as HTMLInputElement | null;
+      const chat = document.querySelector('.live-chat') as HTMLElement | null;
+      if (!input || !chat) {
+        return { text: '', width: 0, contentWidth: 0, disabled: false };
+      }
+      const style = getComputedStyle(input);
+      const hint = document.createElement('span');
+      hint.textContent = input.placeholder;
+      hint.style.position = 'absolute';
+      hint.style.visibility = 'hidden';
+      hint.style.whiteSpace = 'pre';
+      hint.style.fontFamily = style.fontFamily;
+      hint.style.fontSize = style.fontSize;
+      hint.style.fontWeight = style.fontWeight;
+      hint.style.fontStyle = style.fontStyle;
+      hint.style.letterSpacing = style.letterSpacing;
+      hint.style.wordSpacing = style.wordSpacing;
+      hint.style.textTransform = style.textTransform;
+      chat.appendChild(hint);
+      const width = hint.getBoundingClientRect().width;
+      hint.remove();
+      return {
+        text: input.placeholder,
+        width,
+        contentWidth:
+          input.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight),
+        disabled: input.disabled,
+      };
+    });
+
+  const enabledHint = await measurePlaceholder();
+  expect(enabledHint.disabled).toBe(false);
+  expect(enabledHint.text).toBe('Message');
+  expect(enabledHint.width).toBeLessThanOrEqual(enabledHint.contentWidth + 0.5);
+
+  await page.evaluate(() => {
+    const component = (window as any).ng.getComponent(
+      document.querySelector('app-image-video-lab')
+    );
+    component.liveVideo.viewerTransportUp.set(false);
+  });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
+  const offlineHint = await measurePlaceholder();
+  expect(offlineHint.disabled).toBe(true);
+  expect(offlineHint.text).toBe('Offline');
+  expect(offlineHint.width).toBeLessThanOrEqual(
+    offlineHint.contentWidth + 0.5
+  );
 };
 
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
@@ -2297,6 +2357,67 @@ for (const profile of zoomProfiles) {
           );
         }
       }
+
+      // A long unbroken active project name must wrap in the Film Maker
+      // header instead of widening the header past the panel at 200% text.
+      await page.evaluate(() => {
+        const component = (window as any).ng.getComponent(
+          document.querySelector('app-image-video-lab')
+        );
+        component.cinemaProjects.projects.set([
+          {
+            id: 'film-maker-long-project',
+            name: 'SUPER_LONG_UNBROKEN_PROJECT_NAME_WITHOUT_SPACES_2026_FINAL_CUT_WITH_EXTRA_WORDS',
+            createdAt: 0,
+            updatedAt: 1,
+            productionMode: 'movie',
+            presetName: 'YouTube 1080p',
+            clipCount: 2,
+            markerCount: 1,
+            musicBarsPerPart: 8,
+            needsMediaCount: 0,
+          },
+        ]);
+        component.cinemaProjects.activeProjectId.set('film-maker-long-project');
+      });
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+      const filmHeader = await page.evaluate(() => {
+        const panel = document.querySelector('.film-maker') as HTMLElement;
+        const head = panel.querySelector('.film-maker-head') as HTMLElement;
+        const copy = panel.querySelector('.film-maker-copy') as HTMLElement;
+        const close = panel.querySelector('.film-maker-close') as HTMLElement;
+        return {
+          panelScrollWidth: panel.scrollWidth,
+          panelClientWidth: panel.clientWidth,
+          headScrollWidth: head.scrollWidth,
+          headClientWidth: head.clientWidth,
+          copyScrollWidth: copy.scrollWidth,
+          copyClientWidth: copy.clientWidth,
+          copyText: copy.textContent ?? '',
+          closeRight: close.getBoundingClientRect().right,
+          panelRight: panel.getBoundingClientRect().right,
+        };
+      });
+      expect(filmHeader.copyText).toContain(
+        'SUPER_LONG_UNBROKEN_PROJECT_NAME_WITHOUT_SPACES_2026_FINAL_CUT'
+      );
+      expect(filmHeader.panelScrollWidth).toBeLessThanOrEqual(
+        filmHeader.panelClientWidth + 1
+      );
+      expect(filmHeader.headScrollWidth).toBeLessThanOrEqual(
+        filmHeader.headClientWidth + 1
+      );
+      expect(filmHeader.copyScrollWidth).toBeLessThanOrEqual(
+        filmHeader.copyClientWidth + 1
+      );
+      expect(filmHeader.closeRight).toBeLessThanOrEqual(
+        filmHeader.panelRight + 1
+      );
 
       expect(pageErrors).toEqual([]);
     });

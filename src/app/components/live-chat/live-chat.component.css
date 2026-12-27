@@ -129,6 +129,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .live-chat-composer input {
+    padding-inline: 0.35rem;
+  }
+
   .live-chat-composer button {
     width: 100%;
   }
