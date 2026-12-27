@@ -1,6 +1,7 @@
 import { test, expect, devices, type Page } from '@playwright/test';
 import {
   expectAcademyDialogFits,
+  expectCameraOfflineAndRecovery,
   expectPopulatedProjectsFit,
   expectResumeOverlayFits,
   mockAppApi,
@@ -1574,6 +1575,13 @@ for (const profile of zoomProfiles) {
       await expectAcademyDialogFits(page);
       expect(pageErrors).toEqual([]);
     });
+
+    test('keeps the offline viewfinder action and recovery inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectCameraOfflineAndRecovery(page, { zoom: true });
+    });
   });
 }
 
@@ -2283,3 +2291,46 @@ for (const profile of fxApplyBoundaryProfiles) {
     });
   });
 }
+
+
+for (const profile of [
+  {
+    name: '320×800 phone',
+    options: { ...pixel7, viewport: { width: 320, height: 800 } },
+  },
+  {
+    name: '1440×900 desktop',
+    options: { viewport: { width: 1440, height: 900 } },
+  },
+]) {
+  test.describe(`200% text zoom camera viewfinder on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps the offline viewfinder action and recovery inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectCameraOfflineAndRecovery(page, { zoom: true });
+    });
+  });
+}
+
+test.describe('camera viewfinder on 1280×800 desktop', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('keeps the offline viewfinder action and recovery inside the monitor', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await expectCameraOfflineAndRecovery(page, { zoom: false });
+  });
+});
+
+test.describe('200% text zoom embedded camera on 320×800 phone', () => {
+  test.use({ ...pixel7, viewport: { width: 320, height: 800 } });
+
+  test('keeps the frame-block exit inside the monitor', async ({ page }) => {
+    test.setTimeout(120_000);
+    await expectCameraOfflineAndRecovery(page, { zoom: true, embedded: true });
+  });
+});

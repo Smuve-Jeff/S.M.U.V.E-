@@ -7,6 +7,7 @@ import {
 } from '@playwright/test';
 import {
   expectAcademyDialogFits,
+  expectCameraOfflineAndRecovery,
   expectPopulatedProjectsFit,
   expectResumeOverlayFits,
   mockAppApi,
@@ -610,3 +611,34 @@ test.describe('320×800 phone', () => {
     expect(pageErrors).toEqual([]);
   });
 });
+
+
+for (const profile of [
+  {
+    name: '320×800 phone',
+    options: { ...pixel7, viewport: { width: 320, height: 800 } },
+  },
+  {
+    name: '360×800 phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+  },
+  {
+    name: '412×915 phone',
+    options: { ...pixel7, viewport: { width: 412, height: 915 } },
+  },
+  {
+    name: '500×900 phone',
+    options: { ...pixel7, viewport: { width: 500, height: 900 } },
+  },
+]) {
+  test.describe(`${profile.name} camera viewfinder`, () => {
+    test.use(profile.options);
+
+    test('keeps the offline viewfinder action and recovery inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectCameraOfflineAndRecovery(page, { zoom: false });
+    });
+  });
+}

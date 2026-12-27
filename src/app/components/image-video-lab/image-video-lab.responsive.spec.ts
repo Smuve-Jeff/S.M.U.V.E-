@@ -11,8 +11,8 @@ const template = readFileSync(
 );
 
 /** The full first block whose text starts with `needle`, braces included. */
-const blockAt = (needle: string): string => {
-  const start = css.indexOf(needle);
+const blockAt = (needle: string, from = 0): string => {
+  const start = css.indexOf(needle, from);
   if (start < 0) return '';
   const open = css.indexOf('{', start);
   if (open < 0) return css.slice(start);
@@ -246,7 +246,7 @@ describe('ImageVideoLab device CSS', () => {
     expect(zoom).toMatch(/\.header-actions\s*\{[^}]*display:\s*flex;/);
     // The monitor tabs, HUD tags and header must wrap rather than run off.
     expect(blockAt('.monitor-tabs {')).toContain('flex-wrap: wrap');
-    expect(blockAt('.monitor-hud {')).toContain('flex-wrap: wrap');
+    expect(blockAt('\n.monitor-hud {')).toContain('flex-wrap: wrap');
     expect(blockAt('.section-head-row {')).toContain('flex-wrap: wrap');
   });
 
@@ -426,5 +426,89 @@ describe('ImageVideoLab device CSS', () => {
         '@media (max-width: 767.98px) {\n  .fx-action-grid > button {'
       )
     ).not.toContain('.fx-apply-button');
+  });
+
+  it('keeps the offline viewfinder overlay scrollable, compact and clear of the HUD', () => {
+    const container = blockAt('@supports (container-type: size) {');
+    expect(container).toContain('.monitor-card');
+    expect(container).toContain('container-type: size');
+    expect(container).toContain('container-name: monitor-card');
+
+    const empty = blockAt('.monitor-empty {');
+    expect(empty).toContain('overflow-y: auto');
+    expect(empty).toContain('overflow-x: hidden');
+    expect(empty).not.toContain('justify-content: center');
+    const inner = blockAt('.monitor-empty-inner {');
+    expect(inner).toContain('display: flex');
+    expect(inner).toContain('margin: auto');
+
+    // The decorative overlay icon must not reach the icon inside the button.
+    expect(css).toContain(
+      '.monitor-empty-inner > .material-symbols-outlined {',
+    );
+    const icon = blockAt('.monitor-empty-cta .material-symbols-outlined {');
+    expect(icon).toContain('font-size: 1.15em');
+    expect(icon).toContain('color: inherit');
+    expect(blockAt('.monitor-empty-cta {')).toContain('max-width: 100%');
+    expect(
+      blockAt('.monitor-empty-cta > span:not(.material-symbols-outlined) {'),
+    ).toContain('overflow-wrap: anywhere');
+
+    const compact = blockAt('@container monitor-card (max-height: 11rem) {');
+    expect(compact).toContain('.monitor-empty {');
+    expect(compact).toContain('padding: 0.5rem');
+    expect(compact).toContain('.monitor-empty-inner {');
+    expect(compact).toContain('gap: 0.25rem');
+    expect(compact).toContain('.monitor-empty-cta {');
+    expect(compact).toContain('padding-inline: 0.6rem');
+    expect(compact).toContain('.monitor-empty-inner > .material-symbols-outlined');
+    expect(compact).toMatch(
+      /\.monitor-empty-inner > \.material-symbols-outlined\s*\{[^}]*display:\s*none/s,
+    );
+    const short = blockAt('@container monitor-card (max-height: 7rem) {');
+    expect(short).toMatch(/\.monitor-empty-copy\s*\{[^}]*display:\s*none/s);
+    const chip = short.slice(short.indexOf('.camera-retry-chip'));
+    expect(chip).toMatch(/bottom:\s*0\.4rem/);
+    expect(chip).toMatch(/left:\s*0\.4rem/);
+    // The idle HUD stays visible on short cards but compacts to fit them. Its
+    // tier comes after the base HUD rules so the compact values win.
+    const hudTier = blockAt(
+      '@container monitor-card (max-height: 7rem) {',
+      css.indexOf('.monitor-dot {'),
+    );
+    expect(hudTier).toMatch(/inset:\s*auto 0\.4rem 0\.4rem 0\.4rem/);
+    expect(hudTier).toMatch(/gap:\s*0\.25rem/);
+    expect(hudTier).toMatch(
+      /\.monitor-transport,\s*\.monitor-source-tag\s*\{[^}]*font-size:\s*0\.42rem/s,
+    );
+    expect(hudTier).toMatch(/\.monitor-dot\s*\{[^}]*width:\s*0\.3rem/s);
+    const shortest = blockAt('@container monitor-card (max-height: 6rem) {');
+    expect(shortest).toMatch(
+      /\.monitor-empty-title\s*\{[^}]*display:\s*none/s,
+    );
+    // The idle PROGRAM HUD keeps its transport and source pills on short
+    // cards; only the template hides it for the empty state or recovery.
+    expect(shortest).not.toContain('.monitor-hud');
+
+    // One primary action lives inside the empty state; recovery is folded in
+    // instead of drawing a second button over START CAMERA.
+    expect(template).toContain('class="monitor-empty-inner"');
+    expect(template).toMatch(
+      /@if \(camera\.canRetry\(\) \|\| camera\.isRetrying\(\)\) \{\s*<button[^>]*class="monitor-empty-cta"[^>]*\(click\)="retryCamera\(\)"/s,
+    );
+    expect(template).toMatch(
+      /@else if \(camera\.status\(\) === 'embedded'\) \{\s*<button[^>]*class="monitor-empty-cta"[^>]*\(click\)="openCaptureInNewTab\(\)"/s,
+    );
+    expect(template).toMatch(
+      /<button[^>]*class="monitor-empty-cta"[^>]*\(click\)="toggleCamera\(\)"/s,
+    );
+    // The outer chip is not drawn over the empty state; the HUD is hidden
+    // while the empty state or the recovery chip is on screen.
+    expect(template).toMatch(
+      /@if \(!showCameraSurface\(\) \|\| camera\.isLive\(\)\) \{\s*@if \(camera\.canRetry\(\) \|\| camera\.isRetrying\(\)\) \{\s*<button[^>]*class="camera-retry-chip"/s,
+    );
+    expect(template).toMatch(
+      /@if \(\s*\(!showCameraSurface\(\) \|\| camera\.isLive\(\)\) &&\s*!camera\.canRetry\(\) &&\s*!camera\.isRetrying\(\) &&\s*camera\.status\(\) !== 'embedded'\s*\) \{\s*<div class="monitor-hud">/s,
+    );
   });
 });

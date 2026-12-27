@@ -746,23 +746,60 @@
             @if (showCameraSurface()) {
               @if (!camera.isLive()) {
                 <div class="monitor-empty" aria-live="polite">
-                  <span class="material-symbols-outlined">videocam_off</span>
-                  <span class="monitor-empty-title">Viewfinder offline</span>
-                  <span class="monitor-empty-copy">
-                    Open the camera to frame the shot — photos and takes land on
-                    the Capture Deck below.
-                  </span>
-                  <button
-                    type="button"
-                    class="monitor-empty-cta"
-                    [disabled]="camera.isStarting()"
-                    (click)="toggleCamera()"
-                  >
-                    <span class="material-symbols-outlined">videocam</span>
-                    <span>{{
-                      camera.isStarting() ? 'REQUESTING ACCESS…' : 'START CAMERA'
-                    }}</span>
-                  </button>
+                  <div class="monitor-empty-inner">
+                    <span class="material-symbols-outlined">videocam_off</span>
+                    <span class="monitor-empty-title">Viewfinder offline</span>
+                    <span class="monitor-empty-copy">
+                      Open the camera to frame the shot — photos and takes land
+                      on the Capture Deck below.
+                    </span>
+                    <!--
+                      The empty state owns the recovery action: when capture
+                      failed or the frame blocks it, a START CAMERA button and a
+                      separate RETRY chip stacked over it gave an operator two
+                      buttons on top of each other in a short monitor.
+                    -->
+                    @if (camera.canRetry() || camera.isRetrying()) {
+                      <button
+                        type="button"
+                        class="monitor-empty-cta"
+                        [disabled]="camera.isRetrying()"
+                        (click)="retryCamera()"
+                      >
+                        <span
+                          class="material-symbols-outlined"
+                          [class.spin]="camera.isRetrying()"
+                          >refresh</span
+                        >
+                        <span>{{
+                          camera.isRetrying() ? 'RETRYING…' : 'RETRY CAPTURE'
+                        }}</span>
+                      </button>
+                    } @else if (camera.status() === 'embedded') {
+                      <button
+                        type="button"
+                        class="monitor-empty-cta"
+                        (click)="openCaptureInNewTab()"
+                      >
+                        <span class="material-symbols-outlined">open_in_new</span>
+                        <span>OPEN IN NEW TAB</span>
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="monitor-empty-cta"
+                        [disabled]="camera.isStarting()"
+                        (click)="toggleCamera()"
+                      >
+                        <span class="material-symbols-outlined">videocam</span>
+                        <span>{{
+                          camera.isStarting()
+                            ? 'REQUESTING ACCESS…'
+                            : 'START CAMERA'
+                        }}</span>
+                      </button>
+                    }
+                  </div>
                 </div>
               } @else {
                 <div class="monitor-rec" [class.recording]="camera.isRecording()">
@@ -803,45 +840,62 @@
               and a start that failed while the monitor sat on PROGRAM must not
               become unreachable.
             -->
-            @if (camera.canRetry() || camera.isRetrying()) {
-              <button
-                type="button"
-                class="camera-retry-chip"
-                [disabled]="camera.isRetrying()"
-                (click)="retryCamera()"
-              >
-                <span
-                  class="material-symbols-outlined"
-                  [class.spin]="camera.isRetrying()"
-                  >refresh</span
+            @if (!showCameraSurface() || camera.isLive()) {
+              @if (camera.canRetry() || camera.isRetrying()) {
+                <button
+                  type="button"
+                  class="camera-retry-chip"
+                  [disabled]="camera.isRetrying()"
+                  (click)="retryCamera()"
                 >
-                <span>{{
-                  camera.isRetrying() ? 'RETRYING…' : 'RETRY CAPTURE'
-                }}</span>
-              </button>
-            } @else if (camera.status() === 'embedded') {
-              <button
-                type="button"
-                class="camera-retry-chip"
-                (click)="openCaptureInNewTab()"
-              >
-                <span class="material-symbols-outlined">open_in_new</span>
-                <span>OPEN IN NEW TAB</span>
-              </button>
+                  <span
+                    class="material-symbols-outlined"
+                    [class.spin]="camera.isRetrying()"
+                    >refresh</span
+                  >
+                  <span>{{
+                    camera.isRetrying() ? 'RETRYING…' : 'RETRY CAPTURE'
+                  }}</span>
+                </button>
+              } @else if (camera.status() === 'embedded') {
+                <button
+                  type="button"
+                  class="camera-retry-chip"
+                  (click)="openCaptureInNewTab()"
+                >
+                  <span class="material-symbols-outlined">open_in_new</span>
+                  <span>OPEN IN NEW TAB</span>
+                </button>
+              }
             }
 
-            <div class="monitor-hud">
-              <span class="monitor-transport" [class.live]="transportActive()">
-                <i class="monitor-dot"></i>{{ transportLabel() }}
-              </span>
-              <span class="monitor-source-tag">{{
-                showCameraSurface()
-                  ? camera.sourceType() === 'screen'
-                    ? 'SCREEN SHARE'
-                    : 'CAMERA'
-                  : 'PROGRAM'
-              }}</span>
-            </div>
+            <!--
+              The HUD duplicates the source and transport state drawn by the
+              offline empty state and the recovery chip, and stacked on top of
+              them in a short monitor it hid the copy and the primary button.
+            -->
+            @if (
+              (!showCameraSurface() || camera.isLive()) &&
+              !camera.canRetry() &&
+              !camera.isRetrying() &&
+              camera.status() !== 'embedded'
+            ) {
+              <div class="monitor-hud">
+                <span
+                  class="monitor-transport"
+                  [class.live]="transportActive()"
+                >
+                  <i class="monitor-dot"></i>{{ transportLabel() }}
+                </span>
+                <span class="monitor-source-tag">{{
+                  showCameraSurface()
+                    ? camera.sourceType() === 'screen'
+                      ? 'SCREEN SHARE'
+                      : 'CAMERA'
+                    : 'PROGRAM'
+                }}</span>
+              </div>
+            }
           </div>
         </div>
 

@@ -742,3 +742,315 @@ export async function expectResumeOverlayFits(
   });
   await expect(page.locator('.cinema-resume-overlay')).toHaveCount(0);
 }
+
+/**
+ * The camera viewfinder's offline empty state lives inside the aspect-ratio
+ * monitor card. At 200% text the overlay is taller than the card on phones and
+ * narrow desktop columns, so it must compact and scroll instead of clipping
+ * START CAMERA; the HUD and the program recovery chip must never sit on top of
+ * it. Assumes the CAMERA tab is active and the viewfinder is offline.
+ */
+export async function expectOfflineViewfinderFits(
+  page: Page,
+  expectedLabel: RegExp = /START CAMERA/i
+) {
+  await expect(page.locator('.monitor-empty')).toBeVisible();
+  await expect(page.locator('.monitor-empty-cta')).toBeVisible();
+  await expect(page.locator('.monitor-empty-cta')).toContainText(expectedLabel);
+  // The HUD duplicates the offline state and used to cover its copy and CTA.
+  // The recovery chip is folded into the empty state's primary button.
+  await expect(page.locator('.monitor-hud')).toHaveCount(0);
+  await expect(page.locator('.camera-retry-chip')).toHaveCount(0);
+
+  const layout = await page.evaluate(() => {
+    const card = document.querySelector('.monitor-card') as HTMLElement;
+    const empty = document.querySelector('.monitor-empty') as HTMLElement;
+    const inner = document.querySelector(
+      '.monitor-empty-inner'
+    ) as HTMLElement;
+    const cta = document.querySelector('.monitor-empty-cta') as HTMLElement;
+    if (!card || !empty || !inner || !cta) {
+      throw new Error('offline viewfinder markup missing');
+    }
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    const round = (value: number) => Math.round(value * 10) / 10;
+    const box = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: round(rect.left),
+        right: round(rect.right),
+        top: round(rect.top),
+        bottom: round(rect.bottom),
+        width: round(rect.width),
+        height: round(rect.height),
+      };
+    };
+    const cardBox = box(card);
+    const emptyStyle = getComputedStyle(empty);
+    const kids = [...inner.children].filter(visible).map((el) => ({
+      label: String((el as HTMLElement).className || el.tagName),
+      text: (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40),
+      ...box(el),
+      scrollWidth: (el as HTMLElement).scrollWidth,
+      clientWidth: (el as HTMLElement).clientWidth,
+      scrollHeight: (el as HTMLElement).scrollHeight,
+      clientHeight: (el as HTMLElement).clientHeight,
+    }));
+    const escaped = kids
+      .filter(
+        (kid) => kid.left < cardBox.left - 1 || kid.right > cardBox.right + 1
+      )
+      .map((kid) => `${kid.label} (${kid.text}) escapes the card`);
+    const clipped = kids
+      // The decorative Material Symbols glyph paints 3px past its 2rem line
+      // box, so it is not a clipped-text signal; real copy and buttons are.
+      .filter((kid) => !kid.label.includes('material-symbols-outlined'))
+      .filter(
+        (kid) =>
+          kid.scrollWidth > kid.clientWidth + 1 ||
+          kid.scrollHeight > kid.clientHeight + 1
+      )
+      .map(
+        (kid) =>
+          `${kid.label} (${kid.text}) sw=${kid.scrollWidth} cw=${kid.clientWidth} sh=${kid.scrollHeight} ch=${kid.clientHeight}`
+      );
+    const overlaps: string[] = [];
+    for (let i = 0; i < kids.length; i += 1) {
+      for (let j = i + 1; j < kids.length; j += 1) {
+        const a = kids[i];
+        const b = kids[j];
+        const overlapX =
+          Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY =
+          Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 1 && overlapY > 1) {
+          overlaps.push(
+            `${a.text || a.label} overlaps ${b.text || b.label}`
+          );
+        }
+      }
+    }
+    // Every label inside the primary button stays inside its border.
+    const ctaBox = cta.getBoundingClientRect();
+    const walker = document.createTreeWalker(cta, NodeFilter.SHOW_TEXT);
+    const textOutside: string[] = [];
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      if (!node.textContent?.trim()) continue;
+      if (
+        (node.parentElement as Element | null)?.closest(
+          '.material-symbols-outlined'
+        )
+      ) {
+        continue;
+      }
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const textRect of range.getClientRects()) {
+        if (textRect.width <= 0 || textRect.height <= 0) continue;
+        if (
+          textRect.left < ctaBox.left - 1.5 ||
+          textRect.right > ctaBox.right + 1.5 ||
+          textRect.top < ctaBox.top - 1.5 ||
+          textRect.bottom > ctaBox.bottom + 1.5
+        ) {
+          textOutside.push(
+            `${node.textContent.trim().slice(0, 30)} outside the action`
+          );
+        }
+      }
+    }
+    // Scroll to the bottom to prove the action is reachable when the overlay
+    // is taller than the monitor card at this text size.
+    const atRest = box(cta);
+    empty.scrollTop = empty.scrollHeight;
+    const atEnd = box(cta);
+    empty.scrollTop = 0;
+    const insideCard = (rect: ReturnType<typeof box>) =>
+      rect.left >= cardBox.left - 1 &&
+      rect.right <= cardBox.right + 1 &&
+      rect.top >= cardBox.top - 1 &&
+      rect.bottom <= cardBox.bottom + 1;
+    return {
+      viewportWidth: window.innerWidth,
+      docScrollWidth: document.documentElement.scrollWidth,
+      scrollWidth: empty.scrollWidth,
+      clientWidth: empty.clientWidth,
+      scrollHeight: empty.scrollHeight,
+      clientHeight: empty.clientHeight,
+      overflowY: emptyStyle.overflowY,
+      kids,
+      escaped,
+      clipped,
+      overlaps,
+      cta: atRest,
+      ctaScrollWidth: cta.scrollWidth,
+      ctaClientWidth: cta.clientWidth,
+      ctaScrollHeight: cta.scrollHeight,
+      ctaClientHeight: cta.clientHeight,
+      textOutside,
+      ctaInsideAtRest: insideCard(atRest),
+      ctaInsideAtEnd: insideCard(atEnd),
+    };
+  });
+
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth + 1);
+  expect(layout.overflowY).toBe('auto');
+  expect(layout.kids.length).toBeGreaterThan(0);
+  expect(layout.escaped).toEqual([]);
+  expect(layout.clipped).toEqual([]);
+  expect(layout.overlaps).toEqual([]);
+  expect(layout.textOutside).toEqual([]);
+  expect(layout.ctaScrollWidth).toBeLessThanOrEqual(layout.ctaClientWidth + 1);
+  expect(layout.ctaScrollHeight).toBeLessThanOrEqual(
+    layout.ctaClientHeight + 1
+  );
+  expect(layout.cta.height).toBeGreaterThanOrEqual(43.5);
+  expect(layout.cta.width).toBeGreaterThanOrEqual(43.5);
+  expect(layout.ctaInsideAtEnd).toBe(true);
+  // At rest the action is either fully visible or the overlay scrolls to it.
+  if (!layout.ctaInsideAtRest) {
+    expect(layout.scrollHeight).toBeGreaterThan(layout.clientHeight);
+  }
+}
+
+/**
+ * Exercises the offline camera viewfinder end to end: the CAMERA tab with
+ * camera access denied, a denied start that turns the primary action into
+ * RETRY CAPTURE, and the PROGRAM surface where the recovery chip must stay
+ * inside the monitor and clear of the hidden HUD. Callers seed auth and API
+ * mocks first, then choose 100% or 200% text zoom.
+ */
+export async function expectCameraOfflineAndRecovery(
+  page: Page,
+  options: { zoom?: boolean; embedded?: boolean } = {}
+) {
+  const pageErrors: string[] = [];
+  const onError = (error: Error) => pageErrors.push(error.message);
+  page.on('pageerror', onError);
+  await page.addInitScript((embedded: boolean) => {
+    if (embedded) {
+      // A cross-origin preview frame refuses the camera before any prompt.
+      Object.defineProperty(document, 'permissionsPolicy', {
+        configurable: true,
+        value: { allowsFeature: (feature: string) => feature !== 'camera' },
+      });
+      return;
+    }
+    if (navigator.mediaDevices) {
+      navigator.mediaDevices.getUserMedia = () =>
+        Promise.reject(
+          Object.assign(new Error('Permission denied'), {
+            name: 'NotAllowedError',
+          })
+        );
+      navigator.mediaDevices.enumerateDevices = () => Promise.resolve([]);
+    }
+  }, Boolean(options.embedded));
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+
+  // The idle PROGRAM monitor keeps its transport and source HUD on short
+  // cards at 200% text, and the pills stay inside the monitor.
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+  const idleHud = await page.evaluate(() => {
+    const card = document.querySelector('.monitor-card')!.getBoundingClientRect();
+    const hud = document.querySelector('.monitor-hud')!.getBoundingClientRect();
+    const pills = [
+      ...document.querySelectorAll(
+        '.monitor-hud .monitor-transport, .monitor-hud .monitor-source-tag'
+      ),
+    ] as HTMLElement[];
+    const inside = (rect: DOMRect) =>
+      rect.left >= card.left - 1 &&
+      rect.right <= card.right + 1 &&
+      rect.top >= card.top - 1 &&
+      rect.bottom <= card.bottom + 1;
+    const pillsInside = pills.every(
+      (pill) =>
+        inside(pill.getBoundingClientRect()) &&
+        pill.scrollWidth <= pill.clientWidth + 1
+    );
+    return {
+      fits: inside(hud) && pills.length === 2 && pillsInside,
+      card: `${Math.round(card.width)}x${Math.round(card.height)}`,
+      hud: `${Math.round(hud.width)}x${Math.round(hud.height)}`,
+      pills: pills.length,
+      pillsInside,
+    };
+  });
+  expect(idleHud.fits, JSON.stringify(idleHud)).toBe(true);
+
+  await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
+  if (options.embedded) {
+    // A frame block replaces START CAMERA in place with the only useful exit.
+    await expectOfflineViewfinderFits(page);
+    await page.locator('.monitor-empty-cta').click();
+    await expect(page.locator('.monitor-empty-cta')).toContainText(
+      /OPEN IN NEW TAB/i,
+      { timeout: 20_000 }
+    );
+    await expectOfflineViewfinderFits(page, /OPEN IN NEW TAB/i);
+  } else {
+    await expectOfflineViewfinderFits(page);
+
+    // A denied start keeps one primary action in place instead of stacking a
+    // second retry chip on top of START CAMERA.
+    await page.locator('.monitor-empty-cta').click();
+    await expect(page.locator('.monitor-empty-cta')).toContainText(
+      /RETRY CAPTURE/i,
+      { timeout: 20_000 }
+    );
+    await expectOfflineViewfinderFits(page, /RETRY CAPTURE/i);
+  }
+
+  // PROGRAM keeps the recovery chip, but it must fit in the monitor, and the
+  // HUD stays hidden while the chip is on screen.
+  await page.locator('.monitor-tab', { hasText: 'PROGRAM' }).click();
+  await expect(page.locator('.monitor-empty')).toHaveCount(0);
+  await expect(page.locator('.camera-retry-chip')).toBeVisible();
+  if (options.embedded) {
+    await expect(page.locator('.camera-retry-chip')).toContainText(
+      /OPEN IN NEW TAB/i
+    );
+  }
+  await expect(page.locator('.monitor-hud')).toHaveCount(0);
+  const chipBox = await page.locator('.camera-retry-chip').boundingBox();
+  const cardBox = await page.locator('.monitor-card').boundingBox();
+  expect(chipBox).not.toBeNull();
+  expect(cardBox).not.toBeNull();
+  expect(chipBox!.x).toBeGreaterThanOrEqual(cardBox!.x - 1);
+  expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(
+    cardBox!.x + cardBox!.width + 1
+  );
+  expect(chipBox!.y).toBeGreaterThanOrEqual(cardBox!.y - 1);
+  expect(chipBox!.y + chipBox!.height).toBeLessThanOrEqual(
+    cardBox!.y + cardBox!.height + 1
+  );
+  page.off('pageerror', onError);
+  expect(pageErrors).toEqual([]);
+}
