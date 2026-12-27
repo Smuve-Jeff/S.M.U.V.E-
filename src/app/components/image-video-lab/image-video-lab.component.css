@@ -469,10 +469,16 @@ canvas {
 .director-plan-card,
 .command-console {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
   padding: 0.75rem;
   border-radius: 0.7rem;
   background: rgba(2, 6, 23, 0.36);
+}
+
+.director-plan-card > *,
+.command-console > * {
+  min-width: 0;
 }
 
 .director-plan-title {
@@ -574,10 +580,12 @@ canvas {
 .director-plan-shot-actions {
   grid-column: 2;
   display: flex;
+  flex-wrap: wrap;
   gap: 0.3rem;
 }
 
 .director-plan-shot-actions button {
+  flex: 0 0 auto;
   border: 1px solid rgba(16, 185, 129, 0.35);
   border-radius: 999px;
   background: transparent;
@@ -5237,6 +5245,83 @@ app-live-relay-strip {
     overflow: visible;
     white-space: normal;
     text-overflow: clip;
+  }
+
+  /*
+    At 200% text the shot row's three fixed columns squeezed the title and
+    actions into a 15px track, so the plan card spilled out of the console.
+    Give each shot full-width lines and let the row title wrap instead of
+    ellipsizing to a single character.
+  */
+  .director-plan-title,
+  .director-plan-card p,
+  .director-plan-editorial li,
+  .director-plan-meta > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .director-plan-meta {
+    padding: 0.4rem 0.45rem;
+    gap: 0.15rem 0.35rem;
+  }
+
+  .director-plan-shot {
+    grid-template-columns: 1.1rem minmax(0, 1fr);
+    grid-template-areas:
+      'index title'
+      'spec spec'
+      'state state'
+      'actions actions';
+    row-gap: 0.3rem;
+  }
+
+  .director-plan-shot-index {
+    grid-area: index;
+  }
+
+  .director-plan-shot-title {
+    grid-area: title;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .director-plan-shot-spec {
+    grid-area: spec;
+  }
+
+  .director-plan-shot-state {
+    grid-area: state;
+    justify-self: start;
+  }
+
+  .director-plan-shot-actions {
+    grid-area: actions;
+  }
+
+  .director-plan-shot-still {
+    grid-column: 1 / -1;
+    max-width: 100%;
+  }
+
+  /*
+    The history label and its chip shared one row, so the 44px-floor chip
+    could not fit beside RECENT and left the command card. Stack the row and
+    let a long recall chip wrap inside the card.
+  */
+  .command-history {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+  }
+
+  .command-history-chip {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    line-height: 1.2;
   }
 
   .broadcast-steps {

@@ -570,6 +570,248 @@ const expectFxApplyButtonsFit = async (page: Page) => {
   expect(overlaps).toEqual([]);
 };
 
+/**
+ * Generate the local shot plan and section effects, run two directions, and
+ * measure the Director Console at 200% text. The plan cards, shot rows, action
+ * buttons and command history must stay inside the console instead of spilling
+ * into the phone edge or the sidebar padding.
+ */
+const expectDirectorPlanFits = async (page: Page) => {
+  for (let index = 0; index < 20; index += 1) {
+    const collapsed = page.locator(
+      'app-image-video-lab button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(80);
+  }
+
+  const client = await page.context().newCDPSession(page);
+  await client.send('Page.setFontSizes', {
+    fontSizes: { standard: 32, fixed: 26 },
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+    )
+    .toBe('32px');
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
+
+  const host = page.locator('app-image-video-lab');
+  const generate = host
+    .getByRole('button', { name: /GENERATE SHOT PLAN/i })
+    .first();
+  await expect(generate).toBeVisible();
+  await generate.evaluate((el: HTMLButtonElement) => el.click());
+  await expect(
+    host.locator('.director-console > .director-plan-card')
+  ).toBeVisible({ timeout: 15_000 });
+  const sectionEffects = host
+    .getByRole('button', { name: /ASSIGN SECTION EFFECTS/i })
+    .first();
+  await sectionEffects.evaluate((el: HTMLButtonElement) => el.click());
+  await expect(
+    host.locator('.director-section-vfx .director-plan-card')
+  ).toBeVisible({ timeout: 15_000 });
+
+  // Style the first shot so a generated still is measured inside its row too.
+  await page.route('**/api/ai/concept-art', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        type: 'image',
+        url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      }),
+    })
+  );
+  const concept = host
+    .locator('.director-plan-shot')
+    .first()
+    .getByRole('button', { name: 'CONCEPT', exact: true });
+  await concept.evaluate((el: HTMLButtonElement) => el.click());
+  await expect(host.locator('.director-plan-shot-still').first()).toBeVisible({
+    timeout: 15_000,
+  });
+
+  // A real direction plus a long unmatched one: the recall chip must wrap
+  // inside the console instead of pushing past the card edge.
+  const command = host.locator('input[aria-label="Cinema command"]');
+  await command.fill('roll');
+  await command.press('Enter');
+  await command.fill('slow push in on the final chorus');
+  await command.press('Enter');
+  await expect(host.locator('.command-history-chip')).toHaveCount(2);
+  await expect(host.locator('.command-exchange')).toBeVisible();
+
+  const layout = await page.evaluate(() => {
+    const host = document.querySelector('app-image-video-lab') as HTMLElement;
+    const shell = host.querySelector('.cinema-shell') as HTMLElement;
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    const label = (el: Element) =>
+      `${el.tagName.toLowerCase()}.${
+        typeof el.className === 'string'
+          ? el.className.trim().split(/\s+/).slice(0, 3).join('.')
+          : ''
+      } "${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)}"`;
+    const issues: string[] = [];
+    const coarse = matchMedia('(pointer: coarse)').matches;
+
+    const consoleEl = host.querySelector('.director-console') as HTMLElement;
+    if (consoleEl.scrollWidth > consoleEl.clientWidth + 1) {
+      issues.push(
+        `console sw=${consoleEl.scrollWidth} cw=${consoleEl.clientWidth}`
+      );
+    }
+
+    const cards = [
+      ...host.querySelectorAll('.director-plan-card'),
+    ].filter(visible);
+    if (cards.length !== 2) {
+      issues.push(`expected 2 plan cards, got ${cards.length}`);
+    }
+    for (const card of cards) {
+      if (card.scrollWidth > card.clientWidth + 1) {
+        issues.push(`card overflow sw=${card.scrollWidth} cw=${card.clientWidth}`);
+      }
+      const cardRect = card.getBoundingClientRect();
+      for (const el of [...card.querySelectorAll('*')].filter(visible)) {
+        const rect = el.getBoundingClientRect();
+        if (rect.left < cardRect.left - 1 || rect.right > cardRect.right + 1) {
+          issues.push(`escapes card: ${label(el)}`);
+        }
+      }
+    }
+
+    const narrowText = matchMedia('(max-width: 16em)').matches;
+    if (narrowText) {
+      for (const title of [
+        ...host.querySelectorAll('.director-plan-shot-title'),
+      ].filter(visible)) {
+        if (
+          getComputedStyle(title).whiteSpace === 'nowrap' ||
+          title.scrollWidth > title.clientWidth + 1 ||
+          title.scrollHeight > title.clientHeight + 1
+        ) {
+          issues.push(`shot title clipped: ${label(title)}`);
+        }
+      }
+    }
+
+    const shots = [...host.querySelectorAll('.director-plan-shot')].filter(
+      visible
+    );
+    for (const row of shots) {
+      if (row.scrollWidth > row.clientWidth + 1) {
+        issues.push(
+          `shot row overflow sw=${row.scrollWidth} cw=${row.clientWidth} ${label(row)}`
+        );
+      }
+      const rowRect = row.getBoundingClientRect();
+      const kids = [...row.children].filter(visible);
+      for (const kid of kids) {
+        const rect = kid.getBoundingClientRect();
+        if (rect.left < rowRect.left - 1 || rect.right > rowRect.right + 1) {
+          issues.push(`shot child escapes row: ${label(kid)}`);
+        }
+      }
+      for (let i = 0; i < kids.length; i += 1) {
+        for (let j = i + 1; j < kids.length; j += 1) {
+          const a = kids[i].getBoundingClientRect();
+          const b = kids[j].getBoundingClientRect();
+          if (
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+          ) {
+            issues.push(
+              `shot overlap: ${label(kids[i])} vs ${label(kids[j])}`
+            );
+          }
+        }
+      }
+    }
+
+    for (const button of [
+      ...host.querySelectorAll('.director-plan-shot-actions button'),
+    ].filter(visible)) {
+      if (button.scrollWidth > button.clientWidth + 1) {
+        issues.push(
+          `shot button text overflow sw=${button.scrollWidth} cw=${button.clientWidth} ${label(button)}`
+        );
+      }
+      if (coarse) {
+        const rect = button.getBoundingClientRect();
+        if (rect.width < 43.5 || rect.height < 43.5) {
+          issues.push(
+            `small shot button ${Math.round(rect.width)}x${Math.round(rect.height)} ${label(button)}`
+          );
+        }
+      }
+    }
+
+    const commandEl = host.querySelector('.command-console') as HTMLElement | null;
+    if (!commandEl) {
+      issues.push('missing command console');
+    } else {
+      if (commandEl.scrollWidth > commandEl.clientWidth + 1) {
+        issues.push(
+          `command sw=${commandEl.scrollWidth} cw=${commandEl.clientWidth}`
+        );
+      }
+      const commandRect = commandEl.getBoundingClientRect();
+      for (const el of [...commandEl.querySelectorAll('*')].filter(visible)) {
+        const rect = el.getBoundingClientRect();
+        if (
+          rect.left < commandRect.left - 1 ||
+          rect.right > commandRect.right + 1
+        ) {
+          issues.push(`command child escapes: ${label(el)}`);
+        }
+      }
+    }
+    for (const chip of [
+      ...host.querySelectorAll('.command-history-chip'),
+    ].filter(visible)) {
+      if (chip.scrollWidth > chip.clientWidth + 1) {
+        issues.push(
+          `history chip overflow sw=${chip.scrollWidth} cw=${chip.clientWidth} ${label(chip)}`
+        );
+      }
+    }
+
+    return {
+      issues: [...new Set(issues)].slice(0, 25),
+      shotCount: shots.length,
+      shellScrollWidth: shell.scrollWidth,
+      shellClientWidth: shell.clientWidth,
+      docScrollWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    };
+  });
+
+  expect(layout.shotCount).toBeGreaterThan(0);
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
 const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
 delete pixel7.defaultBrowserType;
@@ -1554,6 +1796,22 @@ for (const profile of zoomProfiles) {
       expect(pageErrors).toEqual([]);
     });
 
+    test('keeps the generated Director plan and command history inside the console', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+
+      await expectDirectorPlanFits(page);
+      expect(pageErrors).toEqual([]);
+    });
+
     test('keeps the resume overlay and Academy lesson dialog inside the viewport', async ({
       page,
     }) => {
@@ -1822,6 +2080,22 @@ test.describe('200% text zoom on 320×800', () => {
       fontSizes: { standard: 32, fixed: 26 },
     });
     await expectResumeOverlayFits(page, { duringEntry: true });
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('keeps the generated Director plan and command history inside the console', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/image-video-lab');
+    await expect(page.locator('.project-console')).toBeVisible({
+      timeout: 60_000,
+    });
+
+    await expectDirectorPlanFits(page);
     expect(pageErrors).toEqual([]);
   });
 
@@ -2300,6 +2574,22 @@ for (const profile of fxApplyBoundaryProfiles) {
       );
 
       await expectFxApplyButtonsFit(page);
+      expect(pageErrors).toEqual([]);
+    });
+
+    test('keeps the generated Director plan and command history inside the console across the 16em boundary', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+
+      await expectDirectorPlanFits(page);
       expect(pageErrors).toEqual([]);
     });
   });
