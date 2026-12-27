@@ -812,6 +812,264 @@ const expectDirectorPlanFits = async (page: Page) => {
   expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
 };
 
+const TINY_CAPTURE_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+/**
+ * Audit a populated Capture Deck tray and relink report at 200% text.
+ *
+ * Before the 16em fix, a 9.5rem capture card grew to 304px inside a 209px
+ * tray on a 320px phone, and the 173px relink picker overflowed the 190px
+ * report box and squeezed the filename to 0px. At 16em the card must fit the
+ * tray, the filename and "Choose file" must wrap, and the picker must sit
+ * under the filename at full width.
+ */
+const expectPopulatedDeckAndRelinkFit = async (page: Page) => {
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  const client = await page.context().newCDPSession(page);
+  await client.send('Page.setFontSizes', {
+    fontSizes: { standard: 32, fixed: 26 },
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+    )
+    .toBe('32px');
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await settle();
+
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(60);
+  }
+  await expect(page.locator('.capture-tray')).toBeVisible();
+  await expect(page.locator('.director-console')).toBeVisible();
+
+  const captureName =
+    'capture_with_a_really_long_descriptive_filename_2026.png';
+  await page.evaluate(
+    ({ url, name }) => {
+      const host = document.querySelector('app-image-video-lab');
+      const component = (window as any).ng?.getComponent?.(host);
+      if (!component) throw new Error('Lab component not found');
+      component.captures.set([
+        {
+          id: 'audit-capture-1',
+          kind: 'photo',
+          name,
+          fileName: name,
+          url,
+          blob: null,
+          width: 4032,
+          height: 3024,
+          seconds: 0,
+          sizeLabel: '4.2 MB',
+          capturedAt: 0,
+          ingested: false,
+        },
+      ]);
+      const track = component.videoEngine.tracks()[0];
+      component.videoEngine.addClip(track.id, {
+        name: 'very_long_missing_camera_original_filename_that_needs_relinking_2026.mov',
+        type: 'video',
+        url: '',
+        startTime: 0,
+        duration: 5,
+      });
+    },
+    { url: TINY_CAPTURE_PNG, name: captureName }
+  );
+  await expect(page.locator('.capture-card')).toHaveCount(1);
+  await expect(page.locator('.project-relink')).toBeVisible();
+  await settle();
+
+  const layout = await page.evaluate(() => {
+    const rectOf = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const issues: string[] = [];
+    const narrowText = matchMedia('(max-width: 16em)').matches;
+
+    const list = document.querySelector(
+      '.capture-tray-list'
+    ) as HTMLElement | null;
+    const tray = document.querySelector('.capture-tray') as HTMLElement | null;
+    const card = document.querySelector('.capture-card') as HTMLElement | null;
+    if (!list || !tray || !card) {
+      issues.push('missing capture tray');
+    } else {
+      const listRect = rectOf(list);
+      const cardRect = rectOf(card);
+      if (tray.scrollWidth > tray.clientWidth + 1) {
+        issues.push(
+          `capture tray overflow sw=${tray.scrollWidth} cw=${tray.clientWidth}`
+        );
+      }
+      if (card.scrollWidth > card.clientWidth + 1) {
+        issues.push(
+          `capture card overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
+        );
+      }
+      if (
+        cardRect.left < listRect.left - 1 ||
+        cardRect.right > listRect.right + 1
+      ) {
+        issues.push(
+          `capture card escapes tray list right=${cardRect.right.toFixed(1)} listRight=${listRect.right.toFixed(1)}`
+        );
+      }
+      if (cardRect.width > list.clientWidth + 1) {
+        issues.push(
+          `capture card wider than tray list ${cardRect.width.toFixed(1)} > ${list.clientWidth}`
+        );
+      }
+      for (const button of [
+        ...card.querySelectorAll('.capture-card-actions button'),
+      ]) {
+        const buttonRect = rectOf(button);
+        if (
+          buttonRect.left < listRect.left - 1 ||
+          buttonRect.right > listRect.right + 1 ||
+          buttonRect.left < cardRect.left - 1 ||
+          buttonRect.right > cardRect.right + 1
+        ) {
+          issues.push(
+            `capture action escapes: ${button.getAttribute('aria-label')}`
+          );
+        }
+        if (buttonRect.width < 43.5 || buttonRect.height < 43.5) {
+          issues.push(
+            `capture action too small: ${buttonRect.width.toFixed(1)}x${buttonRect.height.toFixed(1)}`
+          );
+        }
+      }
+      if (narrowText) {
+        for (const text of [
+          ...card.querySelectorAll('.capture-name, .capture-sub'),
+        ] as HTMLElement[]) {
+          if (
+            getComputedStyle(text).whiteSpace === 'nowrap' ||
+            text.scrollWidth > text.clientWidth + 1 ||
+            text.scrollHeight > text.clientHeight + 1
+          ) {
+            issues.push(
+              `capture text clips: ${text.className} sw=${text.scrollWidth} cw=${text.clientWidth} sh=${text.scrollHeight} ch=${text.clientHeight}`
+            );
+          }
+        }
+      }
+    }
+
+    const box = document.querySelector('.project-relink') as HTMLElement | null;
+    const panel = box?.parentElement as HTMLElement | null;
+    if (!box || !panel) {
+      issues.push('missing relink report');
+    } else {
+      if (panel.scrollWidth > panel.clientWidth + 1) {
+        issues.push(
+          `Director panel overflow sw=${panel.scrollWidth} cw=${panel.clientWidth}`
+        );
+      }
+      if (box.scrollWidth > box.clientWidth + 1) {
+        issues.push(
+          `relink box overflow sw=${box.scrollWidth} cw=${box.clientWidth}`
+        );
+      }
+      const boxRect = rectOf(box);
+      for (const row of [
+        ...box.querySelectorAll('.project-relink-row'),
+      ] as HTMLElement[]) {
+        const rowRect = rectOf(row);
+        if (row.scrollWidth > row.clientWidth + 1) {
+          issues.push(
+            `relink row overflow sw=${row.scrollWidth} cw=${row.clientWidth}`
+          );
+        }
+        const name = row.querySelector(
+          '.project-relink-name'
+        ) as HTMLElement | null;
+        const pick = row.querySelector(
+          '.project-relink-pick'
+        ) as HTMLElement | null;
+        if (!name || !pick) {
+          issues.push('missing relink row parts');
+          continue;
+        }
+        if (rectOf(name).width <= 0) {
+          issues.push('relink filename has zero width');
+        }
+        for (const child of [name, pick]) {
+          const childRect = rectOf(child);
+          if (
+            childRect.left < rowRect.left - 1 ||
+            childRect.right > rowRect.right + 1 ||
+            childRect.left < boxRect.left - 1 ||
+            childRect.right > boxRect.right + 1
+          ) {
+            issues.push(
+              `relink ${child === name ? 'filename' : 'picker'} escapes right=${childRect.right.toFixed(1)} boxRight=${boxRect.right.toFixed(1)}`
+            );
+          }
+        }
+        if (rectOf(pick).height < 43.5) {
+          issues.push(`relink picker too small: ${rectOf(pick).height}`);
+        }
+        if (narrowText) {
+          for (const child of [name, pick]) {
+            if (
+              child.scrollWidth > child.clientWidth + 1 ||
+              child.scrollHeight > child.clientHeight + 1
+            ) {
+              issues.push(
+                `relink text clips: ${child.className} sw=${child.scrollWidth} cw=${child.clientWidth} sh=${child.scrollHeight} ch=${child.clientHeight}`
+              );
+            }
+          }
+          if (getComputedStyle(name).whiteSpace === 'nowrap') {
+            issues.push('relink filename stays nowrap at 16em');
+          }
+        }
+      }
+    }
+
+    const shell = document.querySelector('.cinema-shell') as HTMLElement;
+    return {
+      issues: [...new Set(issues)].slice(0, 25),
+      shellScrollWidth: shell.scrollWidth,
+      shellClientWidth: shell.clientWidth,
+      docScrollWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    };
+  });
+
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
 const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
 delete pixel7.defaultBrowserType;
@@ -1812,6 +2070,17 @@ for (const profile of zoomProfiles) {
       expect(pageErrors).toEqual([]);
     });
 
+    test('keeps a populated capture card and relink picker inside the Lab at 200% text', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectPopulatedDeckAndRelinkFit(page);
+      expect(pageErrors).toEqual([]);
+    });
+
     test('keeps the resume overlay and Academy lesson dialog inside the viewport', async ({
       page,
     }) => {
@@ -2096,6 +2365,17 @@ test.describe('200% text zoom on 320×800', () => {
     });
 
     await expectDirectorPlanFits(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('keeps a populated capture card and relink picker inside the Lab at 200% text', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await expectPopulatedDeckAndRelinkFit(page);
     expect(pageErrors).toEqual([]);
   });
 
@@ -2590,6 +2870,17 @@ for (const profile of fxApplyBoundaryProfiles) {
       });
 
       await expectDirectorPlanFits(page);
+      expect(pageErrors).toEqual([]);
+    });
+
+    test('keeps a populated capture card and relink picker inside the Lab across the 16em boundary', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectPopulatedDeckAndRelinkFit(page);
       expect(pageErrors).toEqual([]);
     });
   });
