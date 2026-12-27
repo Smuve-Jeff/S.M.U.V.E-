@@ -443,6 +443,7 @@ describe('ImageVideoLab device CSS', () => {
     expect(blockAt('.monitor-live-top > * {')).toContain('pointer-events: auto');
     const flip = blockAt('\n.monitor-flip {');
     expect(flip).toContain('margin-right: auto');
+    expect(flip).toContain('scroll-margin-bottom');
     expect(flip).toContain('min-height: 2.75rem');
     expect(flip).not.toContain('position: absolute');
     expect(css).toContain('.monitor-flip span:last-child {');

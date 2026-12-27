@@ -3,6 +3,8 @@ import {
   expectAcademyDialogFits,
   expectCameraOfflineAndRecovery,
   expectCameraRetryLiveInView,
+  expectFlipFocusKeepsMonitorInView,
+  expectIdleProgramInView,
   expectLiveCameraRotationInView,
   expectLiveViewfinderFits,
   expectProgramMonitorAfterLiveInView,
@@ -2406,6 +2408,23 @@ for (const profile of [
 ]) {
   test.describe(`200% text zoom portrait live camera on ${profile.name}`, () => {
     test.use(profile.options);
+
+    test('shows the idle PROGRAM monitor in view on first load', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectIdleProgramInView(page, { zoom: true });
+    });
+
+    test('keeps the monitor in view when the flip button receives focus', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectFlipFocusKeepsMonitorInView(page, {
+        zoom: true,
+        frame: { width: 1080, height: 1920 },
+      });
+    });
 
     for (const feed of [
       { name: '9:16', width: 1080, height: 1920 },

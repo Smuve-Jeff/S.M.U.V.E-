@@ -1722,9 +1722,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       cameraWasLive = live;
       this.monitorSource.set(live ? 'camera' : 'program');
       if (live) {
-        this.clearProgramReveal();
+        this.clearMonitorFit();
       } else {
-        this.revealProgramMonitor(true);
+        this.revealMonitorFit('program', true);
       }
     });
 
@@ -1735,10 +1735,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     // height cap again.
     effect(() => {
       if (this.showCameraSurface() && this.camera.isLive()) {
-        this.revealLiveViewfinder();
+        this.revealMonitorFit('camera');
       } else {
         this.disconnectMonitorStripObserver();
-        this.clearLiveViewfinderReveal();
+        this.clearMonitorFit();
       }
     });
 
@@ -1753,9 +1753,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     ) {
       const refitMonitorSurface = () => {
         if (this.showCameraSurface() && this.camera.isLive()) {
-          this.revealLiveViewfinder();
+          this.revealMonitorFit('camera');
         } else if (this.showProgramSurface()) {
-          this.revealProgramMonitor(true);
+          this.revealMonitorFit('program', true);
         }
       };
       window.addEventListener('resize', refitMonitorSurface);
@@ -1835,6 +1835,41 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.syncTimelineViewport();
     this.observeTimelineResize();
     this.startCanvasLoop();
+    this.fitIdleProgramMonitor();
+  }
+
+  /**
+   * Fit the idle PROGRAM monitor on first load for short landscape phones.
+   * The shell's enter animation moves the monitor while it runs, and late web
+   * fonts can shift layout above it; refit after each settles. Tall viewports
+   * keep the page at the top.
+   */
+  private fitIdleProgramMonitor(): void {
+    if (!this.isShortMonitorViewport()) return;
+    this.revealMonitorFit('program');
+    const refit = () => {
+      if (this.destroyed || !this.isShortMonitorViewport()) return;
+      this.revealMonitorFit('program');
+    };
+    const shell = this.stageSurface?.nativeElement.closest('.cinema-shell');
+    if (shell) {
+      const onShellAnimationEnd = (event: AnimationEvent) => {
+        if (event.target !== shell) return;
+        shell.removeEventListener('animationend', onShellAnimationEnd);
+        refit();
+      };
+      shell.addEventListener('animationend', onShellAnimationEnd);
+      this.destroyRef.onDestroy(() =>
+        shell.removeEventListener('animationend', onShellAnimationEnd)
+      );
+    }
+    if (typeof document !== 'undefined' && document.fonts?.addEventListener) {
+      const onFontsDone = () => refit();
+      document.fonts.addEventListener('loadingdone', onFontsDone);
+      this.destroyRef.onDestroy(() =>
+        document.fonts.removeEventListener('loadingdone', onFontsDone)
+      );
+    }
   }
 
   /**
@@ -4649,7 +4684,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     // A focus/scrollIntoView nudge between the two sensors (the routed
     // scroller carries bottom dock padding) must not leave the monitor top
     // above the strip once the angle lands.
-    if (switched) this.revealLiveViewfinder();
+    if (switched) this.revealMonitorFit('camera');
     this.aiFeedback.set(
       switched
         ? 'CAMERA ANGLE: ' +
@@ -4702,10 +4737,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.cgiReasonOpen.set(false);
     this.monitorSource.set(source);
     if (source === 'camera') {
-      this.clearProgramReveal();
+      this.clearMonitorFit();
       this.syncCameraElement();
     } else {
-      this.revealProgramMonitor();
+      this.revealMonitorFit('program');
     }
   }
 
@@ -9340,16 +9375,31 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     );
   }
 
+  /** True on short viewports such as landscape phones. */
+  private isShortMonitorViewport(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(max-height: 560px)').matches
+    );
+  }
+
   /**
-   * The routed view scrolls inside an inner scroller. Starting a camera can
-   * leave the monitor's top edge, flip button or HUD outside that visible
-   * strip on portrait phones and desktop as well as short landscape phones.
-   * Cap the live card to the scroller's real height (42vh can still exceed it
-   * on a 320px-tall phone at 200% text) and put its top edge at the scroller
-   * top. A tall card that already fits is not capped. Runs from the camera
-   * surface effect so every start path lands the same way.
+   * Fit the monitor card to the routed scroller strip for the active surface.
+   *
+   * Every live camera start lands with the top edge, flip button and HUD inside
+   * the strip on portrait phones, landscape phones and desktop. PROGRAM uses the
+   * same fit on short landscape phones, where the monitor head can push the
+   * card below the strip. A tall card that already fits is not capped.
+   *
+   * `alignWhenTall` keeps a resize or rotation from stranding the monitor below
+   * a tall strip; an ordinary PROGRAM tab switch on a tall viewport leaves the
+   * page scroll alone.
    */
-  private revealLiveViewfinder(): void {
+  private revealMonitorFit(
+    surface: 'camera' | 'program',
+    alignWhenTall = surface === 'camera'
+  ): void {
     if (
       typeof window === 'undefined' ||
       typeof window.matchMedia !== 'function' ||
@@ -9358,59 +9408,27 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       return;
     }
     window.requestAnimationFrame(() => {
-      if (!this.showCameraSurface() || !this.camera.isLive()) return;
+      const active =
+        surface === 'camera'
+          ? this.showCameraSurface() && this.camera.isLive()
+          : this.showProgramSurface();
+      if (!active) return;
       const card = this.stageSurface?.nativeElement;
       const scroller = card?.closest('.route-anim-host') as HTMLElement | null;
       if (!card || !scroller) return;
       this.observeMonitorStrip(scroller);
-      const strip = scroller.clientHeight;
-      if (strip <= 0) return;
-      const shortViewport = window.matchMedia('(max-height: 560px)').matches;
       // Measure without the inline cap so a tall card that already fits the
       // strip (portrait phone, wide feed) keeps its natural height.
       card.style.removeProperty('max-height');
+      const shortViewport = this.isShortMonitorViewport();
+      if (!shortViewport && !alignWhenTall) return;
+      const strip = scroller.clientHeight;
+      if (strip <= 0) return;
       const naturalHeight = card.getBoundingClientRect().height;
       const cap = shortViewport
         ? Math.min(Math.floor(window.innerHeight * 0.42), strip)
         : strip;
       if ((shortViewport || naturalHeight > strip + 1) && cap > 0) {
-        card.style.maxHeight = `${cap}px`;
-      }
-      this.alignMonitorTop(card, scroller);
-    });
-  }
-
-  /**
-   * On short landscape phones the monitor head (title, tabs, badges) can push
-   * the PROGRAM card below the routed scroller strip when the operator switches
-   * away from the camera. Fit the card to the strip and put its top edge at the
-   * strip top. Tall viewports keep the card's natural height; a rotation or
-   * resize from a short strip re-aligns the card top so it stays in view.
-   */
-  private revealProgramMonitor(alignWhenTall = false): void {
-    if (
-      typeof window === 'undefined' ||
-      typeof window.matchMedia !== 'function' ||
-      typeof window.requestAnimationFrame !== 'function'
-    ) {
-      return;
-    }
-    window.requestAnimationFrame(() => {
-      if (!this.showProgramSurface()) return;
-      const card = this.stageSurface?.nativeElement;
-      const scroller = card?.closest('.route-anim-host') as HTMLElement | null;
-      if (!card || !scroller) return;
-      this.observeMonitorStrip(scroller);
-      card.style.removeProperty('max-height');
-      if (!window.matchMedia('(max-height: 560px)').matches) {
-        if (alignWhenTall) this.alignMonitorTop(card, scroller);
-        return;
-      }
-      const strip = scroller.clientHeight;
-      if (strip <= 0) return;
-      const naturalHeight = card.getBoundingClientRect().height;
-      const cap = Math.min(Math.floor(window.innerHeight * 0.42), strip);
-      if (naturalHeight > strip + 1 && cap > 0) {
         card.style.maxHeight = `${cap}px`;
       }
       this.alignMonitorTop(card, scroller);
@@ -9441,9 +9459,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       if (size === lastSize) return;
       lastSize = size;
       if (this.showCameraSurface() && this.camera.isLive()) {
-        this.revealLiveViewfinder();
+        this.revealMonitorFit('camera');
       } else if (this.showProgramSurface()) {
-        this.revealProgramMonitor(true);
+        this.revealMonitorFit('program', true);
       }
     });
     observer.observe(scroller);
@@ -9457,13 +9475,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.monitorStripScroller = null;
   }
 
-  /** Drop the live-only height cap when the monitor leaves the camera feed. */
-  private clearLiveViewfinderReveal(): void {
-    this.stageSurface?.nativeElement.style.removeProperty('max-height');
-  }
-
-  /** Drop any short-strip cap that the PROGRAM fit applied. */
-  private clearProgramReveal(): void {
+  /** Drop the inline height cap that a monitor fit applied. */
+  private clearMonitorFit(): void {
     this.stageSurface?.nativeElement.style.removeProperty('max-height');
   }
 

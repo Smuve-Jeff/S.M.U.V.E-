@@ -1647,6 +1647,80 @@ async function expectProgramMonitorInView(page: Page) {
 }
 
 /**
+ * First load on a short landscape phone must show the idle PROGRAM card and
+ * HUD inside the routed scroller strip, at 100% and at 200% text.
+ * Callers seed auth and API mocks first.
+ */
+export async function expectIdleProgramInView(
+  page: Page,
+  options: { zoom?: boolean } = {}
+) {
+  const pageErrors: string[] = [];
+  const onError = (error: Error) => pageErrors.push(error.message);
+  page.on('pageerror', onError);
+  await gotoLabAtText(page, options);
+  await expect(page.locator('.monitor-tab.active')).toHaveText('PROGRAM');
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+  await expect(page.locator('.monitor-flip')).toHaveCount(0);
+  await expectProgramMonitorInView(page);
+  page.off('pageerror', onError);
+  expect(pageErrors).toEqual([]);
+}
+
+/**
+ * Keyboard-style focus of the on-picture flip button must not scroll the live
+ * monitor out of the short-landscape strip before activation. Enter still
+ * switches the angle and keeps the fitted monitor in view.
+ * Callers seed auth and API mocks first.
+ */
+export async function expectFlipFocusKeepsMonitorInView(
+  page: Page,
+  options: { zoom?: boolean; frame?: { width: number; height: number } } = {}
+) {
+  const pageErrors: string[] = [];
+  const onError = (error: Error) => pageErrors.push(error.message);
+  page.on('pageerror', onError);
+  await installLiveCameraStub(
+    page,
+    options.frame ?? { width: 1080, height: 1920 }
+  );
+  await gotoLabAtText(page, options);
+  await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
+  await page.locator('.monitor-empty-cta').click();
+  await expect(page.locator('.monitor-rec')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.camera-status-chip').first()).toHaveText('LIVE', {
+    timeout: 15_000,
+  });
+  await expect(page.locator('.monitor-flip')).toBeVisible();
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+  await expectMonitorInView(page);
+  const scrollTop = () =>
+    page.evaluate(() =>
+      Math.round(document.querySelector('.route-anim-host')?.scrollTop ?? -1)
+    );
+  const before = await scrollTop();
+  // Native focus follows the same scroll-into-view path as keyboard Tab, but
+  // does not run Playwright's pointer pre-scroll.
+  await page
+    .locator('.monitor-flip')
+    .evaluate((flip) => (flip as HTMLElement).focus());
+  await expect(page.locator('.monitor-flip')).toBeFocused();
+  await page.waitForTimeout(250);
+  expect(
+    Math.abs((await scrollTop()) - before),
+    'flip focus must not scroll the monitor'
+  ).toBeLessThanOrEqual(1);
+  await expectMonitorInView(page);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.monitor-flip')).toContainText(/Rear/i, {
+    timeout: 10_000,
+  });
+  await expectMonitorInView(page);
+  page.off('pageerror', onError);
+  expect(pageErrors).toEqual([]);
+}
+
+/**
  * Starts a portrait live camera, switches the monitor to PROGRAM, and checks
  * the program card and HUD stay inside the short-landscape scroller strip.
  * Callers seed auth and API mocks first.

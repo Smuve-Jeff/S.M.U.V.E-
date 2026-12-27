@@ -2295,6 +2295,12 @@ canvas {
   text-transform: uppercase;
   cursor: pointer;
   touch-action: manipulation;
+  /* The routed scroller reserves bottom padding for the mobile dock, which
+     would let focus on this on-picture button scroll the monitor top out of
+     the strip. Cancel that padding in the button's scroll box only. */
+  scroll-margin-bottom: calc(
+    -1 * (var(--mobile-dock-height, 92px) + env(safe-area-inset-bottom, 0px) + 16px)
+  );
 }
 
 .monitor-flip span:last-child {
