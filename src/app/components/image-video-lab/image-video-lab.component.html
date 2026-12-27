@@ -802,35 +802,42 @@
                   </div>
                 </div>
               } @else {
-                <div class="monitor-rec" [class.recording]="camera.isRecording()">
-                  <span class="monitor-rec-dot"></span>
-                  <span>{{
-                    camera.isRecording()
-                      ? 'REC ' + camera.recordingSeconds() + 's'
-                      : camera.qualityLabel()
-                  }}</span>
-                </div>
-
                 <!--
-                  The flip button lives on the picture, not in a control row:
-                  that is where an operator's thumb already is, and it names the
-                  angle it switches to so the tap is never a guess.
+                  Live overlays share one wrapping row: the flip button sits
+                  at the leading edge and the quality badge at the trailing
+                  edge. When 200% text makes them wider than the monitor, the
+                  badge wraps onto its own row instead of covering the button.
                 -->
-                @if (camera.angles().length > 1) {
-                  <button
-                    type="button"
-                    class="monitor-flip"
-                    [disabled]="!camera.canSwitchDevice()"
-                    [attr.aria-label]="
-                      'Switch camera angle, currently ' +
-                      camera.activeAngleLabel()
-                    "
-                    (click)="flipCameraAngle()"
-                  >
-                    <span class="material-symbols-outlined">cameraswitch</span>
-                    <span>{{ camera.activeAngleLabel() }}</span>
-                  </button>
-                }
+                <div class="monitor-live-top">
+                  <!--
+                    The flip button lives on the picture, not in a control row:
+                    that is where an operator's thumb already is, and it names
+                    the angle it switches to so the tap is never a guess.
+                  -->
+                  @if (camera.angles().length > 1) {
+                    <button
+                      type="button"
+                      class="monitor-flip"
+                      [disabled]="!camera.canSwitchDevice()"
+                      [attr.aria-label]="
+                        'Switch camera angle, currently ' +
+                        camera.activeAngleLabel()
+                      "
+                      (click)="flipCameraAngle()"
+                    >
+                      <span class="material-symbols-outlined">cameraswitch</span>
+                      <span>{{ camera.activeAngleLabel() }}</span>
+                    </button>
+                  }
+                  <div class="monitor-rec" [class.recording]="camera.isRecording()">
+                    <span class="monitor-rec-dot"></span>
+                    <span>{{
+                      camera.isRecording()
+                        ? 'REC ' + camera.recordingSeconds() + 's'
+                        : camera.qualityLabel()
+                    }}</span>
+                  </div>
+                </div>
               }
             }
 

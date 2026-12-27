@@ -428,6 +428,94 @@ describe('ImageVideoLab device CSS', () => {
     ).not.toContain('.fx-apply-button');
   });
 
+  it('wraps and compacts live viewfinder overlays above the HUD on short cards', () => {
+    // The flip button and quality badge share a wrapping row, with the badge
+    // pushed to the trailing edge and wrapping below the button at 200% text.
+    expect(template).toMatch(
+      /<div class="monitor-live-top">\s*<!--[\s\S]*?-->\s*@if \(camera\.angles\(\)\.length > 1\) \{\s*<button[\s\S]*?class="monitor-flip"[\s\S]*?<\/button>\s*\}\s*<div class="monitor-rec"/s,
+    );
+    const top = blockAt('.monitor-live-top {');
+    expect(top).toContain('position: absolute');
+    expect(top).toContain('display: flex');
+    expect(top).toContain('flex-wrap: wrap');
+    expect(top).toContain('justify-content: flex-end');
+    expect(top).toContain('pointer-events: none');
+    expect(blockAt('.monitor-live-top > * {')).toContain('pointer-events: auto');
+    const flip = blockAt('\n.monitor-flip {');
+    expect(flip).toContain('margin-right: auto');
+    expect(flip).toContain('min-height: 2.75rem');
+    expect(flip).not.toContain('position: absolute');
+    expect(css).toContain('.monitor-flip span:last-child {');
+    const rec = blockAt('\n.monitor-rec {');
+    expect(rec).toContain('max-width: 70%');
+    expect(rec).not.toContain('position: absolute');
+    expect(blockAt('.monitor-rec > span:last-child {')).toContain(
+      'text-overflow: ellipsis',
+    );
+
+    // The compact live tier follows the base rules so it wins the cascade and
+    // keeps the 44px touch floor with px floors.
+    const liveTier = blockAt(
+      '@container monitor-card (max-height: 10rem) {',
+      css.indexOf('.monitor-rec-dot {'),
+    );
+    expect(liveTier).toContain('.monitor-live-top {');
+    expect(liveTier).toMatch(/top:\s*0\.4rem/);
+    expect(liveTier).toMatch(/left:\s*0\.4rem/);
+    expect(liveTier).toMatch(/right:\s*0\.4rem/);
+    expect(liveTier).toMatch(/gap:\s*0\.2rem/);
+    // Scoped under the row so the compact values beat the coarse-pointer
+    // `.cinema-shell button` floor (which would restore 2.75rem on touch).
+    expect(liveTier).toMatch(
+      /\.monitor-live-top \.monitor-flip\s*\{[^}]*min-height:\s*max\(1\.5rem,\s*44px\)/s,
+    );
+    expect(liveTier).toMatch(
+      /\.monitor-live-top \.monitor-flip\s*\{[^}]*font-size:\s*max\(0\.5rem,\s*10px\)/s,
+    );
+    expect(liveTier).toMatch(
+      /\.monitor-live-top \.monitor-flip \.material-symbols-outlined\s*\{[^}]*font-size:\s*max\(0\.7rem,\s*12px\)/s,
+    );
+    expect(liveTier).toMatch(
+      /\.monitor-live-top \.monitor-rec\s*\{[^}]*max-width:\s*100%/s,
+    );
+    expect(liveTier).toMatch(
+      /\.monitor-live-top \.monitor-rec\s*\{[^}]*font-size:\s*max\(0\.42rem,\s*9px\)/s,
+    );
+    expect(liveTier).toMatch(
+      /\.monitor-live-top \.monitor-flip \.material-symbols-outlined\s*\{[^}]*flex:\s*0 0 auto/s,
+    );
+    expect(liveTier).toMatch(
+      /\.monitor-live-top \.monitor-flip span:last-child\s*\{[^}]*min-width:\s*0/s,
+    );
+    expect(liveTier).toMatch(
+      /\.monitor-live-top \.monitor-rec-dot\s*\{[^}]*width:\s*0\.3rem/s,
+    );
+
+    // Wide camera feeds make the card too short to stack; one row keeps both
+    // overlays above the HUD, with the badge taking the remaining width. The
+    // query measures the content box, so 4.625rem leaves 16:9 on a 320px phone
+    // in the stacked tier with its full quality text.
+    const rowTier = blockAt(
+      '@container monitor-card (max-height: 4.625rem) {',
+      css.indexOf('.monitor-rec-dot {'),
+    );
+    expect(rowTier).not.toBe('');
+    expect(rowTier).toContain('.monitor-live-top {');
+    expect(rowTier).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rowTier).toMatch(
+      /\.monitor-live-top \.monitor-flip\s*\{[^}]*flex:\s*0 1 auto/s,
+    );
+    expect(rowTier).toMatch(
+      /\.monitor-live-top \.monitor-flip\s*\{[^}]*max-width:\s*50%/s,
+    );
+    expect(rowTier).toMatch(
+      /\.monitor-live-top \.monitor-rec\s*\{[^}]*flex:\s*1 1 0/s,
+    );
+    expect(rowTier).toMatch(
+      /\.monitor-live-top \.monitor-rec\s*\{[^}]*min-width:\s*0/s,
+    );
+  });
+
   it('keeps the offline viewfinder overlay scrollable, compact and clear of the HUD', () => {
     const container = blockAt('@supports (container-type: size) {');
     expect(container).toContain('.monitor-card');
@@ -473,9 +561,13 @@ describe('ImageVideoLab device CSS', () => {
     // The idle HUD stays visible on short cards but compacts to fit them. Its
     // tier comes after the base HUD rules so the compact values win.
     const hudTier = blockAt(
-      '@container monitor-card (max-height: 7rem) {',
+      '@container monitor-card (max-height: 7.25rem) {',
       css.indexOf('.monitor-dot {'),
     );
+    // The compact HUD tier must not reach the normal 320px PROGRAM card
+    // (7.74rem at 100% text), which keeps its full-size pills.
+    expect(hudTier).not.toBe('');
+    expect(hudTier).not.toContain('max-height: 8rem');
     expect(hudTier).toMatch(/inset:\s*auto 0\.4rem 0\.4rem 0\.4rem/);
     expect(hudTier).toMatch(/gap:\s*0\.25rem/);
     expect(hudTier).toMatch(

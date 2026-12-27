@@ -8,6 +8,7 @@ import {
 import {
   expectAcademyDialogFits,
   expectCameraOfflineAndRecovery,
+  expectLiveViewfinderFits,
   expectPopulatedProjectsFit,
   expectResumeOverlayFits,
   mockAppApi,
@@ -639,6 +640,13 @@ for (const profile of [
     }) => {
       test.setTimeout(120_000);
       await expectCameraOfflineAndRecovery(page, { zoom: false });
+    });
+
+    test('keeps the live viewfinder overlays clear inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveViewfinderFits(page, { zoom: false });
     });
   });
 }

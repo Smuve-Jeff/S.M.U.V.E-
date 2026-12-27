@@ -1001,9 +1001,17 @@ export async function expectCameraOfflineAndRecovery(
       hud: `${Math.round(hud.width)}x${Math.round(hud.height)}`,
       pills: pills.length,
       pillsInside,
+      pillFont: pills.length
+        ? Math.min(
+            ...pills.map((pill) => parseFloat(getComputedStyle(pill).fontSize))
+          )
+        : 0,
     };
   });
   expect(idleHud.fits, JSON.stringify(idleHud)).toBe(true);
+  // The normal 320px PROGRAM card keeps the full-size pills; only the short
+  // zoomed card drops to the compact type (13.44px at 200% text).
+  expect(idleHud.pillFont, JSON.stringify(idleHud)).toBeGreaterThanOrEqual(8.5);
 
   await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
   if (options.embedded) {
@@ -1051,6 +1059,274 @@ export async function expectCameraOfflineAndRecovery(
   expect(chipBox!.y + chipBox!.height).toBeLessThanOrEqual(
     cardBox!.y + cardBox!.height + 1
   );
+  page.off('pageerror', onError);
+  expect(pageErrors).toEqual([]);
+}
+
+/**
+ * Starts a synthetic live camera (a canvas MediaStream behind two named video
+ * inputs) and checks the live viewfinder overlays: the flip button and quality
+ * badge must not overlap each other or the HUD, must stay inside the monitor
+ * card at 100% and 200% text, and must survive flipping to the rear angle.
+ * PROGRAM must keep the live HUD inside its shorter card with no live badges.
+ * Callers seed auth and API mocks first.
+ */
+export async function expectLiveViewfinderFits(
+  page: Page,
+  options: {
+    zoom?: boolean;
+    /** Camera feed frame size; drives the monitor aspect ratio. */
+    frame?: { width: number; height: number };
+  } = {}
+) {
+  const pageErrors: string[] = [];
+  const onError = (error: Error) => pageErrors.push(error.message);
+  page.on('pageerror', onError);
+  const frame = options.frame ?? { width: 1280, height: 720 };
+  await page.addInitScript((feed) => {
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices.enumerateDevices = async () =>
+      [
+        {
+          deviceId: 'front',
+          kind: 'videoinput',
+          label: 'Front Camera',
+          groupId: 'g1',
+        },
+        {
+          deviceId: 'rear',
+          kind: 'videoinput',
+          label: 'Back Camera',
+          groupId: 'g2',
+        },
+      ] as unknown as MediaDeviceInfo[];
+    navigator.mediaDevices.getUserMedia = async (
+      constraints?: MediaStreamConstraints
+    ) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(0, 0, 640, 360);
+      const stream = canvas.captureStream(5);
+      const track = stream.getVideoTracks()[0];
+      // Honour the requested input so the rear angle reports its own device.
+      const video = (constraints?.video ?? {}) as MediaTrackConstraints;
+      const requested = video.deviceId as { exact?: string } | undefined;
+      const deviceId = requested?.exact === 'rear' ? 'rear' : 'front';
+      const facingMode = deviceId === 'rear' ? 'environment' : 'user';
+      track.getSettings = () =>
+        ({
+          width: feed.width,
+          height: feed.height,
+          frameRate: 30,
+          deviceId,
+          facingMode,
+        }) as MediaTrackSettings;
+      track.getCapabilities = () =>
+        ({
+          width: { max: 1920 },
+          height: { max: 1080 },
+          frameRate: { max: 60 },
+          facingMode: ['user', 'environment'],
+        }) as unknown as MediaTrackCapabilities;
+      track.applyConstraints = async () => {};
+      return stream;
+    };
+  }, frame);
+
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+
+  await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
+  await page.locator('.monitor-empty-cta').click();
+  await expect(page.locator('.monitor-rec')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.camera-status-chip').first()).toHaveText('LIVE', {
+    timeout: 15_000,
+  });
+  await expect(page.locator('.monitor-flip')).toBeVisible();
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+
+  const measure = () =>
+    page.evaluate(() => {
+      const card = document.querySelector('.monitor-card')!.getBoundingClientRect();
+      const box = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: Math.round(rect.left * 10) / 10,
+          right: Math.round(rect.right * 10) / 10,
+          top: Math.round(rect.top * 10) / 10,
+          bottom: Math.round(rect.bottom * 10) / 10,
+          width: Math.round(rect.width * 10) / 10,
+          height: Math.round(rect.height * 10) / 10,
+        };
+      };
+      const inside = (rect: {
+        left: number;
+        right: number;
+        top: number;
+        bottom: number;
+      }) =>
+        rect.left >= card.left - 1 &&
+        rect.right <= card.right + 1 &&
+        rect.top >= card.top - 1 &&
+        rect.bottom <= card.bottom + 1;
+      const pick = (selector: string) => {
+        const el = document.querySelector(selector) as HTMLElement | null;
+        if (!el) throw new Error(`missing ${selector}`);
+        return el;
+      };
+      const rec = pick('.monitor-rec');
+      const flip = pick('.monitor-flip');
+      const hud = pick('.monitor-hud');
+      const top = pick('.monitor-live-top');
+      const flipLabel = pick('.monitor-flip span:last-child');
+      const pills = [
+        ...hud.querySelectorAll('.monitor-transport, .monitor-source-tag'),
+      ] as HTMLElement[];
+      const items = [
+        { name: 'quality badge', el: rec, own: true },
+        { name: 'flip button', el: flip, own: true },
+        { name: 'HUD', el: hud, own: true },
+        ...pills.map((el, index) => ({
+          name: `HUD pill ${index + 1}`,
+          el,
+          own: false,
+        })),
+      ];
+      const boxes = items.map((item) => ({
+        name: item.name,
+        own: item.own,
+        box: box(item.el),
+        scrollWidth: item.el.scrollWidth,
+        clientWidth: item.el.clientWidth,
+      }));
+      const overlaps: string[] = [];
+      for (let first = 0; first < boxes.length; first += 1) {
+        for (let second = first + 1; second < boxes.length; second += 1) {
+          // Pills live inside the HUD box; check them against each other and
+          // against the other overlays, not against their own container.
+          if (!boxes[first].own && !boxes[second].own) {
+            // pill pair: keep
+          } else if (boxes[first].name === 'HUD' || boxes[second].name === 'HUD') {
+            if (!boxes[first].own || !boxes[second].own) continue;
+          }
+          const a = boxes[first].box;
+          const b = boxes[second].box;
+          const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const overlapY =
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (overlapX > 1 && overlapY > 1) {
+            overlaps.push(
+              `${boxes[first].name} overlaps ${boxes[second].name} (${Math.round(overlapX)}x${Math.round(overlapY)})`
+            );
+          }
+        }
+      }
+      return {
+        top: box(top),
+        recText: (rec.textContent ?? '').trim().replace(/\s+/g, ' '),
+        flipText: (flipLabel.textContent ?? '').trim(),
+        items: boxes.map(({ name, box: rect }) => ({
+          name,
+          ...rect,
+          inside: inside(rect),
+        })),
+        overlaps,
+        flipOverflow: flip.scrollWidth > flip.clientWidth + 1,
+        flipLabelOverflow: flipLabel.scrollWidth > flipLabel.clientWidth + 1,
+        recFits: rec.scrollWidth <= rec.clientWidth + 1,
+        hudPillsFit: boxes
+          .filter((entry) => !entry.own)
+          .every((entry) => entry.scrollWidth <= entry.clientWidth + 1),
+      };
+    });
+
+  let layout = await measure();
+  expect(layout.recText, 'quality badge text').toContain(
+    `${frame.width}×${frame.height}`
+  );
+  expect(layout.flipText, 'flip button angle').toBe('Front');
+  // The 16:9 feed always keeps the full quality text; only the one-row tier
+  // for wide feeds ellipsizes it.
+  if (!options.frame) {
+    expect(layout.recFits, 'quality badge text fits').toBe(true);
+  }
+  expect(layout.overlaps).toEqual([]);
+  expect(layout.flipOverflow, 'flip button overflow').toBe(false);
+  expect(layout.flipLabelOverflow, 'flip label overflow').toBe(false);
+  expect(layout.hudPillsFit, 'HUD pills overflow').toBe(true);
+  for (const item of layout.items) {
+    expect(
+      item.inside,
+      `${item.name} inside monitor (${JSON.stringify(item)})`
+    ).toBe(true);
+  }
+  const flipBox = layout.items.find((item) => item.name === 'flip button')!;
+  expect(flipBox.height, 'flip touch height').toBeGreaterThanOrEqual(43.5);
+  expect(flipBox.width, 'flip touch width').toBeGreaterThanOrEqual(43.5);
+
+  // Flipping to the rear angle must keep every overlay readable and clear.
+  await page.locator('.monitor-flip').click();
+  await expect(page.locator('.monitor-flip')).toContainText(/Rear/i, {
+    timeout: 10_000,
+  });
+  layout = await measure();
+  expect(layout.flipText, 'flipped angle').toBe('Rear');
+  expect(layout.overlaps).toEqual([]);
+  for (const item of layout.items) {
+    expect(
+      item.inside,
+      `${item.name} inside monitor after flip (${JSON.stringify(item)})`
+    ).toBe(true);
+  }
+
+  // PROGRAM while live keeps the HUD inside its shorter card; the camera-only
+  // badges are not drawn there.
+  await page.locator('.monitor-tab', { hasText: 'PROGRAM' }).click();
+  await expect(page.locator('.monitor-rec')).toHaveCount(0);
+  await expect(page.locator('.monitor-flip')).toHaveCount(0);
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+  const program = await page.evaluate(() => {
+    const card = document.querySelector('.monitor-card')!.getBoundingClientRect();
+    const hud = document.querySelector('.monitor-hud')!.getBoundingClientRect();
+    const pills = [
+      ...document.querySelectorAll(
+        '.monitor-hud .monitor-transport, .monitor-hud .monitor-source-tag'
+      ),
+    ] as HTMLElement[];
+    const inside = (rect: DOMRect) =>
+      rect.left >= card.left - 1 &&
+      rect.right <= card.right + 1 &&
+      rect.top >= card.top - 1 &&
+      rect.bottom <= card.bottom + 1;
+    return {
+      hudInside: inside(hud),
+      pillsFit:
+        pills.length === 2 &&
+        pills.every(
+          (pill) =>
+            inside(pill.getBoundingClientRect()) &&
+            pill.scrollWidth <= pill.clientWidth + 1
+        ),
+    };
+  });
+  expect(program.hudInside, 'PROGRAM live HUD inside monitor').toBe(true);
+  expect(program.pillsFit, 'PROGRAM live HUD pills fit').toBe(true);
   page.off('pageerror', onError);
   expect(pageErrors).toEqual([]);
 }

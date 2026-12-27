@@ -2,6 +2,7 @@ import { test, expect, devices, type Page } from '@playwright/test';
 import {
   expectAcademyDialogFits,
   expectCameraOfflineAndRecovery,
+  expectLiveViewfinderFits,
   expectPopulatedProjectsFit,
   expectResumeOverlayFits,
   mockAppApi,
@@ -1582,6 +1583,13 @@ for (const profile of zoomProfiles) {
       test.setTimeout(120_000);
       await expectCameraOfflineAndRecovery(page, { zoom: true });
     });
+
+    test('keeps the live viewfinder overlays clear inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveViewfinderFits(page, { zoom: true });
+    });
   });
 }
 
@@ -2299,6 +2307,10 @@ for (const profile of [
     options: { ...pixel7, viewport: { width: 320, height: 800 } },
   },
   {
+    name: '500×900 phone',
+    options: { ...pixel7, viewport: { width: 500, height: 900 } },
+  },
+  {
     name: '1440×900 desktop',
     options: { viewport: { width: 1440, height: 900 } },
   },
@@ -2312,6 +2324,49 @@ for (const profile of [
       test.setTimeout(120_000);
       await expectCameraOfflineAndRecovery(page, { zoom: true });
     });
+
+    test('keeps the live viewfinder overlays clear inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveViewfinderFits(page, { zoom: true });
+    });
+  });
+}
+
+// Wide phone camera feeds (20:9 and 2.39:1) make the monitor card shorter
+// than 16:9, so the live overlays have to share one row above the HUD.
+for (const profile of [
+  {
+    name: '320×800 phone',
+    options: { ...pixel7, viewport: { width: 320, height: 800 } },
+  },
+  {
+    name: '360×800 phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+  },
+  {
+    name: '412×915 phone',
+    options: { ...pixel7, viewport: { width: 412, height: 915 } },
+  },
+]) {
+  test.describe(`200% text zoom wide live camera on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    for (const feed of [
+      { name: '20:9', width: 2400, height: 1080 },
+      { name: '2.39:1', width: 2560, height: 1080 },
+    ]) {
+      test(`keeps ${feed.name} live overlays clear inside the monitor`, async ({
+        page,
+      }) => {
+        test.setTimeout(120_000);
+        await expectLiveViewfinderFits(page, {
+          zoom: true,
+          frame: { width: feed.width, height: feed.height },
+        });
+      });
+    }
   });
 }
 
@@ -2323,6 +2378,13 @@ test.describe('camera viewfinder on 1280×800 desktop', () => {
   }) => {
     test.setTimeout(120_000);
     await expectCameraOfflineAndRecovery(page, { zoom: false });
+  });
+
+  test('keeps the live viewfinder overlays clear inside the monitor', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await expectLiveViewfinderFits(page, { zoom: false });
   });
 });
 
