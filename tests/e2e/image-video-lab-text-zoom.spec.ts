@@ -1330,6 +1330,389 @@ const expectPopulatedMediaCardsFit = async (
   }
 };
 
+/**
+ * Audit a live Broadcast Kit at 200% text and on a touch phone.
+ *
+ * Before this fix, the on-air relay strip spilled 35px past the Broadcast
+ * console at 320px/200% text, the live chat input squeezed to 40.4px beside
+ * SEND, long viewer chips hid their health metrics and POOR flag behind an
+ * ellipsis, and the chat controls stayed 37.6px tall on a coarse pointer.
+ * The live state needs the dev bundle because it seeds component signals with
+ * window.ng.getComponent; it is not part of the production smoke run.
+ */
+const expectPopulatedLiveBroadcastFits = async (
+  page: Page,
+  options: { zoom: boolean; coarse: boolean }
+) => {
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  const openSections = async () => {
+    for (let index = 0; index < 24; index += 1) {
+      const collapsed = page.locator(
+        '.cinema-shell button.section-toggle[aria-expanded="false"]'
+      );
+      if ((await collapsed.count()) === 0) break;
+      await collapsed.first().evaluate((el: HTMLElement) => el.click());
+      await page.waitForTimeout(60);
+    }
+  };
+  await settle();
+  await openSections();
+  await page.evaluate(() => {
+    const component = (window as any).ng?.getComponent?.(
+      document.querySelector('app-image-video-lab')
+    );
+    if (!component) throw new Error('Lab component not found');
+    component.selectProductionMode('stream');
+  });
+  await page.waitForTimeout(150);
+  await openSections();
+  await page.evaluate(() => {
+    const component = (window as any).ng.getComponent(
+      document.querySelector('app-image-video-lab')
+    );
+    (component.liveStream as any).hostingToken.set('tok-live-1');
+    component.liveStream.currentStream.set({
+      id: 1,
+      shareToken: 'tok-live-1',
+      hostId: 'host-1',
+      hostDisplayName: 'Host',
+      platform: 'smuve',
+      gameId: null,
+      lobbyId: null,
+      payload: null,
+      active: true,
+      startedAt: '2026-12-27T09:00:00.000Z',
+      endedAt: null,
+      viewerJoins: 42,
+      shareUrl:
+        'https://smuve.live/watch/tok-live-1-very-long-broadcast-share-link-with-extra-parameters?source=lab&destination=relay',
+    });
+  });
+  await page.waitForTimeout(350);
+  await page.evaluate(() => {
+    const component = (window as any).ng.getComponent(
+      document.querySelector('app-image-video-lab')
+    );
+    component.liveVideo.turnHealth.set({
+      configured: true,
+      managed: true,
+      available: true,
+      source: 'cloudflare',
+    });
+    component.liveVideo.viewerConnections.set([
+      {
+        socketId: 's1',
+        name: 'Viewer With A Very Long Display Name From The Chat',
+        state: 'relay',
+        rttMs: 450,
+        kbps: 320,
+      },
+      {
+        socketId: 's2',
+        name: 'Direct Fan',
+        state: 'direct',
+        rttMs: 84,
+        kbps: 1800,
+      },
+    ]);
+    component.liveVideo.viewerTransportUp.set(true);
+    (component.liveVideo as any).chatRoleActive.set(true);
+    component.liveVideo.chatMessages.set([
+      {
+        id: 'msg-1',
+        fromUserId: 'u1',
+        fromUserName: 'HostWithAnExtremelyLongDisplayName',
+        message:
+          'Welcome everyone to the live harbour broadcast — drop your questions in chat and we will answer them on the next beat.',
+        timestamp: 0,
+      },
+      {
+        id: 'msg-2',
+        fromUserId: 'u2',
+        fromUserName: 'Direct Fan',
+        message:
+          'https://smuve.live/watch/tok_live_stream_2026_very_long_unbroken_share_token_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789?source=lab',
+        timestamp: 1,
+      },
+    ]);
+  });
+  await page.waitForTimeout(120);
+  await openSections();
+  await settle();
+
+  await expect(page.locator('.broadcast-console')).toContainText('ON AIR');
+  const hostAlert = page.locator('.broadcast-console p[role="alert"]');
+  await expect(hostAlert).toContainText('NO CAMERA OR MIC');
+  await expect(hostAlert).toContainText('Retry Camera');
+  await expect(page.locator('app-live-relay-strip .relay-chip')).toHaveCount(2);
+  await expect(page.locator('.live-chat-line')).toHaveCount(2);
+  await expect(page.locator('.live-chat input')).toBeEnabled();
+
+  const layout = await page.evaluate((expectZoom) => {
+    const issues: string[] = [];
+    const consoleEl = document.querySelector(
+      '.broadcast-console'
+    ) as HTMLElement | null;
+    if (!consoleEl) {
+      return { issues: ['missing Broadcast Kit'], coarse: false };
+    }
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    const rectOf = (el: Element) => el.getBoundingClientRect();
+    const labelOf = (el: Element) =>
+      (el.getAttribute('aria-label') || el.textContent || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 34) || el.tagName.toLowerCase();
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    const consoleBox = rectOf(consoleEl);
+    if (consoleEl.scrollWidth > consoleEl.clientWidth + 1) {
+      issues.push(
+        `Broadcast Kit overflow sw=${consoleEl.scrollWidth} cw=${consoleEl.clientWidth}`
+      );
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+      issues.push('page horizontal overflow');
+    }
+
+    for (const el of [...consoleEl.querySelectorAll('*')] as HTMLElement[]) {
+      if (!visible(el)) continue;
+      const rect = rectOf(el);
+      const style = getComputedStyle(el);
+      if (rect.left < consoleBox.left - 1 || rect.right > consoleBox.right + 1) {
+        issues.push(
+          `child escapes ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 34)} right=${rect.right.toFixed(1)} box=${consoleBox.right.toFixed(1)}`
+        );
+      }
+      if (
+        style.whiteSpace === 'nowrap' &&
+        (el.textContent ?? '').trim() &&
+        !el.classList.contains('material-symbols-outlined') &&
+        el.scrollWidth > el.clientWidth + 1
+      ) {
+        issues.push(
+          `nowrap clips ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 34)} sw=${el.scrollWidth} cw=${el.clientWidth}`
+        );
+      }
+      if (
+        coarse &&
+        el.matches('button, a[href], input, select, textarea') &&
+        (rect.width < 43.5 || rect.height < 43.5)
+      ) {
+        issues.push(
+          `small target ${labelOf(el)} ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`
+        );
+      }
+    }
+
+    const strip = consoleEl.querySelector(
+      'app-live-relay-strip .relay-strip'
+    ) as HTMLElement | null;
+    if (!strip) {
+      issues.push('missing relay strip');
+    } else {
+      const stripBox = rectOf(strip);
+      if (strip.scrollWidth > strip.clientWidth + 1) {
+        issues.push(
+          `relay strip overflow sw=${strip.scrollWidth} cw=${strip.clientWidth}`
+        );
+      }
+      const rows = [...strip.querySelectorAll('.relay-row')];
+      if (rows.length !== 4) issues.push(`relay rows=${rows.length}`);
+      for (const row of rows) {
+        const rect = rectOf(row);
+        const node = row as HTMLElement;
+        if (
+          rect.left < stripBox.left - 1 ||
+          rect.right > stripBox.right + 1
+        ) {
+          issues.push(
+            `relay row escapes left=${rect.left.toFixed(1)} right=${rect.right.toFixed(1)} strip=${stripBox.left.toFixed(1)}-${stripBox.right.toFixed(1)}`
+          );
+        }
+        if (node.scrollWidth > node.clientWidth + 1) {
+          issues.push(
+            `relay row overflow sw=${node.scrollWidth} cw=${node.clientWidth}`
+          );
+        }
+      }
+      const chips = [...strip.querySelectorAll('.relay-chip')] as HTMLElement[];
+      if (chips.length !== 2) issues.push(`relay chips=${chips.length}`);
+      for (const chip of chips) {
+        const rect = rectOf(chip);
+        if (rect.left < stripBox.left - 1 || rect.right > stripBox.right + 1) {
+          issues.push(
+            `relay chip escapes left=${rect.left.toFixed(1)} right=${rect.right.toFixed(1)}`
+          );
+        }
+        if (chip.scrollWidth > chip.clientWidth + 1) {
+          issues.push(
+            `relay chip overflow sw=${chip.scrollWidth} cw=${chip.clientWidth}`
+          );
+        }
+        for (const part of [
+          ...chip.querySelectorAll('.relay-metric, .relay-flag'),
+        ]) {
+          const partRect = rectOf(part);
+          if (
+            partRect.left < rect.left - 1 ||
+            partRect.right > rect.right + 1
+          ) {
+            issues.push(
+              `${String(part.className).split(' ')[0]} escapes chip right=${partRect.right.toFixed(1)} chip=${rect.right.toFixed(1)}`
+            );
+          }
+        }
+      }
+      const relayText = strip.innerText.replace(/\s+/g, ' ').toUpperCase();
+      for (const expectedText of [
+        '1 DIRECT',
+        '1 RELAY',
+        '1 POOR',
+        '450 MS · 320 KBPS',
+        'VIEWER WITH A VERY LONG DISPLAY NAME',
+      ]) {
+        if (!relayText.includes(expectedText)) {
+          issues.push(`relay text missing ${expectedText}`);
+        }
+      }
+    }
+
+    const chat = consoleEl.querySelector('.live-chat') as HTMLElement | null;
+    if (!chat) {
+      issues.push('missing live chat');
+    } else {
+      const chatBox = rectOf(chat);
+      if (chat.scrollWidth > chat.clientWidth + 1) {
+        issues.push(
+          `live chat overflow sw=${chat.scrollWidth} cw=${chat.clientWidth}`
+        );
+      }
+      const input = chat.querySelector('input') as HTMLInputElement | null;
+      const button = chat.querySelector('button') as HTMLButtonElement | null;
+      if (!input || !button) {
+        issues.push('missing live chat composer');
+      } else {
+        const inputRect = rectOf(input);
+        const buttonRect = rectOf(button);
+        if (inputRect.width < 80) {
+          issues.push(`live chat input squeezed to ${inputRect.width.toFixed(1)}`);
+        }
+        for (const [label, rect] of [
+          ['live chat input', inputRect],
+          ['live chat button', buttonRect],
+        ] as Array<[string, DOMRect]>) {
+          if (
+            rect.left < chatBox.left - 1 ||
+            rect.right > chatBox.right + 1
+          ) {
+            issues.push(
+              `${label} escapes left=${rect.left.toFixed(1)} right=${rect.right.toFixed(1)} chat=${chatBox.left.toFixed(1)}-${chatBox.right.toFixed(1)}`
+            );
+          }
+        }
+        if (coarse) {
+          const fontSize = parseFloat(getComputedStyle(input).fontSize);
+          const minFont = expectZoom ? 22 : 16;
+          if (fontSize < minFont - 0.5) {
+            issues.push(
+              `live chat input font=${fontSize}px expected>=${minFont}px`
+            );
+          }
+        }
+      }
+      const lines = [...chat.querySelectorAll('.live-chat-line')];
+      if (lines.length !== 2) issues.push(`live chat lines=${lines.length}`);
+      for (const line of lines) {
+        const lineRect = rectOf(line);
+        const lineNode = line as HTMLElement;
+        if (lineNode.scrollWidth > lineNode.clientWidth + 1) {
+          issues.push(
+            `live chat line overflow sw=${lineNode.scrollWidth} cw=${lineNode.clientWidth}`
+          );
+        }
+        if (
+          lineRect.left < chatBox.left - 1 ||
+          lineRect.right > chatBox.right + 1
+        ) {
+          issues.push('live chat line escapes chat');
+        }
+        const strong = line.querySelector('strong') as HTMLElement;
+        const message = line.querySelector('span') as HTMLElement;
+        if (!strong || !message) {
+          issues.push('missing live chat name or message');
+          continue;
+        }
+        for (const [label, el] of [
+          ['live chat name', strong],
+          ['live chat message', message],
+        ] as Array<[string, HTMLElement]>) {
+          const rect = rectOf(el);
+          if (rect.left < chatBox.left - 1 || rect.right > chatBox.right + 1) {
+            issues.push(`${label} escapes chat`);
+          }
+          if (el.scrollWidth > el.clientWidth + 1) {
+            issues.push(
+              `${label} clips sw=${el.scrollWidth} cw=${el.clientWidth}`
+            );
+          }
+          if (getComputedStyle(el).whiteSpace === 'nowrap') {
+            issues.push(`${label} is nowrap`);
+          }
+        }
+        if (rectOf(message).width < 80) {
+          issues.push(
+            `live chat message squeezed to ${rectOf(message).width.toFixed(1)}`
+          );
+        }
+      }
+      const chatText = chat.innerText;
+      for (const expectedText of [
+        'HostWithAnExtremelyLongDisplayName',
+        'Welcome everyone to the live harbour broadcast',
+        'https://smuve.live/watch/tok_live_stream_2026_very_long_unbroken',
+      ]) {
+        if (!chatText.includes(expectedText)) {
+          issues.push(`chat text missing ${expectedText}`);
+        }
+      }
+    }
+    return { issues: [...new Set(issues)].slice(0, 30), coarse };
+  }, options.zoom);
+  expect(layout.coarse).toBe(options.coarse);
+  expect(layout.issues).toEqual([]);
+};
+
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
 const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
 delete pixel7.defaultBrowserType;
@@ -2672,6 +3055,17 @@ test.describe('200% text zoom on 320×800', () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test('keeps a populated live Broadcast Kit, relay chips and chat inside the phone at 200% text', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await expectPopulatedLiveBroadcastFits(page, { zoom: true, coarse: true });
+    expect(pageErrors).toEqual([]);
+  });
+
   test('keeps the Capture Deck, FX actions, Director panels and CGI card inside the phone', async ({
     page,
   }) => {
@@ -3093,6 +3487,76 @@ test.describe('200% text zoom on 320×800', () => {
     expect(pageErrors).toEqual([]);
   });
 });
+
+const liveBroadcastProfiles: Array<{
+  name: string;
+  options: any;
+  zoom: boolean;
+  coarse: boolean;
+}> = [
+  {
+    name: '360×800 200% phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+    zoom: true,
+    coarse: true,
+  },
+  {
+    name: '500×900 200% phone',
+    options: { ...pixel7, viewport: { width: 500, height: 900 } },
+    zoom: true,
+    coarse: true,
+  },
+  {
+    name: '540×900 200% phone',
+    options: { ...pixel7, viewport: { width: 540, height: 900 } },
+    zoom: true,
+    coarse: true,
+  },
+  {
+    name: 'Pixel 7 200% phone',
+    options: pixel7,
+    zoom: true,
+    coarse: true,
+  },
+  {
+    name: '1024×768 200% desktop',
+    options: { viewport: { width: 1024, height: 768 }, hasTouch: true },
+    zoom: true,
+    coarse: true,
+  },
+  {
+    name: '360×800 normal touch phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+    zoom: false,
+    coarse: true,
+  },
+  {
+    name: '1280×800 normal desktop',
+    options: { viewport: { width: 1280, height: 800 } },
+    zoom: false,
+    coarse: false,
+  },
+];
+
+for (const profile of liveBroadcastProfiles) {
+  test.describe(`live Broadcast Kit on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps populated relay rows, viewer chips and live chat inside the console', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectPopulatedLiveBroadcastFits(page, {
+        zoom: profile.zoom,
+        coarse: profile.coarse,
+      });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
 
 const fxApplyBoundaryProfiles = [
   {
