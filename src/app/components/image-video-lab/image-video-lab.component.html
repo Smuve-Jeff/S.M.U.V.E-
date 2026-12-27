@@ -3012,7 +3012,7 @@
             Photo Studio: enhance or cut out one still, then place the
             result on the overlay lane like a concept frame.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+          <div class="photo-studio rounded-xl border border-border bg-surface p-3 grid gap-2">
             <span
               class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
             >
@@ -3039,7 +3039,7 @@
                 alt="Photo loaded for the Photo Studio"
                 class="w-full rounded-lg border border-border"
               />
-              <div class="grid grid-cols-2 gap-2">
+              <div class="photo-actions grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   (click)="enhancePhoto()"
@@ -3079,13 +3079,13 @@
                   overlay's buffer is re-encoded to WAV on-device first —
                   fal cannot open the overlay's blob: URL.
                 -->
-                <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+                <div class="photo-talking-head rounded-xl border border-border bg-surface p-3 grid gap-2">
                   <span
                     class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
                   >
                     Talking Head — Still × Overlay
                   </span>
-                  <span class="text-[9px] uppercase text-text-dim">
+                  <span class="photo-talking-head-name text-[9px] uppercase text-text-dim">
                     Performs “{{ overlay.name }}” (first
                     {{ overlay.duration | number: '1.0-0' }}s, max 60s)
                   </span>
@@ -3218,7 +3218,7 @@
             </div>
 
             @if (videoEngine.audioOverlay(); as overlay) {
-              <span class="text-[10px] font-bold text-text-main truncate">
+              <span class="audio-overlay-name text-[10px] font-bold text-text-main">
                 {{ overlay.name }} · {{ overlay.duration | number: '1.0-0' }}s
               </span>
               <label class="grid gap-1">

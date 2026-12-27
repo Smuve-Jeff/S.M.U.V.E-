@@ -5182,6 +5182,37 @@ app-live-relay-strip {
 }
 
 /*
+  Photo Studio, its talking-head panel and the Audio Overlay bed name. A long
+  filename has no spaces: without wrapping and a minmax(0, 1fr) track it grew
+  the Photo Studio grid to 410px inside a 224px phone card and a 254px desktop
+  card. Grid children may shrink, images cap at the card width, and the names
+  wrap anywhere instead of pushing the card wider or clipping behind an
+  ellipsis.
+*/
+.photo-studio,
+.photo-talking-head {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.photo-studio > *,
+.photo-talking-head > *,
+.photo-talking-head-name,
+.audio-overlay-name {
+  min-width: 0;
+}
+
+.photo-studio img,
+.photo-talking-head img {
+  max-width: 100%;
+}
+
+.photo-talking-head-name,
+.audio-overlay-name {
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+/*
   At 200% text zoom a 360–412px phone matches 16em. The Projects card drops
   Delete below its body, and the Academy dialog scrolls as one surface so its
   32px title, progress row and chapters do not push Close or the lesson body
@@ -5344,6 +5375,10 @@ app-live-relay-strip {
   .broadcast-preview-warning,
   .broadcast-next-step {
     overflow-wrap: anywhere;
+  }
+
+  .photo-actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .fx-action-grid {

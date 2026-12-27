@@ -1070,6 +1070,266 @@ const expectPopulatedDeckAndRelinkFit = async (page: Page) => {
   expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
 };
 
+/**
+ * Audit populated Photo Studio, Director's Coach, Audio Overlay and failed
+ * concept prompt cards at normal or 200% text.
+ *
+ * A long audio-bed filename with no spaces used to grow the Photo Studio grid
+ * to 410px inside a 224px phone card and a 254px normal desktop card; the
+ * Audio Overlay bed name also clipped behind an ellipsis. Both names must wrap
+ * inside their cards, the Photo Studio action grid must stack at 16em, busy
+ * labels must stay inside their buttons, and every card must stay in the shell.
+ */
+const expectPopulatedMediaCardsFit = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await settle();
+
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(60);
+  }
+  await expect(page.locator('.photo-studio')).toBeVisible();
+
+  await page.evaluate((url) => {
+    const host = document.querySelector('app-image-video-lab');
+    const component = (window as any).ng?.getComponent?.(host);
+    if (!component) throw new Error('Lab component not found');
+    component.photoSource.set(url);
+    component.enhancedPhotoUrl.set(url);
+    component.cutoutPhotoUrl.set(url);
+    component.failedImagePrompt.set(
+      'A very long failed concept prompt describing a rainy neon skyline with reflections on wet asphalt, anamorphic lens flares, drifting smoke and a slow crane move over the harbour at midnight'
+    );
+    component.coachReport.set({
+      headline: 'Tighten the middle act before export',
+      narration:
+        'The cut opens well, but the middle act now has more than twice as many shots as the opening, which slows the chorus. Move the harbour wide earlier, trim the two repeated close-ups and keep the bridge for the final lift so the story lands on the beat.',
+      nextAction:
+        'Set the beach wide as the act-two opener, cut the lane into scenes, then export part one.',
+      steps: [],
+    });
+    component.aiQuota.set({
+      image: { used: 12, limit: 20, remaining: 8, resetsAt: null },
+      video: { used: 3, limit: 5, remaining: 2, resetsAt: null },
+    });
+    component.videoEngine.audioOverlay.set({
+      name: 'a_very_long_music_bed_filename_that_runs_on_and_on_2026.wav',
+      url: 'blob:probe',
+      duration: 183,
+      buffer: null,
+    });
+    component.audioOverlayError.set(
+      'The browser could not decode this audio file. Choose an MP3, WAV or M4A file under 30 MB.'
+    );
+  }, TINY_CAPTURE_PNG);
+  await settle();
+
+  const measure = () =>
+    page.evaluate(() => {
+      const titles = [
+        'Photo Studio',
+        "Director's Coach",
+        'Audio Overlay',
+        'Concept Prompt',
+      ];
+      const rectOf = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      };
+      const visible = (el: Element) => {
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          style.opacity !== '0'
+        );
+      };
+      const coarse = matchMedia('(pointer: coarse)').matches;
+      const narrowText = matchMedia('(max-width: 16em)').matches;
+      const issues: string[] = [];
+      const findCard = (title: string) => {
+        const label = [...document.querySelectorAll('span')].find(
+          (el) => (el.textContent ?? '').trim() === title
+        );
+        return label?.closest('.rounded-xl') as HTMLElement | null;
+      };
+      for (const title of titles) {
+        const card = findCard(title);
+        if (!card) {
+          issues.push(`missing card ${title}`);
+          continue;
+        }
+        const box = rectOf(card);
+        if (card.scrollWidth > card.clientWidth + 1) {
+          issues.push(
+            `${title} overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
+          );
+        }
+        for (const el of [...card.querySelectorAll('*')] as HTMLElement[]) {
+          if (!visible(el)) continue;
+          const rect = rectOf(el);
+          if (
+            rect.left < box.left - 1 ||
+            rect.right > box.right + 1 ||
+            rect.top < box.top - 1 ||
+            rect.bottom > box.bottom + 1
+          ) {
+            issues.push(
+              `${title} child escapes ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)}`
+            );
+          }
+          if (
+            coarse &&
+            el.matches(
+              'button, select, input[type="text"], input[type="range"], input[type="file"], label'
+            ) &&
+            (rect.width < 43.5 || rect.height < 43.5)
+          ) {
+            issues.push(
+              `${title} small target ${(el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 24)} ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`
+            );
+          }
+          if (el.matches('button')) {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const text = range.getBoundingClientRect();
+            if (
+              text.width > 0 &&
+              (text.left < rect.left - 1.5 ||
+                text.right > rect.right + 1.5 ||
+                text.top < rect.top - 1.5 ||
+                text.bottom > rect.bottom + 1.5)
+            ) {
+              issues.push(
+                `${title} button text escapes ${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)}`
+              );
+            }
+          }
+        }
+      }
+
+      const photoStudio = findCard('Photo Studio');
+      const photoActions = photoStudio?.querySelector('.photo-actions');
+      const photoImages = [...(photoStudio?.querySelectorAll('img') ?? [])];
+      const talkingHead = photoStudio?.querySelector('.photo-talking-head-name');
+      const audioName = document.querySelector(
+        '.audio-overlay-name'
+      ) as HTMLElement | null;
+      if (!photoStudio || !photoActions || !talkingHead || !audioName) {
+        issues.push('missing photo or audio state');
+      } else {
+        if (photoImages.length !== 3) {
+          issues.push(`photo images=${photoImages.length}`);
+        }
+        const columns = getComputedStyle(photoActions)
+          .gridTemplateColumns.trim()
+          .split(/\s+/)
+          .filter(Boolean).length;
+        const expectedColumns = narrowText ? 1 : 2;
+        if (columns !== expectedColumns) {
+          issues.push(
+            `photo action columns=${columns} expected=${expectedColumns}`
+          );
+        }
+        for (const [label, el] of [
+          ['talking head name', talkingHead],
+          ['audio overlay name', audioName],
+        ] as Array<[string, Element]>) {
+          const node = el as HTMLElement;
+          if (
+            getComputedStyle(node).whiteSpace === 'nowrap' ||
+            node.scrollWidth > node.clientWidth + 1 ||
+            node.scrollHeight > node.clientHeight + 1
+          ) {
+            issues.push(
+              `${label} clips sw=${node.scrollWidth} cw=${node.clientWidth} sh=${node.scrollHeight} ch=${node.clientHeight}`
+            );
+          }
+        }
+        if (!(talkingHead.textContent ?? '').includes('2026.wav')) {
+          issues.push('talking head name missing');
+        }
+      }
+
+      const pageText = document.body.textContent ?? '';
+      for (const [label, text] of [
+        ['coach report', 'Tighten the middle act before export'],
+        ['coach narration', 'Move the harbour wide earlier'],
+        ['AI budget', 'AI budget today'],
+        ['failed prompt', 'rainy neon skyline'],
+        ['audio error', 'could not decode this audio file'],
+      ] as Array<[string, string]>) {
+        if (!pageText.includes(text)) issues.push(`missing rendered ${label}`);
+      }
+
+      const shell = document.querySelector('.cinema-shell') as HTMLElement;
+      return {
+        issues: [...new Set(issues)].slice(0, 30),
+        shellScrollWidth: shell.scrollWidth,
+        shellClientWidth: shell.clientWidth,
+        docScrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      };
+    });
+
+  const normal = await measure();
+  expect(normal.issues).toEqual([]);
+  expect(normal.shellScrollWidth).toBeLessThanOrEqual(
+    normal.shellClientWidth + 1
+  );
+  expect(normal.docScrollWidth).toBeLessThanOrEqual(normal.viewportWidth + 1);
+
+  for (const busy of ['enhance', 'cutout', 'lip'] as const) {
+    await page.evaluate((state) => {
+      const component = (window as any).ng.getComponent(
+        document.querySelector('app-image-video-lab')
+      );
+      component.photoBusy.set(state);
+    }, busy);
+    await settle();
+    const busyLayout = await measure();
+    expect(busyLayout.issues, `Photo Studio busy=${busy}`).toEqual([]);
+  }
+};
+
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
 const pixel7: Partial<typeof devices['Pixel 7']> = { ...devices['Pixel 7'] };
 delete pixel7.defaultBrowserType;
@@ -2081,6 +2341,17 @@ for (const profile of zoomProfiles) {
       expect(pageErrors).toEqual([]);
     });
 
+    test('keeps populated Photo Studio and Audio Overlay cards inside the Lab at 200% text', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectPopulatedMediaCardsFit(page, { zoom: true });
+      expect(pageErrors).toEqual([]);
+    });
+
     test('keeps the resume overlay and Academy lesson dialog inside the viewport', async ({
       page,
     }) => {
@@ -2201,6 +2472,17 @@ for (const profile of normalDesktopProfiles) {
       });
 
       await expectCaptureDeckFits(page, { columns: 3, wrap: 'nowrap' });
+      expect(pageErrors).toEqual([]);
+    });
+
+    test('keeps populated Photo Studio and Audio Overlay cards on the desktop', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectPopulatedMediaCardsFit(page, { zoom: false });
       expect(pageErrors).toEqual([]);
     });
   });
@@ -2376,6 +2658,17 @@ test.describe('200% text zoom on 320×800', () => {
     page.on('pageerror', (error) => pageErrors.push(error.message));
 
     await expectPopulatedDeckAndRelinkFit(page);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('keeps populated Photo Studio and Audio Overlay cards inside the Lab at 200% text', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await expectPopulatedMediaCardsFit(page, { zoom: true });
     expect(pageErrors).toEqual([]);
   });
 
@@ -2881,6 +3174,17 @@ for (const profile of fxApplyBoundaryProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectPopulatedDeckAndRelinkFit(page);
+      expect(pageErrors).toEqual([]);
+    });
+
+    test('keeps populated Photo Studio and Audio Overlay cards inside the Lab across the 16em boundary', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectPopulatedMediaCardsFit(page, { zoom: true });
       expect(pageErrors).toEqual([]);
     });
   });
