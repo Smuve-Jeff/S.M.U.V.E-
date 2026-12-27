@@ -4877,6 +4877,19 @@ app-live-relay-strip {
   text-transform: uppercase;
 }
 
+/*
+  A stitch failure message and a blocked-manifest filename can arrive as one
+  unbroken token. Without a shrinkable, wrapping status span and readiness
+  text they widened the Film Maker panels to ~1450px and were clipped at the
+  panel edge on phones and desktop.
+*/
+.film-maker-meta > span[role='status'],
+.film-maker-readiness,
+.film-maker-paused {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .film-maker-paused {
   margin: 0.65rem 0 0;
   color: #fbbf24;

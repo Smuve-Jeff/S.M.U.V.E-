@@ -1947,7 +1947,9 @@ const expectDirectorLongTextFits = async (
  * long coach report, a long frame answer and the full-size canvas frame grab
  * used to widen each card to 840-1076px and push the sidebar past the phone
  * and desktop shell. The real buttons are pressed against a mocked provider
- * so all three cards are tested through their live paths.
+ * so all three cards are tested through their live paths, first with success
+ * replies and then with a provider outage that shows the Vision error and the
+ * local Coach and AI VFX fallbacks.
  */
 const expectProviderCardsFit = async (
   page: Page,
@@ -1961,6 +1963,8 @@ const expectProviderCardsFit = async (
     nextAction: `Next_${'F'.repeat(215)}`,
   };
   const visionAnswer = `Vision answer with an unbroken frame URL https://smuve.live/frames/${'J'.repeat(160)}`;
+  const visionError = `VISION_PROVIDER_ERROR_${'K'.repeat(180)}`;
+  let failProviders = false;
 
   await page.route('**/api/ai/**', async (route) => {
     const request = route.request();
@@ -1971,6 +1975,13 @@ const expectProviderCardsFit = async (
         body: JSON.stringify(payload),
       });
     if (request.method() !== 'POST') return reply({ ok: true });
+    if (failProviders) {
+      return route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: visionError }),
+      });
+    }
     if (request.url().endsWith('/ai/vision')) {
       return reply({ text: visionAnswer });
     }
@@ -2027,15 +2038,21 @@ const expectProviderCardsFit = async (
   await expect(page.locator('.ai-vfx-card')).toBeVisible();
   await expect(page.locator('.vision-card')).toBeVisible();
   await expect(page.locator('.coach-card')).toBeVisible();
+  const visionAsk = page
+    .locator('.vision-card')
+    .getByRole('button', { name: 'Ask the Director', exact: true });
+  const coachAsk = page
+    .locator('.coach-card')
+    .getByRole('button', { name: 'Ask the Director', exact: true });
+  const generateVfx = page
+    .locator('.ai-vfx-card')
+    .getByRole('button', { name: 'Generate AI VFX', exact: true });
 
   // A still on the timeline sizes the monitor canvas so Vision can grab it.
   await ingestStill(page, 'provider-answer-frame.png');
   await settle();
 
-  await page
-    .locator('.vision-card')
-    .getByRole('button', { name: 'Ask the Director', exact: true })
-    .click();
+  await visionAsk.click();
   await expect(page.locator('.vision-card')).toContainText(
     'Vision answer with an unbroken frame URL'
   );
@@ -2050,10 +2067,7 @@ const expectProviderCardsFit = async (
     )
     .toBe(true);
 
-  await page
-    .locator('.coach-card')
-    .getByRole('button', { name: 'Ask the Director', exact: true })
-    .click();
+  await coachAsk.click();
   await expect(page.locator('.coach-card')).toContainText(/Headline_/i);
   await expect(page.locator('.coach-card')).toContainText(/Narration_/i);
   await expect(page.locator('.coach-card')).toContainText(/Next_/i);
@@ -2061,10 +2075,7 @@ const expectProviderCardsFit = async (
     /COACHED — HEADLINE_/i
   );
 
-  await page
-    .locator('.ai-vfx-card')
-    .getByRole('button', { name: 'Generate AI VFX', exact: true })
-    .click();
+  await generateVfx.click();
   await expect(page.locator('.ai-vfx-card')).toContainText(
     `RECIPE_${'G'.repeat(53)}`
   );
@@ -2074,18 +2085,280 @@ const expectProviderCardsFit = async (
   await expect(page.locator('.ai-vfx-card')).toContainText('Halftone 80%');
   await settle();
 
-  const layout = await page.evaluate(() => {
-    const visible = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        style.opacity !== '0'
+  const measureCards = () =>
+    page.evaluate(() => {
+      const visible = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          style.opacity !== '0'
+        );
+      };
+      const rectOf = (el: Element) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      };
+      const labelOf = (el: Element) =>
+        (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
+        el.tagName.toLowerCase();
+      const issues: string[] = [];
+      const shell = document.querySelector('.cinema-shell') as HTMLElement;
+      const aside = document.querySelector('.cinema-aside') as HTMLElement;
+      const asideBox = rectOf(aside);
+      const cards: Array<{
+        name: string;
+        scrollWidth: number;
+        clientWidth: number;
+      }> = [];
+      for (const [name, selector] of [
+        ['AI feedback', '.ai-feedback-card'],
+        ["AI Special Effects", '.ai-vfx-card'],
+        ['Vision', '.vision-card'],
+        ["Director's Coach", '.coach-card'],
+      ] as const) {
+        const card = document.querySelector(selector) as HTMLElement | null;
+        if (!card) {
+          issues.push(`missing ${name} card`);
+          continue;
+        }
+        const box = rectOf(card);
+        cards.push({
+          name,
+          scrollWidth: card.scrollWidth,
+          clientWidth: card.clientWidth,
+        });
+        if (card.scrollWidth > card.clientWidth + 1) {
+          issues.push(
+            `${name} overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
+          );
+        }
+        if (
+          box.left < asideBox.left - 1 ||
+          box.right > asideBox.right + 1 ||
+          box.left < -1 ||
+          box.right > window.innerWidth + 1
+        ) {
+          issues.push(
+            `${name} escapes aside left=${box.left.toFixed(1)} right=${box.right.toFixed(1)} aside=${asideBox.left.toFixed(1)}-${asideBox.right.toFixed(1)}`
+          );
+        }
+        for (const child of [...card.querySelectorAll('*')].filter(visible)) {
+          const rect = rectOf(child);
+          if (rect.left < box.left - 2 || rect.right > box.right + 2) {
+            issues.push(
+              `${name} child escapes ${labelOf(child)} left=${rect.left.toFixed(1)} right=${rect.right.toFixed(1)} card=${box.left.toFixed(1)}-${box.right.toFixed(1)}`
+            );
+          }
+          const element = child as HTMLElement;
+          if (
+            !['INPUT', 'SELECT', 'TEXTAREA'].includes(child.tagName) &&
+            element.scrollWidth > element.clientWidth + 2
+          ) {
+            issues.push(
+              `${name} child overflow ${labelOf(child)} sw=${element.scrollWidth} cw=${element.clientWidth}`
+            );
+          }
+          if (child.tagName === 'BUTTON') {
+            const range = document.createRange();
+            range.selectNodeContents(child);
+            const text = range.getBoundingClientRect();
+            if (
+              text.width > 0 &&
+              (text.left < rect.left - 1.5 ||
+                text.right > rect.right + 1.5 ||
+                text.top < rect.top - 1.5 ||
+                text.bottom > rect.bottom + 1.5)
+            ) {
+              issues.push(`${name} button text escapes ${labelOf(child)}`);
+            }
+          }
+        }
+      }
+      const image = document.querySelector(
+        '.vision-card img'
+      ) as HTMLImageElement | null;
+      return {
+        issues: [...new Set(issues)].slice(0, 30),
+        cards,
+        image: image
+          ? {
+              naturalWidth: image.naturalWidth,
+              naturalHeight: image.naturalHeight,
+              ...rectOf(image),
+            }
+          : null,
+        shellScrollWidth: shell.scrollWidth,
+        shellClientWidth: shell.clientWidth,
+        docScrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      };
+    });
+
+  const expectMeasuredCards = async (label: string) => {
+    const layout = await measureCards();
+    expect(layout.issues, label).toEqual([]);
+    expect(layout.cards, label).toHaveLength(4);
+    for (const card of layout.cards) {
+      expect(card.scrollWidth, `${label}: ${card.name} card`).toBeLessThanOrEqual(
+        card.clientWidth + 1
       );
-    };
+    }
+    expect(layout.image?.naturalWidth, label).toBeGreaterThan(0);
+    expect(layout.image?.width, label).toBeGreaterThan(0);
+    expect(layout.image?.height, label).toBeGreaterThan(0);
+    expect(layout.shellScrollWidth, label).toBeLessThanOrEqual(
+      layout.shellClientWidth + 1
+    );
+    expect(layout.docScrollWidth, label).toBeLessThanOrEqual(
+      layout.viewportWidth + 1
+    );
+  };
+
+  await expectMeasuredCards('provider replies');
+
+  // A provider outage shows the Vision error and falls back to the local
+  // Coach report and AI VFX shelf recipe inside the same cards.
+  failProviders = true;
+  await expect(visionAsk).toBeEnabled();
+  await visionAsk.click();
+  await expect(page.locator('.vision-card')).toContainText(
+    `VISION FAILED: ${visionError}`
+  );
+  await expect(coachAsk).toBeEnabled();
+  await coachAsk.click();
+  await expect(page.locator('.coach-card')).toContainText(
+    'You are at "Load the audio bed"'
+  );
+  await expect(page.locator('.ai-feedback-card')).toContainText(
+    /COACHED — LOAD THE AUDIO BED/i
+  );
+  await expect(generateVfx).toBeEnabled();
+  await generateVfx.click();
+  await expect(page.locator('.ai-vfx-card')).toContainText(
+    'PROVIDER OUT OF REACH'
+  );
+  await expect(page.locator('.ai-vfx-card')).toContainText(
+    'LOADED THE LOCAL'
+  );
+  await expect(page.locator('.ai-vfx-card')).not.toContainText('Description_');
+  await settle();
+  await expectMeasuredCards('provider error replies');
+};
+
+/**
+ * Audit populated Film Maker states: a blocked manifest with a long unbroken
+ * section filename, a stitch error message with a long URL, the real file
+ * input's long filenames and the paused notice.
+ *
+ * Before this fix, the readiness line and stitch status widened the panels to
+ * ~1434-1453px and the outer Film Maker panel clipped them on phones and
+ * desktop. The real file input is driven, then persisted section/status state
+ * is seeded because browser stitching and section capture cannot run in CI.
+ */
+const expectFilmMakerStatesFit = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const longFile =
+    'smuve_film_section_UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.mp4';
+  const stitchError =
+    'FFMPEG FAILED: https://smuve.live/stitch/error/UNBROKEN_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await settle();
+
+  await page.locator('.film-maker-launch').click();
+  await expect(page.locator('.film-maker')).toBeVisible();
+  await expect(page.locator('.film-maker-row').first()).toBeVisible();
+
+  await page.evaluate(
+    ({ name, status }) => {
+      const input = document.querySelector(
+        '.film-maker-file input[type="file"]'
+      ) as HTMLInputElement;
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['aaa'], name, { type: 'video/mp4' }));
+      transfer.items.add(
+        new File(['bbb'], `second_${name}`, { type: 'video/mp4' })
+      );
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      const component = (window as any).ng.getComponent(
+        document.querySelector('app-image-video-lab')
+      );
+      component.exportSections.set([
+        {
+          index: 0,
+          start: 0,
+          seconds: 120,
+          end: 120,
+          fileName: name,
+          status: 'rendered',
+        },
+        {
+          index: 1,
+          start: 120,
+          seconds: 5,
+          end: 125,
+          fileName: name,
+          status: 'rendered',
+        },
+      ]);
+      component.stitchStatus.set(status);
+      component.exportPaused.set(true);
+    },
+    { name: longFile, status: stitchError }
+  );
+  await expect(page.locator('.film-maker-file-list li')).toHaveCount(2);
+  await expect(page.locator('.film-maker-file-list li').first()).toContainText(
+    'UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  );
+  await expect(page.locator('.film-maker-readiness')).toContainText(
+    'MANIFEST BLOCKED'
+  );
+  await expect(page.locator('.film-maker-readiness')).toContainText(
+    'UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  );
+  await expect(
+    page.locator('.film-maker-meta span[role="status"]')
+  ).toContainText('UNBROKEN_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
+  await expect(page.locator('.film-maker-paused')).toContainText(
+    'Export paused'
+  );
+  await settle();
+
+  const layout = await page.evaluate(() => {
     const rectOf = (el: Element) => {
       const rect = el.getBoundingClientRect();
       return {
@@ -2098,91 +2371,94 @@ const expectProviderCardsFit = async (
       };
     };
     const labelOf = (el: Element) =>
-      (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
+      (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 44) ||
       el.tagName.toLowerCase();
+    const visible = (el: Element) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
     const issues: string[] = [];
     const shell = document.querySelector('.cinema-shell') as HTMLElement;
-    const aside = document.querySelector('.cinema-aside') as HTMLElement;
-    const asideBox = rectOf(aside);
-    const cards: Array<{ name: string; scrollWidth: number; clientWidth: number }> =
-      [];
-    for (const [name, selector] of [
-      ['AI feedback', '.ai-feedback-card'],
-      ["AI Special Effects", '.ai-vfx-card'],
-      ['Vision', '.vision-card'],
-      ["Director's Coach", '.coach-card'],
-    ] as const) {
-      const card = document.querySelector(selector) as HTMLElement | null;
-      if (!card) {
-        issues.push(`missing ${name} card`);
-        continue;
-      }
-      const box = rectOf(card);
-      cards.push({
-        name,
-        scrollWidth: card.scrollWidth,
-        clientWidth: card.clientWidth,
-      });
-      if (card.scrollWidth > card.clientWidth + 1) {
-        issues.push(
-          `${name} overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
-        );
-      }
-      if (
-        box.left < asideBox.left - 1 ||
-        box.right > asideBox.right + 1 ||
-        box.left < -1 ||
-        box.right > window.innerWidth + 1
-      ) {
-        issues.push(
-          `${name} escapes aside left=${box.left.toFixed(1)} right=${box.right.toFixed(1)} aside=${asideBox.left.toFixed(1)}-${asideBox.right.toFixed(1)}`
-        );
-      }
-      for (const child of [...card.querySelectorAll('*')].filter(visible)) {
-        const rect = rectOf(child);
-        if (rect.left < box.left - 2 || rect.right > box.right + 2) {
+    const film = document.querySelector('.film-maker') as HTMLElement;
+    const filmBox = rectOf(film);
+    if (film.scrollWidth > film.clientWidth + 1) {
+      issues.push(`film-maker sw=${film.scrollWidth} cw=${film.clientWidth}`);
+    }
+    for (const selector of [
+      '.film-maker-panel',
+      '.film-maker-readiness',
+      '.film-maker-meta',
+      '.film-maker-meta span[role="status"]',
+      '.film-maker-file-list',
+      '.film-maker-list',
+    ]) {
+      for (const el of [...film.querySelectorAll(selector)].filter(visible)) {
+        const element = el as HTMLElement;
+        if (element.scrollWidth > element.clientWidth + 1) {
           issues.push(
-            `${name} child escapes ${labelOf(child)} left=${rect.left.toFixed(1)} right=${rect.right.toFixed(1)} card=${box.left.toFixed(1)}-${box.right.toFixed(1)}`
+            `${selector} sw=${element.scrollWidth} cw=${element.clientWidth} ${labelOf(element)}`
           );
         }
-        const element = child as HTMLElement;
-        if (
-          !['INPUT', 'SELECT', 'TEXTAREA'].includes(child.tagName) &&
-          element.scrollWidth > element.clientWidth + 2
-        ) {
+      }
+    }
+    for (const panel of [...film.querySelectorAll('.film-maker-panel')].filter(
+      visible
+    )) {
+      const panelBox = rectOf(panel);
+      for (const child of [...panel.querySelectorAll('*')].filter(visible)) {
+        const box = rectOf(child);
+        if (box.left < panelBox.left - 2 || box.right > panelBox.right + 2) {
           issues.push(
-            `${name} child overflow ${labelOf(child)} sw=${element.scrollWidth} cw=${element.clientWidth}`
+            `child escapes panel: ${labelOf(child)} left=${box.left.toFixed(0)} right=${box.right.toFixed(0)} panel=${panelBox.left.toFixed(0)}-${panelBox.right.toFixed(0)}`
           );
         }
-        if (child.tagName === 'BUTTON') {
-          const range = document.createRange();
-          range.selectNodeContents(child);
-          const text = range.getBoundingClientRect();
-          if (
-            text.width > 0 &&
-            (text.left < rect.left - 1.5 ||
-              text.right > rect.right + 1.5 ||
-              text.top < rect.top - 1.5 ||
-              text.bottom > rect.bottom + 1.5)
-          ) {
-            issues.push(`${name} button text escapes ${labelOf(child)}`);
+        if (child.matches('li span')) {
+          const row = child.closest('li')!;
+          const rowBox = rectOf(row);
+          if (box.left < rowBox.left - 2 || box.right > rowBox.right + 2) {
+            issues.push(`file row child escapes: ${labelOf(child)}`);
           }
         }
       }
     }
-    const image = document.querySelector(
-      '.vision-card img'
-    ) as HTMLImageElement | null;
+    for (const child of [...film.querySelectorAll('*')].filter(visible)) {
+      const box = rectOf(child);
+      if (box.left < filmBox.left - 2 || box.right > filmBox.right + 2) {
+        issues.push(`child leaves film maker: ${labelOf(child)}`);
+      }
+    }
+    const readiness = film.querySelector(
+      '.film-maker-readiness'
+    ) as HTMLElement | null;
+    const status = film.querySelector(
+      '.film-maker-meta span[role="status"]'
+    ) as HTMLElement | null;
+    const fileRows = [
+      ...film.querySelectorAll('.film-maker-file-list li'),
+    ].map((row) => ({
+      scrollWidth: (row as HTMLElement).scrollWidth,
+      clientWidth: (row as HTMLElement).clientWidth,
+    }));
     return {
       issues: [...new Set(issues)].slice(0, 30),
-      cards,
-      image: image
-        ? {
-            naturalWidth: image.naturalWidth,
-            naturalHeight: image.naturalHeight,
-            ...rectOf(image),
-          }
-        : null,
+      fileRows,
+      readiness: {
+        scrollWidth: readiness?.scrollWidth ?? 0,
+        clientWidth: readiness?.clientWidth ?? 0,
+      },
+      status: {
+        scrollWidth: status?.scrollWidth ?? 0,
+        clientWidth: status?.clientWidth ?? 0,
+      },
+      filmScrollWidth: film.scrollWidth,
+      filmClientWidth: film.clientWidth,
       shellScrollWidth: shell.scrollWidth,
       shellClientWidth: shell.clientWidth,
       docScrollWidth: document.documentElement.scrollWidth,
@@ -2191,15 +2467,19 @@ const expectProviderCardsFit = async (
   });
 
   expect(layout.issues).toEqual([]);
-  expect(layout.cards).toHaveLength(4);
-  for (const card of layout.cards) {
-    expect(card.scrollWidth, `${card.name} card`).toBeLessThanOrEqual(
-      card.clientWidth + 1
-    );
+  expect(layout.fileRows).toHaveLength(2);
+  for (const row of layout.fileRows) {
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
   }
-  expect(layout.image?.naturalWidth).toBeGreaterThan(0);
-  expect(layout.image?.width).toBeGreaterThan(0);
-  expect(layout.image?.height).toBeGreaterThan(0);
+  expect(layout.readiness.scrollWidth).toBeLessThanOrEqual(
+    layout.readiness.clientWidth + 1
+  );
+  expect(layout.status.scrollWidth).toBeLessThanOrEqual(
+    layout.status.clientWidth + 1
+  );
+  expect(layout.filmScrollWidth).toBeLessThanOrEqual(
+    layout.filmClientWidth + 1
+  );
   expect(layout.shellScrollWidth).toBeLessThanOrEqual(
     layout.shellClientWidth + 1
   );
@@ -4165,10 +4445,10 @@ for (const profile of longTextProfiles) {
 }
 
 for (const profile of longTextProfiles) {
-  test.describe(`provider answer cards on ${profile.name}`, () => {
+  test.describe(`provider reply cards on ${profile.name}`, () => {
     test.use(profile.options);
 
-    test('keeps AI Special Effects, Vision and Director Coach answers inside their cards', async ({
+    test('keeps AI feedback, AI Special Effects, Vision and Director Coach replies inside their cards', async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -4176,6 +4456,23 @@ for (const profile of longTextProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectProviderCardsFit(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+for (const profile of longTextProfiles) {
+  test.describe(`Film Maker populated states on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps blocked manifests, stitch errors and long section file names inside the panels', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerStatesFit(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });
