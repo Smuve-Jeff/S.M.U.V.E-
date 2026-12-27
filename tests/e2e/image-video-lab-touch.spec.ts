@@ -664,6 +664,17 @@ for (const profile of [
         checkInView: true,
       });
     });
+
+    test('brings the PROGRAM monitor into view when switching from the live camera', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectProgramMonitorAfterLiveInView(page, {
+        zoom: false,
+        frame: { width: 1080, height: 1920 },
+        checkTabs: true,
+      });
+    });
   });
 }
 

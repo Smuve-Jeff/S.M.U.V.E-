@@ -1572,32 +1572,40 @@ export async function expectLiveCameraRotationInView(
 }
 
 /**
- * After switching to PROGRAM on a short landscape phone the program monitor
- * card and its HUD must sit inside the routed scroller strip, not below it.
+ * After switching to PROGRAM the program monitor card and its HUD must sit
+ * inside the routed scroller strip, not below it. On tall viewports whose
+ * head and card fit together, the active tab must stay in the strip too.
  * Waits for the strip and card geometry to settle before asserting.
  */
-async function expectProgramMonitorInView(page: Page) {
+async function expectProgramMonitorInView(
+  page: Page,
+  options: { checkTabs?: boolean } = {}
+) {
   const readInView = () =>
     page.evaluate(() => {
       const scroller = document.querySelector('.route-anim-host');
       const card = document.querySelector('.monitor-card');
       const hud = document.querySelector('.monitor-hud');
+      const tab = document.querySelector('.monitor-tab.active');
       if (!scroller || !card || !hud) {
         return {
           topEdgeInView: false,
           cardInView: false,
           hudInView: false,
+          tabInView: false,
           scroller: '',
           stripHeight: 0,
           cardTop: 0,
           cardHeight: 0,
           cardBottom: 0,
           hud: '',
+          tab: '',
         };
       }
       const s = scroller.getBoundingClientRect();
       const c = card.getBoundingClientRect();
       const h = hud.getBoundingClientRect();
+      const t = tab?.getBoundingClientRect() ?? null;
       const inside = (r: DOMRect) =>
         r.left >= s.left - 1 &&
         r.right <= s.right + 1 &&
@@ -1607,12 +1615,14 @@ async function expectProgramMonitorInView(page: Page) {
         topEdgeInView: c.top >= s.top - 1 && c.top <= s.bottom,
         cardInView: inside(c),
         hudInView: inside(h),
+        tabInView: !!t && inside(t),
         scroller: `${Math.round(s.top)}-${Math.round(s.bottom)}`,
         stripHeight: Math.round(s.height * 10) / 10,
         cardTop: Math.round(c.top),
         cardHeight: Math.round(c.height * 10) / 10,
         cardBottom: Math.round(c.bottom),
         hud: `${Math.round(h.top)}-${Math.round(h.bottom)}`,
+        tab: t ? `${Math.round(t.top)}-${Math.round(t.bottom)}` : '',
       };
     });
   let view = await readInView();
@@ -1620,7 +1630,10 @@ async function expectProgramMonitorInView(page: Page) {
   let stableInView = 0;
   for (let attempt = 0; attempt < 50 && stableInView < 2; attempt += 1) {
     const inView =
-      view.topEdgeInView && view.cardInView && view.hudInView;
+      view.topEdgeInView &&
+      view.cardInView &&
+      view.hudInView &&
+      (!options.checkTabs || view.tabInView);
     const snap = [
       view.scroller,
       view.stripHeight,
@@ -1628,6 +1641,7 @@ async function expectProgramMonitorInView(page: Page) {
       view.cardHeight,
       view.cardBottom,
       view.hud,
+      view.tab,
     ].join('|');
     if (inView && snap === previousSnap) {
       stableInView += 1;
@@ -1643,6 +1657,7 @@ async function expectProgramMonitorInView(page: Page) {
     topEdgeInView: true,
     cardInView: true,
     hudInView: true,
+    ...(options.checkTabs ? { tabInView: true } : {}),
   });
 }
 
@@ -1722,8 +1737,9 @@ export async function expectFlipFocusKeepsMonitorInView(
 
 /**
  * Starts a portrait live camera, switches the monitor to PROGRAM, and checks
- * the program card and HUD stay inside the short-landscape scroller strip.
- * Callers seed auth and API mocks first.
+ * the program card and HUD stay inside the routed scroller strip on short
+ * landscape phones, tall phones and desktop. Callers seed auth and API mocks
+ * first.
  */
 export async function expectProgramMonitorAfterLiveInView(
   page: Page,
@@ -1735,6 +1751,8 @@ export async function expectProgramMonitorAfterLiveInView(
       portrait: { width: number; height: number };
       landscape: { width: number; height: number };
     };
+    /** Assert the active monitor tab button stays inside the scroller strip. */
+    checkTabs?: boolean;
   } = {}
 ) {
   const pageErrors: string[] = [];
@@ -1757,7 +1775,7 @@ export async function expectProgramMonitorAfterLiveInView(
   await expect(page.locator('.monitor-flip')).toHaveCount(0);
   await expect(page.locator('.monitor-rec')).toHaveCount(0);
   await expect(page.locator('.monitor-hud')).toBeVisible();
-  await expectProgramMonitorInView(page);
+  await expectProgramMonitorInView(page, { checkTabs: options.checkTabs });
   if (options.rotate) {
     await page.setViewportSize(options.rotate.portrait);
     await expectProgramMonitorInView(page);

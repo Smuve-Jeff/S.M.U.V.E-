@@ -2295,6 +2295,24 @@ describe('ImageVideoLabComponent', () => {
       expect(component.monitorSource()).toBe('program');
     });
 
+    it('refits a tall PROGRAM monitor when the switch leaves a live camera', async () => {
+      const { component } = await createComponent();
+      const reveal = jest
+        .spyOn(component as any, 'revealMonitorFit')
+        .mockImplementation(() => {});
+
+      component.setMonitorSource('camera');
+      component.setMonitorSource('program');
+      // Offline switches keep the tall page scroll where it is.
+      expect(reveal).toHaveBeenLastCalledWith('program', false);
+
+      await component.toggleCamera();
+      TestBed.flushEffects();
+      component.setMonitorSource('program');
+      // Leaving a live camera aligns the shorter program card to the strip.
+      expect(reveal).toHaveBeenLastCalledWith('program', true);
+    });
+
     it('scrubs and stops the transport from the monitor', async () => {
       const { component, videoEngine } = await createComponent();
 

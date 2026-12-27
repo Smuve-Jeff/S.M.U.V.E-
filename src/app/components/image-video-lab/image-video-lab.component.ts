@@ -4740,7 +4740,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.clearMonitorFit();
       this.syncCameraElement();
     } else {
-      this.revealMonitorFit('program');
+      // Tapping PROGRAM can scroll the taller monitor head back into view and
+      // push the program card and HUD below the strip. A switch from a live
+      // camera refits; an idle switch on a tall viewport leaves scroll alone.
+      this.revealMonitorFit('program', this.camera.isLive());
     }
   }
 
@@ -9387,14 +9390,14 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   /**
    * Fit the monitor card to the routed scroller strip for the active surface.
    *
-   * Every live camera start lands with the top edge, flip button and HUD inside
-   * the strip on portrait phones, landscape phones and desktop. PROGRAM uses the
-   * same fit on short landscape phones, where the monitor head can push the
-   * card below the strip. A tall card that already fits is not capped.
-   *
-   * `alignWhenTall` keeps a resize or rotation from stranding the monitor below
-   * a tall strip; an ordinary PROGRAM tab switch on a tall viewport leaves the
-   * page scroll alone.
+   * A short viewport (landscape phone) caps the card and puts its top edge at
+   * the top of the strip. On a tall viewport a card taller than the strip is
+   * capped to the strip and top-aligned; a card that fits is revealed whole
+   * with the least scroll, so a monitor head or tab row already in view stays
+   * visible. `alignWhenTall` keeps a live camera, a switch from a live camera
+   * to PROGRAM, and a resize or rotation from stranding the monitor; an
+   * ordinary PROGRAM tab switch on a tall viewport leaves the page scroll
+   * alone.
    */
   private revealMonitorFit(
     surface: 'camera' | 'program',
@@ -9430,9 +9433,31 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         : strip;
       if ((shortViewport || naturalHeight > strip + 1) && cap > 0) {
         card.style.maxHeight = `${cap}px`;
+        this.alignMonitorTop(card, scroller);
+        return;
       }
-      this.alignMonitorTop(card, scroller);
+      this.revealMonitorCard(card, scroller);
     });
+  }
+
+  /**
+   * Scroll the least amount that puts a card shorter than the strip fully
+   * inside it. A card that already fits stays where it is, so the monitor head
+   * and its tabs remain reachable above it.
+   */
+  private revealMonitorCard(card: HTMLElement, scroller: HTMLElement): void {
+    const strip = scroller.getBoundingClientRect();
+    const rect = card.getBoundingClientRect();
+    let delta = 0;
+    if (rect.bottom > strip.bottom) {
+      delta = rect.bottom - strip.bottom;
+      // If the card turns out taller than the strip, keep its top edge inside
+      // the strip instead of scrolling the top above it.
+      if (rect.top - delta < strip.top) delta = rect.top - strip.top;
+    } else if (rect.top < strip.top) {
+      delta = rect.top - strip.top;
+    }
+    if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
   }
 
   /** Put the monitor's top edge at the top of the routed scroller strip. */

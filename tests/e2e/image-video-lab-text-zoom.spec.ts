@@ -2347,6 +2347,16 @@ for (const profile of [
         checkInView: true,
       });
     });
+
+    test('brings the PROGRAM monitor into view when switching from the live camera', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectProgramMonitorAfterLiveInView(page, {
+        zoom: true,
+        frame: { width: 1080, height: 1920 },
+      });
+    });
   });
 }
 
@@ -2552,6 +2562,27 @@ test.describe('camera viewfinder on 1280×800 desktop', () => {
       zoom: true,
       frame: { width: 1080, height: 1920 },
       checkInView: true,
+    });
+  });
+
+  test('brings the PROGRAM monitor into view when switching from the live camera', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await expectProgramMonitorAfterLiveInView(page, {
+      zoom: false,
+      frame: { width: 1080, height: 1920 },
+      checkTabs: true,
+    });
+  });
+
+  test('brings the PROGRAM monitor into view when switching from the live camera at 200% text', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await expectProgramMonitorAfterLiveInView(page, {
+      zoom: true,
+      frame: { width: 1080, height: 1920 },
     });
   });
 });
