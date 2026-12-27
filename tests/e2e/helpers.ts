@@ -1785,3 +1785,177 @@ export async function expectProgramMonitorAfterLiveInView(
   page.off('pageerror', onError);
   expect(pageErrors).toEqual([]);
 }
+
+/**
+ * Shared layout scanner for the Image & Video Lab e2e specs.
+ *
+ * Installed before page scripts run on `window.__labLayoutScanner`, so every
+ * `page.evaluate` measurement uses the same visibility, box, label, overlap
+ * and overflow rules. Helpers call this one scanner instead of copying their
+ * own copy of each check.
+ */
+export async function installLayoutScanner(page: Page) {
+  await page.addInitScript(() => {
+    type Box = {
+      left: number;
+      right: number;
+      top: number;
+      bottom: number;
+      width: number;
+      height: number;
+    };
+    type ScanOptions = {
+      name?: string;
+      boundary?: Element;
+      escapeTolerance?: number;
+      vertical?: boolean;
+      overflow?: boolean;
+      overflowTolerance?: number;
+      nowrap?: boolean;
+      targets?: string;
+      buttonText?: boolean;
+    };
+    const box = (el: Element): Box => {
+      const rect = el.getBoundingClientRect();
+      return {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+        width: rect.width,
+        height: rect.height,
+      };
+    };
+    const visible = (el: Element): boolean => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        style.opacity !== '0'
+      );
+    };
+    const label = (el: Element, limit = 40): string =>
+      (el.getAttribute('aria-label') || el.textContent || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, limit) || el.tagName.toLowerCase();
+    const overlaps = (a: Box, b: Box): boolean =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    const buttonTextEscapes = (button: Element): boolean => {
+      const rect = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const text = range.getBoundingClientRect();
+      return (
+        text.width > 0 &&
+        (text.left < rect.left - 1.5 ||
+          text.right > rect.right + 1.5 ||
+          text.top < rect.top - 1.5 ||
+          text.bottom > rect.bottom + 1.5)
+      );
+    };
+    const textClipped = (el: Element): boolean => {
+      const node = el as HTMLElement;
+      return (
+        getComputedStyle(node).whiteSpace === 'nowrap' ||
+        node.scrollWidth > node.clientWidth + 1 ||
+        node.scrollHeight > node.clientHeight + 1
+      );
+    };
+    const scanChildren = (
+      root: Element,
+      options: ScanOptions = {}
+    ): string[] => {
+      const {
+        name = '',
+        boundary = root,
+        escapeTolerance = 1,
+        vertical = false,
+        overflow = true,
+        overflowTolerance = 1,
+        nowrap = true,
+        targets = '',
+        buttonText = true,
+      } = options;
+      const issues: string[] = [];
+      const prefix = name ? `${name} ` : '';
+      const bounds = box(boundary);
+      const coarse = matchMedia('(pointer: coarse)').matches;
+      for (const child of [...root.querySelectorAll('*')].filter(visible)) {
+        const rect = box(child);
+        const el = child as HTMLElement;
+        const outX =
+          rect.left < bounds.left - escapeTolerance ||
+          rect.right > bounds.right + escapeTolerance;
+        const outY =
+          vertical &&
+          (rect.top < bounds.top - escapeTolerance ||
+            rect.bottom > bounds.bottom + escapeTolerance);
+        if (outX || outY) {
+          issues.push(
+            `${prefix}child escapes ${label(child)} left=${rect.left.toFixed(1)} right=${rect.right.toFixed(1)} box=${bounds.left.toFixed(1)}-${bounds.right.toFixed(1)}`
+          );
+        }
+        if (
+          overflow &&
+          !el.matches('input, select, textarea') &&
+          el.scrollWidth > el.clientWidth + overflowTolerance
+        ) {
+          issues.push(
+            `${prefix}child overflow ${label(child)} sw=${el.scrollWidth} cw=${el.clientWidth}`
+          );
+        }
+        if (
+          nowrap &&
+          getComputedStyle(el).whiteSpace === 'nowrap' &&
+          (el.textContent ?? '').trim() &&
+          !el.classList.contains('material-symbols-outlined') &&
+          el.scrollWidth > el.clientWidth + 1
+        ) {
+          issues.push(
+            `${prefix}nowrap ${label(child)} sw=${el.scrollWidth} cw=${el.clientWidth}`
+          );
+        }
+        if (
+          targets &&
+          coarse &&
+          el.matches(targets) &&
+          (rect.width < 43.5 || rect.height < 43.5)
+        ) {
+          issues.push(
+            `${prefix}small target ${label(el, 26)} ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`
+          );
+        }
+        if (buttonText && el.matches('button') && buttonTextEscapes(el)) {
+          issues.push(`${prefix}button text escapes ${label(el, 30)}`);
+        }
+      }
+      return [...new Set(issues)].slice(0, 30);
+    };
+    const pageOverflow = () => {
+      const shell = document.querySelector(
+        '.cinema-shell'
+      ) as HTMLElement | null;
+      return {
+        shellScrollWidth: shell?.scrollWidth ?? 0,
+        shellClientWidth: shell?.clientWidth ?? 0,
+        docScrollWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      };
+    };
+    (window as any).__labLayoutScanner = {
+      coarse: () => matchMedia('(pointer: coarse)').matches,
+      box,
+      visible,
+      label,
+      overlaps,
+      textClipped,
+      scanChildren,
+      pageOverflow,
+    };
+  });
+}

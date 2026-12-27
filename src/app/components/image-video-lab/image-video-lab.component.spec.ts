@@ -8139,7 +8139,10 @@ describe('ImageVideoLabComponent', () => {
 
   describe('neural assets and broadcast kit', () => {
     const aiMock = () =>
-      TestBed.inject(AiService) as unknown as { generateImage: jest.Mock };
+      TestBed.inject(AiService) as unknown as {
+        generateImage: jest.Mock;
+        getAIResponse: jest.Mock;
+      };
 
     const liveRecord = {
       id: 7,
@@ -8181,6 +8184,39 @@ describe('ImageVideoLabComponent', () => {
       expect(component.clipToolHint()).toContain('DRAW PATH');
       component.showClipToolHint('whisper');
       expect(component.clipToolHint()).toContain('WHISPER CLIP');
+    });
+
+    it('loads the shelf recipe when the AI VFX provider replies with malformed JSON', async () => {
+      const { component } = await createComponent();
+      const ai = aiMock();
+      ai.getAIResponse.mockResolvedValueOnce(
+        '{"name":"Broken","passes":[{"id":"not-a-pass"}]'
+      );
+      component.aiVfxBrief.set('vhs tape glitch');
+
+      await component.generateAiVfx();
+
+      expect(component.aiVfxRecipe()?.origin).toBe('preset');
+      expect(component.aiVfxRecipe()?.name).toBe('VHS Glitch');
+      expect(component.aiVfxStatus()).toContain('PROVIDER OUT OF REACH');
+      expect(component.aiVfxStatus()).toContain('"VHS GLITCH"');
+      expect(component.aiVfxBusy()).toBe(false);
+    });
+
+    it('loads the shelf recipe when the AI VFX provider call rejects', async () => {
+      const { component } = await createComponent();
+      const ai = aiMock();
+      ai.getAIResponse.mockRejectedValueOnce(
+        new Error('Keep the artist request under 3000 characters')
+      );
+
+      await component.generateAiVfx();
+
+      expect(component.aiVfxRecipe()?.origin).toBe('preset');
+      expect(component.aiVfxRecipe()?.name).toBe('Neon Pulse');
+      expect(component.aiVfxStatus()).toContain('AI DIRECTION FAILED');
+      expect(component.aiVfxStatus()).toContain('"NEON PULSE"');
+      expect(component.aiVfxBusy()).toBe(false);
     });
 
     const stageablePlan = () => ({

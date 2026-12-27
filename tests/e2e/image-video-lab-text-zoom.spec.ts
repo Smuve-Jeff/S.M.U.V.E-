@@ -10,6 +10,7 @@ import {
   expectProgramMonitorAfterLiveInView,
   expectPopulatedProjectsFit,
   expectResumeOverlayFits,
+  installLayoutScanner,
   mockAppApi,
   seedAuthenticatedSession,
 } from './helpers';
@@ -111,24 +112,14 @@ const minimalGlb = () => {
 /** Audit the CGI panel's visible boxes in its current object/key state. */
 const auditCgiPanel = (page: Page) =>
   page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
     const panel = document.querySelector('app-cgi-scene-panel');
     if (!panel) throw new Error('missing CGI panel');
     const card = panel.querySelector('.cgi-card') as HTMLElement;
     const shell = document.querySelector('.cinema-shell') as HTMLElement;
-    const visible = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        style.opacity !== '0'
-      );
-    };
-    const label = (el: Element) =>
-      (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
-      el.tagName.toLowerCase();
+    const visible = scan.visible;
+    const label = (el: Element) => scan.label(el, 40);
     const escaped: string[] = [];
     for (const field of [...panel.querySelectorAll('.cgi-field')].filter(
       visible
@@ -166,13 +157,7 @@ const auditCgiPanel = (page: Page) =>
         const items = [...group.children].filter(visible);
         for (let i = 0; i < items.length; i += 1) {
           for (let j = i + 1; j < items.length; j += 1) {
-            const a = items[i].getBoundingClientRect();
-            const b = items[j].getBoundingClientRect();
-            const overlapX =
-              Math.min(a.right, b.right) - Math.max(a.left, b.left);
-            const overlapY =
-              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-            if (overlapX > 1 && overlapY > 1) {
+            if (scan.overlaps(scan.box(items[i]), scan.box(items[j]))) {
               overlaps.push(
                 `${selector}: ${label(items[i])} overlaps ${label(items[j])}`
               );
@@ -243,28 +228,10 @@ const expectCaptureDeckFits = async (
   expected: { columns: 1 | 3; wrap: 'wrap' | 'nowrap' }
 ) => {
   const deck = await page.evaluate(() => {
-    const visible = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        style.opacity !== '0'
-      );
-    };
-    const rectOf = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      return {
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
-      };
-    };
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
+    const visible = scan.visible;
+    const rectOf = scan.box;
     const deckEl = document.querySelector('.capture-deck') as HTMLElement | null;
     const main = document.querySelector('.cinema-main') as HTMLElement | null;
     const aside = document.querySelector('.cinema-aside') as HTMLElement | null;
@@ -464,19 +431,10 @@ const FX_APPLY_BUTTON_LABELS = [
  */
 const expectFxApplyButtonsFit = async (page: Page) => {
   const buttons = await page.evaluate(() => {
-    const visible = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        style.opacity !== '0'
-      );
-    };
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
     return [...document.querySelectorAll('.fx-apply-button')]
-      .filter(visible)
+      .filter(scan.visible)
       .map((el) => {
         const box = el.getBoundingClientRect();
         const parent = el.parentElement as HTMLElement;
@@ -650,19 +608,10 @@ const expectDirectorPlanFits = async (page: Page) => {
   await expect(host.locator('.command-exchange')).toBeVisible();
 
   const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
     const host = document.querySelector('app-image-video-lab') as HTMLElement;
-    const shell = host.querySelector('.cinema-shell') as HTMLElement;
-    const visible = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        style.opacity !== '0'
-      );
-    };
+    const visible = scan.visible;
     const label = (el: Element) =>
       `${el.tagName.toLowerCase()}.${
         typeof el.className === 'string'
@@ -670,7 +619,7 @@ const expectDirectorPlanFits = async (page: Page) => {
           : ''
       } "${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)}"`;
     const issues: string[] = [];
-    const coarse = matchMedia('(pointer: coarse)').matches;
+    const coarse = scan.coarse();
 
     const consoleEl = host.querySelector('.director-console') as HTMLElement;
     if (consoleEl.scrollWidth > consoleEl.clientWidth + 1) {
@@ -732,12 +681,7 @@ const expectDirectorPlanFits = async (page: Page) => {
       }
       for (let i = 0; i < kids.length; i += 1) {
         for (let j = i + 1; j < kids.length; j += 1) {
-          const a = kids[i].getBoundingClientRect();
-          const b = kids[j].getBoundingClientRect();
-          if (
-            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
-            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
-          ) {
+          if (scan.overlaps(scan.box(kids[i]), scan.box(kids[j]))) {
             issues.push(
               `shot overlap: ${label(kids[i])} vs ${label(kids[j])}`
             );
@@ -797,10 +741,7 @@ const expectDirectorPlanFits = async (page: Page) => {
     return {
       issues: [...new Set(issues)].slice(0, 25),
       shotCount: shots.length,
-      shellScrollWidth: shell.scrollWidth,
-      shellClientWidth: shell.clientWidth,
-      docScrollWidth: document.documentElement.scrollWidth,
-      viewportWidth: window.innerWidth,
+      ...scan.pageOverflow(),
     };
   });
 
@@ -902,17 +843,9 @@ const expectPopulatedDeckAndRelinkFit = async (page: Page) => {
   await settle();
 
   const layout = await page.evaluate(() => {
-    const rectOf = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      return {
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
-      };
-    };
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
+    const rectOf = scan.box;
     const issues: string[] = [];
     const narrowText = matchMedia('(max-width: 16em)').matches;
 
@@ -1058,13 +991,9 @@ const expectPopulatedDeckAndRelinkFit = async (page: Page) => {
       }
     }
 
-    const shell = document.querySelector('.cinema-shell') as HTMLElement;
     return {
       issues: [...new Set(issues)].slice(0, 25),
-      shellScrollWidth: shell.scrollWidth,
-      shellClientWidth: shell.clientWidth,
-      docScrollWidth: document.documentElement.scrollWidth,
-      viewportWidth: window.innerWidth,
+      ...scan.pageOverflow(),
     };
   });
 
@@ -1163,35 +1092,15 @@ const expectPopulatedMediaCardsFit = async (
 
   const measure = () =>
     page.evaluate(() => {
+      const scan = (window as any).__labLayoutScanner;
+      if (!scan) throw new Error('layout scanner not installed');
       const titles = [
         'Photo Studio',
         "Director's Coach",
         'Audio Overlay',
         'Concept Prompt',
       ];
-      const rectOf = (el: Element) => {
-        const rect = el.getBoundingClientRect();
-        return {
-          left: rect.left,
-          right: rect.right,
-          top: rect.top,
-          bottom: rect.bottom,
-          width: rect.width,
-          height: rect.height,
-        };
-      };
-      const visible = (el: Element) => {
-        const style = getComputedStyle(el);
-        const rect = el.getBoundingClientRect();
-        return (
-          rect.width > 0 &&
-          rect.height > 0 &&
-          style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          style.opacity !== '0'
-        );
-      };
-      const coarse = matchMedia('(pointer: coarse)').matches;
+      const rectOf = scan.box;
       const narrowText = matchMedia('(max-width: 16em)').matches;
       const issues: string[] = [];
       const findCard = (title: string) => {
@@ -1212,47 +1121,17 @@ const expectPopulatedMediaCardsFit = async (
             `${title} overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
           );
         }
-        for (const el of [...card.querySelectorAll('*')] as HTMLElement[]) {
-          if (!visible(el)) continue;
-          const rect = rectOf(el);
-          if (
-            rect.left < box.left - 1 ||
-            rect.right > box.right + 1 ||
-            rect.top < box.top - 1 ||
-            rect.bottom > box.bottom + 1
-          ) {
-            issues.push(
-              `${title} child escapes ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)}`
-            );
-          }
-          if (
-            coarse &&
-            el.matches(
-              'button, select, input[type="text"], input[type="range"], input[type="file"], label'
-            ) &&
-            (rect.width < 43.5 || rect.height < 43.5)
-          ) {
-            issues.push(
-              `${title} small target ${(el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 24)} ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`
-            );
-          }
-          if (el.matches('button')) {
-            const range = document.createRange();
-            range.selectNodeContents(el);
-            const text = range.getBoundingClientRect();
-            if (
-              text.width > 0 &&
-              (text.left < rect.left - 1.5 ||
-                text.right > rect.right + 1.5 ||
-                text.top < rect.top - 1.5 ||
-                text.bottom > rect.bottom + 1.5)
-            ) {
-              issues.push(
-                `${title} button text escapes ${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)}`
-              );
-            }
-          }
-        }
+        issues.push(
+          ...scan.scanChildren(card, {
+            name: title,
+            boundary: card,
+            vertical: true,
+            overflow: false,
+            nowrap: false,
+            targets:
+              'button, select, input[type="text"], input[type="range"], input[type="file"], label',
+          })
+        );
       }
 
       const photoStudio = findCard('Photo Studio');
@@ -1309,13 +1188,9 @@ const expectPopulatedMediaCardsFit = async (
         if (!pageText.includes(text)) issues.push(`missing rendered ${label}`);
       }
 
-      const shell = document.querySelector('.cinema-shell') as HTMLElement;
       return {
         issues: [...new Set(issues)].slice(0, 30),
-        shellScrollWidth: shell.scrollWidth,
-        shellClientWidth: shell.clientWidth,
-        docScrollWidth: document.documentElement.scrollWidth,
-        viewportWidth: window.innerWidth,
+        ...scan.pageOverflow(),
       };
     });
 
@@ -1479,6 +1354,8 @@ const expectPopulatedLiveBroadcastFits = async (
   await expect(page.locator('.live-chat input')).toBeEnabled();
 
   const layout = await page.evaluate((expectZoom) => {
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
     const issues: string[] = [];
     const consoleEl = document.querySelector(
       '.broadcast-console'
@@ -1486,24 +1363,9 @@ const expectPopulatedLiveBroadcastFits = async (
     if (!consoleEl) {
       return { issues: ['missing Broadcast Kit'], coarse: false };
     }
-    const visible = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        style.opacity !== '0'
-      );
-    };
-    const rectOf = (el: Element) => el.getBoundingClientRect();
-    const labelOf = (el: Element) =>
-      (el.getAttribute('aria-label') || el.textContent || '')
-        .trim()
-        .replace(/\s+/g, ' ')
-        .slice(0, 34) || el.tagName.toLowerCase();
-    const coarse = matchMedia('(pointer: coarse)').matches;
+    const rectOf = scan.box;
+    const labelOf = (el: Element) => scan.label(el, 34);
+    const coarse = scan.coarse();
     const consoleBox = rectOf(consoleEl);
     if (consoleEl.scrollWidth > consoleEl.clientWidth + 1) {
       issues.push(
@@ -1514,35 +1376,14 @@ const expectPopulatedLiveBroadcastFits = async (
       issues.push('page horizontal overflow');
     }
 
-    for (const el of [...consoleEl.querySelectorAll('*')] as HTMLElement[]) {
-      if (!visible(el)) continue;
-      const rect = rectOf(el);
-      const style = getComputedStyle(el);
-      if (rect.left < consoleBox.left - 1 || rect.right > consoleBox.right + 1) {
-        issues.push(
-          `child escapes ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 34)} right=${rect.right.toFixed(1)} box=${consoleBox.right.toFixed(1)}`
-        );
-      }
-      if (
-        style.whiteSpace === 'nowrap' &&
-        (el.textContent ?? '').trim() &&
-        !el.classList.contains('material-symbols-outlined') &&
-        el.scrollWidth > el.clientWidth + 1
-      ) {
-        issues.push(
-          `nowrap clips ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 34)} sw=${el.scrollWidth} cw=${el.clientWidth}`
-        );
-      }
-      if (
-        coarse &&
-        el.matches('button, a[href], input, select, textarea') &&
-        (rect.width < 43.5 || rect.height < 43.5)
-      ) {
-        issues.push(
-          `small target ${labelOf(el)} ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`
-        );
-      }
-    }
+    issues.push(
+      ...scan.scanChildren(consoleEl, {
+        boundary: consoleEl,
+        overflow: false,
+        targets: 'button, a[href], input, select, textarea',
+        buttonText: false,
+      })
+    );
 
     const strip = consoleEl.querySelector(
       'app-live-relay-strip .relay-strip'
@@ -1856,87 +1697,242 @@ const expectDirectorLongTextFits = async (
   await expect(consoleEl).toContainText('Heard ·');
 
   const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
     const issues: string[] = [];
     const root = document.querySelector(
       '.director-console'
     ) as HTMLElement | null;
     if (!root) return { issues: ['missing Director Console'], coarse: false };
-    const visible = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      const s = getComputedStyle(el);
-      return (
-        r.width > 0 &&
-        r.height > 0 &&
-        s.display !== 'none' &&
-        s.visibility !== 'hidden' &&
-        s.opacity !== '0'
-      );
-    };
-    const box = root.getBoundingClientRect();
-    const coarse = matchMedia('(pointer: coarse)').matches;
     if (root.scrollWidth > root.clientWidth + 1) {
       issues.push(`root overflow sw=${root.scrollWidth} cw=${root.clientWidth}`);
     }
     if (document.documentElement.scrollWidth > window.innerWidth + 1) {
       issues.push('page horizontal overflow');
     }
-    for (const el of [...root.querySelectorAll('*')] as HTMLElement[]) {
-      if (!visible(el)) continue;
-      const r = el.getBoundingClientRect();
-      const s = getComputedStyle(el);
-      if (r.left < box.left - 1 || r.right > box.right + 1) {
-        issues.push(
-          `escapes ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} right=${r.right.toFixed(1)} box=${box.right.toFixed(1)}`
-        );
-      }
-      if (
-        !el.matches('input, select, textarea') &&
-        el.scrollWidth > el.clientWidth + 1
-      ) {
-        issues.push(
-          `overflow ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} sw=${el.scrollWidth} cw=${el.clientWidth}`
-        );
-      }
-      if (
-        s.whiteSpace === 'nowrap' &&
-        (el.textContent ?? '').trim() &&
-        !el.classList.contains('material-symbols-outlined') &&
-        el.scrollWidth > el.clientWidth + 1
-      ) {
-        issues.push(
-          `nowrap ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} sw=${el.scrollWidth} cw=${el.clientWidth}`
-        );
-      }
-      if (
-        coarse &&
-        el.matches('button, select, input, textarea') &&
-        (r.width < 43.5 || r.height < 43.5)
-      ) {
-        issues.push(
-          `small target ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 26)} ${r.width.toFixed(1)}x${r.height.toFixed(1)}`
-        );
-      }
-      if (el.matches('button')) {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const tr = range.getBoundingClientRect();
-        if (
-          tr.width > 0 &&
-          (tr.left < r.left - 1.5 ||
-            tr.right > r.right + 1.5 ||
-            tr.top < r.top - 1.5 ||
-            tr.bottom > r.bottom + 1.5)
-        ) {
+    issues.push(
+      ...scan.scanChildren(root, {
+        targets: 'button, select, input, textarea',
+      })
+    );
+    return { issues: [...new Set(issues)].slice(0, 30), coarse: scan.coarse() };
+  });
+  expect(layout.coarse).toBe(options.coarse);
+  expect(layout.issues).toEqual([]);
+};
+
+/**
+ * Audit the Director Console with a long unbroken directed plan and section
+ * effects at normal or 200% text.
+ *
+ * The model answer used to widen the plan cards and console to ~1200-2500px
+ * on 360px touch, 1024px/200% text and desktop because only the 16em block
+ * wrapped titles, loglines, editorial notes and plan attribution. The real
+ * GENERATE SHOT PLAN and ASSIGN SECTION EFFECTS buttons are pressed against a
+ * mocked provider so both cards are filled through their live paths.
+ */
+const expectDirectorLongPlanFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const planTitle = `PLAN_${'W'.repeat(74)}`;
+  const planLogline = `https://smuve.live/plan/${'Q'.repeat(120)}`;
+  const editorial = `NOTE_${'N'.repeat(95)}`;
+  const shotTitle = `SHOT_${'W'.repeat(66)}`;
+  const modelName = `model_${'W'.repeat(65)}`;
+  const vfxTitle = `VFX_${'W'.repeat(70)}`;
+
+  await page.route('**/api/ai/**', async (route) => {
+    const request = route.request();
+    const reply = (payload: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(payload),
+      });
+    if (request.method() !== 'POST') return reply({ ok: true });
+    let prompt = '';
+    try {
+      prompt = String(
+        (JSON.parse(request.postData() ?? '{}') as { prompt?: string })
+          .prompt ?? ''
+      );
+    } catch {
+      return reply({});
+    }
+    if (prompt.includes('Deliver a shootable shot list')) {
+      return reply({
+        text: JSON.stringify({
+          title: planTitle,
+          logline: planLogline,
+          editorial: [
+            editorial,
+            `Second note https://smuve.live/notes/${'E'.repeat(90)}`,
+          ],
+          shots: [
+            {
+              title: shotTitle,
+              description: `DESC_${'D'.repeat(100)}`,
+              size: 'wide',
+              bars: 4,
+            },
+            {
+              title: 'Close up',
+              description: 'Normal description',
+              size: 'close',
+              bars: 2,
+            },
+          ],
+        }),
+        meta: { model: modelName, attempts: 2, latencyMs: 1234 },
+      });
+    }
+    if (prompt.includes('Assign one special-effects look to each section')) {
+      const sections = [...prompt.matchAll(/^\d+\. "([^"]+)" \(/gm)].map(
+        (match) => ({
+          section: match[1],
+          preset: 'neon-pulse',
+          intensity: 0.8,
+        })
+      );
+      return reply({ text: JSON.stringify({ title: vfxTitle, sections }) });
+    }
+    return reply({ ok: true });
+  });
+
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => getComputedStyle(document.documentElement).fontSize
+        )
+      )
+      .toBe('32px');
+  }
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await settle();
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed
+      .first()
+      .evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(50);
+  }
+
+  const host = page.locator('app-image-video-lab');
+  const generate = host
+    .getByRole('button', { name: /GENERATE SHOT PLAN/i })
+    .first();
+  await expect(generate).toBeVisible();
+  await generate.evaluate((el: HTMLButtonElement) => el.click());
+  const planCard = host.locator('.director-console > .director-plan-card');
+  await expect(planCard).toBeVisible({ timeout: 15_000 });
+  await expect(planCard).toContainText('PLAN_WWWW');
+  await expect(planCard).toContainText(modelName);
+  const sectionEffects = host
+    .getByRole('button', { name: /ASSIGN SECTION EFFECTS/i })
+    .first();
+  await sectionEffects.evaluate((el: HTMLButtonElement) => el.click());
+  const vfxCard = host.locator('.director-section-vfx .director-plan-card');
+  await expect(vfxCard).toBeVisible({ timeout: 15_000 });
+  await expect(vfxCard).toContainText('VFX_WWWW');
+  await settle();
+
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
+    const issues: string[] = [];
+    const consoleEl = document.querySelector(
+      '.director-console'
+    ) as HTMLElement;
+    const consoleBox = scan.box(consoleEl);
+    const narrowText = matchMedia('(max-width: 16em)').matches;
+    if (consoleEl.scrollWidth > consoleEl.clientWidth + 1) {
+      issues.push(
+        `console overflow sw=${consoleEl.scrollWidth} cw=${consoleEl.clientWidth}`
+      );
+    }
+    issues.push(
+      ...scan.scanChildren(consoleEl, {
+        name: 'director',
+        boundary: consoleEl,
+        overflow: false,
+        nowrap: false,
+        targets: 'button, select, input, textarea',
+      })
+    );
+    for (const selector of [
+      '.director-plan-title',
+      '.director-plan-card p',
+      '.director-plan-editorial li',
+      '.director-plan-meta > *',
+    ]) {
+      for (const el of [...consoleEl.querySelectorAll(selector)].filter(
+        scan.visible
+      )) {
+        const node = el as HTMLElement;
+        if (node.scrollWidth > node.clientWidth + 1) {
           issues.push(
-            `button text escapes ${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)}`
+            `${selector} text overflow pw=${node.parentElement?.scrollWidth}/${node.parentElement?.clientWidth} sw=${node.scrollWidth} cw=${node.clientWidth} ${scan.label(node, 30)}`
+          );
+        }
+        const box = scan.box(node);
+        if (box.left < consoleBox.left - 1 || box.right > consoleBox.right + 1) {
+          issues.push(
+            `${selector} escapes console ${scan.label(node, 30)}`
           );
         }
       }
     }
-    return { issues: [...new Set(issues)].slice(0, 30), coarse };
+    if (narrowText) {
+      for (const el of [
+        ...consoleEl.querySelectorAll('.director-plan-shot-title'),
+      ].filter(scan.visible)) {
+        if (scan.textClipped(el)) {
+          issues.push(`shot title clipped ${scan.label(el, 30)}`);
+        }
+      }
+    }
+    for (const card of [
+      ...consoleEl.querySelectorAll('.director-plan-card'),
+    ].filter(scan.visible)) {
+      const node = card as HTMLElement;
+      if (node.scrollWidth > node.clientWidth + 1) {
+        issues.push(
+          `card overflow sw=${node.scrollWidth} cw=${node.clientWidth} ${scan.label(node, 30)}`
+        );
+      }
+    }
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      planCards: consoleEl.querySelectorAll('.director-plan-card').length,
+      ...scan.pageOverflow(),
+    };
   });
-  expect(layout.coarse).toBe(options.coarse);
+
   expect(layout.issues).toEqual([]);
+  expect(layout.planCards).toBe(2);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
 };
 
 /**
@@ -1947,9 +1943,9 @@ const expectDirectorLongTextFits = async (
  * long coach report, a long frame answer and the full-size canvas frame grab
  * used to widen each card to 840-1076px and push the sidebar past the phone
  * and desktop shell. The real buttons are pressed against a mocked provider
- * so all three cards are tested through their live paths, first with success
- * replies and then with a provider outage that shows the Vision error and the
- * local Coach and AI VFX fallbacks.
+ * so all three cards are tested through their live paths: success replies,
+ * a provider outage, malformed 200 replies and a rejected AI VFX call that
+ * each take a different fallback branch.
  */
 const expectProviderCardsFit = async (
   page: Page,
@@ -1964,7 +1960,12 @@ const expectProviderCardsFit = async (
   };
   const visionAnswer = `Vision answer with an unbroken frame URL https://smuve.live/frames/${'J'.repeat(160)}`;
   const visionError = `VISION_PROVIDER_ERROR_${'K'.repeat(180)}`;
-  let failProviders = false;
+  let providerMode: 'success' | 'outage' | 'malformed' = 'success';
+  let malformedCoachReply = 'Coach prose reply without a JSON object.';
+  let malformedVfxReply =
+    '{"name":"Broken","description":"bad","passes":[{"id":"halftone"';
+  let coachReplies = 0;
+  let vfxReplies = 0;
 
   await page.route('**/api/ai/**', async (route) => {
     const request = route.request();
@@ -1975,17 +1976,29 @@ const expectProviderCardsFit = async (
         body: JSON.stringify(payload),
       });
     if (request.method() !== 'POST') return reply({ ok: true });
-    if (failProviders) {
+    if (providerMode === 'outage') {
       return route.fulfill({
         status: 500,
         contentType: 'application/json',
         body: JSON.stringify({ error: visionError }),
       });
     }
+    const body = request.postData() ?? '';
+    if (providerMode === 'malformed') {
+      if (request.url().endsWith('/ai/vision')) return reply({});
+      if (body.includes('director-teacher')) {
+        coachReplies += 1;
+        return reply({ text: malformedCoachReply });
+      }
+      if (body.includes('Design a special-effects recipe')) {
+        vfxReplies += 1;
+        return reply({ text: malformedVfxReply });
+      }
+      return reply({});
+    }
     if (request.url().endsWith('/ai/vision')) {
       return reply({ text: visionAnswer });
     }
-    const body = request.postData() ?? '';
     if (body.includes('director-teacher')) {
       return reply({ text: JSON.stringify(coach) });
     }
@@ -2087,33 +2100,10 @@ const expectProviderCardsFit = async (
 
   const measureCards = () =>
     page.evaluate(() => {
-      const visible = (el: Element) => {
-        const rect = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        return (
-          rect.width > 0 &&
-          rect.height > 0 &&
-          style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          style.opacity !== '0'
-        );
-      };
-      const rectOf = (el: Element) => {
-        const rect = el.getBoundingClientRect();
-        return {
-          left: rect.left,
-          right: rect.right,
-          top: rect.top,
-          bottom: rect.bottom,
-          width: rect.width,
-          height: rect.height,
-        };
-      };
-      const labelOf = (el: Element) =>
-        (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
-        el.tagName.toLowerCase();
+      const scan = (window as any).__labLayoutScanner;
+      if (!scan) throw new Error('layout scanner not installed');
+      const rectOf = scan.box;
       const issues: string[] = [];
-      const shell = document.querySelector('.cinema-shell') as HTMLElement;
       const aside = document.querySelector('.cinema-aside') as HTMLElement;
       const asideBox = rectOf(aside);
       const cards: Array<{
@@ -2153,37 +2143,14 @@ const expectProviderCardsFit = async (
             `${name} escapes aside left=${box.left.toFixed(1)} right=${box.right.toFixed(1)} aside=${asideBox.left.toFixed(1)}-${asideBox.right.toFixed(1)}`
           );
         }
-        for (const child of [...card.querySelectorAll('*')].filter(visible)) {
-          const rect = rectOf(child);
-          if (rect.left < box.left - 2 || rect.right > box.right + 2) {
-            issues.push(
-              `${name} child escapes ${labelOf(child)} left=${rect.left.toFixed(1)} right=${rect.right.toFixed(1)} card=${box.left.toFixed(1)}-${box.right.toFixed(1)}`
-            );
-          }
-          const element = child as HTMLElement;
-          if (
-            !['INPUT', 'SELECT', 'TEXTAREA'].includes(child.tagName) &&
-            element.scrollWidth > element.clientWidth + 2
-          ) {
-            issues.push(
-              `${name} child overflow ${labelOf(child)} sw=${element.scrollWidth} cw=${element.clientWidth}`
-            );
-          }
-          if (child.tagName === 'BUTTON') {
-            const range = document.createRange();
-            range.selectNodeContents(child);
-            const text = range.getBoundingClientRect();
-            if (
-              text.width > 0 &&
-              (text.left < rect.left - 1.5 ||
-                text.right > rect.right + 1.5 ||
-                text.top < rect.top - 1.5 ||
-                text.bottom > rect.bottom + 1.5)
-            ) {
-              issues.push(`${name} button text escapes ${labelOf(child)}`);
-            }
-          }
-        }
+        issues.push(
+          ...scan.scanChildren(card, {
+            name,
+            boundary: card,
+            escapeTolerance: 2,
+            overflowTolerance: 2,
+          })
+        );
       }
       const image = document.querySelector(
         '.vision-card img'
@@ -2198,10 +2165,7 @@ const expectProviderCardsFit = async (
               ...rectOf(image),
             }
           : null,
-        shellScrollWidth: shell.scrollWidth,
-        shellClientWidth: shell.clientWidth,
-        docScrollWidth: document.documentElement.scrollWidth,
-        viewportWidth: window.innerWidth,
+        ...scan.pageOverflow(),
       };
     });
 
@@ -2229,7 +2193,7 @@ const expectProviderCardsFit = async (
 
   // A provider outage shows the Vision error and falls back to the local
   // Coach report and AI VFX shelf recipe inside the same cards.
-  failProviders = true;
+  providerMode = 'outage';
   await expect(visionAsk).toBeEnabled();
   await visionAsk.click();
   await expect(page.locator('.vision-card')).toContainText(
@@ -2254,6 +2218,94 @@ const expectProviderCardsFit = async (
   await expect(page.locator('.ai-vfx-card')).not.toContainText('Description_');
   await settle();
   await expectMeasuredCards('provider error replies');
+
+  // A malformed 200 reply exercises the parse fallback branches: an empty
+  // Vision answer becomes a Vision error, prose or broken-JSON Coach text
+  // loads the deterministic report, and a broken, non-array-pass or
+  // no-usable-pass AI VFX recipe loads the shelf look named by the brief.
+  const briefInput = page.locator(
+    'input[aria-label="AI special effects brief"]'
+  );
+  providerMode = 'malformed';
+  await expect(visionAsk).toBeEnabled();
+  await visionAsk.click();
+  await expect(page.locator('.vision-card')).toContainText(
+    'VISION FAILED: AI vision returned no answer about the frame.'
+  );
+  await expect(page.locator('.vision-card')).not.toContainText(visionError);
+  await expect(coachAsk).toBeEnabled();
+  await coachAsk.click();
+  await expect(page.locator('.coach-card')).toContainText(
+    'You are at "Load the audio bed"'
+  );
+  await expect(page.locator('.ai-feedback-card')).toContainText(
+    /COACHED — LOAD THE AUDIO BED/i
+  );
+  await expect.poll(() => coachReplies).toBe(1);
+  // Broken JSON inside braces takes the JSON.parse failure branch too.
+  malformedCoachReply = '{"headline":"Broken","narration":}';
+  await expect(coachAsk).toBeEnabled();
+  await coachAsk.click();
+  await expect(page.locator('.coach-card')).toContainText(
+    'You are at "Load the audio bed"'
+  );
+  await expect(page.locator('.coach-card')).not.toContainText('Broken');
+  await expect.poll(() => coachReplies).toBe(2);
+  await briefInput.fill('vhs tape glitch');
+  await expect(generateVfx).toBeEnabled();
+  await generateVfx.click();
+  await expect(page.locator('.ai-vfx-card')).toContainText(
+    'PROVIDER OUT OF REACH'
+  );
+  await expect(page.locator('.ai-vfx-card')).toContainText('"VHS GLITCH"');
+  await expect(page.locator('.ai-vfx-card')).not.toContainText('Description_');
+  await expect.poll(() => vfxReplies).toBe(1);
+  // A well-formed recipe with non-array passes must also fall back.
+  malformedVfxReply = JSON.stringify({
+    name: 'StringPasses',
+    description: 'No array here',
+    passes: 'halftone',
+  });
+  await briefInput.fill('chrome leak flare');
+  await expect(generateVfx).toBeEnabled();
+  await generateVfx.click();
+  await expect(page.locator('.ai-vfx-card')).toContainText('"CHROME LEAK"');
+  await expect(page.locator('.ai-vfx-card')).not.toContainText('"VHS GLITCH"');
+  await expect(page.locator('.ai-vfx-card')).not.toContainText('StringPasses');
+  await expect.poll(() => vfxReplies).toBe(2);
+  // A well-formed recipe with no usable pass must also fall back.
+  malformedVfxReply = JSON.stringify({
+    name: 'Unusable',
+    description: 'No passes here',
+    passes: [{ id: 'not-a-pass', intensity: 0.5 }],
+  });
+  await briefInput.fill('strobe burst hard edit');
+  await expect(generateVfx).toBeEnabled();
+  await generateVfx.click();
+  await expect(page.locator('.ai-vfx-card')).toContainText('"STROBE BURST"');
+  await expect(page.locator('.ai-vfx-card')).not.toContainText('Unusable');
+  await expect(page.locator('.ai-vfx-card')).not.toContainText('"CHROME LEAK"');
+  await expect.poll(() => vfxReplies).toBe(3);
+  await settle();
+  await expectMeasuredCards('provider malformed replies');
+
+  // A rejected provider call (the brief pushes the request past the proxy
+  // limit, so getAIResponse rejects before the network) takes the component
+  // catch branch and loads the shelf recipe with an AI DIRECTION FAILED note.
+  await briefInput.fill('X'.repeat(4000));
+  await expect(generateVfx).toBeEnabled();
+  await generateVfx.click();
+  await expect(page.locator('.ai-vfx-card')).toContainText(
+    'AI DIRECTION FAILED'
+  );
+  await expect(page.locator('.ai-vfx-card')).toContainText('LOADED THE LOCAL');
+  await expect(page.locator('.ai-vfx-card')).not.toContainText(
+    'PROVIDER OUT OF REACH'
+  );
+  await expect.poll(() => vfxReplies).toBe(3);
+  await briefInput.fill('');
+  await settle();
+  await expectMeasuredCards('provider rejected call fallback');
 };
 
 /**
@@ -2359,33 +2411,12 @@ const expectFilmMakerStatesFit = async (
   await settle();
 
   const layout = await page.evaluate(() => {
-    const rectOf = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      return {
-        left: rect.left,
-        right: rect.right,
-        top: rect.top,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
-      };
-    };
-    const labelOf = (el: Element) =>
-      (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 44) ||
-      el.tagName.toLowerCase();
-    const visible = (el: Element) => {
-      const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        style.display !== 'none' &&
-        style.visibility !== 'hidden' &&
-        style.opacity !== '0'
-      );
-    };
+    const scan = (window as any).__labLayoutScanner;
+    if (!scan) throw new Error('layout scanner not installed');
+    const rectOf = scan.box;
+    const labelOf = (el: Element) => scan.label(el, 44);
+    const visible = scan.visible;
     const issues: string[] = [];
-    const shell = document.querySelector('.cinema-shell') as HTMLElement;
     const film = document.querySelector('.film-maker') as HTMLElement;
     const filmBox = rectOf(film);
     if (film.scrollWidth > film.clientWidth + 1) {
@@ -2411,29 +2442,36 @@ const expectFilmMakerStatesFit = async (
     for (const panel of [...film.querySelectorAll('.film-maker-panel')].filter(
       visible
     )) {
-      const panelBox = rectOf(panel);
+      issues.push(
+        ...scan.scanChildren(panel, {
+          name: 'panel',
+          boundary: panel,
+          escapeTolerance: 2,
+          overflow: false,
+          nowrap: false,
+          buttonText: false,
+        })
+      );
       for (const child of [...panel.querySelectorAll('*')].filter(visible)) {
+        if (!child.matches('li span')) continue;
         const box = rectOf(child);
-        if (box.left < panelBox.left - 2 || box.right > panelBox.right + 2) {
-          issues.push(
-            `child escapes panel: ${labelOf(child)} left=${box.left.toFixed(0)} right=${box.right.toFixed(0)} panel=${panelBox.left.toFixed(0)}-${panelBox.right.toFixed(0)}`
-          );
-        }
-        if (child.matches('li span')) {
-          const row = child.closest('li')!;
-          const rowBox = rectOf(row);
-          if (box.left < rowBox.left - 2 || box.right > rowBox.right + 2) {
-            issues.push(`file row child escapes: ${labelOf(child)}`);
-          }
+        const row = child.closest('li')!;
+        const rowBox = rectOf(row);
+        if (box.left < rowBox.left - 2 || box.right > rowBox.right + 2) {
+          issues.push(`file row child escapes: ${labelOf(child)}`);
         }
       }
     }
-    for (const child of [...film.querySelectorAll('*')].filter(visible)) {
-      const box = rectOf(child);
-      if (box.left < filmBox.left - 2 || box.right > filmBox.right + 2) {
-        issues.push(`child leaves film maker: ${labelOf(child)}`);
-      }
-    }
+    issues.push(
+      ...scan.scanChildren(film, {
+        name: 'film maker',
+        boundary: film,
+        escapeTolerance: 2,
+        overflow: false,
+        nowrap: false,
+        buttonText: false,
+      })
+    );
     const readiness = film.querySelector(
       '.film-maker-readiness'
     ) as HTMLElement | null;
@@ -2459,10 +2497,7 @@ const expectFilmMakerStatesFit = async (
       },
       filmScrollWidth: film.scrollWidth,
       filmClientWidth: film.clientWidth,
-      shellScrollWidth: shell.scrollWidth,
-      shellClientWidth: shell.clientWidth,
-      docScrollWidth: document.documentElement.scrollWidth,
-      viewportWidth: window.innerWidth,
+      ...scan.pageOverflow(),
     };
   });
 
@@ -2512,6 +2547,7 @@ const zoomProfiles = [
 test.beforeEach(async ({ page }) => {
   await seedAuthenticatedSession(page);
   await mockAppApi(page);
+  await installLayoutScanner(page);
   await page.route('**/api/ai/**', (route) =>
     route.fulfill({
       status: 200,
@@ -2785,19 +2821,11 @@ for (const profile of zoomProfiles) {
 
       const measureHeader = () =>
         page.evaluate(() => {
+          const scan = (window as any).__labLayoutScanner;
+          if (!scan) throw new Error('layout scanner not installed');
           const shell = document.querySelector('.cinema-shell')!;
           const actions = document.querySelector('.header-actions')!;
-          const visible = (el: Element) => {
-            const rect = el.getBoundingClientRect();
-            const style = getComputedStyle(el);
-            return (
-              rect.width > 0 &&
-              rect.height > 0 &&
-              style.display !== 'none' &&
-              style.visibility !== 'hidden' &&
-              style.opacity !== '0'
-            );
-          };
+          const visible = scan.visible;
           const boxes = [
             ...actions.querySelectorAll(
               'button, .export-window, .export-alpha-toggle, .export-summary, .export-alpha-note'
@@ -2822,11 +2850,7 @@ for (const profile of zoomProfiles) {
             for (let j = i + 1; j < boxes.length; j += 1) {
               const a = boxes[i];
               const b = boxes[j];
-              const overlapX =
-                Math.min(a.right, b.right) - Math.max(a.left, b.left);
-              const overlapY =
-                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-              if (overlapX > 1 && overlapY > 1) {
+              if (scan.overlaps(a, b)) {
                 overlaps.push(
                   `${a.text || a.label} overlaps ${b.text || b.label}`
                 );
@@ -2954,20 +2978,12 @@ for (const profile of zoomProfiles) {
       await expect(page.locator('.film-maker-row').first()).toBeVisible();
 
       const filmMaker = await page.evaluate(() => {
+        const scan = (window as any).__labLayoutScanner;
+        if (!scan) throw new Error('layout scanner not installed');
         const shell = document.querySelector('.cinema-shell')!;
         const panel = document.querySelector('.film-maker')!;
         const list = document.querySelector('.film-maker-list') as HTMLElement;
-        const visible = (el: Element) => {
-          const rect = el.getBoundingClientRect();
-          const style = getComputedStyle(el);
-          return (
-            rect.width > 0 &&
-            rect.height > 0 &&
-            style.display !== 'none' &&
-            style.visibility !== 'hidden' &&
-            style.opacity !== '0'
-          );
-        };
+        const visible = scan.visible;
         const rows = [...list.querySelectorAll('.film-maker-row')].map(
           (row) => {
             const rowRect = row.getBoundingClientRect();
@@ -2994,11 +3010,7 @@ for (const profile of zoomProfiles) {
               for (let j = i + 1; j < children.length; j += 1) {
                 const a = children[i];
                 const b = children[j];
-                const overlapX =
-                  Math.min(a.right, b.right) - Math.max(a.left, b.left);
-                const overlapY =
-                  Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-                if (overlapX > 1 && overlapY > 1) {
+                if (scan.overlaps(a, b)) {
                   overlaps.push(
                     `${a.text || a.label} overlaps ${b.text || b.label}`
                   );
@@ -3187,23 +3199,13 @@ for (const profile of zoomProfiles) {
       );
 
       const cgi = await page.evaluate(() => {
+        const scan = (window as any).__labLayoutScanner;
+        if (!scan) throw new Error('layout scanner not installed');
         const panel = document.querySelector('app-cgi-scene-panel')!;
         const card = panel.querySelector('.cgi-card') as HTMLElement;
         const shell = document.querySelector('.cinema-shell')!;
-        const visible = (el: Element) => {
-          const rect = el.getBoundingClientRect();
-          const style = getComputedStyle(el);
-          return (
-            rect.width > 0 &&
-            rect.height > 0 &&
-            style.display !== 'none' &&
-            style.visibility !== 'hidden' &&
-            style.opacity !== '0'
-          );
-        };
-        const label = (el: Element) =>
-          (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
-          el.tagName.toLowerCase();
+        const visible = scan.visible;
+        const label = (el: Element) => scan.label(el, 40);
         const escaped: string[] = [];
         for (const field of [...panel.querySelectorAll('.cgi-field')].filter(
           visible
@@ -3229,13 +3231,7 @@ for (const profile of zoomProfiles) {
           const items = [...row.children].filter(visible);
           for (let i = 0; i < items.length; i += 1) {
             for (let j = i + 1; j < items.length; j += 1) {
-              const a = items[i].getBoundingClientRect();
-              const b = items[j].getBoundingClientRect();
-              const overlapX =
-                Math.min(a.right, b.right) - Math.max(a.left, b.left);
-              const overlapY =
-                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-              if (overlapX > 1 && overlapY > 1) {
+              if (scan.overlaps(scan.box(items[i]), scan.box(items[j]))) {
                 overlaps.push(
                   `${label(items[i])} overlaps ${label(items[j])}`
                 );
@@ -3430,43 +3426,27 @@ for (const profile of zoomProfiles) {
       );
 
       const rows = await page.evaluate(() => {
-        const visible = (el: Element) => {
-          const rect = el.getBoundingClientRect();
-          const style = getComputedStyle(el);
-          return (
-            rect.width > 0 &&
-            rect.height > 0 &&
-            style.display !== 'none' &&
-            style.visibility !== 'hidden' &&
-            style.opacity !== '0'
-          );
-        };
-        const label = (el: Element) =>
-          (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
-          el.tagName.toLowerCase();
+        const scan = (window as any).__labLayoutScanner;
+        if (!scan) throw new Error('layout scanner not installed');
+        const visible = scan.visible;
+        const label = (el: Element) => scan.label(el, 40);
         const measure = (group: Element, name: string) => {
-          const groupRect = group.getBoundingClientRect();
+          const groupBox = scan.box(group);
           const kids = [...group.children].filter(visible);
           const escaped: string[] = [];
           const overlaps: string[] = [];
           for (const kid of kids) {
-            const rect = kid.getBoundingClientRect();
+            const rect = scan.box(kid);
             if (
-              rect.left < groupRect.left - 1 ||
-              rect.right > groupRect.right + 1
+              rect.left < groupBox.left - 1 ||
+              rect.right > groupBox.right + 1
             ) {
               escaped.push(label(kid));
             }
           }
           for (let i = 0; i < kids.length; i += 1) {
             for (let j = i + 1; j < kids.length; j += 1) {
-              const a = kids[i].getBoundingClientRect();
-              const b = kids[j].getBoundingClientRect();
-              const overlapX =
-                Math.min(a.right, b.right) - Math.max(a.left, b.left);
-              const overlapY =
-                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-              if (overlapX > 1 && overlapY > 1) {
+              if (scan.overlaps(scan.box(kids[i]), scan.box(kids[j]))) {
                 overlaps.push(`${label(kids[i])} overlaps ${label(kids[j])}`);
               }
             }
@@ -3947,17 +3927,9 @@ test.describe('200% text zoom on 320×800', () => {
     await expectFxApplyButtonsFit(page);
 
     const panelLayout = await page.evaluate(() => {
-      const rectOf = (el: Element) => {
-        const rect = el.getBoundingClientRect();
-        return {
-          left: rect.left,
-          right: rect.right,
-          top: rect.top,
-          bottom: rect.bottom,
-          width: rect.width,
-          height: rect.height,
-        };
-      };
+      const scan = (window as any).__labLayoutScanner;
+      if (!scan) throw new Error('layout scanner not installed');
+      const rectOf = scan.box;
       const measureGrid = (title: string) => {
         const racks = [...document.querySelectorAll('.fx-rack')];
         const rack = racks.find((candidate) =>
@@ -4225,33 +4197,11 @@ test.describe('200% text zoom on 320×800', () => {
       await page.waitForTimeout(60);
     }
     const broadcast = await page.evaluate(() => {
-      const visible = (el: Element) => {
-        const rect = el.getBoundingClientRect();
-        const style = getComputedStyle(el);
-        return (
-          rect.width > 0 &&
-          rect.height > 0 &&
-          style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          style.opacity !== '0'
-        );
-      };
-      const rectOf = (el: Element) => {
-        const rect = el.getBoundingClientRect();
-        return {
-          left: rect.left,
-          right: rect.right,
-          top: rect.top,
-          bottom: rect.bottom,
-          width: rect.width,
-          height: rect.height,
-        };
-      };
-      const labelOf = (el: Element) =>
-        (el.getAttribute('aria-label') || el.textContent || '')
-          .trim()
-          .replace(/\s+/g, ' ')
-          .slice(0, 40) || el.tagName.toLowerCase();
+      const scan = (window as any).__labLayoutScanner;
+      if (!scan) throw new Error('layout scanner not installed');
+      const visible = scan.visible;
+      const rectOf = scan.box;
+      const labelOf = (el: Element) => scan.label(el, 40);
       const consoleEl = document.querySelector(
         '.broadcast-console'
       ) as HTMLElement | null;
@@ -4445,6 +4395,23 @@ for (const profile of longTextProfiles) {
 }
 
 for (const profile of longTextProfiles) {
+  test.describe(`Director long plan on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps long unbroken plan, attribution and section effects inside the console', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectDirectorLongPlanFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+for (const profile of longTextProfiles) {
   test.describe(`provider reply cards on ${profile.name}`, () => {
     test.use(profile.options);
 
@@ -4547,6 +4514,17 @@ for (const profile of fxApplyBoundaryProfiles) {
       });
 
       await expectDirectorPlanFits(page);
+      expect(pageErrors).toEqual([]);
+    });
+
+    test('keeps a long Director plan and section effects inside the console across the 16em boundary', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectDirectorLongPlanFits(page, { zoom: true });
       expect(pageErrors).toEqual([]);
     });
 

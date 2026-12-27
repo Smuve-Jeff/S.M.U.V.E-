@@ -489,6 +489,21 @@ canvas {
   text-transform: uppercase;
 }
 
+/*
+  Model-authored plan titles, loglines, editorial notes and attribution can
+  arrive as one unbroken token. Without wrapping they widened the Director
+  Console to ~1200-2500px on 360px touch, 1024px/200% text and desktop; only
+  the 16em block wrapped them.
+*/
+.director-plan-title,
+.director-plan-card p,
+.director-plan-editorial,
+.director-plan-editorial li,
+.director-plan-meta > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .director-plan-card p {
   color: #94a3b8;
   font-size: 0.68rem;
@@ -497,6 +512,7 @@ canvas {
 
 .director-plan-editorial {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.2rem;
   margin: 0;
   padding-left: 0.9rem;
@@ -530,6 +546,7 @@ canvas {
 
 .director-plan-shots {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.2rem;
   margin: 0;
   padding: 0;
@@ -5406,14 +5423,6 @@ app-live-relay-strip {
     Give each shot full-width lines and let the row title wrap instead of
     ellipsizing to a single character.
   */
-  .director-plan-title,
-  .director-plan-card p,
-  .director-plan-editorial li,
-  .director-plan-meta > * {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
   .director-plan-meta {
     padding: 0.4rem 0.45rem;
     gap: 0.15rem 0.35rem;
