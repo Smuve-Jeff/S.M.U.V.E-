@@ -2154,11 +2154,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * Cancel the browser's scroll gesture during a one-finger ruler scrub.
    * Chromium can drop the click of the next tap after a drag on a
    * `touch-action: none` surface unless a non-passive touchmove cancels it.
-   * Two-finger contact is left alone so the pinch handler keeps its gesture.
+   * A second finger on the timeline scroller cancels `playheadDrag` in
+   * onTimelinePointerDown, so pinch moves are left alone; a second finger
+   * outside the scroller leaves the scrub running, so its moves stay cancelled.
    */
   onRulerTouchMove(event: TouchEvent): void {
     if (!this.playheadDrag) return;
-    if (event.touches && event.touches.length > 1) return;
     if (event.cancelable) event.preventDefault();
   }
 

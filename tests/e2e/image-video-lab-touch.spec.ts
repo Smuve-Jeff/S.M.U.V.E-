@@ -32,6 +32,22 @@ import {
  */
 
 type Point = { x: number; y: number };
+type MultiTouchPoint = Point & { id: number };
+
+async function sendTouches(
+  client: CDPSession,
+  type: 'touchStart' | 'touchMove' | 'touchEnd',
+  points: MultiTouchPoint[]
+) {
+  await client.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: points.map((point) => ({
+      x: Math.round(point.x),
+      y: Math.round(point.y),
+      id: point.id,
+    })),
+  });
+}
 
 async function sendTouch(
   client: CDPSession,
@@ -588,6 +604,187 @@ for (const profile of touchProfiles) {
       // its header, chapters and Close inside the viewport.
       await expectResumeOverlayFits(page);
       await expectAcademyDialogFits(page);
+      expect(pageErrors).toEqual([]);
+    });
+
+    test('keeps scrubbing when a second finger lands outside the timeline', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await page.goto('/image-video-lab');
+      await expect(page.locator('.project-console')).toBeVisible({
+        timeout: 60_000,
+      });
+      for (const name of [
+        'Show the production setup',
+        'Expand the FX matrix',
+      ]) {
+        const toggle = page.getByRole('button', { name, exact: true });
+        if ((await toggle.count()) > 0) {
+          await toggle.first().tap();
+          await expect(toggle).toHaveCount(0);
+        }
+      }
+      const ruler = page.locator('.timeline-ruler-track');
+      await ruler.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+
+      const geometry = await page.evaluate(() => {
+        const track = document.querySelector(
+          '.timeline-ruler-track'
+        ) as HTMLElement | null;
+        const scroller = document.querySelector(
+          '.timeline-scroller-touch'
+        ) as HTMLElement | null;
+        if (!track || !scroller) return null;
+        const t = track.getBoundingClientRect();
+        const s = scroller.getBoundingClientRect();
+        const left = Math.max(t.left, s.left, 0);
+        const right = Math.min(t.right, s.right, window.innerWidth);
+        const top = Math.max(t.top, s.top, 0);
+        const bottom = Math.min(t.bottom, s.bottom, window.innerHeight);
+        const inset = 16;
+        const usable = right - left - inset * 2;
+        const startX = left + inset + usable * 0.3;
+        const endX = left + inset + usable * 0.8;
+        const y = (top + bottom) / 2;
+        let outside: { x: number; y: number; target: string } | null = null;
+        for (const fy of [0.12, 0.22, 0.32, 0.42, 0.58, 0.68, 0.78, 0.88]) {
+          for (const fx of [0.5, 0.25, 0.75, 0.15, 0.85]) {
+            const x = Math.round(window.innerWidth * fx);
+            const py = Math.round(window.innerHeight * fy);
+            const insideScroller =
+              x >= s.left - 4 &&
+              x <= s.right + 4 &&
+              py >= s.top - 4 &&
+              py <= s.bottom + 4;
+            if (insideScroller) continue;
+            const el = document.elementFromPoint(x, py);
+            if (!el) continue;
+            if (el.closest('.timeline-scroller-touch')) continue;
+            if (el.closest('button, input, select, textarea, a, label')) continue;
+            outside = {
+              x,
+              y: py,
+              target: `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 30)}`,
+            };
+            break;
+          }
+          if (outside) break;
+        }
+        const hit = document.elementFromPoint(startX, y);
+        return {
+          startX,
+          endX,
+          y,
+          hitClass:
+            typeof hit?.className === 'string' ? hit.className : '',
+          outside,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        };
+      });
+      expect(geometry).not.toBeNull();
+      expect(geometry!.hitClass).toContain('timeline-ruler-track');
+      expect(geometry!.outside).not.toBeNull();
+      expect(geometry!.endX - geometry!.startX).toBeGreaterThan(40);
+      expect(geometry!.y).toBeGreaterThan(0);
+      expect(geometry!.y).toBeLessThan(geometry!.viewportHeight);
+
+      const client = await page.context().newCDPSession(page);
+      await page.evaluate(() => {
+        const track = document.querySelector('.timeline-ruler-track');
+        const moves: Array<{
+          touches: number;
+          cancelable: boolean;
+          defaultPrevented: boolean;
+        }> = [];
+        (window as any).__twoFingerScrubMoves = moves;
+        track?.addEventListener(
+          'touchmove',
+          (event) => {
+            moves.push({
+              touches: event.touches.length,
+              cancelable: event.cancelable,
+              defaultPrevented: event.defaultPrevented,
+            });
+          },
+          { passive: true }
+        );
+      });
+      const slider = page.getByRole('slider', { name: 'Playhead time' });
+      const bubble = page.locator('.timeline-scrub-bubble');
+      await expect(bubble).toHaveCount(0);
+      const before = Number(await slider.getAttribute('aria-valuenow'));
+      const fingerOne = { x: geometry!.startX, y: geometry!.y, id: 1 };
+      const fingerTwo = {
+        x: geometry!.outside!.x,
+        y: geometry!.outside!.y,
+        id: 2,
+      };
+
+      // Both fingers land: the first on the ruler, the second outside the
+      // timeline scroller, so no pinch takes over and the scrub stays live.
+      await sendTouches(client, 'touchStart', [fingerOne, fingerTwo]);
+      await expect(bubble).toBeVisible();
+      const bubbleStart = (await bubble.textContent())?.trim() ?? '';
+      const startTime = Number(await slider.getAttribute('aria-valuenow'));
+
+      const steps = 6;
+      for (let step = 1; step <= steps; step += 1) {
+        await sendTouches(client, 'touchMove', [
+          {
+            x:
+              geometry!.startX +
+              (geometry!.endX - geometry!.startX) * (step / steps),
+            y: geometry!.y,
+            id: 1,
+          },
+          fingerTwo,
+        ]);
+        await page.waitForTimeout(16);
+      }
+
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => ((window as any).__twoFingerScrubMoves ?? []).length as number
+          )
+        )
+        .toBeGreaterThan(0);
+      const moves = await page.evaluate(
+        () =>
+          (window as any).__twoFingerScrubMoves as Array<{
+            touches: number;
+            cancelable: boolean;
+            defaultPrevented: boolean;
+          }>
+      );
+      expect(moves.some((move) => move.touches >= 2)).toBe(true);
+      for (const move of moves) {
+        expect(move.cancelable, 'two-finger ruler touchmove cancelable').toBe(
+          true
+        );
+        expect(
+          move.defaultPrevented,
+          'two-finger ruler touchmove prevented'
+        ).toBe(true);
+      }
+      await expect
+        .poll(async () => Number(await slider.getAttribute('aria-valuenow')))
+        .toBeGreaterThan(startTime + 0.15);
+      const endTime = Number(await slider.getAttribute('aria-valuenow'));
+      expect(endTime).toBeGreaterThan(before);
+      const bubbleEnd = (await bubble.textContent())?.trim() ?? '';
+      expect(bubbleEnd).not.toBe(bubbleStart);
+
+      await sendTouches(client, 'touchEnd', []);
+      await expect(bubble).toHaveCount(0);
+      await page.waitForTimeout(180);
+      expect(await readPlayhead(page)).toBeCloseTo(endTime, 1);
       expect(pageErrors).toEqual([]);
     });
   });

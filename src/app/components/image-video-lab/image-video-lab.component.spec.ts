@@ -7774,10 +7774,13 @@ describe('ImageVideoLabComponent', () => {
       component.onRulerTouchMove(scrub);
       expect(scrub.preventDefault).toHaveBeenCalledTimes(1);
 
-      // A second finger hands the gesture to the pinch handler.
-      const pinch = touchMove(2);
-      component.onRulerTouchMove(pinch);
-      expect(pinch.preventDefault).not.toHaveBeenCalled();
+      // A second finger outside the timeline scroller never reaches the
+      // pinch handler: the scrub stays live and its moves stay cancelled.
+      const outside = touchMove(2);
+      component.onRulerTouchMove(outside);
+      expect(outside.preventDefault).toHaveBeenCalledTimes(1);
+      component.onRulerPointerMove(onRuler(460));
+      expect(videoEngine.seek).toHaveBeenLastCalledWith(36);
 
       // If the browser has already marked the move non-cancelable, skip it.
       const locked = touchMove(1, false);
@@ -7788,6 +7791,39 @@ describe('ImageVideoLabComponent', () => {
       const after = touchMove(1);
       component.onRulerTouchMove(after);
       expect(after.preventDefault).not.toHaveBeenCalled();
+    });
+
+    it('stops cancelling ruler moves once a second finger hands the gesture to pinch', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(900);
+      const touchMove = (touches: number) =>
+        ({
+          touches: Array.from({ length: touches }, () => ({})),
+          cancelable: true,
+          preventDefault: jest.fn(),
+        } as unknown as TouchEvent);
+
+      component.onRulerPointerDown(onRuler(100));
+      component.onTimelinePointerDown(
+        touchPointer({ pointerId: 1, clientX: 100, clientY: 0 })
+      );
+      component.onTimelinePointerDown(
+        touchPointer({
+          pointerId: 2,
+          isPrimary: false,
+          clientX: 300,
+          clientY: 10,
+        })
+      );
+      expect(component.scrubBubble()).toBeNull();
+
+      const pinch = touchMove(2);
+      component.onRulerTouchMove(pinch);
+      expect(pinch.preventDefault).not.toHaveBeenCalled();
+
+      const seeksBefore = (videoEngine.seek as jest.Mock).mock.calls.length;
+      component.onRulerPointerMove(onRuler(500));
+      expect(videoEngine.seek).toHaveBeenCalledTimes(seeksBefore);
     });
 
     it('stops scrubbing when the drag comes from a different pointer id', async () => {
