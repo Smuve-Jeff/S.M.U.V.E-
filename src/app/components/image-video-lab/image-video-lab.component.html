@@ -2728,7 +2728,9 @@
             and nothing used to set it: the look presets and the input that feed
             `imagePrompt` were the missing half of that control.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+          <div
+            class="neural-concept-card rounded-xl border border-border bg-surface p-3 grid gap-2"
+          >
             <label class="grid gap-1">
               <span
                 class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
@@ -2788,9 +2790,10 @@
                   class="text-[8px] font-black uppercase tracking-[0.16em] text-brand-primary"
                   >Last synthesize failed — retry reshoots this prompt</span
                 >
-                <span class="text-[10px] font-bold text-text-main break-words">{{
-                  failed
-                }}</span>
+                <span
+                  class="neural-prompt-failure text-[10px] font-bold text-text-main break-words"
+                  >{{ failed }}</span
+                >
                 <button
                   type="button"
                   (click)="retryConceptImage()"

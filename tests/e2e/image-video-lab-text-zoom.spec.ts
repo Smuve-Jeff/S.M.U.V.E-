@@ -814,6 +814,11 @@ const expectDirectorPlanFits = async (page: Page) => {
 
 const TINY_CAPTURE_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+const WIDE_CAPTURE_SVG =
+  'data:image/svg+xml;charset=UTF-8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#0f172a"/></svg>'
+  );
 
 /**
  * Audit a populated Capture Deck tray and relink report at 200% text.
@@ -1118,15 +1123,19 @@ const expectPopulatedMediaCardsFit = async (
   }
   await expect(page.locator('.photo-studio')).toBeVisible();
 
-  await page.evaluate((url) => {
+  await page.evaluate(({ url, wide }) => {
     const host = document.querySelector('app-image-video-lab');
     const component = (window as any).ng?.getComponent?.(host);
     if (!component) throw new Error('Lab component not found');
     component.photoSource.set(url);
     component.enhancedPhotoUrl.set(url);
     component.cutoutPhotoUrl.set(url);
+    component.imagePrompt.set(
+      'A_very_long_unbroken_concept_prompt_token_without_spaces_that_must_not_widen_the_Neural_Assets_card_2026'
+    );
+    component.generatedImageUrl.set(wide);
     component.failedImagePrompt.set(
-      'A very long failed concept prompt describing a rainy neon skyline with reflections on wet asphalt, anamorphic lens flares, drifting smoke and a slow crane move over the harbour at midnight'
+      'A very long failed concept prompt describing a rainy neon skyline with reflections on wet asphalt, anamorphic lens flares, drifting smoke and a slow crane move over the harbour at midnight https://smuve.live/generated/very_long_unbroken_failed_prompt_token_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
     );
     component.coachReport.set({
       headline: 'Tighten the middle act before export',
@@ -1149,7 +1158,7 @@ const expectPopulatedMediaCardsFit = async (
     component.audioOverlayError.set(
       'The browser could not decode this audio file. Choose an MP3, WAV or M4A file under 30 MB.'
     );
-  }, TINY_CAPTURE_PNG);
+  }, { url: TINY_CAPTURE_PNG, wide: WIDE_CAPTURE_SVG });
   await settle();
 
   const measure = () =>
@@ -1771,6 +1780,163 @@ const expectPopulatedLiveBroadcastFits = async (
   expect(offlineHint.width).toBeLessThanOrEqual(
     offlineHint.contentWidth + 0.5
   );
+};
+
+/**
+ * Audit the Director Console with long unbroken direction text.
+ *
+ * Before this fix, a long unbroken typed command widened the command exchange
+ * and console to 659px inside the 254px desktop sidebar, auto-direct progress
+ * and a voice transcript spilled out of their rows, and the STRUCTURE ACTS
+ * button let its label escape the button border at 320px/200% text.
+ */
+const expectDirectorLongTextFits = async (
+  page: Page,
+  options: { zoom: boolean; coarse: boolean }
+) => {
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await settle();
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(60);
+  }
+  await page.evaluate(() => {
+    const component = (window as any).ng?.getComponent?.(
+      document.querySelector('app-image-video-lab')
+    );
+    if (!component) throw new Error('Lab component not found');
+    component.autoDirectProgress.set({
+      label:
+        'RENDERING SHOT 12 OF 24 WITH A VERY LONG UNBROKEN PROGRESS_LABEL_WITHOUT_SPACES_2026',
+      done: 12,
+      total: 24,
+    });
+    component.voiceTranscript.set(
+      'Heard a very long unbroken transcript token: SUPERLONGUNBROKENVOICETRANSCRIPTWITHOUTSPACES2026ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    );
+  });
+  await settle();
+
+  const consoleEl = page.locator('.director-console');
+  const command = consoleEl.locator('input[aria-label="Cinema command"]');
+  await command.fill(
+    'https://smuve.live/watch/tok_live_stream_2026_very_long_unbroken_command_without_spaces_ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  );
+  await command.press('Enter');
+  await expect(consoleEl).toContainText('END AFTER THIS SHOT');
+  await expect(consoleEl.locator('.command-exchange')).toContainText('Heard');
+  await expect(consoleEl.locator('.command-exchange')).toContainText(
+    'tok_live_stream_2026_very_long_unbroken_command_without_spaces'
+  );
+  await expect(consoleEl).toContainText('Heard ·');
+
+  const layout = await page.evaluate(() => {
+    const issues: string[] = [];
+    const root = document.querySelector(
+      '.director-console'
+    ) as HTMLElement | null;
+    if (!root) return { issues: ['missing Director Console'], coarse: false };
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      return (
+        r.width > 0 &&
+        r.height > 0 &&
+        s.display !== 'none' &&
+        s.visibility !== 'hidden' &&
+        s.opacity !== '0'
+      );
+    };
+    const box = root.getBoundingClientRect();
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    if (root.scrollWidth > root.clientWidth + 1) {
+      issues.push(`root overflow sw=${root.scrollWidth} cw=${root.clientWidth}`);
+    }
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+      issues.push('page horizontal overflow');
+    }
+    for (const el of [...root.querySelectorAll('*')] as HTMLElement[]) {
+      if (!visible(el)) continue;
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      if (r.left < box.left - 1 || r.right > box.right + 1) {
+        issues.push(
+          `escapes ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} right=${r.right.toFixed(1)} box=${box.right.toFixed(1)}`
+        );
+      }
+      if (
+        !el.matches('input, select, textarea') &&
+        el.scrollWidth > el.clientWidth + 1
+      ) {
+        issues.push(
+          `overflow ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} sw=${el.scrollWidth} cw=${el.clientWidth}`
+        );
+      }
+      if (
+        s.whiteSpace === 'nowrap' &&
+        (el.textContent ?? '').trim() &&
+        !el.classList.contains('material-symbols-outlined') &&
+        el.scrollWidth > el.clientWidth + 1
+      ) {
+        issues.push(
+          `nowrap ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 40)} sw=${el.scrollWidth} cw=${el.clientWidth}`
+        );
+      }
+      if (
+        coarse &&
+        el.matches('button, select, input, textarea') &&
+        (r.width < 43.5 || r.height < 43.5)
+      ) {
+        issues.push(
+          `small target ${el.tagName.toLowerCase()}.${String(el.className).slice(0, 26)} ${r.width.toFixed(1)}x${r.height.toFixed(1)}`
+        );
+      }
+      if (el.matches('button')) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const tr = range.getBoundingClientRect();
+        if (
+          tr.width > 0 &&
+          (tr.left < r.left - 1.5 ||
+            tr.right > r.right + 1.5 ||
+            tr.top < r.top - 1.5 ||
+            tr.bottom > r.bottom + 1.5)
+        ) {
+          issues.push(
+            `button text escapes ${(el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)}`
+          );
+        }
+      }
+    }
+    return { issues: [...new Set(issues)].slice(0, 30), coarse };
+  });
+  expect(layout.coarse).toBe(options.coarse);
+  expect(layout.issues).toEqual([]);
 };
 
 // `defaultBrowserType` belongs at file/config scope, not inside a describe.
@@ -3671,6 +3837,58 @@ for (const profile of liveBroadcastProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectPopulatedLiveBroadcastFits(page, {
+        zoom: profile.zoom,
+        coarse: profile.coarse,
+      });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+const directorLongTextProfiles: Array<{
+  name: string;
+  options: any;
+  zoom: boolean;
+  coarse: boolean;
+}> = [
+  {
+    name: '320×800 200%',
+    options: { ...pixel7, viewport: { width: 320, height: 800 } },
+    zoom: true,
+    coarse: true,
+  },
+  {
+    name: '1024×768 200% desktop',
+    options: { viewport: { width: 1024, height: 768 }, hasTouch: true },
+    zoom: true,
+    coarse: true,
+  },
+  {
+    name: '360×800 normal touch phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+    zoom: false,
+    coarse: true,
+  },
+  {
+    name: '1280×800 normal desktop',
+    options: { viewport: { width: 1280, height: 800 } },
+    zoom: false,
+    coarse: false,
+  },
+];
+
+for (const profile of directorLongTextProfiles) {
+  test.describe(`Director Console long text on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps progress, transcript, command exchange and action buttons inside the console', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectDirectorLongTextFits(page, {
         zoom: profile.zoom,
         coarse: profile.coarse,
       });

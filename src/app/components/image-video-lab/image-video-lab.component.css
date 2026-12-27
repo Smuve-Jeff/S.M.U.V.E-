@@ -410,6 +410,7 @@ canvas {
 
 .director-button {
   /* 2.75rem ≈ 44px thumb target on phones; desktop relaxes at 768px. */
+  overflow-wrap: anywhere;
   min-height: 2.75rem;
   /* Keeps the RUN button at 44px wide on every pointer type. */
   min-width: 2.75rem;
@@ -516,6 +517,11 @@ canvas {
   font-size: 0.66rem;
   font-weight: 800;
   letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+}
+
+.director-plan-runtime > span {
+  min-width: 0;
 }
 
 .director-plan-runtime .director-button {
@@ -619,6 +625,14 @@ canvas {
   background: rgba(16, 185, 129, 0.06);
 }
 
+.command-exchange {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.command-console p {
+  overflow-wrap: anywhere;
+}
+
 .command-exchange-label {
   color: #34d399;
   font-size: 0.52rem;
@@ -636,7 +650,7 @@ canvas {
 
 .command-history {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.4rem;
   min-width: 0;
 }
@@ -655,10 +669,12 @@ canvas {
   flex-wrap: wrap;
   gap: 0.3rem;
   min-width: 0;
+  max-width: 100%;
 }
 
 .command-history-chip {
   min-height: 2.75rem;
+  max-width: 100%;
   padding: 0.3rem 0.55rem;
   border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 0.5rem;
@@ -666,8 +682,11 @@ canvas {
   color: #cbd5e1;
   font-size: 0.55rem;
   font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
   text-align: left;
   touch-action: manipulation;
+  white-space: normal;
 }
 
 .command-hint {
@@ -683,6 +702,7 @@ canvas {
   font-weight: 900;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .director-plan-meta {
@@ -5187,6 +5207,34 @@ app-live-relay-strip {
 }
 
 /*
+  The Neural Assets concept card: a long unbroken prompt, synthesized frame or
+  failed prompt used to widen an implicit auto grid track to ~560px inside the
+  sidebar at every width. Give the card and its inner grids a shrinkable track,
+  cap the generated frame, and let the failed prompt break anywhere.
+*/
+.neural-concept-card,
+.neural-concept-card label,
+.neural-concept-card figure,
+.neural-concept-card > div.grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.neural-concept-card > *,
+.neural-concept-card label > *,
+.neural-concept-card figure > *,
+.neural-concept-card > div.grid > * {
+  min-width: 0;
+}
+
+.neural-concept-card img {
+  max-width: 100%;
+}
+
+.neural-prompt-failure {
+  overflow-wrap: anywhere;
+}
+
+/*
   Photo Studio, its talking-head panel and the Audio Overlay bed name. A long
   filename has no spaces: without wrapping and a minmax(0, 1fr) track it grew
   the Photo Studio grid to 410px inside a 224px phone card and a 254px desktop
@@ -5357,13 +5405,6 @@ app-live-relay-strip {
     flex-direction: column;
     align-items: flex-start;
     gap: 0.3rem;
-  }
-
-  .command-history-chip {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    white-space: normal;
-    line-height: 1.2;
   }
 
   .broadcast-steps {
