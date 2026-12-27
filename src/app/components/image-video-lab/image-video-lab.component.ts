@@ -2150,6 +2150,18 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.showScrubBubble(event.clientX, time);
   }
 
+  /**
+   * Cancel the browser's scroll gesture during a one-finger ruler scrub.
+   * Chromium can drop the click of the next tap after a drag on a
+   * `touch-action: none` surface unless a non-passive touchmove cancels it.
+   * Two-finger contact is left alone so the pinch handler keeps its gesture.
+   */
+  onRulerTouchMove(event: TouchEvent): void {
+    if (!this.playheadDrag) return;
+    if (event.touches && event.touches.length > 1) return;
+    if (event.cancelable) event.preventDefault();
+  }
+
   onRulerPointerMove(event: PointerEvent): void {
     const drag = this.playheadDrag;
     if (!drag || drag.pointerId !== event.pointerId) return;

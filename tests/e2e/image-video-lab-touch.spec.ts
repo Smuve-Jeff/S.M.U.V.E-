@@ -482,6 +482,24 @@ for (const profile of touchProfiles) {
       expect(range!.hitClass).toContain('timeline-ruler-track');
 
       const client = await page.context().newCDPSession(page);
+      // Watch the ruler's real touchmoves. Chromium drops the next tap's
+      // click after a drag on a touch-action:none surface unless the drag's
+      // touchmove is cancelled; the ruler must prevent every scrub move.
+      await page.evaluate(() => {
+        const track = document.querySelector('.timeline-ruler-track');
+        const moves: Array<{ cancelable: boolean; defaultPrevented: boolean }> = [];
+        (window as any).__rulerTouchMoves = moves;
+        track?.addEventListener(
+          'touchmove',
+          (event) => {
+            moves.push({
+              cancelable: event.cancelable,
+              defaultPrevented: event.defaultPrevented,
+            });
+          },
+          { passive: true }
+        );
+      });
       const bubble = page.locator('.timeline-scrub-bubble');
       await expect(bubble).toHaveCount(0);
       const beforeScrubTime = Number(await slider.getAttribute('aria-valuenow'));
@@ -502,6 +520,25 @@ for (const profile of touchProfiles) {
         await page.waitForTimeout(16);
       }
       await expect(bubble).not.toHaveText(bubbleStart);
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => ((window as any).__rulerTouchMoves ?? []).length as number
+          )
+        )
+        .toBeGreaterThan(0);
+      const rulerMoves = await page.evaluate(
+        () =>
+          (window as any).__rulerTouchMoves as Array<{
+            cancelable: boolean;
+            defaultPrevented: boolean;
+          }>
+      );
+      expect(rulerMoves.length).toBeGreaterThan(0);
+      for (const move of rulerMoves) {
+        expect(move.cancelable, 'ruler touchmove cancelable').toBe(true);
+        expect(move.defaultPrevented, 'ruler touchmove prevented').toBe(true);
+      }
       const bubbleEnd = (await bubble.textContent())?.trim() ?? '';
       expect(bubbleEnd).not.toBe(bubbleStart);
       const bubbleBox = await bubble.boundingBox();

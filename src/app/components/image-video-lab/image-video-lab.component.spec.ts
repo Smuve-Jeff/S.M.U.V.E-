@@ -7752,6 +7752,44 @@ describe('ImageVideoLabComponent', () => {
       expect(videoEngine.seek).toHaveBeenLastCalledWith(36);
     });
 
+    it('cancels the one-finger scroll gesture during a ruler scrub', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(900);
+      const touchMove = (touches: number, cancelable = true) =>
+        ({
+          touches: Array.from({ length: touches }, () => ({})),
+          cancelable,
+          preventDefault: jest.fn(),
+        } as unknown as TouchEvent);
+
+      // No scrub is active: the ruler leaves the gesture alone.
+      const idle = touchMove(1);
+      component.onRulerTouchMove(idle);
+      expect(idle.preventDefault).not.toHaveBeenCalled();
+
+      // One finger dragging the ruler must cancel the browser's pan gesture
+      // so Chromium keeps synthesizing clicks for the next tap.
+      component.onRulerPointerDown(onRuler(100));
+      const scrub = touchMove(1);
+      component.onRulerTouchMove(scrub);
+      expect(scrub.preventDefault).toHaveBeenCalledTimes(1);
+
+      // A second finger hands the gesture to the pinch handler.
+      const pinch = touchMove(2);
+      component.onRulerTouchMove(pinch);
+      expect(pinch.preventDefault).not.toHaveBeenCalled();
+
+      // If the browser has already marked the move non-cancelable, skip it.
+      const locked = touchMove(1, false);
+      component.onRulerTouchMove(locked);
+      expect(locked.preventDefault).not.toHaveBeenCalled();
+
+      component.onRulerPointerUp(onRuler(1000));
+      const after = touchMove(1);
+      component.onRulerTouchMove(after);
+      expect(after.preventDefault).not.toHaveBeenCalled();
+    });
+
     it('stops scrubbing when the drag comes from a different pointer id', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(900);

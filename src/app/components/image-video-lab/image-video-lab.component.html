@@ -1493,6 +1493,7 @@
                 (pointermove)="onRulerPointerMove($event)"
                 (pointerup)="onRulerPointerUp($event)"
                 (pointercancel)="onRulerPointerUp($event)"
+                (touchmove)="onRulerTouchMove($event)"
               >
                 @for (tick of rulerTicks(); track tick.time) {
                   <span
