@@ -1253,12 +1253,17 @@ export async function expectLiveViewfinderFits(
         hudPillsFit: boxes
           .filter((entry) => !entry.own)
           .every((entry) => entry.scrollWidth <= entry.clientWidth + 1),
+        pageWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
       };
     });
 
   let layout = await measure();
   expect(layout.recText, 'quality badge text').toContain(
     `${frame.width}×${frame.height}`
+  );
+  expect(layout.pageWidth, 'page horizontal overflow').toBeLessThanOrEqual(
+    layout.viewportWidth + 1
   );
   expect(layout.flipText, 'flip button angle').toBe('Front');
   // The 16:9 feed always keeps the full quality text; only the one-row tier

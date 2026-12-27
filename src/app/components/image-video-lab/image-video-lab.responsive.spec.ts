@@ -516,6 +516,22 @@ describe('ImageVideoLab device CSS', () => {
     );
   });
 
+  it('keeps a portrait camera feed wide enough on a landscape phone', () => {
+    // The short-viewport 42vh height cap shrinks a 9:16 feed to ~85-97px wide,
+    // narrower than the touch-floor flip button and HUD. A 10rem floor (160px
+    // at 100% text, 320px at 200%) keeps the live overlays inside the card.
+    const landscape = blockAt(
+      '@media (max-height: 560px) {\n  .cinema-shell header {',
+    );
+    expect(landscape).toContain('.monitor-card {');
+    expect(landscape).toContain(
+      'max-width: min(100%, calc(42vh * var(--monitor-ratio, 1.7778)))',
+    );
+    expect(landscape).toContain('min-width: min(100%, 10rem)');
+    // Tall viewports keep the plain width-driven card with no floor.
+    expect(blockAt('\n.monitor-card {')).not.toContain('min-width');
+  });
+
   it('keeps the offline viewfinder overlay scrollable, compact and clear of the HUD', () => {
     const container = blockAt('@supports (container-type: size) {');
     expect(container).toContain('.monitor-card');

@@ -3826,6 +3826,15 @@ canvas {
 
   .monitor-card {
     max-width: min(100%, calc(42vh * var(--monitor-ratio, 1.7778)));
+    /*
+      A portrait feed (9:16, 3:4) would otherwise shrink under the height cap
+      to ~85-97px wide on an 800×360 or 915×412 phone, where the touch-floor
+      flip button, quality badge and HUD cannot fit. A 10rem floor (160px at
+      100% text, 320px at 200% where the overlay type doubles) keeps the live
+      overlays inside the card. Wide 2.39 presets never reach it; 16:9 reaches
+      it only at 200% text, where the card grows to 320px and still fits.
+    */
+    min-width: min(100%, 10rem);
   }
 }
 

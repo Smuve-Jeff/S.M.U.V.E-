@@ -2370,6 +2370,39 @@ for (const profile of [
   });
 }
 
+// Landscape phones with a portrait feed: the short-viewport height cap used to
+// shrink a 9:16 card to ~85-97px wide even at 200% text. The 10rem width floor
+// (320px at this text size) keeps the flip button, badge and HUD inside it.
+for (const profile of [
+  {
+    name: '800×360 landscape phone',
+    options: { ...pixel7, viewport: { width: 800, height: 360 } },
+  },
+  {
+    name: '915×412 landscape phone',
+    options: { ...pixel7, viewport: { width: 915, height: 412 } },
+  },
+]) {
+  test.describe(`200% text zoom portrait live camera on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    for (const feed of [
+      { name: '9:16', width: 1080, height: 1920 },
+      { name: '3:4', width: 1080, height: 1440 },
+    ]) {
+      test(`keeps the ${feed.name} live viewfinder overlays clear inside the monitor`, async ({
+        page,
+      }) => {
+        test.setTimeout(120_000);
+        await expectLiveViewfinderFits(page, {
+          zoom: true,
+          frame: { width: feed.width, height: feed.height },
+        });
+      });
+    }
+  });
+}
+
 test.describe('camera viewfinder on 1280×800 desktop', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 

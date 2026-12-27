@@ -650,3 +650,31 @@ for (const profile of [
     });
   });
 }
+
+// Landscape phones: a portrait camera feed used to shrink under the short-
+// viewport height cap to ~85-97px wide, narrower than the touch-floor flip
+// button and HUD. The monitor keeps at least 10rem of width for the feed.
+for (const profile of [
+  {
+    name: '800×360 landscape phone',
+    options: { ...pixel7, viewport: { width: 800, height: 360 } },
+  },
+  {
+    name: '915×412 landscape phone',
+    options: { ...pixel7, viewport: { width: 915, height: 412 } },
+  },
+]) {
+  test.describe(`${profile.name} portrait camera`, () => {
+    test.use(profile.options);
+
+    test('keeps the 9:16 live viewfinder overlays inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveViewfinderFits(page, {
+        zoom: false,
+        frame: { width: 1080, height: 1920 },
+      });
+    });
+  });
+}
