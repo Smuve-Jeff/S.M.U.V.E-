@@ -1063,79 +1063,76 @@ export async function expectCameraOfflineAndRecovery(
   expect(pageErrors).toEqual([]);
 }
 
-/**
- * Starts a synthetic live camera (a canvas MediaStream behind two named video
- * inputs) and checks the live viewfinder overlays: the flip button and quality
- * badge must not overlap each other or the HUD, must stay inside the monitor
- * card at 100% and 200% text, and must survive flipping to the rear angle.
- * PROGRAM must keep the live HUD inside its shorter card with no live badges.
- * Callers seed auth and API mocks first.
- */
-export async function expectLiveViewfinderFits(
+async function installLiveCameraStub(
   page: Page,
-  options: {
-    zoom?: boolean;
-    /** Camera feed frame size; drives the monitor aspect ratio. */
-    frame?: { width: number; height: number };
-  } = {}
+  frame: { width: number; height: number },
+  failFirst = false
 ) {
-  const pageErrors: string[] = [];
-  const onError = (error: Error) => pageErrors.push(error.message);
-  page.on('pageerror', onError);
-  const frame = options.frame ?? { width: 1280, height: 720 };
-  await page.addInitScript((feed) => {
-    if (!navigator.mediaDevices) return;
-    navigator.mediaDevices.enumerateDevices = async () =>
-      [
-        {
-          deviceId: 'front',
-          kind: 'videoinput',
-          label: 'Front Camera',
-          groupId: 'g1',
-        },
-        {
-          deviceId: 'rear',
-          kind: 'videoinput',
-          label: 'Back Camera',
-          groupId: 'g2',
-        },
-      ] as unknown as MediaDeviceInfo[];
-    navigator.mediaDevices.getUserMedia = async (
-      constraints?: MediaStreamConstraints
-    ) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 360;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#10b981';
-      ctx.fillRect(0, 0, 640, 360);
-      const stream = canvas.captureStream(5);
-      const track = stream.getVideoTracks()[0];
-      // Honour the requested input so the rear angle reports its own device.
-      const video = (constraints?.video ?? {}) as MediaTrackConstraints;
-      const requested = video.deviceId as { exact?: string } | undefined;
-      const deviceId = requested?.exact === 'rear' ? 'rear' : 'front';
-      const facingMode = deviceId === 'rear' ? 'environment' : 'user';
-      track.getSettings = () =>
-        ({
-          width: feed.width,
-          height: feed.height,
-          frameRate: 30,
-          deviceId,
-          facingMode,
-        }) as MediaTrackSettings;
-      track.getCapabilities = () =>
-        ({
-          width: { max: 1920 },
-          height: { max: 1080 },
-          frameRate: { max: 60 },
-          facingMode: ['user', 'environment'],
-        }) as unknown as MediaTrackCapabilities;
-      track.applyConstraints = async () => {};
-      return stream;
-    };
-  }, frame);
+  await page.addInitScript(
+    ({ feed, denyFirst }) => {
+      if (!navigator.mediaDevices) return;
+      let deniedOnce = false;
+      navigator.mediaDevices.enumerateDevices = async () =>
+        [
+          {
+            deviceId: 'front',
+            kind: 'videoinput',
+            label: 'Front Camera',
+            groupId: 'g1',
+          },
+          {
+            deviceId: 'rear',
+            kind: 'videoinput',
+            label: 'Back Camera',
+            groupId: 'g2',
+          },
+        ] as unknown as MediaDeviceInfo[];
+      navigator.mediaDevices.getUserMedia = async (
+        constraints?: MediaStreamConstraints
+      ) => {
+        if (denyFirst && !deniedOnce) {
+          deniedOnce = true;
+          throw Object.assign(new Error('Permission denied'), {
+            name: 'NotAllowedError',
+          });
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = 360;
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(0, 0, 640, 360);
+        const stream = canvas.captureStream(5);
+        const track = stream.getVideoTracks()[0];
+        // Honour the requested input so the rear angle reports its own device.
+        const video = (constraints?.video ?? {}) as MediaTrackConstraints;
+        const requested = video.deviceId as { exact?: string } | undefined;
+        const deviceId = requested?.exact === 'rear' ? 'rear' : 'front';
+        const facingMode = deviceId === 'rear' ? 'environment' : 'user';
+        track.getSettings = () =>
+          ({
+            width: feed.width,
+            height: feed.height,
+            frameRate: 30,
+            deviceId,
+            facingMode,
+          }) as MediaTrackSettings;
+        track.getCapabilities = () =>
+          ({
+            width: { max: 1920 },
+            height: { max: 1080 },
+            frameRate: { max: 60 },
+            facingMode: ['user', 'environment'],
+          }) as unknown as MediaTrackCapabilities;
+        track.applyConstraints = async () => {};
+        return stream;
+      };
+    },
+    { feed: frame, denyFirst: failFirst }
+  );
+}
 
+async function gotoLabAtText(page: Page, options: { zoom?: boolean }) {
   await page.goto('/image-video-lab');
   await expect(page.locator('.project-console')).toBeVisible({
     timeout: 60_000,
@@ -1151,15 +1148,121 @@ export async function expectLiveViewfinderFits(
       )
       .toBe('32px');
   }
+}
 
-  await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
-  await page.locator('.monitor-empty-cta').click();
+/**
+ * Short landscape phones scroll inside `.route-anim-host`; the monitor top
+ * edge, flip button and HUD must sit inside that visible strip after a start.
+ */
+async function expectMonitorInView(page: Page) {
+  const readInView = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector('.route-anim-host');
+      const card = document.querySelector('.monitor-card');
+      const flip = document.querySelector('.monitor-flip');
+      const hud = document.querySelector('.monitor-hud');
+      if (!scroller || !card || !flip || !hud) {
+        return { topEdgeInView: false, flipInView: false, hudInView: false };
+      }
+      const s = scroller.getBoundingClientRect();
+      const c = card.getBoundingClientRect();
+      const f = flip.getBoundingClientRect();
+      const h = hud.getBoundingClientRect();
+      const inside = (r: DOMRect) =>
+        r.left >= s.left - 1 &&
+        r.right <= s.right + 1 &&
+        r.top >= s.top - 1 &&
+        r.bottom <= s.bottom + 1;
+      return {
+        topEdgeInView: c.top >= s.top - 1 && c.top <= s.bottom,
+        flipInView: inside(f),
+        hudInView: inside(h),
+        scroller: `${Math.round(s.top)}-${Math.round(s.bottom)}`,
+        stripHeight: Math.round(s.height * 10) / 10,
+        cardTop: Math.round(c.top),
+        cardHeight: Math.round(c.height * 10) / 10,
+        flip: `${Math.round(f.top)}-${Math.round(f.bottom)}`,
+        hud: `${Math.round(h.top)}-${Math.round(h.bottom)}`,
+      };
+    });
+  // Rotation animates the scroller height, so an early in-view read can be
+  // true while the strip is still shrinking. Require the geometry to stay
+  // unchanged and in view for two further reads before accepting it.
+  let view = await readInView();
+  let previousSnap = '';
+  let stableInView = 0;
+  for (let attempt = 0; attempt < 50 && stableInView < 2; attempt += 1) {
+    const inView = view.topEdgeInView && view.flipInView && view.hudInView;
+    const snap = [
+      view.scroller,
+      view.stripHeight,
+      view.cardTop,
+      view.cardHeight,
+      view.flip,
+      view.hud,
+    ].join('|');
+    if (inView && snap === previousSnap) {
+      stableInView += 1;
+    } else {
+      stableInView = 0;
+      previousSnap = snap;
+    }
+    if (stableInView >= 2) break;
+    await page.waitForTimeout(100);
+    view = await readInView();
+  }
+  expect(view, 'monitor top edge, flip and HUD in the scroller').toMatchObject({
+    topEdgeInView: true,
+    flipInView: true,
+    hudInView: true,
+  });
+}
+
+/**
+ * Starts a synthetic live camera (a canvas MediaStream behind two named video
+ * inputs) and checks the live viewfinder overlays: the flip button and quality
+ * badge must not overlap each other or the HUD, must stay inside the monitor
+ * card at 100% and 200% text, and must survive flipping to the rear angle.
+ * PROGRAM must keep the live HUD inside its shorter card with no live badges.
+ * Callers seed auth and API mocks first.
+ */
+export async function expectLiveViewfinderFits(
+  page: Page,
+  options: {
+    zoom?: boolean;
+    /** Camera feed frame size; drives the monitor aspect ratio. */
+    frame?: { width: number; height: number };
+    /** Assert the monitor top edge, flip button and HUD sit in the scroller. */
+    checkInView?: boolean;
+    /** Record a take (REC badge), stop it, and check the overlays in both. */
+    record?: boolean;
+    /** Start from the deck shutter while PROGRAM is on the monitor. */
+    startFromProgram?: boolean;
+  } = {}
+) {
+  const pageErrors: string[] = [];
+  const onError = (error: Error) => pageErrors.push(error.message);
+  page.on('pageerror', onError);
+  const frame = options.frame ?? { width: 1280, height: 720 };
+  await installLiveCameraStub(page, frame);
+  await gotoLabAtText(page, options);
+
+  if (options.startFromProgram) {
+    await page
+      .locator('button.capture-shutter[aria-label="Start camera"]')
+      .click();
+  } else {
+    await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
+    await page.locator('.monitor-empty-cta').click();
+  }
   await expect(page.locator('.monitor-rec')).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('.camera-status-chip').first()).toHaveText('LIVE', {
     timeout: 15_000,
   });
   await expect(page.locator('.monitor-flip')).toBeVisible();
   await expect(page.locator('.monitor-hud')).toBeVisible();
+
+  if (options.checkInView) await expectMonitorInView(page);
 
   const measure = () =>
     page.evaluate(() => {
@@ -1299,6 +1402,49 @@ export async function expectLiveViewfinderFits(
       `${item.name} inside monitor after flip (${JSON.stringify(item)})`
     ).toBe(true);
   }
+  if (options.checkInView) await expectMonitorInView(page);
+
+  if (options.record) {
+    // A take swaps the quality badge for REC + seconds. Tapping the shutter in
+    // the deck scrolls the monitor away, so this checks the overlays stay
+    // inside the card while recording and after the take stops.
+    const shutter = page.locator('.capture-shutter-record');
+    await expect(shutter).toBeVisible();
+    await shutter.click();
+    const rec = page.locator('.monitor-rec');
+    await expect(rec).toHaveClass(/recording/, { timeout: 10_000 });
+    await expect(rec).toContainText(/REC\s+\d+s/, { timeout: 10_000 });
+    layout = await measure();
+    expect(layout.recText, 'recording badge text').toMatch(/^REC \d+s$/);
+    expect(layout.overlaps).toEqual([]);
+    expect(layout.flipOverflow, 'flip button overflow while recording').toBe(
+      false
+    );
+    expect(layout.flipLabelOverflow, 'flip label overflow while recording').toBe(
+      false
+    );
+    expect(layout.hudPillsFit, 'HUD pills overflow while recording').toBe(true);
+    for (const item of layout.items) {
+      expect(
+        item.inside,
+        `${item.name} inside monitor while recording (${JSON.stringify(item)})`
+      ).toBe(true);
+    }
+
+    await shutter.click();
+    await expect(rec).not.toHaveClass(/recording/, { timeout: 15_000 });
+    await expect(rec).toContainText(`${frame.width}×${frame.height}`, {
+      timeout: 15_000,
+    });
+    layout = await measure();
+    expect(layout.overlaps, 'overlaps after the take stops').toEqual([]);
+    for (const item of layout.items) {
+      expect(
+        item.inside,
+        `${item.name} inside monitor after the take (${JSON.stringify(item)})`
+      ).toBe(true);
+    }
+  }
 
   // PROGRAM while live keeps the HUD inside its shorter card; the camera-only
   // badges are not drawn there.
@@ -1332,6 +1478,94 @@ export async function expectLiveViewfinderFits(
   });
   expect(program.hudInside, 'PROGRAM live HUD inside monitor').toBe(true);
   expect(program.pillsFit, 'PROGRAM live HUD pills fit').toBe(true);
+  page.off('pageerror', onError);
+  expect(pageErrors).toEqual([]);
+}
+
+/**
+ * First camera request is denied, the RETRY CAPTURE action succeeds with a
+ * portrait feed, and the live monitor must land in the short-landscape scroller
+ * strip with its flip button and HUD. Callers seed auth and API mocks first.
+ */
+export async function expectCameraRetryLiveInView(
+  page: Page,
+  options: { zoom?: boolean; frame?: { width: number; height: number } } = {}
+) {
+  const pageErrors: string[] = [];
+  const onError = (error: Error) => pageErrors.push(error.message);
+  page.on('pageerror', onError);
+  const frame = options.frame ?? { width: 1080, height: 1920 };
+  await installLiveCameraStub(page, frame, true);
+  await gotoLabAtText(page, options);
+  await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
+  await page.locator('.monitor-empty-cta').click();
+  await expect(page.locator('.monitor-empty-cta')).toContainText(
+    /RETRY CAPTURE/i,
+    { timeout: 20_000 }
+  );
+  await page.locator('.monitor-empty-cta').click();
+  await expect(page.locator('.monitor-rec')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.camera-status-chip').first()).toHaveText('LIVE', {
+    timeout: 15_000,
+  });
+  await expect(page.locator('.monitor-flip')).toBeVisible();
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+  await expectMonitorInView(page);
+  page.off('pageerror', onError);
+  expect(pageErrors).toEqual([]);
+}
+
+/**
+ * Opens the camera while the phone is in tall portrait, rotates to the short
+ * landscape strip, then rotates back. Landscape must bring the monitor top
+ * edge, flip button and HUD into view; portrait must drop the height cap so
+ * the feed fills the card again. Callers seed auth and API mocks first.
+ */
+export async function expectLiveCameraRotationInView(
+  page: Page,
+  options: {
+    zoom?: boolean;
+    landscape: { width: number; height: number };
+    frame?: { width: number; height: number };
+  }
+) {
+  const pageErrors: string[] = [];
+  const onError = (error: Error) => pageErrors.push(error.message);
+  page.on('pageerror', onError);
+  const portrait = { width: 390, height: 844 };
+  await installLiveCameraStub(
+    page,
+    options.frame ?? { width: 1080, height: 1920 }
+  );
+  await page.setViewportSize(portrait);
+  await gotoLabAtText(page, options);
+  await page.locator('.monitor-tab', { hasText: 'CAMERA' }).click();
+  await page.locator('.monitor-empty-cta').click();
+  await expect(page.locator('.monitor-rec')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.camera-status-chip').first()).toHaveText('LIVE', {
+    timeout: 15_000,
+  });
+  await expect(page.locator('.monitor-flip')).toBeVisible();
+  await expect(page.locator('.monitor-hud')).toBeVisible();
+  const inlineCap = () =>
+    page
+      .locator('.monitor-card')
+      .evaluate((card) => (card as HTMLElement).style.maxHeight);
+  expect(await inlineCap(), 'portrait start without a height cap').toBe('');
+
+  await page.setViewportSize(options.landscape);
+  await expectMonitorInView(page);
+
+  await page.setViewportSize(portrait);
+  await expectMonitorInView(page);
+  await expect.poll(inlineCap, { timeout: 5_000 }).toBe('');
+  const portraitCardHeight = await page
+    .locator('.monitor-card')
+    .evaluate((card) => card.getBoundingClientRect().height);
+  expect(
+    portraitCardHeight,
+    'portrait rotation drops the short-landscape cap'
+  ).toBeGreaterThan(250);
   page.off('pageerror', onError);
   expect(pageErrors).toEqual([]);
 }

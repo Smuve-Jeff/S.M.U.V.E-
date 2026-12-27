@@ -528,8 +528,13 @@ describe('ImageVideoLab device CSS', () => {
       'max-width: min(100%, calc(42vh * var(--monitor-ratio, 1.7778)))',
     );
     expect(landscape).toContain('min-width: min(100%, 10rem)');
-    // Tall viewports keep the plain width-driven card with no floor.
-    expect(blockAt('\n.monitor-card {')).not.toContain('min-width');
+    // The 42vh height cap holds the wider portrait card to the short viewport
+    // so its top edge, flip button and HUD fit the visible scroller strip.
+    expect(landscape).toContain('max-height: 42vh');
+    // Tall viewports keep the plain width-driven card with no floor or cap.
+    const baseCard = blockAt('\n.monitor-card {');
+    expect(baseCard).not.toContain('min-width');
+    expect(baseCard).not.toContain('max-height');
   });
 
   it('keeps the offline viewfinder overlay scrollable, compact and clear of the HUD', () => {
@@ -590,6 +595,35 @@ describe('ImageVideoLab device CSS', () => {
       /\.monitor-transport,\s*\.monitor-source-tag\s*\{[^}]*font-size:\s*0\.42rem/s,
     );
     expect(hudTier).toMatch(/\.monitor-dot\s*\{[^}]*width:\s*0\.3rem/s);
+
+    // A live camera card stacks the flip button and REC badge above the HUD,
+    // so its HUD compacts sooner than an idle PROGRAM card of the same height.
+    // Scoping under `.monitor-live-top ~` keeps the 320px PROGRAM card intact.
+    const liveHudTier = blockAt(
+      '@container monitor-card (max-height: 10rem) {\n  .monitor-live-top ~ .monitor-hud {',
+      css.indexOf('.monitor-dot {'),
+    );
+    expect(liveHudTier).not.toBe('');
+    expect(liveHudTier).toContain('.monitor-live-top ~ .monitor-hud {');
+    expect(liveHudTier).toMatch(
+      /\.monitor-live-top ~ \.monitor-hud \.monitor-transport,\s*\.monitor-live-top ~ \.monitor-hud \.monitor-source-tag\s*\{[^}]*font-size:\s*0\.42rem/s,
+    );
+    expect(liveHudTier).toMatch(
+      /\.monitor-live-top ~ \.monitor-hud \.monitor-dot\s*\{[^}]*width:\s*0\.3rem/s,
+    );
+
+    // The shortest landscape cards tighten insets so the one-row live overlays
+    // and compact HUD stay clear of each other.
+    const veryShortLive = blockAt(
+      '@container monitor-card (max-height: 4rem) {\n  .monitor-live-top {',
+      css.indexOf('.monitor-dot {'),
+    );
+    expect(veryShortLive).not.toBe('');
+    expect(veryShortLive).toMatch(/\.monitor-live-top\s*\{[^}]*top:\s*0\.3rem/s);
+    expect(veryShortLive).toMatch(
+      /\.monitor-live-top ~ \.monitor-hud\s*\{[^}]*inset:\s*auto 0\.3rem 0\.3rem 0\.3rem/s,
+    );
+
     const shortest = blockAt('@container monitor-card (max-height: 6rem) {');
     expect(shortest).toMatch(
       /\.monitor-empty-title\s*\{[^}]*display:\s*none/s,

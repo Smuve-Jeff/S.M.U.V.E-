@@ -2734,6 +2734,51 @@ canvas {
   }
 }
 
+/*
+  A live camera card stacks the flip button and REC badge above the HUD, so it
+  needs the compact HUD sooner than an idle PROGRAM card of the same height:
+  the 160px-wide, 151px-tall landscape card (9.45rem) has room for the badge
+  only with compact pills. Scoping to the HUD beside `.monitor-live-top` keeps
+  the normal 320px PROGRAM card's full-size pills untouched.
+*/
+@container monitor-card (max-height: 10rem) {
+  .monitor-live-top ~ .monitor-hud {
+    inset: auto 0.4rem 0.4rem 0.4rem;
+    gap: 0.25rem;
+  }
+
+  .monitor-live-top ~ .monitor-hud .monitor-transport,
+  .monitor-live-top ~ .monitor-hud .monitor-source-tag {
+    gap: 0.2rem;
+    padding: 0.15rem 0.35rem;
+    border-radius: 0.4rem;
+    font-size: 0.42rem;
+    letter-spacing: 0.04em;
+  }
+
+  .monitor-live-top ~ .monitor-hud .monitor-dot {
+    width: 0.3rem;
+    height: 0.3rem;
+  }
+}
+
+/*
+  Very short live cards: a 568×320 phone at 200% text leaves the monitor about
+  108px tall. Tighter insets keep the one-row overlays and compact HUD clear of
+  each other and of the bottom border.
+*/
+@container monitor-card (max-height: 4rem) {
+  .monitor-live-top {
+    top: 0.3rem;
+    left: 0.3rem;
+    right: 0.3rem;
+  }
+
+  .monitor-live-top ~ .monitor-hud {
+    inset: auto 0.3rem 0.3rem 0.3rem;
+  }
+}
+
 .monitor-transport-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3831,10 +3876,15 @@ canvas {
       to ~85-97px wide on an 800×360 or 915×412 phone, where the touch-floor
       flip button, quality badge and HUD cannot fit. A 10rem floor (160px at
       100% text, 320px at 200% where the overlay type doubles) keeps the live
-      overlays inside the card. Wide 2.39 presets never reach it; 16:9 reaches
-      it only at 200% text, where the card grows to 320px and still fits.
+      overlays inside the card. The 42vh height cap still holds that wider
+      card to the short viewport, so its top edge, flip button and HUD fit in
+      the same visible strip instead of building a 569px-tall column; the
+      viewfinder letterboxes the tall feed inside the card. Wide 2.39 presets
+      never reach the floor; 16:9 reaches it only at 200% text, where the card
+      grows to 320px wide and still fits.
     */
     min-width: min(100%, 10rem);
+    max-height: 42vh;
   }
 }
 

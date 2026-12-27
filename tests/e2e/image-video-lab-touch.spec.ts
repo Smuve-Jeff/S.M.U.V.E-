@@ -8,6 +8,8 @@ import {
 import {
   expectAcademyDialogFits,
   expectCameraOfflineAndRecovery,
+  expectCameraRetryLiveInView,
+  expectLiveCameraRotationInView,
   expectLiveViewfinderFits,
   expectPopulatedProjectsFit,
   expectResumeOverlayFits,
@@ -653,7 +655,9 @@ for (const profile of [
 
 // Landscape phones: a portrait camera feed used to shrink under the short-
 // viewport height cap to ~85-97px wide, narrower than the touch-floor flip
-// button and HUD. The monitor keeps at least 10rem of width for the feed.
+// button and HUD. The monitor keeps at least 10rem of width and the 42vh
+// height cap; starting the camera brings the monitor top edge, flip button and
+// HUD into the routed scroller. Recording and offline recovery stay inside it.
 for (const profile of [
   {
     name: '800×360 landscape phone',
@@ -663,17 +667,70 @@ for (const profile of [
     name: '915×412 landscape phone',
     options: { ...pixel7, viewport: { width: 915, height: 412 } },
   },
+  {
+    name: '568×320 landscape phone',
+    options: { ...pixel7, viewport: { width: 568, height: 320 } },
+  },
 ]) {
   test.describe(`${profile.name} portrait camera`, () => {
     test.use(profile.options);
 
-    test('keeps the 9:16 live viewfinder overlays inside the monitor', async ({
+    test('keeps the 9:16 live viewfinder overlays in view inside the monitor', async ({
       page,
     }) => {
       test.setTimeout(120_000);
       await expectLiveViewfinderFits(page, {
         zoom: false,
         frame: { width: 1080, height: 1920 },
+        checkInView: true,
+      });
+    });
+
+    test('keeps the 9:16 recording badge and overlays inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveViewfinderFits(page, {
+        zoom: false,
+        frame: { width: 1080, height: 1920 },
+        record: true,
+        checkInView: true,
+      });
+    });
+
+    test('keeps the offline viewfinder action and retry inside the monitor', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectCameraOfflineAndRecovery(page, { zoom: false });
+    });
+
+    test('brings the monitor into view when the deck starts the camera from PROGRAM', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveViewfinderFits(page, {
+        zoom: false,
+        frame: { width: 1080, height: 1920 },
+        startFromProgram: true,
+        checkInView: true,
+      });
+    });
+
+    test('brings the monitor into view after a denied start is retried', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectCameraRetryLiveInView(page, { zoom: false });
+    });
+
+    test('keeps the live viewfinder fitted when rotating portrait and back', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await expectLiveCameraRotationInView(page, {
+        zoom: false,
+        landscape: profile.options.viewport,
       });
     });
   });

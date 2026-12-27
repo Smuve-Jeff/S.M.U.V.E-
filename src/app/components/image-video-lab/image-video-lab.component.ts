@@ -1099,6 +1099,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   private canvasCtx: CanvasRenderingContext2D | null = null;
   private animFrame: number | null = null;
   private readonly destroyRef = inject(DestroyRef);
+  /** Watches the routed scroller's height while the live viewfinder is up. */
+  private liveViewfinderObserver: ResizeObserver | null = null;
+  private liveViewfinderScroller: HTMLElement | null = null;
   /** Throttles paint-failure logging so a persistent fault cannot flood it. */
   private lastPaintErrorAt = 0;
   /**
@@ -1719,6 +1722,41 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       cameraWasLive = live;
       this.monitorSource.set(live ? 'camera' : 'program');
     });
+
+    // Every live camera surface — started from the empty viewfinder, the deck
+    // shutter, a hotkey or a retry, on a short landscape phone — lands with the
+    // monitor top edge, flip button and HUD inside the routed scroller strip.
+    // Leaving the live camera surface drops the measured height cap again.
+    effect(() => {
+      if (this.showCameraSurface() && this.camera.isLive()) {
+        this.revealLiveViewfinder();
+      } else {
+        this.disconnectLiveViewfinderObserver();
+        this.clearLiveViewfinderReveal();
+      }
+    });
+
+    // The fit depends on the viewport, not just the live state: rotating a live
+    // phone from portrait to short landscape must reveal the strip, and
+    // rotating back must drop the inline height cap and keep the monitor in
+    // view. The scroller animates its height, so observe it as well.
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.addEventListener === 'function'
+    ) {
+      const refitLiveViewfinder = () => {
+        if (this.showCameraSurface() && this.camera.isLive()) {
+          this.revealLiveViewfinder(true);
+        }
+      };
+      window.addEventListener('resize', refitLiveViewfinder);
+      window.addEventListener('orientationchange', refitLiveViewfinder);
+      this.destroyRef.onDestroy(() => {
+        window.removeEventListener('resize', refitLiveViewfinder);
+        window.removeEventListener('orientationchange', refitLiveViewfinder);
+        this.disconnectLiveViewfinderObserver();
+      });
+    }
 
     // Keep the native player aligned with the active timeline clip. This is
     // intentionally an effect rather than a one-time init: changing clips,
@@ -4599,6 +4637,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       return;
     }
     const switched = await this.camera.selectAngle(angle);
+    // A focus/scrollIntoView nudge between the two sensors (the routed
+    // scroller carries bottom dock padding) must not leave the monitor top
+    // above the strip once the angle lands.
+    if (switched) this.revealLiveViewfinder();
     this.aiFeedback.set(
       switched
         ? 'CAMERA ANGLE: ' +
@@ -9282,6 +9324,83 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         ? `CAMERA LIVE: ${this.camera.deviceName().toUpperCase()}. ${this.camera.statusDetail()}`
         : (this.camera.lastError() ?? 'CAMERA COULD NOT START.').toUpperCase()
     );
+  }
+
+  /**
+   * On a short landscape phone the routed view scrolls inside a small inner
+   * scroller. Starting a camera can leave the monitor's top edge — with the
+   * flip button and HUD — outside that visible strip. Fit the live card to the
+   * scroller's real height (42vh can still exceed it on a 320px-tall phone at
+   * 200% text) and put its top edge at the scroller top. Runs from the camera
+   * surface effect so every start path lands the same way.
+   */
+  private revealLiveViewfinder(alignWhenTall = false): void {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function' ||
+      typeof window.requestAnimationFrame !== 'function'
+    ) {
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      if (!this.showCameraSurface() || !this.camera.isLive()) return;
+      const card = this.stageSurface?.nativeElement;
+      const scroller = card?.closest('.route-anim-host') as HTMLElement | null;
+      if (!card || !scroller) return;
+      this.observeLiveViewfinder(scroller);
+      if (!window.matchMedia('(max-height: 560px)').matches) {
+        card.style.removeProperty('max-height');
+        if (alignWhenTall) this.alignMonitorTop(card, scroller);
+        return;
+      }
+      const strip = scroller.clientHeight;
+      const cap = Math.min(Math.floor(window.innerHeight * 0.42), strip);
+      if (cap > 0) card.style.maxHeight = `${cap}px`;
+      this.alignMonitorTop(card, scroller);
+    });
+  }
+
+  /** Put the monitor's top edge at the top of the routed scroller strip. */
+  private alignMonitorTop(card: HTMLElement, scroller: HTMLElement): void {
+    const delta =
+      card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
+  }
+
+  /**
+   * The routed scroller animates its height on rotation, so a single frame
+   * after a resize can still read the old strip. Watch the scroller itself and
+   * fit again whenever its box settles to a new size.
+   */
+  private observeLiveViewfinder(scroller: HTMLElement): void {
+    if (typeof ResizeObserver === 'undefined') return;
+    if (this.liveViewfinderObserver && this.liveViewfinderScroller === scroller) {
+      return;
+    }
+    this.disconnectLiveViewfinderObserver();
+    let lastSize = `${scroller.clientWidth}x${scroller.clientHeight}`;
+    const observer = new ResizeObserver(() => {
+      const size = `${scroller.clientWidth}x${scroller.clientHeight}`;
+      if (size === lastSize) return;
+      lastSize = size;
+      if (this.showCameraSurface() && this.camera.isLive()) {
+        this.revealLiveViewfinder(true);
+      }
+    });
+    observer.observe(scroller);
+    this.liveViewfinderObserver = observer;
+    this.liveViewfinderScroller = scroller;
+  }
+
+  private disconnectLiveViewfinderObserver(): void {
+    this.liveViewfinderObserver?.disconnect();
+    this.liveViewfinderObserver = null;
+    this.liveViewfinderScroller = null;
+  }
+
+  /** Drop the live-only height cap when the monitor leaves the camera feed. */
+  private clearLiveViewfinderReveal(): void {
+    this.stageSurface?.nativeElement.style.removeProperty('max-height');
   }
 
   /**
