@@ -4703,7 +4703,7 @@ test.describe('200% text zoom on 320×800', () => {
   });
 });
 
-const captureDeckLabelProfiles: Array<{
+const labTextProfiles: Array<{
   name: string;
   options: any;
   zoom: boolean;
@@ -4747,7 +4747,7 @@ const captureDeckLabelProfiles: Array<{
   },
 ];
 
-for (const profile of captureDeckLabelProfiles) {
+for (const profile of labTextProfiles) {
   test.describe(`Capture Deck device labels on ${profile.name}`, () => {
     test.use(profile.options);
 
@@ -4775,7 +4775,7 @@ for (const profile of captureDeckLabelProfiles) {
  * scroll sideways at the same size. The canvas stream mock runs through the
  * real start path in production and development builds.
  */
-for (const profile of captureDeckLabelProfiles) {
+for (const profile of labTextProfiles) {
   test.describe(`Capture Deck live camera status on ${profile.name}`, () => {
     test.use(profile.options);
 
@@ -4797,6 +4797,45 @@ for (const profile of captureDeckLabelProfiles) {
   });
 }
 
+const settleLabText = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
+
+/**
+ * Open the Lab at the chosen text size, wait for the shell to settle, and
+ * expand every collapsed section so late panels are laid out for measurement.
+ */
+const openLabAtText = async (page: Page, zoom: boolean) => {
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+  await settleLabText(page);
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(50);
+  }
+};
+
 const TOOLBAR_ANGLE_NAME =
   'UNBROKEN_ANGLE_NAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_2026';
 const TOOLBAR_LUT_NAME =
@@ -4814,37 +4853,7 @@ const expectSelectedClipToolbarNamesFit = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  await page.goto('/image-video-lab');
-  await expect(page.locator('.project-console')).toBeVisible({
-    timeout: 60_000,
-  });
-  if (options.zoom) {
-    const client = await page.context().newCDPSession(page);
-    await client.send('Page.setFontSizes', {
-      fontSizes: { standard: 32, fixed: 26 },
-    });
-    await expect
-      .poll(() =>
-        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
-      )
-      .toBe('32px');
-  }
-  const settle = () =>
-    page.evaluate(
-      () =>
-        new Promise<void>((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-        )
-    );
-  await settle();
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(50);
-  }
+  await openLabAtText(page, options.zoom);
 
   await ingestStill(page, TOOLBAR_ANGLE_NAME + '.png');
   await page.getByLabel('Multicam angle name').fill(TOOLBAR_ANGLE_NAME);
@@ -4876,7 +4885,7 @@ const expectSelectedClipToolbarNamesFit = async (
     .locator('.keyframe-editor[aria-label="Template and LUT controls"] span')
     .filter({ hasText: 'UNBROKEN_LUT_FILE_NAME' });
   await expect(lutSpan).toHaveCount(1);
-  await settle();
+  await settleLabText(page);
 
   const layout = await page.evaluate(
     ({ angleName, lutName }) => {
@@ -4960,7 +4969,7 @@ const expectSelectedClipToolbarNamesFit = async (
   expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
 };
 
-for (const profile of captureDeckLabelProfiles) {
+for (const profile of labTextProfiles) {
   test.describe(`Selected clip toolbar names on ${profile.name}`, () => {
     test.use(profile.options);
 
@@ -4972,6 +4981,164 @@ for (const profile of captureDeckLabelProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectSelectedClipToolbarNamesFit(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+const TIMELINE_MARKER_LABEL =
+  'UNBROKEN_MARKER_LABEL_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_2026';
+
+/**
+ * Audit a marker chip with a long unbroken label at the start of the timeline.
+ *
+ * The chip capped at 10rem, which is wider than the visible timeline on a
+ * 256px phone scroller at 200% text and on the 287px stacked desktop timeline.
+ * The chip ran past the right edge and hid most of its remove button behind a
+ * sideways scroll. The chip now caps at the visible timeline width, so its
+ * jump and remove buttons stay on screen without scrolling.
+ */
+const expectTimelineMarkerFits = async (
+  page: Page,
+  options: { zoom: boolean; coarse: boolean }
+) => {
+  await openLabAtText(page, options.zoom);
+  await page.getByLabel('Marker label').fill(TIMELINE_MARKER_LABEL);
+  await page
+    .locator('.timeline-tool', { hasText: 'MARK' })
+    .first()
+    .evaluate((el: HTMLButtonElement) => el.click());
+  await expect(page.locator('.timeline-marker')).toHaveCount(1);
+  await settleLabText(page);
+
+  const layout = await page.evaluate(
+    ({ label, coarse }) => {
+      const scan = (window as any).__labLayoutScanner;
+      const rootFont = parseFloat(
+        getComputedStyle(document.documentElement).fontSize
+      );
+      const minTarget = 2.75 * rootFont - 1;
+      const issues: string[] = [];
+      const scroller = document.querySelector(
+        '.timeline-scroller-touch'
+      ) as HTMLElement | null;
+      const marker = document.querySelector(
+        '.timeline-marker'
+      ) as HTMLElement | null;
+      const jump = document.querySelector(
+        '.timeline-marker-jump'
+      ) as HTMLElement | null;
+      const remove = document.querySelector(
+        '.timeline-marker-remove'
+      ) as HTMLElement | null;
+      if (!scroller || !marker || !jump || !remove) {
+        issues.push('missing timeline marker parts');
+        return { issues, ...scan.pageOverflow() };
+      }
+      const scrollerRect = scroller.getBoundingClientRect();
+      const markerRect = marker.getBoundingClientRect();
+      const jumpRect = jump.getBoundingClientRect();
+      const removeRect = remove.getBoundingClientRect();
+      if (markerRect.left < scrollerRect.left - 1) {
+        issues.push(
+          `marker starts left of timeline left=${markerRect.left.toFixed(1)} scrollerLeft=${scrollerRect.left.toFixed(1)}`
+        );
+      }
+      if (markerRect.right > scrollerRect.right + 1) {
+        issues.push(
+          `marker extends past visible timeline w=${markerRect.width.toFixed(1)} right=${markerRect.right.toFixed(1)} scrollerRight=${scrollerRect.right.toFixed(1)}`
+        );
+      }
+      if (removeRect.left < scrollerRect.left - 1) {
+        issues.push(
+          `marker remove starts left of timeline left=${removeRect.left.toFixed(1)}`
+        );
+      }
+      if (removeRect.right > scrollerRect.right + 1) {
+        issues.push(
+          `marker remove clipped right=${removeRect.right.toFixed(1)} scrollerRight=${scrollerRect.right.toFixed(1)}`
+        );
+      }
+      if (jumpRect.height < minTarget) {
+        issues.push(
+          `marker jump target too short h=${jumpRect.height.toFixed(1)}`
+        );
+      }
+      if (removeRect.height < minTarget) {
+        issues.push(
+          `marker remove target too short h=${removeRect.height.toFixed(1)}`
+        );
+      }
+      if (coarse && jumpRect.width < minTarget) {
+        issues.push(
+          `marker jump target too narrow w=${jumpRect.width.toFixed(1)}`
+        );
+      }
+      if (coarse && removeRect.width < minTarget) {
+        issues.push(
+          `marker remove target too narrow w=${removeRect.width.toFixed(1)}`
+        );
+      }
+      const jumpStyle = getComputedStyle(jump);
+      if (jumpStyle.textOverflow !== 'ellipsis') {
+        issues.push('marker label missing ellipsis');
+      }
+      if (jumpStyle.whiteSpace !== 'nowrap') {
+        issues.push('marker label is not nowrap');
+      }
+      if (jumpStyle.overflowX !== 'hidden') {
+        issues.push('marker label missing hidden overflow');
+      }
+      if ((jump.textContent ?? '').trim() !== label) {
+        issues.push('marker label text changed');
+      }
+      if (jump.getAttribute('title') !== 'Jump to marker ' + label) {
+        issues.push('marker jump title missing full label');
+      }
+      if (jump.getAttribute('aria-label') !== 'Jump to marker ' + label) {
+        issues.push('marker jump aria-label missing full label');
+      }
+      if (remove.getAttribute('title') !== 'Remove marker ' + label) {
+        issues.push('marker remove title missing full label');
+      }
+      if (remove.getAttribute('aria-label') !== 'Remove marker ' + label) {
+        issues.push('marker remove aria-label missing full label');
+      }
+      return {
+        issues,
+        ...scan.pageOverflow(),
+      };
+    },
+    { label: TIMELINE_MARKER_LABEL, coarse: options.coarse }
+  );
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+
+  // The capped chip stays usable: jump keeps the marker, remove deletes it.
+  await page.locator('.timeline-marker-jump').click();
+  await expect(page.locator('.timeline-marker')).toHaveCount(1);
+  await page.locator('.timeline-marker-remove').click();
+  await expect(page.locator('.timeline-marker')).toHaveCount(0);
+};
+
+for (const profile of labTextProfiles) {
+  test.describe(`Long timeline marker on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps a long marker label and its remove button inside the visible timeline', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectTimelineMarkerFits(page, {
+        zoom: profile.zoom,
+        coarse: profile.coarse,
+      });
       expect(pageErrors).toEqual([]);
     });
   });

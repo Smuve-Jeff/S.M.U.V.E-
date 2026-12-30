@@ -1259,6 +1259,13 @@ canvas {
    */
   flex: 0 0 auto;
   touch-action: pan-x pan-y;
+  /*
+   * Query container for the marker chips: `cqw` below resolves against the
+   * visible timeline width, so a chip caps at the scroller instead of at a
+   * fixed rem width that ran past a 256px phone scroller at 200% text and a
+   * 287px stacked desktop timeline.
+   */
+  container-type: inline-size;
 }
 
 /*
@@ -1339,6 +1346,8 @@ canvas {
   align-items: stretch;
   width: max-content;
   max-width: 10rem;
+  /* Keeps the 10rem fallback where container query units are unsupported. */
+  max-width: min(10rem, 100cqw);
   height: 2.75rem;
   border: 0;
   border-radius: 0.45rem;
