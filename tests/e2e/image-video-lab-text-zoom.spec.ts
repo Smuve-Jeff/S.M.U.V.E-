@@ -5157,6 +5157,143 @@ for (const profile of labTextProfiles) {
   });
 }
 
+/**
+ * Audit the lane name row against clips at the start of the timeline.
+ *
+ * Every lane pinned its full-height 80px phone / 96px desktop label over the
+ * clip row, so an imported still at time 0 (80px wide) hid completely behind
+ * the name and only its selection ring peeked around the label. The name now
+ * sits in its own row above the clips and still pins to the left edge on a pan.
+ */
+const expectLaneNamesClearOfClips = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await openLabAtText(page, options.zoom);
+  await ingestStill(page, 'lane-name-row.png');
+  await settleLabText(page);
+
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const scroller = document.querySelector(
+      '.timeline-scroller-touch'
+    ) as HTMLElement | null;
+    if (!scroller) {
+      return { issues: ['missing timeline scroller'], ...scan.pageOverflow() };
+    }
+    const lanes = [...scroller.querySelectorAll('[data-track-id]')].map(
+      (lane) => lane as HTMLElement
+    );
+    const clips = [...scroller.querySelectorAll('.clip-block')].map(
+      (clip) => clip as HTMLElement
+    );
+    if (lanes.length === 0 || clips.length === 0) {
+      return {
+        issues: ['missing timeline lanes or clips'],
+        ...scan.pageOverflow(),
+      };
+    }
+    const rect = (el: Element) => el.getBoundingClientRect();
+    for (const lane of lanes) {
+      const label = lane.querySelector('.track-label') as HTMLElement | null;
+      if (!label) {
+        issues.push('missing lane label');
+        continue;
+      }
+      const lr = rect(label);
+      const laneRect = rect(lane);
+      if (lr.width < 1 || lr.height < 1 || !(label.textContent ?? '').trim()) {
+        issues.push('lane label has no visible name');
+      }
+      if (lr.top < laneRect.top - 1 || lr.bottom > laneRect.bottom + 1) {
+        issues.push(
+          `lane label escapes its lane top=${lr.top.toFixed(1)} bottom=${lr.bottom.toFixed(1)} lane=${laneRect.top.toFixed(1)}-${laneRect.bottom.toFixed(1)}`
+        );
+      }
+      for (const clip of clips) {
+        const cr = rect(clip);
+        const overlapX =
+          Math.min(lr.right, cr.right) - Math.max(lr.left, cr.left);
+        const overlapY =
+          Math.min(lr.bottom, cr.bottom) - Math.max(lr.top, cr.top);
+        if (overlapX > 1 && overlapY > 1) {
+          issues.push(
+            `lane label ${JSON.stringify((label.textContent ?? '').trim())} covers clip overlap=${overlapX.toFixed(1)}x${overlapY.toFixed(1)}`
+          );
+        }
+      }
+    }
+    for (const clip of clips) {
+      const lane = clip.closest('[data-track-id]') as HTMLElement | null;
+      if (!lane) continue;
+      const cr = rect(clip);
+      const laneRect = rect(lane);
+      if (cr.top < laneRect.top - 1 || cr.bottom > laneRect.bottom + 1) {
+        issues.push(
+          `clip escapes its lane top=${cr.top.toFixed(1)} bottom=${cr.bottom.toFixed(1)} lane=${laneRect.top.toFixed(1)}-${laneRect.bottom.toFixed(1)}`
+        );
+      }
+    }
+    const labelled = lanes.filter(
+      (lane) => lane.querySelector('.track-label') !== null
+    );
+    if (labelled.length !== lanes.length) {
+      return { issues, ...scan.pageOverflow() };
+    }
+    const labelRect = (lane: HTMLElement) =>
+      rect(lane.querySelector('.track-label') as HTMLElement);
+    const labelsBefore = labelled.map((lane) => {
+      const lr = labelRect(lane);
+      return { left: lr.left, top: lr.top };
+    });
+    const clipsBefore = clips.map((clip) => rect(clip).left);
+    scroller.scrollLeft = 150;
+    const labelsAfter = labelled.map((lane) => {
+      const lr = labelRect(lane);
+      return { left: lr.left, top: lr.top };
+    });
+    const clipsAfter = clips.map((clip) => rect(clip).left);
+    scroller.scrollLeft = 0;
+    for (let index = 0; index < labelled.length; index += 1) {
+      if (
+        Math.abs(labelsAfter[index].left - labelsBefore[index].left) > 1 ||
+        Math.abs(labelsAfter[index].top - labelsBefore[index].top) > 1
+      ) {
+        issues.push(
+          `lane label ${index + 1} moved on pan left=${labelsBefore[index].left.toFixed(1)}->${labelsAfter[index].left.toFixed(1)}`
+        );
+      }
+    }
+    if (!clips.some((_, index) => clipsAfter[index] < clipsBefore[index] - 100)) {
+      issues.push('timeline did not pan while checking lane labels');
+    }
+    return { issues, ...scan.pageOverflow() };
+  });
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+for (const profile of labTextProfiles) {
+  test.describe(`Lane name row on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps every lane label above the clips while it pins during a pan', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectLaneNamesClearOfClips(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
 const liveBroadcastProfiles: Array<{
   name: string;
   options: any;

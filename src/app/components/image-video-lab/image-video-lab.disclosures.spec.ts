@@ -183,7 +183,7 @@ describe('ImageVideoLabComponent section disclosures', () => {
       );
       expect(template).toContain('h-11 md:h-8');
       // The lane grows with the clip instead of cropping it.
-      expect(template).toContain('class="h-12 bg-background/50');
+      expect(template).toContain('class="timeline-lane bg-background/50');
     });
 
     it('offers the master raster and rate beside the capture window', () => {

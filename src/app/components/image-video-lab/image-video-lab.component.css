@@ -828,24 +828,46 @@ canvas {
   Lane labels stick to the left edge of the lane viewport, so panning a long
   timeline never loses track of which lane you are on. Horizontal only: adding a
   vertical offset here would also pin the label to the scroller's top edge once
-  the lanes scroll vertically, detaching it from its own lane.
+  the lanes scroll vertically, detaching it from its own lane. `sticky` (not
+  `absolute`) is the whole point — an absolutely positioned label travels with
+  the clips and leaves the viewport on the first pan.
 
-  `sticky` (not `absolute`) is the whole point — an absolutely positioned label
-  travels with the clips and leaves the viewport on the first pan.
+  The label used to be full lane height and lay over the clip row at z-20, so a
+  clip at the start of the timeline hid beneath it: a 2s still is 80px wide,
+  narrower than the 80px phone and 96px desktop label, and the selected clip's
+  ring only peeked around the name. It now sits in its own short name row above
+  the clips, reserved by `.timeline-lane`, and never covers a clip.
 */
 .track-label {
   position: sticky;
   left: 0;
   z-index: 20;
-  height: 100%;
-  /*
-    Every lane draws its clips from x=0, so this pinned label sits on top of the
-    head of the timeline — and at z-20 over the z-10 clips it was also eating
-    every pointer event there. A shot that starts at 0 could not be selected or
-    dragged by its first ~90px, which on a short clip is most of it. The label
-    is a name, not a control, so it lets input through to whatever is under it.
-  */
+  height: var(--timeline-lane-name-row, 1.15rem);
   pointer-events: none;
+}
+
+/*
+  Lanes keep their 3rem clip row and add the name row above it. Clip boxes are
+  absolutely placed against the lane, so they start below the name row.
+*/
+.timeline-lane {
+  --timeline-lane-name-row: 1.15rem;
+  height: calc(var(--timeline-lane-name-row) + 3rem);
+}
+
+.timeline-lane .clip-block {
+  top: calc(var(--timeline-lane-name-row) + 0.125rem);
+}
+
+/*
+  Only the fine-pointer desktop drops the 2.75rem clip floor; every touch or
+  coarse-pointer size keeps a 2.75rem clip, so it keeps the compact top inset
+  inside the 3rem clip row instead of spilling below the lane.
+*/
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .timeline-lane .clip-block {
+    top: calc(var(--timeline-lane-name-row) + 0.5rem);
+  }
 }
 
 /*
