@@ -5059,6 +5059,19 @@ const expectTimelineMarkerFits = async (
           `marker remove clipped right=${removeRect.right.toFixed(1)} scrollerRight=${scrollerRect.right.toFixed(1)}`
         );
       }
+      const lane = scroller.querySelector(
+        '[data-track-id]'
+      ) as HTMLElement | null;
+      if (!lane) {
+        issues.push('missing first timeline lane');
+      } else {
+        const laneRect = lane.getBoundingClientRect();
+        if (markerRect.bottom > laneRect.top + 1) {
+          issues.push(
+            `marker overlaps first lane bottom=${markerRect.bottom.toFixed(1)} laneTop=${laneRect.top.toFixed(1)} overlap=${(markerRect.bottom - laneRect.top).toFixed(1)}`
+          );
+        }
+      }
       if (jumpRect.height < minTarget) {
         issues.push(
           `marker jump target too short h=${jumpRect.height.toFixed(1)}`

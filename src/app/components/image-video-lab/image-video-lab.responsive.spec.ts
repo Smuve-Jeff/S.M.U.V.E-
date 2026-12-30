@@ -177,11 +177,8 @@ describe('ImageVideoLab device CSS', () => {
     expect(state).toContain('min-width: 0');
   });
 
-  it('keeps the ruler at the 44px touch floor on wide touch tablets', () => {
-    const touch = blockAt('@media (max-width: 1023.98px), (pointer: coarse) {');
-
-    expect(touch).toContain('.timeline-ruler');
-    expect(touch).toContain('height: 2.75rem');
+  it('keeps the ruler at the 44px touch floor on every pointer type', () => {
+    expect(blockAt('.timeline-ruler {')).toContain('height: 2.75rem');
     expect(blockAt('.timeline-tick {')).toContain('pointer-events: none');
   });
 

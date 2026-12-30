@@ -1029,7 +1029,12 @@ canvas {
 
 .timeline-ruler {
   position: relative;
-  height: 1.6rem;
+  /*
+   * The ruler is the scrub surface and holds the 2.75rem marker chips that
+   * sit on it. At 1.6rem on fine-pointer desktops a chip hung 7px over the
+   * first lane and caught pointers at the top of the clips below it.
+   */
+  height: 2.75rem;
   /*
    * Touch scrub surface: `touch-action: none` is required on Android Chrome —
    * without it the browser treats a horizontal touch drag as a scroll gesture,
@@ -3555,17 +3560,6 @@ canvas {
   .clip-block {
     height: 2rem;
     top: 0.25rem;
-  }
-}
-
-/*
-  The ruler is the scrub surface (press-and-drag), not a decoration, so on
-  touch widths and coarse-pointer tablets it clears the same 44px floor as
-  every other control instead of being a 26px strip a thumb has to aim at.
-*/
-@media (max-width: 1023.98px), (pointer: coarse) {
-  .timeline-ruler {
-    height: 2.75rem;
   }
 }
 
