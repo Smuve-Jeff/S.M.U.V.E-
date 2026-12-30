@@ -3050,7 +3050,16 @@ canvas {
 }
 
 .capture-field-label {
+  /* The label only names the field: clamp a long unbroken camera name to two
+     rows (it took 7 rows, 161px, on a 320px phone at 200% text). The full
+     name stays in the title, the select options and the angle buttons. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   font-size: 0.56rem;
+  line-height: 1.2;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;

@@ -1051,7 +1051,9 @@
 
           <div class="capture-settings">
             <label class="capture-field">
-              <span class="capture-field-label"
+              <span
+                class="capture-field-label"
+                [attr.title]="'Quality · ' + camera.maxResolutionLabel()"
                 >Quality · {{ camera.maxResolutionLabel() }}</span
               >
               <select
@@ -1068,7 +1070,11 @@
             </label>
 
             <label class="capture-field">
-              <span class="capture-field-label">Input · {{ camera.deviceName() }}</span>
+              <span
+                class="capture-field-label"
+                [attr.title]="'Input · ' + camera.deviceName()"
+                >Input · {{ camera.deviceName() }}</span
+              >
               <select
                 class="capture-select"
                 aria-label="Camera input device"
@@ -1086,7 +1092,9 @@
             </label>
 
             <div class="capture-angles">
-              <span class="capture-field-label"
+              <span
+                class="capture-field-label"
+                [attr.title]="'Angle · ' + camera.activeAngleLabel()"
                 >Angle · {{ camera.activeAngleLabel() }}</span
               >
               <div

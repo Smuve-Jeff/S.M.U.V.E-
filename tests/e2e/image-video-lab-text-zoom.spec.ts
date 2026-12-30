@@ -1195,6 +1195,7 @@ const expectCaptureDeckDeviceLabelsFit = async (
         ].map((el) => {
           const node = el as HTMLElement;
           const box = rectOf(el);
+          const text = (node.textContent ?? '').trim();
           if (getComputedStyle(node).whiteSpace === 'nowrap') {
             issues.push(`capture label is nowrap ${labelOf(el)}`);
           }
@@ -1204,9 +1205,35 @@ const expectCaptureDeckDeviceLabelsFit = async (
           ) {
             issues.push(`capture label escapes settings ${labelOf(el)}`);
           }
-          return {
-            text: (node.textContent ?? '').trim(),
-          };
+          // A long unbroken camera name used to fill 7 rows (161px) here at
+          // 320px / 200% text. The label must stay within two rows and keep the
+          // full name in its title.
+          const style = getComputedStyle(node);
+          const lineHeight = parseFloat(style.lineHeight);
+          const lines =
+            Number.isFinite(lineHeight) && lineHeight > 0
+              ? Math.round(box.height / lineHeight)
+              : 0;
+          if (lines < 1 || lines > 2) {
+            issues.push(
+              `capture label lines=${lines} expected 1..2 ${labelOf(el)}`
+            );
+          }
+          if (node.scrollWidth > node.clientWidth + 1) {
+            issues.push(
+              `capture label overflow sw=${node.scrollWidth} cw=${node.clientWidth} ${labelOf(el)}`
+            );
+          }
+          if (node.getAttribute('title') !== text) {
+            issues.push(`capture label title mismatch ${labelOf(el)}`);
+          }
+          if (
+            (text.startsWith('Input ·') || text.startsWith('Angle ·')) &&
+            !(node.getAttribute('title') ?? '').includes(label)
+          ) {
+            issues.push(`capture label title missing device name ${labelOf(el)}`);
+          }
+          return { text };
         });
         const angles = [...deck.querySelectorAll('.capture-angle')].map(
           (el) => {
