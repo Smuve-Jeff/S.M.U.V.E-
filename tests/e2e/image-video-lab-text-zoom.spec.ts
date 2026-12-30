@@ -5294,6 +5294,114 @@ for (const profile of labTextProfiles) {
   });
 }
 
+const SAVED_PROJECT_NAME =
+  'UNBROKEN_PROJECT_NAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789';
+
+/**
+ * Audit a saved project with a long unbroken name. The Projects card and the
+ * active-project badge both ellipsize it (148px of 484px showed at 1280px, and
+ * 143px of 964px at 320px / 200%), so both need the full name in their title.
+ */
+const expectSavedProjectNameFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await openLabAtText(page, options.zoom);
+  await page
+    .locator('label.director-field', { hasText: 'Project name' })
+    .locator('input')
+    .fill(SAVED_PROJECT_NAME);
+  await page.getByRole('button', { name: /SAVE AS NEW/i }).click();
+  await expect(page.locator('.project-card').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await settleLabText(page);
+
+  const layout = await page.evaluate((name) => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const card = document.querySelector('.project-card') as HTMLElement | null;
+    const open = card?.querySelector('.project-open') as HTMLElement | null;
+    const nameEl = card?.querySelector('.project-name') as HTMLElement | null;
+    const heading = document.querySelector(
+      '.project-console .director-console-heading'
+    ) as HTMLElement | null;
+    const badge = heading?.querySelector(
+      '.director-state'
+    ) as HTMLElement | null;
+    if (!card || !open || !nameEl || !heading || !badge) {
+      return {
+        issues: ['missing saved project card or active project badge'],
+        ...scan.pageOverflow(),
+      };
+    }
+    for (const [label, el] of [
+      ['project card button', open],
+      ['active project badge', badge],
+    ] as const) {
+      if (el.getAttribute('title') !== name) {
+        issues.push(`${label} title missing full project name`);
+      }
+    }
+    for (const [label, el, boundary] of [
+      ['project card name', nameEl, card],
+      ['active project badge', badge, heading],
+    ] as const) {
+      const rect = el.getBoundingClientRect();
+      const bound = boundary.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      if ((el.textContent ?? '').trim() !== name) {
+        issues.push(`${label} text changed`);
+      }
+      if (style.textOverflow !== 'ellipsis' || style.whiteSpace !== 'nowrap') {
+        issues.push(`${label} is not ellipsized on one line`);
+      }
+      if (el.scrollWidth <= el.clientWidth + 1) {
+        issues.push(`${label} is no longer truncated`);
+      }
+      if (rect.left < bound.left - 1 || rect.right > bound.right + 1) {
+        issues.push(`${label} escapes its section`);
+      }
+    }
+    return { issues, ...scan.pageOverflow() };
+  }, SAVED_PROJECT_NAME);
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const projectNameProfiles = [
+  {
+    name: '320×800 200% phone',
+    options: { ...pixel7, viewport: { width: 320, height: 800 } },
+    zoom: true,
+  },
+  {
+    name: '1280×800 normal desktop',
+    options: { viewport: { width: 1280, height: 800 } },
+    zoom: false,
+  },
+];
+
+for (const profile of projectNameProfiles) {
+  test.describe(`Saved project name on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps the full saved project name in the card and badge titles', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectSavedProjectNameFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
 const liveBroadcastProfiles: Array<{
   name: string;
   options: any;

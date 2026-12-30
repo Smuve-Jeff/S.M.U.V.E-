@@ -2843,6 +2843,28 @@ describe('ImageVideoLabComponent', () => {
       expect(label).not.toMatch(/\btop:/);
     });
 
+    it('gives truncated project names and relink filenames the full value in the title', () => {
+      // The card name, active-project badge, resume button and relink
+      // filename all ellipsize; the title must carry the full value.
+      expect(template).toMatch(
+        /class="project-open"[\s\S]*?\[attr\.title\]="project\.name"/
+      );
+      expect(template).toMatch(
+        /class="[^"]*project-resume-last[^"]*"[\s\S]*?\[attr\.title\]="'Resume last project ' \+ pending\.name"/
+      );
+      expect(template).toMatch(
+        /class="project-relink-name" \[attr\.title\]="clip\.name"/
+      );
+      expect(template).toMatch(
+        /class="director-state"[\s\S]*?\[title\]="cinemaProjects\.activeProject\(\)\?\.name \|\| 'UNSAVED'"\n\s*>\{\{/
+      );
+      // A touch screen has no hover title, so the missing filename must wrap
+      // there instead of staying cut off behind an ellipsis.
+      expect(styles).toMatch(
+        /@media \(hover: none\) \{\s*\.project-relink-name \{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/s
+      );
+    });
+
     it('holds every control at the touch floor', () => {
       const controls = [
         '.monitor-tab',

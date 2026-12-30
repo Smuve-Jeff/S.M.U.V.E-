@@ -2028,6 +2028,17 @@ canvas {
   white-space: nowrap;
 }
 
+/* A missing filename is the only cue for picking the right file, and a touch
+   screen has no hover title: wrap it on touch instead of cutting it short. */
+@media (hover: none) {
+  .project-relink-name {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+}
+
 .project-relink-pick {
   position: relative;
   display: inline-flex;

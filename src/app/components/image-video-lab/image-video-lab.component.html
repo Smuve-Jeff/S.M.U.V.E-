@@ -1743,6 +1743,7 @@
               <span
                 class="director-state"
                 [class.busy]="cinemaProjects.isBusy()"
+                [title]="cinemaProjects.activeProject()?.name || 'UNSAVED'"
                 >{{
                   cinemaProjects.activeProject()?.name || 'UNSAVED'
                 }}</span
@@ -1817,7 +1818,9 @@
               <ul class="project-relink-list">
                 @for (clip of missingMediaClips(); track clip.id) {
                   <li class="project-relink-row">
-                    <span class="project-relink-name">{{ clip.name }}</span>
+                    <span class="project-relink-name" [attr.title]="clip.name">{{
+                      clip.name
+                    }}</span>
                     <label class="project-relink-pick">
                       <input
                         type="file"
@@ -1840,6 +1843,7 @@
               class="director-button project-resume-last"
               [disabled]="cinemaProjects.isBusy()"
               [attr.aria-label]="'Resume last project ' + pending.name"
+              [attr.title]="'Resume last project ' + pending.name"
               (click)="resumePendingProject()"
             >
               <span class="material-symbols-outlined" aria-hidden="true"
@@ -1868,6 +1872,7 @@
                       type="button"
                       class="project-open"
                       [attr.aria-label]="'Open ' + project.name"
+                      [attr.title]="project.name"
                       (click)="openProjectFromCard(project, $event)"
                     >
                       <span class="project-name">{{ project.name }}</span>
