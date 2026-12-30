@@ -5972,3 +5972,552 @@ test.describe('200% text zoom embedded camera on 320×800 phone', () => {
     await expectCameraOfflineAndRecovery(page, { zoom: true, embedded: true });
   });
 });
+
+/*
+ * Production-build states that used to need window.ng seeding:
+ * - a saved project whose stored media is gone opens the relink report;
+ * - Photo Studio and Audio Overlay fed through their real file inputs;
+ * - a CGI layer with an imported GLB model whose filename is one long token.
+ * The long Director plan already runs through the real GENERATE SHOT PLAN and
+ * ASSIGN SECTION EFFECTS buttons in the longTextProfiles block above.
+ */
+
+const LONG_RELINK_FILENAME =
+  'very_long_missing_camera_original_filename_that_needs_relinking_2026.png';
+const LONG_AUDIO_FILENAME =
+  'a_very_long_music_bed_filename_that_runs_on_and_on_2026.wav';
+const LONG_MODEL_FILENAME =
+  'hero_model_with_a_very_long_unbroken_filename_ABCDEFGHIJKLMNOPQRSTUVWXYZ_2026.glb';
+
+const tinyPng = () =>
+  Buffer.from(TINY_CAPTURE_PNG.split(',')[1], 'base64');
+
+/** A short mono 16-bit PCM tone the browser can decode as an audio bed. */
+const toneWav = (seconds = 0.4, sampleRate = 8000) => {
+  const samples = Math.floor(seconds * sampleRate);
+  const dataSize = samples * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(dataSize, 40);
+  for (let index = 0; index < samples; index += 1) {
+    buffer.writeInt16LE(
+      Math.round(
+        Math.sin((index / sampleRate) * 2 * Math.PI * 440) * 4000
+      ),
+      44 + index * 2
+    );
+  }
+  return buffer;
+};
+
+const waitForLabReady = async (page: Page, zoom: boolean) => {
+  await expect(page.locator('.cinema-resume-overlay')).toHaveCount(0, {
+    timeout: 60_000,
+  });
+  if (zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => getComputedStyle(document.documentElement).fontSize
+        )
+      )
+      .toBe('32px');
+  }
+  await settleLabText(page);
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(50);
+  }
+};
+
+const openReadyLab = async (page: Page, zoom: boolean) => {
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  await waitForLabReady(page, zoom);
+};
+
+const expectSavedProjectRelinkFits = async (
+  page: Page,
+  options: { zoom: boolean; wrap: boolean }
+) => {
+  await openReadyLab(page, options.zoom);
+  await ingestStill(page, LONG_RELINK_FILENAME);
+  await page
+    .locator('label.director-field', { hasText: 'Project name' })
+    .locator('input')
+    .fill('RELINK AUDIT PROJECT');
+  await page.getByRole('button', { name: /SAVE AS NEW/i }).click();
+  await expect(page.locator('.project-card').first()).toBeVisible({
+    timeout: 15_000,
+  });
+
+  // Remove the stored footage and scratch drafts, then reopen the project the
+  // way a phone does after the media is gone: the relink report asks for files.
+  const removed = await page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const request = indexedDB.open('SMUVE_OFFLINE_DB');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const stores = ['cinema_media', 'cinema_drafts'].filter((store) =>
+            db.objectStoreNames.contains(store)
+          );
+          const tx = db.transaction(stores, 'readwrite');
+          let before = 0;
+          const count = tx.objectStore('cinema_media').count();
+          count.onsuccess = () => {
+            before = count.result;
+          };
+          for (const store of stores) tx.objectStore(store).clear();
+          tx.oncomplete = () => resolve(before);
+          tx.onerror = () => reject(tx.error);
+        };
+      })
+  );
+  expect(removed).toBeGreaterThan(0);
+
+  await page.reload();
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  await waitForLabReady(page, options.zoom);
+  if ((await page.locator('.project-relink').count()) === 0) {
+    await page
+      .locator('.project-card .project-open')
+      .first()
+      .evaluate((el: HTMLButtonElement) => el.click());
+  }
+  await expect(page.locator('.project-relink')).toBeVisible({
+    timeout: 10_000,
+  });
+  await settleLabText(page);
+
+  const layout = await page.evaluate(
+    ({ name, expectWrap }) => {
+      const scan = (window as any).__labLayoutScanner;
+      const issues: string[] = [];
+      const box = document.querySelector(
+        '.project-relink'
+      ) as HTMLElement | null;
+      const panel = box?.parentElement as HTMLElement | null;
+      const nameEl = box?.querySelector(
+        '.project-relink-name'
+      ) as HTMLElement | null;
+      const pick = box?.querySelector(
+        '.project-relink-pick'
+      ) as HTMLElement | null;
+      if (!box || !panel || !nameEl || !pick) {
+        return { issues: ['missing relink report'], ...scan.pageOverflow() };
+      }
+      const style = getComputedStyle(nameEl);
+      const rect = nameEl.getBoundingClientRect();
+      const boxRect = box.getBoundingClientRect();
+      if ((nameEl.textContent ?? '').trim() !== name) {
+        issues.push('relink filename text changed');
+      }
+      if (nameEl.getAttribute('title') !== name) {
+        issues.push('relink filename title missing full name');
+      }
+      if (expectWrap) {
+        if (
+          style.whiteSpace !== 'normal' ||
+          style.overflowWrap !== 'anywhere'
+        ) {
+          issues.push(
+            `relink filename not wrapping ws=${style.whiteSpace} ow=${style.overflowWrap}`
+          );
+        }
+        if (rect.height < parseFloat(style.fontSize) * 1.8) {
+          issues.push(`relink filename did not wrap h=${rect.height.toFixed(1)}`);
+        }
+        if (
+          nameEl.scrollWidth > nameEl.clientWidth + 1 ||
+          nameEl.scrollHeight > nameEl.clientHeight + 1
+        ) {
+          issues.push('relink filename clips');
+        }
+      } else if (
+        style.whiteSpace !== 'nowrap' ||
+        style.textOverflow !== 'ellipsis' ||
+        nameEl.scrollWidth <= nameEl.clientWidth + 1
+      ) {
+        issues.push(
+          `relink filename not ellipsized ws=${style.whiteSpace} sw=${nameEl.scrollWidth} cw=${nameEl.clientWidth}`
+        );
+      }
+      for (const [label, el] of [
+        ['filename', nameEl],
+        ['picker', pick],
+      ] as Array<[string, HTMLElement]>) {
+        const r = el.getBoundingClientRect();
+        if (r.left < boxRect.left - 1 || r.right > boxRect.right + 1) {
+          issues.push(`relink ${label} escapes report`);
+        }
+      }
+      if (
+        pick.scrollWidth > pick.clientWidth + 1 ||
+        pick.scrollHeight > pick.clientHeight + 1
+      ) {
+        issues.push('relink picker clips');
+      }
+      if (pick.getBoundingClientRect().height < 43.5) {
+        issues.push('relink picker below 44px');
+      }
+      for (const [label, el] of [
+        ['report', box],
+        ['panel', panel],
+      ] as Array<[string, HTMLElement]>) {
+        if (el.scrollWidth > el.clientWidth + 1) {
+          issues.push(
+            `relink ${label} overflow ${el.scrollWidth}/${el.clientWidth}`
+          );
+        }
+      }
+      return { issues, ...scan.pageOverflow() };
+    },
+    { name: LONG_RELINK_FILENAME, expectWrap: options.wrap }
+  );
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectUploadedMediaCardsFit = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await openReadyLab(page, options.zoom);
+  await page
+    .locator('input[aria-label="Load a photo for the Photo Studio"]')
+    .setInputFiles({
+      name: 'location_scout_still_2026.png',
+      mimeType: 'image/png',
+      buffer: tinyPng(),
+    });
+  await expect(
+    page.locator('img[alt="Photo loaded for the Photo Studio"]')
+  ).toBeVisible({ timeout: 15_000 });
+  await page
+    .locator('input[aria-label="Add a music or voice bed from this device"]')
+    .setInputFiles({
+      name: LONG_AUDIO_FILENAME,
+      mimeType: 'audio/wav',
+      buffer: toneWav(),
+    });
+  await expect(page.locator('.audio-overlay-name')).toContainText(
+    'a_very_long_music_bed',
+    { timeout: 20_000 }
+  );
+  await expect(page.locator('.photo-talking-head')).toBeVisible({
+    timeout: 10_000,
+  });
+  await settleLabText(page);
+
+  const layout = await page.evaluate(
+    (audio) => {
+      const scan = (window as any).__labLayoutScanner;
+      const issues: string[] = [];
+      const narrowText = matchMedia('(max-width: 16em)').matches;
+      const findCard = (title: string) => {
+        const label = [...document.querySelectorAll('span')].find(
+          (el) => (el.textContent ?? '').trim() === title
+        );
+        return label?.closest('.rounded-xl') as HTMLElement | null;
+      };
+      for (const title of ['Photo Studio', 'Audio Overlay']) {
+        const card = findCard(title);
+        if (!card) {
+          issues.push(`missing card ${title}`);
+          continue;
+        }
+        if (card.scrollWidth > card.clientWidth + 1) {
+          issues.push(
+            `${title} overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
+          );
+        }
+        issues.push(
+          ...scan.scanChildren(card, {
+            name: title,
+            boundary: card,
+            vertical: true,
+            overflow: false,
+            nowrap: false,
+            targets:
+              'button, select, input[type="text"], input[type="range"], input[type="file"], label',
+          })
+        );
+      }
+      const photoStudio = findCard('Photo Studio');
+      const photoActions = photoStudio?.querySelector('.photo-actions');
+      const talkingHead = document.querySelector(
+        '.photo-talking-head-name'
+      ) as HTMLElement | null;
+      const audioNameEl = document.querySelector(
+        '.audio-overlay-name'
+      ) as HTMLElement | null;
+      if (!photoStudio || !photoActions || !talkingHead || !audioNameEl) {
+        issues.push('missing photo or audio state');
+      } else {
+        if (photoStudio.querySelectorAll('img').length !== 1) {
+          issues.push('photo preview image missing');
+        }
+        const columns = getComputedStyle(photoActions)
+          .gridTemplateColumns.trim()
+          .split(/\s+/)
+          .filter(Boolean).length;
+        const expected = narrowText ? 1 : 2;
+        if (columns !== expected) {
+          issues.push(`photo action columns=${columns} expected=${expected}`);
+        }
+        for (const [label, el] of [
+          ['talking head name', talkingHead],
+          ['audio overlay name', audioNameEl],
+        ] as Array<[string, HTMLElement]>) {
+          if (
+            getComputedStyle(el).whiteSpace === 'nowrap' ||
+            el.scrollWidth > el.clientWidth + 1 ||
+            el.scrollHeight > el.clientHeight + 1
+          ) {
+            issues.push(
+              `${label} clips sw=${el.scrollWidth}/${el.clientWidth} sh=${el.scrollHeight}/${el.clientHeight}`
+            );
+          }
+        }
+        if (!(talkingHead.textContent ?? '').includes(audio)) {
+          issues.push('talking head name missing audio filename');
+        }
+        if (!(audioNameEl.textContent ?? '').includes(audio)) {
+          issues.push('audio overlay name missing filename');
+        }
+        if (matchMedia('(pointer: coarse)').matches) {
+          for (const button of photoStudio.querySelectorAll(
+            '.photo-actions button'
+          )) {
+            const r = button.getBoundingClientRect();
+            if (r.width < 43.5 || r.height < 43.5) {
+              issues.push(
+                `photo action below 44px ${r.width.toFixed(1)}x${r.height.toFixed(1)}`
+              );
+            }
+          }
+        }
+      }
+      return {
+        issues: [...new Set(issues)].slice(0, 30),
+        ...scan.pageOverflow(),
+      };
+    },
+    LONG_AUDIO_FILENAME
+  );
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectCgiLongModelFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await openReadyLab(page, options.zoom);
+  await ingestStill(page, 'cgi-long-model-clip.png');
+  await page.getByRole('button', { name: 'ADD CGI LAYER' }).click();
+  await expect(page.locator('app-cgi-scene-panel .cgi-card')).toBeVisible();
+  await page
+    .locator('app-cgi-scene-panel .cgi-import input[type="file"]')
+    .setInputFiles({
+      name: LONG_MODEL_FILENAME,
+      mimeType: 'model/gltf-binary',
+      buffer: minimalGlb(),
+    });
+  await expect(
+    page.locator('app-cgi-scene-panel .cgi-object-kind')
+  ).toHaveText('MODEL');
+  await settleLabText(page);
+
+  const layout = await page.evaluate((modelName) => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const panel = document.querySelector(
+      'app-cgi-scene-panel'
+    ) as HTMLElement | null;
+    const card = panel?.querySelector('.cgi-card') as HTMLElement | null;
+    if (!panel || !card) {
+      return { issues: ['missing CGI panel'], ...scan.pageOverflow() };
+    }
+    const cardRect = card.getBoundingClientRect();
+    const pick = [...card.querySelectorAll('.cgi-object-pick')].find((el) =>
+      (el.textContent ?? '').includes('hero_model')
+    ) as HTMLElement | null;
+    const legend = card.querySelector(
+      '.cgi-object-editor legend'
+    ) as HTMLElement | null;
+    if (!pick || !legend) {
+      return { issues: ['missing imported model parts'], ...scan.pageOverflow() };
+    }
+    if ((pick.textContent ?? '').trim() !== modelName) {
+      issues.push('object pick lost the model filename');
+    }
+    if ((legend.textContent ?? '').trim() !== `${modelName} · Object`) {
+      issues.push('editor legend lost the model filename');
+    }
+    for (const [label, el] of [
+      ['object pick', pick],
+      ['editor legend', legend],
+    ] as Array<[string, HTMLElement]>) {
+      const style = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (r.left < cardRect.left - 1 || r.right > cardRect.right + 1) {
+        issues.push(`${label} escapes the CGI card`);
+      }
+      if (style.whiteSpace !== 'normal') {
+        issues.push(`${label} whiteSpace=${style.whiteSpace}`);
+      }
+      if (el.scrollWidth > el.clientWidth + 1) {
+        issues.push(
+          `${label} overflows sw=${el.scrollWidth} cw=${el.clientWidth}`
+        );
+      }
+      if (el.scrollHeight > el.clientHeight + 1) {
+        issues.push(
+          `${label} clips height sh=${el.scrollHeight} ch=${el.clientHeight}`
+        );
+      }
+      if (r.height < parseFloat(style.fontSize) * 1.8) {
+        issues.push(`${label} did not wrap`);
+      }
+    }
+    if (card.scrollWidth > card.clientWidth + 1) {
+      issues.push(`CGI card overflow sw=${card.scrollWidth} cw=${card.clientWidth}`);
+    }
+    issues.push(
+      ...scan.scanChildren(card, {
+        name: 'CGI',
+        boundary: card,
+        vertical: true,
+        overflow: false,
+        nowrap: false,
+        targets: 'button, select, input[type="number"], input[type="file"]',
+      })
+    );
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      ...scan.pageOverflow(),
+    };
+  }, LONG_MODEL_FILENAME);
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const productionStateProfiles = [
+  {
+    name: '320×800 200% phone',
+    options: { ...pixel7, viewport: { width: 320, height: 800 } },
+    zoom: true,
+  },
+  {
+    name: '360×800 normal touch phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+    zoom: false,
+  },
+  {
+    name: '1280×800 normal desktop',
+    options: { viewport: { width: 1280, height: 800 } },
+    zoom: false,
+  },
+];
+
+const productionRelinkProfiles = [
+  {
+    name: '360×800 normal touch phone',
+    options: { ...pixel7, viewport: { width: 360, height: 800 } },
+    zoom: false,
+    wrap: true,
+  },
+  {
+    name: '1280×800 normal desktop',
+    options: { viewport: { width: 1280, height: 800 } },
+    zoom: false,
+    wrap: false,
+  },
+];
+
+for (const profile of productionRelinkProfiles) {
+  test.describe(`Saved project relink on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('wraps a long missing filename on touch and ellipsizes it on desktop', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectSavedProjectRelinkFits(page, {
+        zoom: profile.zoom,
+        wrap: profile.wrap,
+      });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+for (const profile of productionStateProfiles) {
+  test.describe(`Uploaded Photo Studio and Audio Overlay on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps real uploaded photo and audio cards inside the Lab', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectUploadedMediaCardsFit(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Imported GLB long filename on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps the model name and axis controls inside the CGI card', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectCgiLongModelFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}

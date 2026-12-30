@@ -625,7 +625,7 @@ describe('CgiScenePanel touch CSS', () => {
     expect(css).toMatch(/\.cgi-object \{[^}]*flex-wrap: wrap/s);
     expect(css).toMatch(/\.cgi-key-actions \{[^}]*flex-wrap: wrap/s);
     expect(css).toMatch(/\.cgi-field \{[^}]*min-width: 0/s);
-    // A 7rem basis makes the object row wrap instead of ellipsizing the name.
+    // A 7rem basis makes the object row wrap instead of squeezing the name.
     expect(css).toMatch(/\.cgi-object-pick \{[^}]*flex: 1 1 7rem/s);
   });
 
@@ -655,6 +655,31 @@ describe('CgiScenePanel touch CSS', () => {
       /\.cgi-card\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s,
     );
     expect(css).toMatch(/\.cgi-head\s*\{[^}]*flex-wrap:\s*wrap/s);
+  });
+
+  it('keeps a long unbroken model filename inside the object row and editor', () => {
+    // An imported GLB with a 70-character unbroken name used to widen the
+    // object list and editor fieldset to ~1060px and scroll the shell.
+    expect(css).toMatch(
+      /\.cgi-objects\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s,
+    );
+    expect(css).toMatch(/\.cgi-object\s*\{[^}]*min-width:\s*0/s);
+    expect(css).toMatch(
+      /\.cgi-object-pick\s*\{[^}]*white-space:\s*normal[^}]*overflow-wrap:\s*anywhere/s,
+    );
+    expect(css).toMatch(
+      /\.cgi-object-editor\s*\{[^}]*min-width:\s*0/s,
+    );
+    expect(css).toMatch(
+      /\.cgi-object-editor legend\s*\{[^}]*overflow-wrap:\s*anywhere/s,
+    );
+  });
+
+  it('keeps every axis field at the touch floor at 200% text zoom', () => {
+    // Three fixed columns shrank the X/Y/Z number inputs to 38px at 320px.
+    expect(css).toMatch(
+      /\.cgi-axis-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*2\.75rem\),\s*1fr\)\)/s,
+    );
   });
 });
 

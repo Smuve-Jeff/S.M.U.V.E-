@@ -233,6 +233,9 @@
 
 .cgi-objects {
   display: grid;
+  /* A long unbroken model filename must not widen the implicit column: it
+     pushed the whole object row past the card and the shell. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.3rem;
   max-height: 8rem;
   overflow: auto;
@@ -240,6 +243,7 @@
 
 .cgi-object {
   flex-wrap: wrap;
+  min-width: 0;
   gap: 0.4rem;
   padding: 0.28rem 0.4rem;
   border: 1px solid rgba(148, 163, 184, 0.16);
@@ -254,19 +258,21 @@
 
 .cgi-object-pick {
   /* Grow from a 7rem basis so the row wraps the halo/remove controls instead
-     of squeezing the object name to an ellipsis at 320px. */
+     of squeezing the object name. A long unbroken model filename wraps too:
+     it is the only cue for which model is selected, and a phone has no hover
+     title. */
   flex: 1 1 7rem;
   min-width: 0;
   padding: 0.16rem 0;
-  overflow: hidden;
+  overflow: visible;
   border: 0;
   background: transparent;
   color: #cbd5e1;
   font-size: 0.62rem;
   font-weight: 700;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -341,6 +347,9 @@
 
 .cgi-object-editor {
   display: grid;
+  /* The UA fieldset floor is min-content; a long model filename would hold
+     the editor open past the card without this. */
+  min-width: 0;
   gap: 0.45rem;
   margin: 0;
   padding: 0.5rem;
@@ -350,17 +359,23 @@
 }
 
 .cgi-object-editor legend {
+  max-width: 100%;
   padding: 0 0.3rem;
   color: #7dd3fc;
   font-size: 0.52rem;
   font-weight: 900;
   letter-spacing: 0.1em;
+  line-height: 1.3;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .cgi-axis-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Each axis field keeps the 2.75rem touch floor; at 320px / 200% text the
+     three across shrank to 38px, so the grid drops to fewer columns. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 2.75rem), 1fr));
   gap: 0.4rem;
 }
 
