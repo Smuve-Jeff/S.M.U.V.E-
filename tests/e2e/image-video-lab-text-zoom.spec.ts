@@ -1021,10 +1021,10 @@ const CAPTURE_ERROR_NAME =
  */
 const expectCaptureDeckDeviceLabelsFit = async (
   page: Page,
-  options: { zoom: boolean; coarse: boolean; columns: 1 | 3 }
+  options: { zoom: boolean; coarse: boolean; columns: 1 | 3; live?: boolean }
 ) => {
   await page.addInitScript(
-    ({ label, errorName }) => {
+    ({ label, errorName, live }) => {
       const md = navigator.mediaDevices as any;
       if (!md) return;
       md.enumerateDevices = async () =>
@@ -1038,12 +1038,32 @@ const expectCaptureDeckDeviceLabelsFit = async (
           },
         }));
       md.getUserMedia = async () => {
-        throw new DOMException('probe denial', errorName);
+        if (!live) throw new DOMException('probe denial', errorName);
+        // A real canvas stream gives the viewfinder decodable frames, and the
+        // track reports the geometry a 1080p60 camera returns.
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 180;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#10b981';
+          ctx.fillRect(0, 0, 320, 180);
+        }
+        const stream = canvas.captureStream(5);
+        const track = stream.getVideoTracks()[0];
+        track.getSettings = () =>
+          ({
+            deviceId: 'cam-1',
+            width: 1920,
+            height: 1080,
+            frameRate: 60,
+          }) as any;
+        return stream;
       };
       md.addEventListener = () => {};
       md.removeEventListener = () => {};
     },
-    { label: CAPTURE_DEVICE_LABEL, errorName: CAPTURE_ERROR_NAME }
+    { label: CAPTURE_DEVICE_LABEL, errorName: CAPTURE_ERROR_NAME, live: !!options.live }
   );
 
   await page.goto('/image-video-lab');
@@ -1256,6 +1276,74 @@ const expectCaptureDeckDeviceLabelsFit = async (
             issues.push(`angle ${index + 1} label missing device name`);
           }
         }
+        const section = deck.closest('section') as HTMLElement | null;
+        const status = [...(section?.children ?? [])].find((el) =>
+          el.classList.contains('capture-detail')
+        ) as HTMLElement | undefined;
+        if (stage !== 'live') {
+          if (status?.classList.contains('capture-detail-live')) {
+            issues.push('non-live status uses the live clamp');
+          }
+          if (status && status.scrollHeight > status.clientHeight + 1) {
+            issues.push(
+              `non-live status clipped sh=${status.scrollHeight} ch=${status.clientHeight}`
+            );
+          }
+        }
+        if (stage === 'live') {
+          const statusText = (status?.textContent ?? '').trim();
+          if (
+            !status ||
+            !statusText.includes(label) ||
+            !statusText.includes('1920×1080 @ 60fps')
+          ) {
+            issues.push(`missing live status text ${statusText.slice(0, 40)}`);
+          } else {
+            const style = getComputedStyle(status);
+            const lineHeight = parseFloat(style.lineHeight);
+            const lines =
+              Number.isFinite(lineHeight) && lineHeight > 0
+                ? Math.round(status.clientHeight / lineHeight)
+                : 0;
+            if (lines < 1 || lines > 2) {
+              issues.push(`live status lines=${lines} expected 1..2`);
+            }
+            if (status.scrollWidth > status.clientWidth + 1) {
+              issues.push(
+                `live status overflow sw=${status.scrollWidth} cw=${status.clientWidth}`
+              );
+            }
+            if (!(status.getAttribute('title') ?? '').includes(label)) {
+              issues.push('live status title missing full device name');
+            }
+          }
+          const head = document.querySelector('.monitor-head') as HTMLElement;
+          const headBox = rectOf(head);
+          for (const badge of [
+            ...document.querySelectorAll('.monitor-head .monitor-badge'),
+          ]) {
+            const node = badge as HTMLElement;
+            const box = rectOf(node);
+            if (box.left < headBox.left - 1 || box.right > headBox.right + 1) {
+              issues.push(
+                `monitor badge escapes head l=${box.left.toFixed(1)} r=${box.right.toFixed(1)} head=${headBox.left.toFixed(1)}-${headBox.right.toFixed(1)} ${labelOf(node, 24)}`
+              );
+            }
+            if (node.scrollWidth > node.clientWidth + 1) {
+              issues.push(
+                `monitor badge overflow sw=${node.scrollWidth} cw=${node.clientWidth}`
+              );
+            }
+          }
+          const badges = document.querySelector(
+            '.monitor-badges'
+          ) as HTMLElement | null;
+          if (badges && badges.scrollWidth > badges.clientWidth + 1) {
+            issues.push(
+              `monitor badges overflow sw=${badges.scrollWidth} cw=${badges.clientWidth}`
+            );
+          }
+        }
         const error = deck.querySelector('.camera-error') as HTMLElement | null;
         if (stage === 'failed') {
           if (!error?.textContent?.includes(errorName)) {
@@ -1284,6 +1372,26 @@ const expectCaptureDeckDeviceLabelsFit = async (
   const start = page.locator('.capture-shutter[aria-label="Start camera"]');
   await expect(start).toBeEnabled();
   await start.evaluate((el: HTMLButtonElement) => el.click());
+
+  if (options.live) {
+    await expect(
+      page.locator('.capture-shutter[aria-label="Stop camera"]')
+    ).toHaveCount(1);
+    await expect(
+      page.locator('p.capture-detail', { hasText: '1920×1080 @ 60fps' })
+    ).toContainText(CAPTURE_DEVICE_LABEL);
+    await settle();
+
+    const live = await measure('live');
+    expect(live.issues).toEqual([]);
+    expect(live.rowColumns, 'live Capture Deck columns').toBe(options.columns);
+    expect(live.shellScrollWidth).toBeLessThanOrEqual(
+      live.shellClientWidth + 1
+    );
+    expect(live.docScrollWidth).toBeLessThanOrEqual(live.viewportWidth + 1);
+    return;
+  }
+
   await expect(page.locator('.capture-deck .camera-error')).toContainText(
     `Camera could not start (${CAPTURE_ERROR_NAME}).`
   );
@@ -4627,6 +4735,35 @@ for (const profile of captureDeckLabelProfiles) {
         zoom: profile.zoom,
         coarse: profile.coarse,
         columns: profile.columns,
+      });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+/**
+ * Audit the live camera state with a long device name. The live status line
+ * showed the device name plus "1920×1080 @ 60fps" and wrapped to five rows on
+ * a 320px phone at 200% text, while the live monitor badge made the shell
+ * scroll sideways at the same size. The canvas stream mock runs through the
+ * real start path in production and development builds.
+ */
+for (const profile of captureDeckLabelProfiles) {
+  test.describe(`Capture Deck live camera status on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps a long live device name, status line and monitor badge inside the shell', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectCaptureDeckDeviceLabelsFit(page, {
+        zoom: profile.zoom,
+        coarse: profile.coarse,
+        columns: profile.columns,
+        live: true,
       });
       expect(pageErrors).toEqual([]);
     });

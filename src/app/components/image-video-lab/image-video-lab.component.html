@@ -1221,7 +1221,13 @@
           </div>
         </div>
 
-        <p class="capture-detail">{{ camera.statusDetail() }}</p>
+        <p
+          class="capture-detail"
+          [class.capture-detail-live]="camera.isLive()"
+          [attr.title]="camera.isLive() ? camera.statusDetail() : null"
+        >
+          {{ camera.statusDetail() }}
+        </p>
         @if (camera.lastError()) {
           <p class="camera-error">{{ camera.lastError() }}</p>
         }

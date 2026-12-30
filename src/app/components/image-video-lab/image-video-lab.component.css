@@ -2121,6 +2121,8 @@ canvas {
   align-items: center;
   gap: 0.4rem;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .monitor-badge {
@@ -2133,7 +2135,12 @@ canvas {
   text-transform: uppercase;
   color: rgba(148, 163, 184, 0.9);
   background: rgba(148, 163, 184, 0.06);
-  white-space: nowrap;
+  max-width: 100%;
+  /* A live camera badge such as "1920×1080 @ 60fps · 15 Mbps" was 384px
+     wide on a 320px phone at 200% text and made the shell scroll sideways.
+     Let the pill wrap inside the head row instead of overflowing. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .monitor-badge.live {
@@ -3345,6 +3352,21 @@ canvas {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: rgba(148, 163, 184, 0.8);
+}
+
+/*
+  The live status line repeats the camera device name and its frame rate.
+  With a long unbroken hardware name it wrapped to five rows (144px) on a
+  320px phone at 200% text and four rows on a 1024px desktop. Keep it to two
+  rows; the full text stays in the DOM and the title for screen readers and
+  hover, and the name is also in the Input select and angle buttons.
+*/
+.capture-detail-live {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 
 /*
