@@ -6521,3 +6521,462 @@ for (const profile of productionStateProfiles) {
     });
   });
 }
+
+/*
+ * Desktop normal-size audit of the remaining states that had no production
+ * test: the Photo Studio result actions after Enhance and Cut out, a long
+ * list of saved projects read back from storage, and the CGI panel with a
+ * full object list plus a long imported model filename and a keyframe.
+ */
+
+const desktopNormalProfiles = [
+  {
+    name: '1280×800 normal desktop',
+    options: { viewport: { width: 1280, height: 800 } },
+  },
+  {
+    name: '1024×768 normal desktop',
+    options: { viewport: { width: 1024, height: 768 } },
+  },
+];
+
+const expectPhotoStudioResultsFitOnDesktop = async (page: Page) => {
+  await page.route('**/api/ai/**', (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/photo/enhance') || url.endsWith('/photo/cutout')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ type: 'image', url: TINY_CAPTURE_PNG }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true }),
+    });
+  });
+  await openReadyLab(page, false);
+  await page
+    .locator('input[aria-label="Load a photo for the Photo Studio"]')
+    .setInputFiles({
+      name: 'location_scout_still_2026.png',
+      mimeType: 'image/png',
+      buffer: tinyPng(),
+    });
+  await expect(
+    page.locator('img[alt="Photo loaded for the Photo Studio"]')
+  ).toBeVisible({ timeout: 15_000 });
+  await page
+    .locator('.photo-studio .photo-actions button')
+    .filter({ hasText: /Enhance/i })
+    .click();
+  await expect(page.locator('img[alt="Enhanced photo"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  await page
+    .locator('.photo-studio .photo-actions button')
+    .filter({ hasText: /Cut out/i })
+    .click();
+  await expect(page.locator('img[alt="Cutout photo"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  await page
+    .locator('input[aria-label="Add a music or voice bed from this device"]')
+    .setInputFiles({
+      name: LONG_AUDIO_FILENAME,
+      mimeType: 'audio/wav',
+      buffer: toneWav(),
+    });
+  await expect(page.locator('.audio-overlay-name')).toContainText(
+    'a_very_long_music_bed',
+    { timeout: 20_000 }
+  );
+  await expect(page.locator('.photo-talking-head')).toBeVisible({
+    timeout: 10_000,
+  });
+  await settleLabText(page);
+
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const label = [...document.querySelectorAll('span')].find(
+      (el) => (el.textContent ?? '').trim() === 'Photo Studio'
+    );
+    const card = label?.closest('.rounded-xl') as HTMLElement | null;
+    if (!card) {
+      return { issues: ['missing Photo Studio card'], ...scan.pageOverflow() };
+    }
+    const cardRect = card.getBoundingClientRect();
+    const images = [...card.querySelectorAll('img')];
+    if (images.length !== 3) issues.push(`images=${images.length}`);
+    for (const image of images) {
+      const r = image.getBoundingClientRect();
+      if (r.left < cardRect.left - 1 || r.right > cardRect.right + 1) {
+        issues.push(`image escapes card: ${image.getAttribute('alt')}`);
+      }
+      if (image.scrollWidth > image.clientWidth + 1) {
+        issues.push(`image overflows: ${image.getAttribute('alt')}`);
+      }
+    }
+    const actionGrid = card.querySelector('.photo-actions');
+    if (!actionGrid) {
+      issues.push('missing photo actions');
+    } else {
+      const columns = getComputedStyle(actionGrid)
+        .gridTemplateColumns.trim()
+        .split(/\s+/)
+        .filter(Boolean).length;
+      if (columns !== 2) issues.push(`photo action columns=${columns}`);
+    }
+    const buttons = [...card.querySelectorAll('button')];
+    const place = buttons.filter((b) =>
+      (b.textContent ?? '').includes('Place on lane')
+    );
+    if (place.length !== 2) issues.push(`place buttons=${place.length}`);
+    if (
+      !buttons.some((b) =>
+        (b.textContent ?? '').toLowerCase().includes('make it talk')
+      )
+    ) {
+      issues.push('missing talking head button');
+    }
+    for (const button of buttons) {
+      const r = button.getBoundingClientRect();
+      const text = (button.textContent ?? '').trim().slice(0, 30);
+      if (r.left < cardRect.left - 1 || r.right > cardRect.right + 1) {
+        issues.push(`button escapes card: ${text}`);
+      }
+      if (
+        button.scrollWidth > button.clientWidth + 1 ||
+        button.scrollHeight > button.clientHeight + 1
+      ) {
+        issues.push(`button clips: ${text}`);
+      }
+    }
+    const talkingHead = card.querySelector(
+      '.photo-talking-head-name'
+    ) as HTMLElement | null;
+    if (!talkingHead) {
+      issues.push('missing talking head name');
+    } else if (
+      talkingHead.scrollWidth > talkingHead.clientWidth + 1 ||
+      talkingHead.scrollHeight > talkingHead.clientHeight + 1
+    ) {
+      issues.push('talking head name clips');
+    }
+    if (card.scrollWidth > card.clientWidth + 1) {
+      issues.push(
+        `Photo Studio overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
+      );
+    }
+    issues.push(
+      ...scan.scanChildren(card, {
+        name: 'Photo Studio',
+        boundary: card,
+        vertical: true,
+        overflow: false,
+        nowrap: false,
+        targets: 'button, select, input[type="file"], label',
+      })
+    );
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      ...scan.pageOverflow(),
+    };
+  });
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectLongProjectListFitsOnDesktop = async (page: Page) => {
+  await openReadyLab(page, false);
+  const seeded = await page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const request = indexedDB.open('SMUVE_OFFLINE_DB');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction(['cinema_projects'], 'readwrite');
+          const store = tx.objectStore('cinema_projects');
+          store.clear();
+          const now = Date.now();
+          const total = 30;
+          for (let index = 0; index < total; index += 1) {
+            const name =
+              index % 3 === 0
+                ? `LONG_${'X'.repeat(70)}_${index}`
+                : `Project ${index} — ${index % 2 ? 'Film director cut' : 'Music video master'} with a moderately long name`;
+            store.put({
+              id: `p${index}`,
+              name,
+              createdAt: now - index * 1000,
+              updatedAt: now - index * 60000,
+              productionMode: index % 2 ? 'music' : 'movie',
+              presetName:
+                index % 4 === 0 ? 'Cinema Wide 2.39:1' : 'Vertical 9:16',
+              clipCount: index * 3,
+              markerCount: index,
+              musicBarsPerPart: 8,
+              needsMediaCount: index % 5 === 0 ? 2 : 0,
+              snapshot: { version: 12 },
+            });
+          }
+          tx.oncomplete = () => resolve(total);
+          tx.onerror = () => reject(tx.error);
+        };
+      })
+  );
+  expect(seeded).toBe(30);
+  await page.reload();
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  await waitForLabReady(page, false);
+  await expect(page.locator('.project-list .project-card')).toHaveCount(30, {
+    timeout: 15_000,
+  });
+  await settleLabText(page);
+
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const list = document.querySelector('.project-list') as HTMLElement | null;
+    const consoleEl = document.querySelector(
+      '.project-console'
+    ) as HTMLElement | null;
+    if (!list || !consoleEl) {
+      return { issues: ['missing project list'], ...scan.pageOverflow() };
+    }
+    if (list.scrollWidth > list.clientWidth + 1) {
+      issues.push(`project list overflow sw=${list.scrollWidth} cw=${list.clientWidth}`);
+    }
+    if (consoleEl.scrollWidth > consoleEl.clientWidth + 1) {
+      issues.push(
+        `project console overflow sw=${consoleEl.scrollWidth} cw=${consoleEl.clientWidth}`
+      );
+    }
+    const listRect = list.getBoundingClientRect();
+    const cards = [...list.querySelectorAll('.project-card')] as HTMLElement[];
+    for (const card of cards) {
+      const r = card.getBoundingClientRect();
+      if (r.left < listRect.left - 1 || r.right > listRect.right + 1) {
+        issues.push('project card escapes list');
+      }
+      if (card.scrollWidth > card.clientWidth + 1) {
+        issues.push(
+          `project card overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
+        );
+      }
+      const cardRect = card.getBoundingClientRect();
+      for (const button of [...card.querySelectorAll('button')]) {
+        const br = button.getBoundingClientRect();
+        if (br.left < cardRect.left - 1 || br.right > cardRect.right + 1) {
+          issues.push(`project button escapes card: ${button.className}`);
+        }
+        if (
+          button.classList.contains('project-maker') &&
+          (button.scrollWidth > button.clientWidth + 1 ||
+            button.scrollHeight > button.clientHeight + 1)
+        ) {
+          issues.push('maker button clips');
+        }
+        if (
+          button.classList.contains('project-open') &&
+          !button.getAttribute('title')
+        ) {
+          issues.push('open button missing title');
+        }
+      }
+      const remove = card.querySelector('.project-delete');
+      if (!remove) {
+        issues.push('missing delete button');
+      } else {
+        const dr = remove.getBoundingClientRect();
+        if (dr.width < 43.5 || dr.height < 43.5) {
+          issues.push(
+            `delete button too small ${dr.width.toFixed(1)}x${dr.height.toFixed(1)}`
+          );
+        }
+      }
+    }
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      cards: cards.length,
+      ...scan.pageOverflow(),
+    };
+  });
+  expect(layout.issues).toEqual([]);
+  expect(layout.cards).toBe(30);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectCgiFullObjectListFitsOnDesktop = async (page: Page) => {
+  await openReadyLab(page, false);
+  await ingestStill(page, 'cgi-desktop-clip.png');
+  await page.getByRole('button', { name: 'ADD CGI LAYER' }).click();
+  const addObject = page.getByRole('button', { name: 'ADD OBJECT' });
+  await expect(addObject).toBeVisible();
+  for (let index = 0; index < 3; index += 1) await addObject.click();
+  await page
+    .locator('app-cgi-scene-panel .cgi-import input[type="file"]')
+    .setInputFiles({
+      name: LONG_MODEL_FILENAME,
+      mimeType: 'model/gltf-binary',
+      buffer: minimalGlb(),
+    });
+  await expect(
+    page.locator('app-cgi-scene-panel .cgi-object-kind')
+  ).toHaveText('MODEL');
+  await page
+    .locator('app-cgi-scene-panel button')
+    .filter({ hasText: '+ KEY @' })
+    .first()
+    .click();
+  await settleLabText(page);
+
+  const layout = await page.evaluate((modelName) => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const panel = document.querySelector(
+      'app-cgi-scene-panel'
+    ) as HTMLElement | null;
+    const card = panel?.querySelector('.cgi-card') as HTMLElement | null;
+    const list = panel?.querySelector('.cgi-objects') as HTMLElement | null;
+    if (!panel || !card || !list) {
+      return { issues: ['missing CGI panel'], ...scan.pageOverflow() };
+    }
+    const cardRect = card.getBoundingClientRect();
+    if (card.scrollWidth > card.clientWidth + 1) {
+      issues.push(`CGI card overflow sw=${card.scrollWidth} cw=${card.clientWidth}`);
+    }
+    if (list.scrollWidth > list.clientWidth + 1) {
+      issues.push(
+        `CGI object list overflow sw=${list.scrollWidth} cw=${list.clientWidth}`
+      );
+    }
+    const rows = [...list.querySelectorAll('.cgi-object')];
+    if (rows.length !== 5) issues.push(`CGI objects=${rows.length}`);
+    for (const row of rows) {
+      if ((row as HTMLElement).scrollWidth > (row as HTMLElement).clientWidth + 1) {
+        issues.push('CGI object row overflow');
+      }
+    }
+    const pick = [...list.querySelectorAll('.cgi-object-pick')].find((el) =>
+      (el.textContent ?? '').includes('hero_model')
+    ) as HTMLElement | null;
+    const legend = card.querySelector(
+      '.cgi-object-editor legend'
+    ) as HTMLElement | null;
+    if (!pick || !legend) {
+      return { issues: ['missing imported model parts'], ...scan.pageOverflow() };
+    }
+    if ((pick.textContent ?? '').trim() !== modelName) {
+      issues.push('model pick lost the filename');
+    }
+    if ((legend.textContent ?? '').trim() !== `${modelName} · Object`) {
+      issues.push('editor legend lost the filename');
+    }
+    for (const [label, el] of [
+      ['model pick', pick],
+      ['editor legend', legend],
+    ] as Array<[string, HTMLElement]>) {
+      const style = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      if (r.left < cardRect.left - 1 || r.right > cardRect.right + 1) {
+        issues.push(`${label} escapes the CGI card`);
+      }
+      if (style.whiteSpace !== 'normal') {
+        issues.push(`${label} whiteSpace=${style.whiteSpace}`);
+      }
+      if (el.scrollWidth > el.clientWidth + 1) {
+        issues.push(`${label} overflows sw=${el.scrollWidth} cw=${el.clientWidth}`);
+      }
+      if (el.scrollHeight > el.clientHeight + 1) {
+        issues.push(`${label} clips height sh=${el.scrollHeight} ch=${el.clientHeight}`);
+      }
+    }
+    for (const input of [...card.querySelectorAll('.cgi-axis-grid input')]) {
+      const r = input.getBoundingClientRect();
+      if (r.width < 30) {
+        issues.push(`axis input narrow ${r.width.toFixed(1)}`);
+      }
+    }
+    issues.push(
+      ...scan.scanChildren(card, {
+        name: 'CGI',
+        boundary: card,
+        vertical: true,
+        overflow: false,
+        nowrap: false,
+        targets: 'button, select, input[type="number"], input[type="file"]',
+      })
+    );
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      listScrollHeight: list.scrollHeight,
+      listClientHeight: list.clientHeight,
+      ...scan.pageOverflow(),
+    };
+  }, LONG_MODEL_FILENAME);
+  expect(layout.issues).toEqual([]);
+  expect(layout.listScrollHeight).toBeGreaterThan(layout.listClientHeight);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+for (const profile of desktopNormalProfiles) {
+  test.describe(`Photo Studio result actions on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps enhanced, cutout and talking-head actions inside the card', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectPhotoStudioResultsFitOnDesktop(page);
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Long project list on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps thirty saved projects and their actions inside the sidebar', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectLongProjectListFitsOnDesktop(page);
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`CGI full object list on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps five objects, a keyframe and a long model name inside the card', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectCgiFullObjectListFitsOnDesktop(page);
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
