@@ -1020,7 +1020,7 @@ canvas {
 }
 
 .selected-clip-name {
-  max-width: 13rem;
+  max-width: min(13rem, 100%);
   overflow: hidden;
   color: #10b981;
   text-overflow: ellipsis;
@@ -1112,6 +1112,21 @@ canvas {
 
 .selected-clip-toolbar > * {
   flex: 0 0 auto;
+}
+
+/*
+  A user-entered Multicam angle name or an imported LUT file name filled the
+  clip strip: the button and the LUT label each reached ~880px at 200% text
+  (443px at normal) inside a 256px-wide scrolling toolbar. Cap the name to the
+  strip width, ellipsize it, and keep the full value in the title.
+*/
+.selected-clip-toolbar .clip-tool-name {
+  display: inline-block;
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 /*

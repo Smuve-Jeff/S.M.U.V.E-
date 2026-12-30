@@ -4797,6 +4797,186 @@ for (const profile of captureDeckLabelProfiles) {
   });
 }
 
+const TOOLBAR_ANGLE_NAME =
+  'UNBROKEN_ANGLE_NAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_2026';
+const TOOLBAR_LUT_NAME =
+  'UNBROKEN_LUT_FILE_NAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_2026.cube';
+
+/**
+ * Audit the selected-clip toolbar with long unbroken names.
+ *
+ * A user-entered Multicam angle name and an imported LUT file name both showed
+ * as ~880px-wide items at 200% text (443px at normal) inside a 256px-wide
+ * scrolling strip. Each dynamic name must stay within its cap and ellipsize,
+ * with the full value in the title.
+ */
+const expectSelectedClipToolbarNamesFit = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await page.goto('/image-video-lab');
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 60_000,
+  });
+  if (options.zoom) {
+    const client = await page.context().newCDPSession(page);
+    await client.send('Page.setFontSizes', {
+      fontSizes: { standard: 32, fixed: 26 },
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      )
+      .toBe('32px');
+  }
+  const settle = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+  await settle();
+  for (let index = 0; index < 24; index += 1) {
+    const collapsed = page.locator(
+      '.cinema-shell button.section-toggle[aria-expanded="false"]'
+    );
+    if ((await collapsed.count()) === 0) break;
+    await collapsed.first().evaluate((el: HTMLElement) => el.click());
+    await page.waitForTimeout(50);
+  }
+
+  await ingestStill(page, TOOLBAR_ANGLE_NAME + '.png');
+  await page.getByLabel('Multicam angle name').fill(TOOLBAR_ANGLE_NAME);
+  await page
+    .locator('button', { hasText: '+ ANGLE' })
+    .first()
+    .evaluate((el: HTMLButtonElement) => el.click());
+  const cube = [
+    'LUT_3D_SIZE 2',
+    '0 0 0',
+    '1 0 0',
+    '0 1 0',
+    '1 1 0',
+    '0 0 1',
+    '1 0 1',
+    '0 1 1',
+    '1 1 1',
+  ].join('\n');
+  await page.setInputFiles('input[type=file][accept=".cube,text/plain"]', {
+    name: TOOLBAR_LUT_NAME,
+    mimeType: 'text/plain',
+    buffer: Buffer.from(cube),
+  });
+  const angleButton = page.locator(
+    '.keyframe-editor[aria-label="Multicam controls"] button.clip-tool-name'
+  );
+  await expect(angleButton).toHaveCount(1);
+  const lutSpan = page
+    .locator('.keyframe-editor[aria-label="Template and LUT controls"] span')
+    .filter({ hasText: 'UNBROKEN_LUT_FILE_NAME' });
+  await expect(lutSpan).toHaveCount(1);
+  await settle();
+
+  const layout = await page.evaluate(
+    ({ angleName, lutName }) => {
+      const scan = (window as any).__labLayoutScanner;
+      const rootFont = parseFloat(
+        getComputedStyle(document.documentElement).fontSize
+      );
+      const cap = rootFont * 8 + 1;
+      const toolbar = document.querySelector(
+        '.selected-clip-toolbar'
+      ) as HTMLElement;
+      const toolbarWidth = toolbar.clientWidth;
+      const issues: string[] = [];
+      const check = (
+        el: Element,
+        label: string,
+        expected: string,
+        limit = cap
+      ) => {
+        const node = el as HTMLElement;
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        const text = (node.textContent ?? '').trim();
+        if (rect.width > limit) {
+          issues.push(
+            `${label} too wide w=${rect.width.toFixed(1)} cap=${limit.toFixed(1)}`
+          );
+        }
+        if (rect.width > toolbarWidth + 1) {
+          issues.push(
+            `${label} wider than toolbar w=${rect.width.toFixed(1)} toolbar=${toolbarWidth}`
+          );
+        }
+        if (style.textOverflow !== 'ellipsis') {
+          issues.push(`${label} missing ellipsis`);
+        }
+        if (style.whiteSpace !== 'nowrap') {
+          issues.push(`${label} is not nowrap`);
+        }
+        if (style.overflowX !== 'hidden') {
+          issues.push(`${label} missing hidden overflow`);
+        }
+        if (text !== expected) {
+          issues.push(`${label} text changed ${text.slice(0, 30)}`);
+        }
+        if (node.getAttribute('title') !== expected) {
+          issues.push(`${label} title missing full value`);
+        }
+      };
+      const angle = toolbar.querySelector(
+        '.keyframe-editor[aria-label="Multicam controls"] button.clip-tool-name'
+      );
+      if (!angle) issues.push('missing multicam angle button');
+      else check(angle, 'multicam angle', angleName);
+      const lut = [...toolbar.querySelectorAll('span.clip-tool-name')].find(
+        (s) => (s.textContent ?? '').includes('UNBROKEN_LUT_FILE_NAME')
+      );
+      if (!lut) issues.push('missing LUT name');
+      else check(lut, 'LUT name', lutName.replace(/\.cube$/i, ''));
+      const selectedName = toolbar.querySelector('.selected-clip-name');
+      if (!selectedName) issues.push('missing selected clip name');
+      else
+        check(
+          selectedName,
+          'selected clip name',
+          angleName + '.png',
+          rootFont * 13 + 1
+        );
+      return {
+        issues,
+        toolbarWidth,
+        ...scan.pageOverflow(),
+      };
+    },
+    { angleName: TOOLBAR_ANGLE_NAME, lutName: TOOLBAR_LUT_NAME }
+  );
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+for (const profile of captureDeckLabelProfiles) {
+  test.describe(`Selected clip toolbar names on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps a long Multicam angle and LUT file name inside the scrolling clip toolbar', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectSelectedClipToolbarNamesFit(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
 const liveBroadcastProfiles: Array<{
   name: string;
   options: any;

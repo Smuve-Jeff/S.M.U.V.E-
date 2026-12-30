@@ -1325,7 +1325,9 @@
           -->
           <div class="selected-clip-scroll" *ngIf="selectedClip() as clip">
           <div class="selected-clip-toolbar">
-            <span class="selected-clip-name">{{ clip.name }}</span>
+            <span class="selected-clip-name" [title]="clip.name">{{
+              clip.name
+            }}</span>
             <span>{{ clip.startTime | number: '1.2-2' }}s · {{ clip.duration | number: '1.2-2' }}s</span>
             <span class="selected-clip-bars">{{ selectedClipBars() }}</span>
             <button type="button" (click)="nudgeSelectedClip(-1 / 30)">−1F</button>
@@ -1425,7 +1427,7 @@
               <input #lutFileInput type="file" accept=".cube,text/plain" hidden (change)="onLutFileSelected($event)" />
               <button type="button" (click)="lutFileInput.click()">IMPORT LUT</button>
               @if (lutName()) {
-                <span>{{ lutName() }}</span>
+                <span class="clip-tool-name" [title]="lutName()">{{ lutName() }}</span>
                 <button type="button" (click)="removeLutFromSelected()">NO LUT</button>
               }
             </span>
@@ -1441,7 +1443,14 @@
               @for (group of multicamGroups(); track group.id) {
                 <span>
                   @for (clip of group.clips; track clip.id) {
-                    <button type="button" (click)="switchMulticamAngle(group.id, clip.id)">{{ clip.effects.multicamAngle?.angle ?? clip.name }}</button>
+                    <button
+                      type="button"
+                      class="clip-tool-name"
+                      [title]="clip.effects.multicamAngle?.angle ?? clip.name"
+                      (click)="switchMulticamAngle(group.id, clip.id)"
+                    >
+                      {{ clip.effects.multicamAngle?.angle ?? clip.name }}
+                    </button>
                   }
                 </span>
               }
