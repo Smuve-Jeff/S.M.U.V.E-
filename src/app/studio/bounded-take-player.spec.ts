@@ -1,5 +1,12 @@
 import { BoundedTakePlayer } from "./bounded-take-player";
 import { makeWavBlobFromChannels } from "../testing/mocks/wav-fixture";
+import { openCompressedAudioSource } from "../services/compressed-audio-source";
+
+jest.mock("../services/compressed-audio-source", () => ({
+  openCompressedAudioSource: jest.fn(),
+}));
+
+const openCompressedMock = openCompressedAudioSource as jest.Mock;
 
 function wavBlob(frames = 8000, sampleRate = 8000): Blob {
   const data = Array.from(
@@ -50,6 +57,8 @@ function createMockContext(startTime = 0) {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 30));
 
 describe("BoundedTakePlayer", () => {
+  afterEach(() => openCompressedMock.mockReset());
+
   it("returns null for blobs no bounded reader can open", async () => {
     const { ctx } = createMockContext();
     const player = await BoundedTakePlayer.open(
@@ -169,5 +178,114 @@ describe("BoundedTakePlayer", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("streams a long compressed take across bounded windows without a full-take buffer", async () => {
+    const { ctx, sources, buffers } = createMockContext();
+    const sampleRate = 8000;
+    const channels = 2;
+    const duration = 60;
+    const totalFrames = sampleRate * duration;
+    const dispose = jest.fn();
+    const requested: Array<[number, number]> = [];
+    const compressedWindows = jest.fn(async function* (
+      start: number,
+      end: number,
+    ) {
+      requested.push([start, end]);
+      let position = start;
+      while (position < end - 1e-9) {
+        const stop = Math.min(end, position + 4);
+        const count = Math.round((stop - position) * sampleRate);
+        const firstFrame = Math.round(position * sampleRate);
+        const data = Array.from({ length: channels }, (_, channel) =>
+          Float32Array.from(
+            { length: count },
+            (_, i) =>
+              Math.sin(
+                ((firstFrame + i) / sampleRate) *
+                  Math.PI *
+                  2 *
+                  (220 + channel * 110),
+              ) * 0.25,
+          ),
+        );
+        yield {
+          timestamp: position,
+          duration: count / sampleRate,
+          buffer: {
+            numberOfChannels: channels,
+            sampleRate,
+            length: count,
+            duration: count / sampleRate,
+            getChannelData: (channel: number) => data[channel],
+          } as unknown as AudioBuffer,
+        };
+        position = stop;
+      }
+    });
+    openCompressedMock.mockResolvedValue({
+      duration,
+      sampleRate,
+      channels,
+      buffers: compressedWindows,
+      dispose,
+    });
+
+    const player = await BoundedTakePlayer.open(
+      new Blob([new Uint8Array(128)], { type: "audio/mpeg" }),
+      ctx as any,
+    );
+    expect(player).not.toBeNull();
+    expect(openCompressedMock).toHaveBeenCalledTimes(1);
+    expect(player!.totalDurationSeconds).toBeCloseTo(duration, 3);
+    expect(player!.sampleRate).toBe(sampleRate);
+    expect(player!.channels).toBe(channels);
+
+    // Play 2 s starting at 9.5 s: the 0.25 s chunks cross the 10 s bounded
+    // decode window boundary.
+    expect(
+      player!.start({
+        destination: { connect: jest.fn() } as any,
+        startAt: 0.05,
+        startSeconds: 9.5,
+        durationSeconds: 2,
+        loop: false,
+      }),
+    ).toBe(true);
+    await flush();
+
+    // Six 0.25 s chunks cover the 1.5 s lookahead; no chunk is the full take.
+    expect(buffers).toHaveLength(6);
+    expect(
+      buffers.every(
+        (buffer) =>
+          buffer.channels === channels &&
+          buffer.length === 2000 &&
+          buffer.sampleRate === sampleRate,
+      ),
+    ).toBe(true);
+    expect(
+      buffers.some((buffer) => buffer.length >= totalFrames),
+    ).toBe(false);
+    const starts = sources.map((node) => node.start.mock.calls[0][0]);
+    expect(starts[0]).toBeCloseTo(0.05, 5);
+    for (let i = 1; i < starts.length; i++) {
+      expect(starts[i]).toBeGreaterThan(starts[i - 1]);
+    }
+    // The compressed reader was asked for bounded 10 s windows, one on each
+    // side of the boundary, not for the whole 60 s take at once.
+    expect(requested).toEqual([
+      [0, 10],
+      [10, 20],
+    ]);
+    expect(
+      Array.from(sources[0].buffer.getChannelData(0)).some((v) => v !== 0),
+    ).toBe(true);
+
+    player!.stop();
+    player!.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(sources[0].stop).toHaveBeenCalled();
   });
 });

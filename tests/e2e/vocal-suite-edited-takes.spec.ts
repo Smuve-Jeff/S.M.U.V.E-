@@ -1,4 +1,6 @@
 import { test, expect as baseExpect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
@@ -89,6 +91,30 @@ async function injectWavTake(page: Page): Promise<number> {
     (window as any).__vs = component;
     return component.takeBlob()?.size ?? 0;
   });
+}
+
+async function injectTakeBlob(
+  page: Page,
+  bytes: Buffer,
+  mimeType: string,
+): Promise<number> {
+  return page.evaluate(
+    ({ base64, mime }) => {
+      const binary = atob(base64);
+      const data = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        data[i] = binary.charCodeAt(i);
+      }
+      const el = document.querySelector('app-vocal-suite');
+      const component = (window as any).ng.getComponent(el);
+      component.micService.recordedBlob.set(
+        new Blob([data], { type: mime }),
+      );
+      (window as any).__vs = component;
+      return component.takeBlob()?.size ?? 0;
+    },
+    { base64: bytes.toString('base64'), mime: mimeType },
+  );
 }
 
 async function waitForIdle(page: Page): Promise<void> {
@@ -241,5 +267,111 @@ test('edits a WAV take and auditions it in the browser without decoding it', asy
   expect(
     await page.evaluate(() => (window as any).__decodeCalls as unknown[]),
   ).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('auditions a long compressed take through bounded windows without decoding it', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/studio-classic?view=vocal-suite');
+  await expect(page.locator('app-vocal-suite')).toBeVisible({ timeout: 60_000 });
+
+  // A real 16 s stereo 44.1 kHz MP3 from the factory samples: longer than the
+  // 10 s compressed decode window, so a region play crosses a window boundary.
+  const mp3 = readFileSync(
+    resolve(
+      process.cwd(),
+      'src/assets/samples/factory/audio-salamander-c4.mp3',
+    ),
+  );
+  const originalSize = await injectTakeBlob(page, mp3, 'audio/mpeg');
+  expect(originalSize).toBe(mp3.length);
+
+  await page.getByRole('tab', { name: 'Step 3: edit' }).click();
+  await expect(page.getByRole('group', { name: 'Vocal edit actions' })).toBeVisible();
+
+  // Audition only the last 40% (about 6.5 s) starting near 9.7 s, so the 1.5 s
+  // lookahead crosses the 10 s window boundary right away.
+  await page.evaluate(() => {
+    (window as any).__vs.takeTrim.set({ start: 60, end: 100 });
+  });
+  const ab = page.getByRole('button', {
+    name: 'Switch the audition between the take alone and the full mix',
+  });
+  if ((await ab.getAttribute('aria-pressed')) === 'true') await ab.click();
+  await expect(ab).toHaveAttribute('aria-pressed', 'false');
+  await page.evaluate(() => {
+    (window as any).__decodeCalls = [];
+    (window as any).__bufferCalls = [];
+    (window as any).__sourceStarts = [];
+  });
+
+  await page
+    .getByRole('button', {
+      name: "Audition the edited take over the song's mix",
+    })
+    .click();
+  await page.waitForFunction(
+    () => (window as any).__vs?.isAuditioning() === true,
+    undefined,
+    { timeout: 30_000 },
+  );
+  await page.waitForFunction(
+    () => ((window as any).__sourceStarts ?? []).length >= 5,
+    undefined,
+    { timeout: 30_000 },
+  );
+
+  const audition = await page.evaluate(() => {
+    const component = (window as any).__vs;
+    const ctx = component.audioEngine.ctx as AudioContext;
+    const player = (component as any).auditionPlayer;
+    return {
+      isAuditioning: component.isAuditioning() as boolean,
+      sampleRate: ctx.sampleRate,
+      hasPlayer: !!player,
+      playerDuration: (player?.totalDurationSeconds ?? 0) as number,
+      usedBufferFallback: (component as any).auditionSource !== null,
+      bufferCalls: (window as any).__bufferCalls as {
+        channels: number;
+        length: number;
+        sampleRate: number;
+      }[],
+      sourceStarts: (window as any).__sourceStarts as number[],
+      decodeCalls: (window as any).__decodeCalls as unknown[],
+    };
+  });
+  expect(audition.isAuditioning).toBe(true);
+  expect(audition.hasPlayer).toBe(true);
+  expect(audition.playerDuration).toBeGreaterThan(15);
+  expect(audition.usedBufferFallback).toBe(false);
+  expect(audition.decodeCalls).toEqual([]);
+  // Every scheduled chunk is 0.25 s of audio, far below the 16 s take and the
+  // 6.5 s kept region.
+  const maxChunkFrames = Math.ceil(audition.sampleRate * 0.3);
+  const wholeTakeFrames = Math.ceil(
+    audition.playerDuration * audition.sampleRate,
+  );
+  expect(audition.bufferCalls.length).toBeGreaterThanOrEqual(5);
+  expect(
+    audition.bufferCalls.every((buffer) => buffer.length <= maxChunkFrames),
+  ).toBe(true);
+  expect(
+    audition.bufferCalls.every((buffer) => buffer.length < wholeTakeFrames * 0.05),
+  ).toBe(true);
+  expect(audition.sourceStarts.length).toBeGreaterThanOrEqual(5);
+  for (let i = 1; i < audition.sourceStarts.length; i++) {
+    expect(audition.sourceStarts[i]).toBeGreaterThan(
+      audition.sourceStarts[i - 1],
+    );
+  }
+
+  await page.getByRole('button', { name: 'Stop the take audition' }).click();
+  await page.waitForFunction(
+    () => (window as any).__vs?.isAuditioning() === false,
+  );
   expect(errors).toEqual([]);
 });
