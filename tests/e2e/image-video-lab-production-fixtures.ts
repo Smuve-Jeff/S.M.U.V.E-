@@ -112,6 +112,18 @@ export const uploadTimelineStill = async (page: Page) => {
   await settleLabText(page);
 };
 
+/** Check that the Lab shell and document do not scroll sideways. */
+export const expectPageOverflowFits = async (page: Page) => {
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    return scan.pageOverflow();
+  });
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
 /** Let a test toggle the browser's own tab visibility and fire the real event. */
 export const installTabVisibilityStub = async (page: Page) => {
   await page.addInitScript(() => {
@@ -139,6 +151,7 @@ export const installFakeWakeLock = async (page: Page) => {
     scope.__wakeLockRequests = 0;
     scope.__wakeLockReleases = 0;
     scope.__wakeLockActive = 0;
+    scope.__wakeLockTypes = [];
     // The browser releases a screen lock when the document hides.
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) return;
@@ -151,8 +164,9 @@ export const installFakeWakeLock = async (page: Page) => {
     Object.defineProperty(navigator, 'wakeLock', {
       configurable: true,
       value: {
-        request: async () => {
+        request: async (type?: string) => {
           scope.__wakeLockRequests += 1;
+          scope.__wakeLockTypes.push(type ?? null);
           const lock = { active: true };
           locks.push(lock);
           scope.__wakeLockActive += 1;

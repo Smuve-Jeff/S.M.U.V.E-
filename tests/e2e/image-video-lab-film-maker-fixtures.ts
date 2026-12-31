@@ -1,5 +1,6 @@
 import { expect, type Download, type Locator, type Page } from '@playwright/test';
 import {
+  expectPageOverflowFits,
   installFakeWakeLock,
   installTabVisibilityStub,
   openReadyLab,
@@ -80,6 +81,17 @@ const installFakeVideoEncoder = async (page: Page) => {
   });
 };
 
+/** Record every download triggered by the real UI path. */
+const trackFilmMakerDownloads = (page: Page) => {
+  const downloads: Download[] = [];
+  const names: string[] = [];
+  page.on('download', (download) => {
+    downloads.push(download);
+    names.push(download.suggestedFilename());
+  });
+  return { downloads, names };
+};
+
 /** Open Film Maker on an already-ready Lab page and wait for its rows. */
 const launchFilmMaker = async (page: Page): Promise<Locator> => {
   await page.locator('.film-maker-launch').click();
@@ -149,7 +161,6 @@ const openMusicVideoMakerQueue = async (
 const filmMakerQueueLocators = (page: Page, film: Locator) => {
   const queuePanel = film.locator('.film-maker-panel').first();
   return {
-    queuePanel,
     queueButton: queuePanel.locator('.film-maker-primary'),
     meta: queuePanel.locator('.film-maker-meta span').first(),
     manifestButton: queuePanel.locator('.film-maker-meta button'),
@@ -516,8 +527,7 @@ export const expectFilmMakerRetriedSectionFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  const downloads: string[] = [];
-  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  const { names: downloads } = trackFilmMakerDownloads(page);
   const film = await openFilmMakerForFailedCapture(page, options, 1);
   await page.locator('select[aria-label="Export codec"]').selectOption('webm');
   await page
@@ -589,8 +599,7 @@ export const expectFilmMakerPartiallyRetriedQueueFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  const downloads: Download[] = [];
-  page.on('download', (download) => downloads.push(download));
+  const { downloads } = trackFilmMakerDownloads(page);
   const film = await openMusicVideoMakerQueue(
     page,
     options.zoom,
@@ -699,8 +708,7 @@ export const expectFilmMakerQuickReturnCaptureFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  const downloads: string[] = [];
-  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  const { names: downloads } = trackFilmMakerDownloads(page);
   await installTabVisibilityStub(page);
   await installFakeWakeLock(page);
   await installFakeVideoEncoder(page);
@@ -752,19 +760,14 @@ export const expectFilmMakerQuickReturnCaptureFits = async (
     requests: (window as any).__wakeLockRequests,
     releases: (window as any).__wakeLockReleases,
     active: (window as any).__wakeLockActive,
+    types: (window as any).__wakeLockTypes,
   }));
   expect(wake.requests).toBe(2);
   expect(wake.releases).toBe(1);
   expect(wake.active).toBe(0);
+  expect(wake.types).toEqual(['screen', 'screen']);
   await settleLabText(page);
-  const layout = await page.evaluate(() => {
-    const scan = (window as any).__labLayoutScanner;
-    return scan.pageOverflow();
-  });
-  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
-    layout.shellClientWidth + 1
-  );
-  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+  await expectPageOverflowFits(page);
 };
 
 /**
@@ -775,8 +778,7 @@ export const expectFilmMakerPausedQueueFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  const downloads: string[] = [];
-  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  const { names: downloads } = trackFilmMakerDownloads(page);
   await installTabVisibilityStub(page);
   const film = await openMusicVideoMakerQueue(
     page,
@@ -859,8 +861,7 @@ export const expectFilmMakerCancelledQueueFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  const downloads: string[] = [];
-  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  const { names: downloads } = trackFilmMakerDownloads(page);
   const film = await openMusicVideoMakerQueue(
     page,
     options.zoom,
