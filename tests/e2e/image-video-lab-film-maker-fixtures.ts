@@ -152,6 +152,9 @@ const openMusicVideoMakerQueue = async (
     'title',
     'Choose delivery parts, export a manifest, and stitch the master'
   );
+  await expect(
+    film.locator('.film-maker-panel[aria-label="Stitch sections"] .film-maker-help')
+  ).toContainText('ordered by part filename');
   await film
     .locator('select[aria-label="Bars per Music Video Maker part"]')
     .selectOption('4');
@@ -307,6 +310,9 @@ export const expectFilmMakerProductionFits = async (
     'title',
     'Choose delivery sections, export a manifest, and stitch the master'
   );
+  await expect(
+    film.locator('.film-maker-panel[aria-label="Stitch sections"] .film-maker-help')
+  ).toContainText('ordered by section filename');
   const rowCount = await page.locator('.film-maker-row').count();
   expect(rowCount).toBeGreaterThan(0);
   const queueButton = film

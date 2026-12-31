@@ -6813,6 +6813,18 @@ describe('ImageVideoLabComponent', () => {
       );
     });
 
+    it('uses section wording for the stitch help order in movie mode and part wording in music mode', async () => {
+      const { component } = await createComponent();
+      expect(component.stitchHelpText()).toContain(
+        'ordered by section filename'
+      );
+      expect(component.stitchHelpText()).not.toContain('part filename');
+
+      component.selectProductionMode('music');
+      expect(component.stitchHelpText()).toContain('ordered by part filename');
+      expect(component.stitchHelpText()).not.toContain('section filename');
+    });
+
     it('uses part wording for music video queue, retry and skipped counts', async () => {
       const { component, videoEngine } = await createComponent();
       component.selectProductionMode('music');
