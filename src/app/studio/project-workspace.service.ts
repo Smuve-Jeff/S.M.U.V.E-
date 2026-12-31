@@ -69,6 +69,13 @@ export interface ProjectMetadata {
   version: number;
 }
 
+export interface SerializedAudioAssetBlocks {
+  /** Prefix of the `project_audio_blocks` records; id is `${prefix}:${index}`. */
+  prefix: string;
+  blockFrames: number;
+  blockCount: number;
+}
+
 export interface SerializedAudioAsset {
   id: string;
   sampleRate: number;
@@ -76,6 +83,8 @@ export interface SerializedAudioAsset {
   frameCount: number;
   duration: number;
   channels: SerializedAudioChannel[];
+  /** When set, samples live in bounded block records instead of `channels`. */
+  blocks?: SerializedAudioAssetBlocks;
 }
 
 /** Everything applied to the master bus, saved with the song. */
@@ -369,6 +378,7 @@ const STREAMED_CAPTURE_BLOCK_FRAMES = 65_536;
  * These are starting points for a new session, not prescriptions.
  */
 /** Device-kept versions, used when the cloud history cannot be reached. */
+const PROJECT_AUDIO_BLOCKS_STORE = "project_audio_blocks";
 const LOCAL_VERSION_STORE = "offline_local_cache";
 const LOCAL_VERSION_PREFIX = "version_";
 const LOCAL_VERSION_LIMIT = 5;
@@ -1420,7 +1430,7 @@ export class ProjectWorkspaceService {
     try {
       const pendingStreamed = this.streamedClipsToCapture();
       const streamedAssets = pendingStreamed.length
-        ? await this.captureStreamedClipAssets(pendingStreamed)
+        ? await this.captureStreamedClipAssets(pendingStreamed, "autosave")
         : undefined;
       const snapshot = this.createStoredSnapshot(undefined, streamedAssets);
       const integrity = inspectProjectAudioIntegrity(snapshot);
@@ -1487,7 +1497,7 @@ export class ProjectWorkspaceService {
     try {
       const pendingStreamed = this.streamedClipsToCapture();
       const streamedAssets = pendingStreamed.length
-        ? await this.captureStreamedClipAssets(pendingStreamed)
+        ? await this.captureStreamedClipAssets(pendingStreamed, "manual")
         : undefined;
       const bundle = this.createStoredSnapshot(undefined, streamedAssets);
       const integrity = inspectProjectAudioIntegrity(bundle);
@@ -1596,17 +1606,16 @@ export class ProjectWorkspaceService {
         );
         return;
       }
-      // Reuse the bundle the save already built. Taking a second JSON snapshot
-      // here duplicated the whole PCM capture on every manual save; the queued
-      // converter below base64-encodes the channels without building another
-      // project graph.
-      const size = await this.queueCloudSync(bundle);
+      // Cloud history carries inline PCM; read block-backed clips back only
+      // for the upload path, after the durable local save has already ended.
+      const cloudBundle = await this.hydrateBlockedAudioAssets(bundle);
+      const size = await this.queueCloudSync(cloudBundle);
       if (!size) {
         await this.recordSyncStatus(
           bundle.metadata.id,
           "local-only",
           "Saved on this device. Sign in to create a cloud version.",
-          this.measureCloudBundle(bundle),
+          this.measureCloudBundle(cloudBundle),
         );
       }
     } catch (error) {
@@ -1651,7 +1660,10 @@ export class ProjectWorkspaceService {
           null;
       }
       if (record) {
-        return this.restoreStoredRecord(this.withMeter(record as StoredProjectBundle));
+        const hydrated = await this.hydrateBlockedAudioAssets(
+          this.withMeter(record as StoredProjectBundle),
+        );
+        return this.restoreStoredRecord(hydrated);
       }
     } catch (e) {
       this.logger.warn(`ProjectWorkspace: Load failed for ${projectId}`, e);
@@ -1758,7 +1770,7 @@ export class ProjectWorkspaceService {
       );
       if (!record) return false;
 
-      this.restoreStoredRecord(record);
+      this.restoreStoredRecord(await this.hydrateBlockedAudioAssets(record));
       return true;
     } catch (e) {
       this.logger.warn("ProjectWorkspace: Version restore failed", e);
@@ -2244,10 +2256,11 @@ export class ProjectWorkspaceService {
    * The record was stored with the same shape a saved set has, so the normal
    * restore path applies and the workspace comes back clean.
    */
-  restoreLocalVersion(version: LocalProjectVersion): boolean {
+  async restoreLocalVersion(version: LocalProjectVersion): Promise<boolean> {
     if (!version?.payload) return false;
     try {
-      this.restoreStoredRecord(version.payload);
+      const hydrated = await this.hydrateBlockedAudioAssets(version.payload);
+      this.restoreStoredRecord(hydrated);
       return true;
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Local version restore failed", error);
@@ -2482,9 +2495,10 @@ export class ProjectWorkspaceService {
         metadata: recoveredMeta,
       };
 
-      this.restoreFromSnapshot(recoveredBundle);
+      const hydrated = await this.hydrateBlockedAudioAssets(recoveredBundle);
+      this.restoreFromSnapshot(hydrated);
       this.markPersistenceClean(
-        recoveredBundle,
+        hydrated,
         source,
         this.storedSavedAt(freshest),
       );
@@ -2599,6 +2613,13 @@ export class ProjectWorkspaceService {
         Number(asset.channelCount) || channels.length || 1,
       );
       let frameCount = Math.max(0, Number(asset.frameCount) || 0);
+      if (asset.blocks) {
+        const rawBytes = frameCount * channelCount * 4;
+        audioBytes +=
+          Math.ceil(rawBytes / 3) * 4 +
+          channelCount * (FLOAT32_CHANNEL_PREFIX.length + 2);
+        continue;
+      }
       let hasBinaryChannel = false;
       for (const channel of channels) {
         if (typeof channel === "string") {
@@ -3266,7 +3287,7 @@ export class ProjectWorkspaceService {
     try {
       const pendingStreamed = this.streamedClipsToCapture();
       const streamedAssets = pendingStreamed.length
-        ? await this.captureStreamedClipAssets(pendingStreamed)
+        ? await this.captureStreamedClipAssets(pendingStreamed, "recovery")
         : undefined;
       const snapshot = this.createStoredSnapshot(undefined, streamedAssets);
       const integrity = inspectProjectAudioIntegrity(snapshot);
@@ -3581,19 +3602,24 @@ export class ProjectWorkspaceService {
   }
 
   /**
-   * Capture the PCM of each live streamed clip before a durable save so a
-   * reload does not depend on the resident preview window or on a dead Blob
-   * URL. The take is read in bounded blocks straight into the stored channel
-   * arrays, so no full-take AudioBuffer copy is built during the save. Sync
-   * snapshot callers still fall back to the resident window.
+   * Save the PCM of each live streamed clip before a durable save so a reload
+   * does not depend on the resident preview window or on a dead Blob URL. The
+   * take is written to the project audio block store one bounded block at a
+   * time, so memory holds one block, not the whole take. Sync snapshot callers
+   * still fall back to the resident window.
    */
   private async captureStreamedClipAssets(
     pending: Array<{ refId: string; streamer: SampleStreamer }>,
+    scope: ProjectPersistenceSource,
   ): Promise<Map<string, SerializedAudioAsset>> {
     const assets = new Map<string, SerializedAudioAsset>();
     for (const { refId, streamer } of pending) {
       try {
-        const asset = await this.captureStreamedClipAsset(refId, streamer);
+        const asset = await this.captureStreamedClipAsset(
+          refId,
+          streamer,
+          scope,
+        );
         if (asset) assets.set(refId, asset);
       } catch (error) {
         this.logger.warn(
@@ -3608,6 +3634,7 @@ export class ProjectWorkspaceService {
   private async captureStreamedClipAsset(
     refId: string,
     streamer: SampleStreamer,
+    scope: ProjectPersistenceSource,
   ): Promise<SerializedAudioAsset | null> {
     const sampleRate = Number(streamer.getSampleRate?.()) || 0;
     const rawChannels = Number(streamer.getChannelCount?.());
@@ -3626,21 +3653,19 @@ export class ProjectWorkspaceService {
       channelCount > 0 &&
       frameCount > 0
     ) {
-      const channels = Array.from(
-        { length: channelCount },
-        () => new Float32Array(frameCount),
-      );
-      for (
-        let start = 0;
-        start < frameCount;
-        start += STREAMED_CAPTURE_BLOCK_FRAMES
-      ) {
+      const projectId = this.metadata()?.id ?? "unsaved";
+      const version = this.metadata()?.version ?? 1;
+      const prefix = `${projectId}:${scope}:v${version}:${refId}`;
+      const blockCount = Math.ceil(frameCount / STREAMED_CAPTURE_BLOCK_FRAMES);
+      for (let index = 0; index < blockCount; index++) {
+        const start = index * STREAMED_CAPTURE_BLOCK_FRAMES;
         const count = Math.min(
           STREAMED_CAPTURE_BLOCK_FRAMES,
           frameCount - start,
         );
         const block = await readBlock.call(streamer, start, count);
         if (!Array.isArray(block) || block.length < channelCount) return null;
+        const blockChannels: Float32Array[] = [];
         for (let channel = 0; channel < channelCount; channel++) {
           const samples = block[channel];
           if (
@@ -3649,11 +3674,24 @@ export class ProjectWorkspaceService {
           ) {
             return null;
           }
-          channels[channel].set(
-            samples.length === count ? samples : samples.slice(0, count),
-            start,
+          const data =
+            samples.length === count ? samples : samples.slice(0, count);
+          blockChannels.push(
+            data instanceof Float32Array ? data : Float32Array.from(data),
           );
         }
+        await this.storage.saveItem(PROJECT_AUDIO_BLOCKS_STORE, {
+          id: `${prefix}:${index}`,
+          prefix,
+          projectId,
+          assetId: refId,
+          index,
+          startFrame: start,
+          frameCount: count,
+          sampleRate,
+          channelCount,
+          channels: blockChannels,
+        });
       }
       return {
         id: refId,
@@ -3661,13 +3699,90 @@ export class ProjectWorkspaceService {
         channelCount,
         frameCount,
         duration: frameCount / sampleRate,
-        channels,
+        channels: [],
+        blocks: {
+          prefix,
+          blockFrames: STREAMED_CAPTURE_BLOCK_FRAMES,
+          blockCount,
+        },
       };
     }
     if (typeof streamer.captureFullBuffer !== "function") return null;
     const buffer = await streamer.captureFullBuffer();
     if (!this.isAudioBufferLike(buffer)) return null;
     return this.serializeAudioAsset(refId, buffer, "binary");
+  }
+
+  /**
+   * Read block-backed audio assets back into channel arrays before a stored
+   * record is validated and restored. Records with inline channels pass
+   * through untouched.
+   */
+  private async hydrateBlockedAudioAssets<T extends ProjectBundle>(
+    bundle: T,
+  ): Promise<T> {
+    const assets = bundle.audioAssets;
+    if (!assets?.some((asset) => !!asset?.blocks)) return bundle;
+    const hydrated: SerializedAudioAsset[] = [];
+    for (const asset of assets) {
+      const blocks = asset.blocks;
+      if (!blocks) {
+        hydrated.push(asset);
+        continue;
+      }
+      const channelCount = Math.max(
+        1,
+        Math.floor(Number(asset.channelCount) || 1),
+      );
+      const frameCount = Math.max(1, Math.floor(Number(asset.frameCount) || 1));
+      const blockCount = Math.max(
+        0,
+        Math.floor(Number(blocks.blockCount) || 0),
+      );
+      const channels = Array.from(
+        { length: channelCount },
+        () => new Float32Array(frameCount),
+      );
+      let offset = 0;
+      for (let index = 0; index < blockCount; index++) {
+        const record = await this.storage.getItem(
+          PROJECT_AUDIO_BLOCKS_STORE,
+          `${blocks.prefix}:${index}`,
+        );
+        if (!record || !Array.isArray(record.channels)) {
+          throw new Error(
+            `Project audio block ${blocks.prefix}:${index} is missing.`,
+          );
+        }
+        const count =
+          Math.floor(Number(record.frameCount)) ||
+          (record.channels[0]?.length ?? 0);
+        if (!(count > 0) || offset + count > frameCount) {
+          throw new Error(
+            `Project audio block ${blocks.prefix}:${index} is invalid.`,
+          );
+        }
+        for (let channel = 0; channel < channelCount; channel++) {
+          const source = record.channels[channel];
+          if (
+            !(source instanceof Float32Array || Array.isArray(source)) ||
+            source.length !== count
+          ) {
+            throw new Error(
+              `Project audio block ${blocks.prefix}:${index} is invalid.`,
+            );
+          }
+          channels[channel].set(source, offset);
+        }
+        offset += count;
+      }
+      if (offset !== frameCount) {
+        throw new Error(`Project audio blocks for ${asset.id} are incomplete.`);
+      }
+      const { blocks: _blocks, ...rest } = asset;
+      hydrated.push({ ...rest, channels });
+    }
+    return { ...bundle, audioAssets: hydrated };
   }
 
   private captureSnapshotTracks(
@@ -3896,10 +4011,21 @@ export class ProjectWorkspaceService {
       if (!asset || typeof asset.id !== 'string' || !Number.isInteger(asset.channelCount) ||
           asset.channelCount < 1 || asset.channelCount > 32 || !Number.isInteger(asset.frameCount) ||
           asset.frameCount < 1 || !Number.isFinite(asset.sampleRate) || asset.sampleRate < 3000 ||
-          asset.sampleRate > 384000 || !Array.isArray(asset.channels) ||
-          asset.channels.length !== asset.channelCount) throw new Error('Invalid project audio asset.');
+          asset.sampleRate > 384000) throw new Error('Invalid project audio asset.');
+      const blocks = asset.blocks;
+      if (blocks !== undefined && blocks !== null) {
+        if (typeof blocks.prefix !== 'string' || !blocks.prefix ||
+            !Number.isInteger(blocks.blockFrames) || blocks.blockFrames < 1 ||
+            !Number.isInteger(blocks.blockCount) || blocks.blockCount < 1 ||
+            !Array.isArray(asset.channels) || asset.channels.length !== 0) {
+          throw new Error('Invalid project audio asset.');
+        }
+      } else if (!Array.isArray(asset.channels) || asset.channels.length !== asset.channelCount) {
+        throw new Error('Invalid project audio asset.');
+      }
       audioBytes += asset.frameCount * asset.channelCount * 4;
       if (audioBytes > 256 * 1024 * 1024) throw new Error('Project audio exceeds the 256 MiB import limit.');
+      if (blocks) continue;
       for (const channel of asset.channels) {
         const samples =
           typeof channel === 'string'

@@ -156,10 +156,20 @@ export function describeAudioIntegrityFailure(
 }
 
 function assetHasSamples(asset: SerializedAudioAsset): boolean {
-  if (!Array.isArray(asset.channels) || asset.channels.length === 0) {
+  if (!Number.isFinite(asset.frameCount) || asset.frameCount < 1) {
     return false;
   }
-  if (!Number.isFinite(asset.frameCount) || asset.frameCount < 1) {
+  if (asset.blocks) {
+    return (
+      typeof asset.blocks.prefix === 'string' &&
+      asset.blocks.prefix.length > 0 &&
+      Number.isInteger(asset.blocks.blockFrames) &&
+      asset.blocks.blockFrames > 0 &&
+      Number.isInteger(asset.blocks.blockCount) &&
+      asset.blocks.blockCount > 0
+    );
+  }
+  if (!Array.isArray(asset.channels) || asset.channels.length === 0) {
     return false;
   }
   return asset.channels.every(

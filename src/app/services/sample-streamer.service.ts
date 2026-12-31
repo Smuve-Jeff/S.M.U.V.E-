@@ -113,6 +113,12 @@ export class SampleStreamer {
   /** Cached decoded AudioBuffer — the current preview window. */
   private residentBuffer: AudioBuffer | null = null;
   private residentDuration = 0;
+  /** One bounded decoded window reused across block reads during a save. */
+  private captureWindow: {
+    token: number;
+    startFrame: number;
+    channels: Float32Array[];
+  } | null = null;
 
   /** Position of the playhead in frames within the source. */
   private playheadFrame = 0;
@@ -534,6 +540,7 @@ export class SampleStreamer {
       this.compressed = null;
     }
     this.pcmBlob = null;
+    this.captureWindow = null;
     this.sourceToken++;
   }
 
@@ -680,41 +687,48 @@ export class SampleStreamer {
     const state = this.compressed;
     if (state) {
       const token = this.sourceToken;
-      const sampleRate = state.source.sampleRate || this.sourceSampleRate;
       const outChannels = Math.max(1, this.sourceChannels || 1);
       const data = Array.from(
         { length: outChannels },
         () => new Float32Array(count),
       );
-      const startSeconds = start / sampleRate;
-      const endSeconds = end / sampleRate;
+      const windowFrames = Math.max(1, state.windowFrames);
+      let position = start;
       let received = false;
-      for await (const item of state.source.buffers(startSeconds, endSeconds)) {
+      while (position < end) {
         if (token !== this.sourceToken || this.compressed !== state) return null;
-        const itemBuffer = item.buffer;
-        const itemRate = itemBuffer.sampleRate || sampleRate;
-        const offset = Math.round((item.timestamp - startSeconds) * itemRate);
-        const itemChannels = Math.max(1, itemBuffer.numberOfChannels);
-        let copied = false;
-        for (let ch = 0; ch < outChannels; ch++) {
-          const sourceChannel = itemBuffer.getChannelData(
-            Math.min(ch, itemChannels - 1),
+        const windowStart = Math.floor(position / windowFrames) * windowFrames;
+        let window = this.captureWindow;
+        if (
+          !window ||
+          window.token !== token ||
+          window.startFrame !== windowStart
+        ) {
+          const decoded = await this.decodeCompressedCaptureWindow(
+            state,
+            windowStart,
           );
-          const outStart = Math.max(0, offset);
-          const sourceStart = Math.max(0, -offset);
-          const n = Math.min(
-            sourceChannel.length - sourceStart,
-            count - outStart,
-          );
-          if (n > 0) {
-            data[ch].set(
-              sourceChannel.subarray(sourceStart, sourceStart + n),
-              outStart,
-            );
-            copied = true;
+          if (!decoded) return null;
+          if (token !== this.sourceToken || this.compressed !== state) {
+            return null;
           }
+          window = { token, startFrame: windowStart, channels: decoded };
+          this.captureWindow = window;
         }
-        if (copied) received = true;
+        const localStart = position - windowStart;
+        const available = Math.min(
+          window.channels[0].length - localStart,
+          end - position,
+        );
+        if (!(available > 0)) return null;
+        for (let ch = 0; ch < outChannels; ch++) {
+          data[ch].set(
+            window.channels[ch].subarray(localStart, localStart + available),
+            position - start,
+          );
+        }
+        position += available;
+        received = true;
       }
       return received ? data : null;
     }
@@ -733,6 +747,57 @@ export class SampleStreamer {
       );
     }
     return out;
+  }
+
+  /** Decode one bounded compressed window and keep it as Float32 channels. */
+  private async decodeCompressedCaptureWindow(
+    state: CompressedStreamState,
+    startFrame: number,
+  ): Promise<Float32Array[] | null> {
+    const token = this.sourceToken;
+    const sampleRate = state.source.sampleRate || this.sourceSampleRate;
+    const endFrame = Math.min(
+      state.totalFrames,
+      startFrame + state.windowFrames,
+    );
+    const frameCount = endFrame - startFrame;
+    if (!(frameCount > 0)) return null;
+    const channels = Math.max(1, this.sourceChannels || 1);
+    const data = Array.from(
+      { length: channels },
+      () => new Float32Array(frameCount),
+    );
+    const startSeconds = startFrame / sampleRate;
+    const endSeconds = endFrame / sampleRate;
+    let received = false;
+    for await (const item of state.source.buffers(startSeconds, endSeconds)) {
+      if (token !== this.sourceToken || this.compressed !== state) return null;
+      const itemBuffer = item.buffer;
+      const itemRate = itemBuffer.sampleRate || sampleRate;
+      const offset = Math.round((item.timestamp - startSeconds) * itemRate);
+      const itemChannels = Math.max(1, itemBuffer.numberOfChannels);
+      let copied = false;
+      for (let ch = 0; ch < channels; ch++) {
+        const sourceChannel = itemBuffer.getChannelData(
+          Math.min(ch, itemChannels - 1),
+        );
+        const outStart = Math.max(0, offset);
+        const sourceStart = Math.max(0, -offset);
+        const n = Math.min(
+          sourceChannel.length - sourceStart,
+          frameCount - outStart,
+        );
+        if (n > 0) {
+          data[ch].set(
+            sourceChannel.subarray(sourceStart, sourceStart + n),
+            outStart,
+          );
+          copied = true;
+        }
+      }
+      if (copied) received = true;
+    }
+    return received ? data : null;
   }
 
   /** Get the total duration of the source in seconds. Returns 0 if no source. */

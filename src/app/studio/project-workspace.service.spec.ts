@@ -789,7 +789,7 @@ describe("ProjectWorkspaceService", () => {
     ).toBeGreaterThanOrEqual(4);
   });
 
-  it("saves a long streamed take in bounded blocks without a full-take copy", async () => {
+  it("writes a long streamed take to storage in blocks and loads them back", async () => {
     const sampleRate = 8000;
     const frameCount = sampleRate * 120; // two minutes
     const blockSize = 65_536;
@@ -866,7 +866,31 @@ describe("ProjectWorkspaceService", () => {
     expect(lastRead[0] + lastRead[1]).toBe(frameCount);
     expect(lastRead[1]).toBeLessThan(blockSize);
 
-    const stored = saveItem.mock.calls[0][1];
+    // Each block goes straight to its own storage record with no full-take
+    // channel array in memory or in the project record.
+    const blockSaves = saveItem.mock.calls.filter(
+      ([store]) => store === "project_audio_blocks",
+    );
+    expect(blockSaves).toHaveLength(expectedBlocks);
+    const blockById = new Map<string, any>();
+    let savedFrames = 0;
+    for (const [, record] of blockSaves) {
+      expect(record.channels[0]).toBeInstanceOf(Float32Array);
+      expect(record.channels[0].length).toBe(record.frameCount);
+      expect(record.channels[1]).toHaveLength(record.frameCount);
+      expect(record.frameCount).toBeLessThanOrEqual(blockSize);
+      expect(record.startFrame).toBe(savedFrames);
+      savedFrames += record.frameCount;
+      blockById.set(record.id, record);
+    }
+    expect(savedFrames).toBe(frameCount);
+    expect(blockSaves[0][1].id).toBe(
+      blockSaves[0][1].prefix + ":0",
+    );
+
+    const stored = saveItem.mock.calls.find(
+      ([store]) => store === "projects",
+    )?.[1];
     const storedClip = stored.tracks[0].clips[0];
     expect(storedClip.clipStreamer).toBeUndefined();
     expect(storedClip.offset).toBe(0);
@@ -879,22 +903,57 @@ describe("ProjectWorkspaceService", () => {
         sampleRate,
         channelCount: 2,
         frameCount,
+        channels: [],
       }),
     );
-    expect(asset.channels[0]).toBeInstanceOf(Float32Array);
-    expect(asset.channels[0]).toHaveLength(frameCount);
+    expect(asset.channels).toHaveLength(0);
+    expect(asset.blocks).toEqual({
+      prefix: blockSaves[0][1].prefix,
+      blockFrames: blockSize,
+      blockCount: expectedBlocks,
+    });
+    expect(service.audioIntegrity()?.ok).toBe(true);
+
+    // Reopen from the stored record: every block is read back and the take is
+    // playable with samples from the start, a block boundary and the end.
+    tracks.set([]);
+    stemAudioCache.clear();
+    const storedRecord = {
+      id: `project_${stored.metadata.id}`,
+      ...stored,
+      savedAt: Date.now(),
+      source: "manual",
+    };
+    getItem.mockImplementation(async (store: string, id: string) => {
+      if (store === "projects") return storedRecord;
+      if (store === "project_audio_blocks") return blockById.get(id) ?? null;
+      return null;
+    });
+
+    const loaded = await service.loadProject(stored.metadata.id);
+
+    expect(loaded).toBeTruthy();
+    expect(getItem).toHaveBeenCalledWith(
+      "project_audio_blocks",
+      `${asset.blocks.prefix}:0`,
+    );
+    expect(stemAudioCache.has(clipId)).toBe(true);
+    const restored = stemAudioCache.get(clipId);
+    expect(restored.getChannelData(0)).toHaveLength(frameCount);
     const expectedSample = (frame: number, channel: number) =>
       (((frame % sampleRate) / sampleRate) * (channel === 0 ? 1 : -1));
-    expect(asset.channels[0][0]).toBeCloseTo(expectedSample(0, 0), 5);
-    expect(asset.channels[0][blockSize]).toBeCloseTo(
+    expect(restored.getChannelData(0)[0]).toBeCloseTo(
+      expectedSample(0, 0),
+      5,
+    );
+    expect(restored.getChannelData(0)[blockSize]).toBeCloseTo(
       expectedSample(blockSize, 0),
       5,
     );
-    expect(asset.channels[1][frameCount - 1]).toBeCloseTo(
+    expect(restored.getChannelData(1)[frameCount - 1]).toBeCloseTo(
       expectedSample(frameCount - 1, 1),
       5,
     );
-    expect(service.audioIntegrity()?.ok).toBe(true);
   });
 
   it("restores an older saved clip with a serialized clipStreamer stub as a classic clip", () => {

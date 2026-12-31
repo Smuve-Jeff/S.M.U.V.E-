@@ -5147,9 +5147,9 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       const replaced = await this.replaceOpenProject({
         action: 'set_version',
         alreadyConfirmed: true,
-        replace: () => {
+        replace: async () => {
           attempted = true;
-          restored = this.projectWorkspace.restoreLocalVersion(version);
+          restored = await this.projectWorkspace.restoreLocalVersion(version);
           return restored;
         },
         armAutoSave: true,
