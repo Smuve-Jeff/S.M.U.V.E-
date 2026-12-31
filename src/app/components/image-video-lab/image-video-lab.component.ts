@@ -8208,8 +8208,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.stitchFiles.set(files);
     this.stitchStatus.set(
       files.length
-        ? `${files.length} SECTION${files.length === 1 ? '' : 'S'} READY TO STITCH.`
-        : 'CHOOSE AT LEAST TWO MP4 OR WEBM SECTIONS.'
+        ? `${files.length} ${this.makerUnitFor(files.length)} READY TO STITCH.`
+        : `CHOOSE AT LEAST TWO MP4 OR WEBM ${this.makerUnitFor(2)}.`
     );
   }
 
@@ -8224,7 +8224,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (this.isStitching() || this.isExporting() || this.isQueueing()) return;
     const files = this.stitchFiles();
     if (files.length < 2) {
-      this.stitchStatus.set('CHOOSE AT LEAST TWO SECTIONS TO STITCH.');
+      this.stitchStatus.set(
+        `CHOOSE AT LEAST TWO ${this.makerUnitFor(2)} TO STITCH.`
+      );
       return;
     }
     if (!this.ffmpegExport) {
@@ -8234,7 +8236,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
     this.isStitching.set(true);
     this.stitchProgress.set(0);
-    this.stitchStatus.set(`STITCHING ${files.length} SECTIONS...`);
+    this.stitchStatus.set(
+      `STITCHING ${files.length} ${this.makerUnitFor(files.length)}...`
+    );
     try {
       const blob = await this.ffmpegExport.stitchToMp4(files, {
         onProgress: (progress) =>
@@ -8246,13 +8250,13 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         `smuve_${this.isMusicVideoMode() ? 'music_video' : 'film'}_stitched_${this.exportStamp()}.mp4`
       );
       this.stitchStatus.set(
-        `STITCHED ${files.length} SECTIONS INTO ONE MP4 MASTER.`
+        `STITCHED ${files.length} ${this.makerUnitFor(files.length)} INTO ONE MP4 MASTER.`
       );
     } catch (error: any) {
       this.stitchStatus.set(
         error?.message
           ? String(error.message).toUpperCase()
-          : 'THE SECTIONS COULD NOT BE STITCHED.'
+          : `THE ${this.makerUnitFor(2)} COULD NOT BE STITCHED.`
       );
     } finally {
       this.isStitching.set(false);

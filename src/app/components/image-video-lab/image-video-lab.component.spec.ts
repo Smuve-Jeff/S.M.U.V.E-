@@ -7695,6 +7695,69 @@ describe('ImageVideoLabComponent', () => {
       expect(component.stitchProgress()).toBe(100);
     });
 
+    it('uses section wording for stitch status and errors in movie mode and part wording in music mode', async () => {
+      const { component, ffmpegExport } = await createComponent();
+      const stage = (names: string[]) => {
+        const input = document.createElement('input');
+        Object.defineProperty(input, 'files', {
+          value: names.map(
+            (name) => new File(['x'], name, { type: 'video/mp4' })
+          ),
+        });
+        component.onStitchFiles({ target: input } as unknown as Event);
+      };
+      const checkMessages = async (singular: string, plural: string) => {
+        stage([`${singular}-001.mp4`]);
+        expect(component.stitchStatus()).toBe(
+          `1 ${singular} READY TO STITCH.`
+        );
+        stage([`${singular}-001.mp4`, `${singular}-002.mp4`]);
+        expect(component.stitchStatus()).toBe(
+          `2 ${plural} READY TO STITCH.`
+        );
+        stage([]);
+        expect(component.stitchStatus()).toBe(
+          `CHOOSE AT LEAST TWO MP4 OR WEBM ${plural}.`
+        );
+        component.stitchFiles.set([]);
+        await component.stitchFilm();
+        expect(component.stitchStatus()).toBe(
+          `CHOOSE AT LEAST TWO ${plural} TO STITCH.`
+        );
+
+        const files = [
+          new File(['one'], `${singular}-001.mp4`, { type: 'video/mp4' }),
+          new File(['two'], `${singular}-002.mp4`, { type: 'video/mp4' }),
+        ];
+        component.stitchFiles.set(files);
+        let release!: (blob: Blob) => void;
+        ffmpegExport.stitchToMp4.mockImplementationOnce(
+          () =>
+            new Promise<Blob>((resolve) => {
+              release = resolve;
+            })
+        );
+        const run = component.stitchFilm();
+        expect(component.stitchStatus()).toBe(`STITCHING 2 ${plural}...`);
+        release(new Blob(['stitched'], { type: 'video/mp4' }));
+        await run;
+        expect(component.stitchStatus()).toBe(
+          `STITCHED 2 ${plural} INTO ONE MP4 MASTER.`
+        );
+
+        ffmpegExport.stitchToMp4.mockRejectedValueOnce(null);
+        component.stitchFiles.set(files);
+        await component.stitchFilm();
+        expect(component.stitchStatus()).toBe(
+          `THE ${plural} COULD NOT BE STITCHED.`
+        );
+      };
+
+      await checkMessages('SECTION', 'SECTIONS');
+      component.selectProductionMode('music');
+      await checkMessages('PART', 'PARTS');
+    });
+
     it('starts a master at the selected timeline offset', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(7200);
