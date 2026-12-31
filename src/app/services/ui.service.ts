@@ -241,7 +241,14 @@ export class UIService {
     const width = window.innerWidth;
     const height = window.innerHeight;
     this.isCompactMobile.set(width <= 768);
-    this.isPortraitTablet.set(width > 768 && width <= 1024 && height > width);
+    // CSS `orientation: portrait` counts a square viewport as portrait
+    // (height >= width). Ask the browser so JS and the stylesheet agree on
+    // which shell a square Chrome window gets.
+    const portrait =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(orientation: portrait)').matches
+        : height >= width;
+    this.isPortraitTablet.set(width > 768 && width <= 1024 && portrait);
   }
 
   private readModes(key: string): MainViewMode[] {

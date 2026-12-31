@@ -84,6 +84,14 @@ describe('UIService responsive breakpoints', () => {
     expect(service.showMobileNav()).toBe(false);
   });
 
+  it('counts a square Chrome window as portrait, matching CSS orientation', () => {
+    setViewport(900, 900);
+
+    expect(service.isCompactMobile()).toBe(false);
+    expect(service.isPortraitTablet()).toBe(true);
+    expect(service.showMobileNav()).toBe(true);
+  });
+
   it('keeps the desktop shell above 1024px', () => {
     setViewport(1440, 900);
 
