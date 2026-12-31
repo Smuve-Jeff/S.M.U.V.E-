@@ -7821,11 +7821,11 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     return this.selectedRangeIndexes().has(index);
   }
 
-  /** Part number for film, bar span for a music video. */
+  /** Section label for film, bar span for a music video. */
   rangeGroupLabel(range: MasterExportRange): string {
-    if (!this.isMusicVideoMode()) return `PART ${range.index + 1}`;
+    if (!this.isMusicVideoMode()) return `${this.makerUnitFor(1)} ${range.index + 1}`;
     const bar = this.videoEngine.barSeconds();
-    if (!Number.isFinite(bar) || bar <= 0) return `PART ${range.index + 1}`;
+    if (!Number.isFinite(bar) || bar <= 0) return `${this.makerUnitFor(1)} ${range.index + 1}`;
     const startBar = Math.floor(range.start / bar + 1e-6) + 1;
     const endBar = Math.max(startBar, Math.ceil(range.end / bar - 1e-6));
     return `BAR ${startBar}–${endBar}`;
@@ -7948,7 +7948,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
                   skippedCount === 1 ? 'IS' : 'ARE'
                 } MARKED SKIPPED IN THE MANIFEST.`
               : ''
-          } EACH PART DOWNLOADS WHEN IT FINISHES.`
+          } EACH ${this.makerUnitFor(1)} DOWNLOADS WHEN IT FINISHES.`
     );
 
     const stamp = this.exportStamp();

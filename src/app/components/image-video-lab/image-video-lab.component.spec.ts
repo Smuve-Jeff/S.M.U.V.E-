@@ -6743,8 +6743,14 @@ describe('ImageVideoLabComponent', () => {
 
       expect(component.makerUnitFor(1)).toBe('SECTION');
       expect(component.makerUnitFor(2)).toBe('SECTIONS');
+      expect(component.rangeGroupLabel(component.availableExportRanges()[0])).toBe(
+        'SECTION 1'
+      );
       expect(component.aiFeedback()).toContain(
         'EXPORT QUEUE ARMED: 1 SECTION OF'
+      );
+      expect(component.aiFeedback()).toContain(
+        'EACH SECTION DOWNLOADS WHEN IT FINISHES.'
       );
       expect(component.aiFeedback()).not.toContain('1 SECTIONS');
     });
@@ -6789,6 +6795,9 @@ describe('ImageVideoLabComponent', () => {
         .mockResolvedValue(false);
       await component.queueSelectedRanges();
       expect(component.aiFeedback()).toContain('EXPORT QUEUE ARMED: 1 PART OF');
+      expect(component.aiFeedback()).toContain(
+        'EACH PART DOWNLOADS WHEN IT FINISHES.'
+      );
       expect(component.aiFeedback()).toContain(
         '1 UNCHECKED PART IS MARKED SKIPPED'
       );

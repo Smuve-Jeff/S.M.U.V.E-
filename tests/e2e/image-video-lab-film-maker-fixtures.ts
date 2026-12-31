@@ -789,6 +789,7 @@ export const expectFilmMakerMovieManifestFits = async (
   await expect(page.locator('.film-maker-row')).toHaveCount(1, {
     timeout: 10_000,
   });
+  await expect(page.locator('.film-maker-part')).toHaveText('SECTION 1');
   const { queueButton, meta, manifestButton, readiness, feedback } =
     filmMakerQueueLocators(page, film);
   await expect(queueButton).toHaveText('QUEUE 1 SECTION');
@@ -879,6 +880,12 @@ const expectPausedQueueFits = async (
   }
   const rows = page.locator('.film-maker-row');
   await expect(rows).toHaveCount(2, { timeout: 10_000 });
+  if (!music) {
+    await expect(page.locator('.film-maker-part')).toHaveText([
+      'SECTION 1',
+      'SECTION 2',
+    ]);
+  }
   const { queueButton, meta, manifestButton, readiness, feedback } =
     filmMakerQueueLocators(page, film);
   await expect(queueButton).toHaveText(`QUEUE 2 ${units}`);
