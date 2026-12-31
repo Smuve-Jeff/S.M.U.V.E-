@@ -888,6 +888,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     () =>
       `Select the downloaded ${this.makerUnitFor(1).toLowerCase()} files. They are ordered by ${this.makerUnitFor(1).toLowerCase()} filename. MP4 ${this.makerUnitFor(2).toLowerCase()} are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.`
   );
+  retryBlockingTitle = computed(
+    () =>
+      `Capture only failed, incomplete and skipped ${this.makerUnitFor(
+        this.blockingExportSections().length
+      ).toLowerCase()}; rendered files are kept`
+  );
   makerEyebrow = computed(() => `${this.makerName()} · Delivery`);
   makerTitle = computed(() => (this.isMusicVideoMode() ? 'Cut the song into beat-locked parts' : 'Build the master from sections'));
   makerPickerLabel = computed(() => (this.isMusicVideoMode() ? 'Bar picker' : 'Section picker'));

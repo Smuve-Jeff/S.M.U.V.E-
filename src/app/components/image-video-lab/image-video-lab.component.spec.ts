@@ -6829,6 +6829,43 @@ describe('ImageVideoLabComponent', () => {
       expect(component.stitchPanelLabel()).toBe('Stitch parts');
     });
 
+    it('uses section wording for the blocking retry title in movie mode and part wording in music mode', async () => {
+      const { component } = await createComponent();
+      const failed = {
+        index: 0,
+        start: 0,
+        seconds: 120,
+        end: 120,
+        fileName: null,
+        status: 'failed' as const,
+      };
+      const skipped = {
+        index: 1,
+        start: 120,
+        seconds: 30,
+        end: 150,
+        fileName: null,
+        status: 'skipped' as const,
+      };
+      component.exportSections.set([failed]);
+      expect(component.retryBlockingTitle()).toBe(
+        'Capture only failed, incomplete and skipped section; rendered files are kept'
+      );
+      component.exportSections.set([failed, skipped]);
+      expect(component.retryBlockingTitle()).toBe(
+        'Capture only failed, incomplete and skipped sections; rendered files are kept'
+      );
+
+      component.selectProductionMode('music');
+      expect(component.retryBlockingTitle()).toBe(
+        'Capture only failed, incomplete and skipped parts; rendered files are kept'
+      );
+      component.exportSections.set([failed]);
+      expect(component.retryBlockingTitle()).toBe(
+        'Capture only failed, incomplete and skipped part; rendered files are kept'
+      );
+    });
+
     it('uses part wording for music video queue, retry and skipped counts', async () => {
       const { component, videoEngine } = await createComponent();
       component.selectProductionMode('music');

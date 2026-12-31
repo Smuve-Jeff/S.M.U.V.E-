@@ -400,7 +400,7 @@
               class="film-maker-secondary film-maker-retry"
               (click)="retryBlockingExportSections()"
               [disabled]="isExporting() || isQueueing()"
-              title="Capture only failed, incomplete and skipped sections; rendered files are kept"
+              [title]="retryBlockingTitle()"
             >
               CAPTURE {{ blockingExportSections().length }} BLOCKING
               {{ makerUnitFor(blockingExportSections().length) }}

@@ -489,6 +489,10 @@ export const expectFilmMakerFailedQueueFits = async (
   );
   const retry = film.locator('.film-maker-retry');
   await expect(retry).toHaveText('CAPTURE 2 BLOCKING SECTIONS');
+  await expect(retry).toHaveAttribute(
+    'title',
+    'Capture only failed, incomplete and skipped sections; rendered files are kept'
+  );
   await expect(retry).toBeEnabled();
   await expect(queueButton).toHaveText('QUEUE 2 SECTIONS');
   await expect(queueButton).toBeEnabled();
@@ -713,6 +717,10 @@ export const expectFilmMakerPartiallyRetriedQueueFits = async (
   );
   await expect(meta).toHaveText(`1 / ${partCount} RENDERED`);
   await expect(retry).toHaveText(`CAPTURE ${partCount - 1} BLOCKING PARTS`);
+  await expect(retry).toHaveAttribute(
+    'title',
+    'Capture only failed, incomplete and skipped parts; rendered files are kept'
+  );
   await expect(retry).toBeEnabled();
   await expect(queueButton).toHaveText(`QUEUE ${partCount} PARTS`);
   await expect(queueButton).toBeEnabled();
@@ -1271,6 +1279,11 @@ export const expectFilmMakerCancelledQueueFits = async (
   await expect(queueButton).toHaveText('QUEUE 2 PARTS');
   await expect(queueButton).toBeEnabled();
   await expect(retry).toHaveText('CAPTURE 1 BLOCKING PART');
+  await expect(retry).toHaveAttribute(
+    'title',
+    'Capture only failed, incomplete and skipped part; rendered files are kept'
+  );
+  await expect(retry).not.toHaveAttribute('title', /section/i);
   await expect(retry).toBeEnabled();
   await expect(manifestButton).toBeDisabled();
   await settleLabText(page);
