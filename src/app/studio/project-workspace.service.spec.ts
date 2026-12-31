@@ -1512,6 +1512,107 @@ describe("ProjectWorkspaceService", () => {
     });
   });
 
+  it('keeps a deleted version\'s audio blocks through a save before undo', async () => {
+    const stores: Record<string, Map<string, any>> = {
+      projects: new Map(),
+      offline_local_cache: new Map(),
+      project_audio_blocks: new Map(),
+    };
+    saveItem.mockImplementation(async (store: string, item: any) => {
+      (stores[store] ??= new Map()).set(item.id, item);
+    });
+    getItem.mockImplementation(async (store: string, id: string) =>
+      stores[store]?.get(id) ?? null,
+    );
+    getAllItems.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.values() ?? []),
+    );
+    getAllKeys.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.keys() ?? []),
+    );
+    deleteItems.mockImplementation(async (store: string, ids: string[]) => {
+      for (const id of ids) stores[store]?.delete(id);
+    });
+
+    const projectId = "proj_undo_save";
+    const prefix = "proj_undo_save:recovery:v2:clip-undo-save";
+    const version: any = {
+      id: "version_proj_undo_save_200",
+      projectId,
+      savedAt: 200,
+      title: "Undo After Save",
+      version: 2,
+      payload: {
+        id: `project_${projectId}`,
+        ...makeBundle(),
+        metadata: { ...metadata, id: projectId, name: "Undo After Save" },
+        tracks: [
+          {
+            id: "track-undo-save",
+            type: "audio",
+            notes: [],
+            clips: [
+              {
+                id: "clip-undo-save",
+                type: "audio",
+                start: 0,
+                length: 1,
+                audioRefId: "clip-undo-save",
+              },
+            ],
+          },
+        ],
+        audioAssets: [
+          {
+            id: "clip-undo-save",
+            sampleRate: 48000,
+            channelCount: 1,
+            frameCount: 4,
+            duration: 4 / 48000,
+            channels: [],
+            blocks: { prefix, blockFrames: 2, blockCount: 2 },
+          },
+        ],
+      },
+    };
+    stores.offline_local_cache.set(version.id, version);
+    stores.project_audio_blocks.set(`${prefix}:0`, {
+      id: `${prefix}:0`,
+      prefix,
+      frameCount: 2,
+      channels: [Float32Array.from([0.2, 0.4])],
+    });
+    stores.project_audio_blocks.set(`${prefix}:1`, {
+      id: `${prefix}:1`,
+      prefix,
+      frameCount: 2,
+      channels: [Float32Array.from([0.6, 0.8])],
+    });
+
+    await expect(service.deleteLocalVersion(version.id)).resolves.toBe(true);
+    expect(stores.offline_local_cache.has(version.id)).toBe(false);
+
+    await expect(service.autoSave()).resolves.toBe(true);
+    expect(stores.project_audio_blocks.has(`${prefix}:0`)).toBe(true);
+    expect(stores.project_audio_blocks.has(`${prefix}:1`)).toBe(true);
+
+    await expect(service.restoreDeletedVersion(version)).resolves.toBe(true);
+    tracks.set([]);
+    stemAudioCache.clear();
+    await expect(
+      service.restoreLocalVersion(stores.offline_local_cache.get(version.id)),
+    ).resolves.toBe(true);
+
+    expect(stemAudioCache.has("clip-undo-save")).toBe(true);
+    const samples = Array.from(
+      stemAudioCache.get("clip-undo-save").getChannelData(0),
+    );
+    expect(samples).toHaveLength(4);
+    [0.2, 0.4, 0.6, 0.8].forEach((value, index) => {
+      expect(samples[index]).toBeCloseTo(value, 5);
+    });
+  });
+
   it('clears only the set it is asked about', async () => {
     const id = service.metadata()!.id;
     const payloadFor = (projectId: string) => ({

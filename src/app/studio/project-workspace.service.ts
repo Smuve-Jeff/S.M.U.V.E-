@@ -382,6 +382,8 @@ const PROJECT_AUDIO_BLOCKS_STORE = "project_audio_blocks";
 const LOCAL_VERSION_STORE = "offline_local_cache";
 const LOCAL_VERSION_PREFIX = "version_";
 const LOCAL_VERSION_LIMIT = 5;
+/** How long a deleted local version stays undoable. */
+export const LOCAL_VERSION_UNDO_WINDOW_MS = 8_000;
 
 export interface LocalStorageUsage {
   projectId: string;
@@ -483,6 +485,14 @@ export function normalizeGenre(genre: string): string {
 @Injectable({ providedIn: "root" })
 export class ProjectWorkspaceService {
   private readonly auth = inject(AuthService);
+  /**
+   * Payloads of versions deleted in the last few seconds, kept in memory so
+   * block cleanup does not remove their audio while the UI still offers undo.
+   */
+  private readonly pendingDeletedVersions = new Map<
+    string,
+    { payload: any; expiresAt: number }
+  >();
 
   /**
    * Guest clearance promises work is never written to a vault. Auto-save,
@@ -2392,6 +2402,7 @@ export class ProjectWorkspaceService {
     if (!version?.payload || !version.id) return false;
     try {
       await this.storage.saveItem(LOCAL_VERSION_STORE, version);
+      this.pendingDeletedVersions.delete(version.id);
       return true;
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Version restore failed", error);
@@ -2399,16 +2410,24 @@ export class ProjectWorkspaceService {
     }
   }
 
-  /**
-   * Delete exactly one kept version, by its record id.
-   * Block cleanup is skipped here: the UI offers an undo for a short window,
-   * and the blocks must survive so undo can still open the restored clip.
-   * Later saves and version pruning clean the blocks once they are unused.
-   */
+  /** Delete exactly one kept version, by its record id. */
   async deleteLocalVersion(versionId: string): Promise<boolean> {
     if (!versionId) return false;
     try {
+      // Hold the version's payload until the undo window closes so a save
+      // that runs meanwhile does not delete audio the undo still needs.
+      const existing = await this.storage.getItem(
+        LOCAL_VERSION_STORE,
+        versionId,
+      );
+      if (existing?.payload) {
+        this.pendingDeletedVersions.set(versionId, {
+          payload: existing.payload,
+          expiresAt: Date.now() + LOCAL_VERSION_UNDO_WINDOW_MS,
+        });
+      }
       await this.storage.deleteItems(LOCAL_VERSION_STORE, [versionId]);
+      await this.cleanupOrphanedAudioBlocks();
       return true;
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Version delete failed", error);
@@ -3734,6 +3753,10 @@ export class ProjectWorkspaceService {
    */
   private async cleanupOrphanedAudioBlocks(): Promise<number> {
     try {
+      const now = Date.now();
+      for (const [id, pending] of this.pendingDeletedVersions) {
+        if (pending.expiresAt <= now) this.pendingDeletedVersions.delete(id);
+      }
       const referenced = new Set<string>();
       const collect = (bundle: any) => {
         for (const asset of bundle?.audioAssets ?? []) {
@@ -3753,6 +3776,9 @@ export class ProjectWorkspaceService {
       for (const item of Array.isArray(cached) ? cached : []) {
         collect(item);
         collect(item?.payload);
+      }
+      for (const pending of this.pendingDeletedVersions.values()) {
+        collect(pending.payload);
       }
 
       let keys: string[];
