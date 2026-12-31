@@ -3,6 +3,7 @@ import {
   expectFilmMakerCancelledQueueFits,
   expectFilmMakerFailedQueueFits,
   expectFilmMakerPartiallyRetriedQueueFits,
+  expectFilmMakerPausedQueueFits,
   expectFilmMakerFailedSectionFits,
   expectFilmMakerProductionFits,
   expectFilmMakerRetriedSectionFits,
@@ -590,6 +591,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerPartiallyRetriedQueueFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker paused queue on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('pauses the active part when the tab hides and resumes it when the tab returns', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerPausedQueueFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });

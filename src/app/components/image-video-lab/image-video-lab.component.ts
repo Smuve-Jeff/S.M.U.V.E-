@@ -692,6 +692,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   readonly exportPaused = signal(false);
   private exportPausedForHidden = false;
   private exportWakeLock: { release: () => Promise<void> } | null = null;
+  private exportWakeLockPending: Promise<void> | null = null;
   /** A single capture stopped by a hidden tab, restarted when it returns. */
   private pendingHiddenExport: { start: number; seconds: number } | null = null;
   /** Stops the real-time recorder; the frame-locked loop checks the flag. */
@@ -8045,6 +8046,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    */
   private acquireExportWakeLock(): Promise<void> | null {
     if (this.exportWakeLock) return null;
+    if (this.exportWakeLockPending) return this.exportWakeLockPending;
     const wakeLock =
       typeof navigator === 'undefined'
         ? undefined
@@ -8056,15 +8058,24 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
             };
           }).wakeLock;
     if (!wakeLock?.request) return null;
-    return (async () => {
+    // A hidden tab and the returning capture path can both ask for a lock in
+    // the same turn; share the pending request so the second lock is not lost.
+    let pending: Promise<void>;
+    pending = (async () => {
       try {
         this.exportWakeLock = await wakeLock.request('screen');
       } catch {
         // A denied or unsupported lock must not fail the render; the manual
         // keep-visible rule still applies.
         this.exportWakeLock = null;
+      } finally {
+        if (this.exportWakeLockPending === pending) {
+          this.exportWakeLockPending = null;
+        }
       }
     })();
+    this.exportWakeLockPending = pending;
+    return pending;
   }
 
   private releaseExportWakeLock(): void {
@@ -8283,13 +8294,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const wakeLock = this.acquireExportWakeLock();
     if (wakeLock) await wakeLock;
     try {
-      const ok = await this.runExportRange(plan.start, plan.seconds);
-      if (!ok && this.exportPausedForHidden) {
-        this.pendingHiddenExport = {
-          start: plan.start,
-          seconds: plan.seconds,
-        };
-      }
+      await this.runSingleExportAttempt({
+        start: plan.start,
+        seconds: plan.seconds,
+      });
     } finally {
       this.releaseExportWakeLock();
     }
@@ -8303,12 +8311,32 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const wakeLock = this.acquireExportWakeLock();
     if (wakeLock) await wakeLock;
     try {
-      const ok = await this.runExportRange(plan.start, plan.seconds);
-      if (!ok && this.exportPausedForHidden) {
-        this.pendingHiddenExport = plan;
-      }
+      await this.runSingleExportAttempt(plan);
     } finally {
       this.releaseExportWakeLock();
+    }
+  }
+
+  /**
+   * Run one single-range capture and handle a hidden tab. If the tab returns
+   * before the interrupted pass finishes, no later visibility event will come
+   * to restart it, so restart the same range here instead of parking it.
+   */
+  private async runSingleExportAttempt(plan: {
+    start: number;
+    seconds: number;
+  }): Promise<void> {
+    while (true) {
+      const ok = await this.runExportRange(plan.start, plan.seconds);
+      if (ok || !this.exportPausedForHidden) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.pendingHiddenExport = plan;
+        return;
+      }
+      this.exportPausedForHidden = false;
+      this.exportPaused.set(false);
+      const wakeLock = this.acquireExportWakeLock();
+      if (wakeLock) await wakeLock;
     }
   }
 

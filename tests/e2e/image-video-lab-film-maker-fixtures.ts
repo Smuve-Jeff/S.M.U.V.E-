@@ -113,6 +113,25 @@ const setFilmMakerStartFromEnd = async (
 
 type MusicCutdownPlatform = 'Instagram / Facebook Feed' | 'Pre-roll / Trailer';
 
+/** Let a test toggle the browser's own tab visibility and fire the real event. */
+const installTabVisibilityStub = async (page: Page) => {
+  await page.addInitScript(() => {
+    let hidden = false;
+    (window as any).__setTabHidden = (value: boolean) => {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    Object.defineProperty(Document.prototype, 'hidden', {
+      configurable: true,
+      get: () => hidden,
+    });
+    Object.defineProperty(Document.prototype, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    });
+  });
+};
+
 /** Open Music Video Maker with short four-bar parts for a queue check. */
 const openMusicVideoMakerQueue = async (
   page: Page,
@@ -686,6 +705,88 @@ export const expectFilmMakerPartiallyRetriedQueueFits = async (
   expectFilmMakerLayoutFits(layout);
   expect(layout.readiness).toBe('');
   expect(layout.rows).toBe(partCount);
+};
+
+/**
+ * Pause a running two-part Music Video Maker queue when the tab hides, then
+ * confirm the queue restarts the interrupted part when the tab returns.
+ */
+export const expectFilmMakerPausedQueueFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await installTabVisibilityStub(page);
+  const film = await openMusicVideoMakerQueue(
+    page,
+    options.zoom,
+    'Pre-roll / Trailer'
+  );
+  const rows = page.locator('.film-maker-row');
+  await expect(rows).toHaveCount(2, { timeout: 10_000 });
+  const { queueButton, meta, manifestButton, readiness, feedback } =
+    filmMakerQueueLocators(page, film);
+  await expect(queueButton).toHaveText('QUEUE 2 PARTS');
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = true;
+    scope.__videoEncodeDelayMs = 12;
+    scope.MediaRecorder = undefined;
+  });
+
+  await queueButton.click();
+  await expect(feedback).toContainText('AUDIO CAPTURED - RENDERING', {
+    timeout: 10_000,
+  });
+  await page.evaluate(() => (window as any).__setTabHidden(true));
+  await expect(feedback).toContainText(
+    'PART 1 PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.'
+  );
+  const paused = film.locator('.film-maker-paused');
+  await expect(paused).toBeVisible();
+  await expect(paused).toContainText(
+    'Export paused — return to this tab and the active part will restart. Completed parts are kept.'
+  );
+  await expect(paused).not.toContainText('section');
+  await expect(meta).toHaveText('0 / 2 RENDERED');
+  await expect(readiness).toHaveText(
+    'MANIFEST BLOCKED: Part 1 was interrupted and is incomplete. +1 MORE ISSUE.'
+  );
+  await expect(queueButton).toHaveText('QUEUE 0/2');
+  await expect(queueButton).toBeDisabled();
+  await expect(manifestButton).toBeDisabled();
+  expect(downloads).toHaveLength(0);
+  await settleLabText(page);
+  const pausedLayout = await collectFilmMakerLayout(page);
+  expectFilmMakerLayoutFits(pausedLayout);
+  expect(pausedLayout.readiness).toBe(
+    'MANIFEST BLOCKED: Part 1 was interrupted and is incomplete. +1 MORE ISSUE.'
+  );
+  expect(pausedLayout.rows).toBe(2);
+
+  await page.evaluate(() => (window as any).__setTabHidden(false));
+  await expect(meta).toHaveText('2 / 2 RENDERED', { timeout: 60_000 });
+  await expect(readiness).toHaveCount(0);
+  await expect(film.locator('.film-maker-paused')).toHaveCount(0);
+  await expect(queueButton).toHaveText('QUEUE 2 PARTS');
+  await expect(queueButton).toBeEnabled();
+  await expect(manifestButton).toBeEnabled();
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE COMPLETE: 2 PARTS DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.'
+  );
+  await expect.poll(() => downloads.length, { timeout: 10_000 }).toBe(2);
+  expect(downloads[0]).toMatch(
+    /^smuve_music_music-video-master_\d{8}_\d{6}_part-001_0-00\.webm$/
+  );
+  expect(downloads[1]).toMatch(
+    /^smuve_music_music-video-master_\d{8}_\d{6}_part-002_\d+-\d{2}\.webm$/
+  );
+  await settleLabText(page);
+  const resumedLayout = await collectFilmMakerLayout(page);
+  expectFilmMakerLayoutFits(resumedLayout);
+  expect(resumedLayout.readiness).toBe('');
+  expect(resumedLayout.rows).toBe(2);
 };
 
 /**

@@ -7132,6 +7132,7 @@ describe('ImageVideoLabComponent', () => {
     it('restarts a single capture when the tab returns', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(10);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
       const run = jest
         .spyOn(component as any, 'runExportRange')
         .mockImplementationOnce(async () => {
@@ -7143,11 +7144,46 @@ describe('ImageVideoLabComponent', () => {
       await component.exportVideo();
       expect(run).toHaveBeenCalledTimes(1);
 
+      hidden.mockReturnValue(false);
       component.onExportVisibilityChange();
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(run).toHaveBeenCalledTimes(2);
       expect(component.exportPaused()).toBe(false);
+      hidden.mockRestore();
+    });
+
+    it('restarts a single capture when the tab returns before the paused pass finishes', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(10);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      const release = jest.fn().mockResolvedValue(undefined);
+      const request = jest.fn().mockResolvedValue({ release });
+      Object.defineProperty(navigator, 'wakeLock', {
+        configurable: true,
+        value: { request },
+      });
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementationOnce(async () => {
+          component.isExporting.set(true);
+          component.onExportVisibilityChange();
+          hidden.mockReturnValue(false);
+          component.onExportVisibilityChange();
+          component.isExporting.set(false);
+          return false;
+        })
+        .mockResolvedValue(true);
+
+      await component.exportVideo();
+
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(component.exportPaused()).toBe(false);
+      expect((component as any).pendingHiddenExport).toBeNull();
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(release).toHaveBeenCalledTimes(1);
+      delete (navigator as unknown as { wakeLock?: unknown }).wakeLock;
+      hidden.mockRestore();
     });
 
     it('does not pause an idle tab', async () => {
