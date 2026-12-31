@@ -4824,16 +4824,17 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   async undoVersionDelete(): Promise<void> {
     const pending = this.pendingVersionUndo();
     if (!pending) return;
-    this.clearVersionUndoTimer();
-    this.pendingVersionUndo.set(null);
 
     const restored = await this.projectWorkspace.restoreDeletedVersion(
       pending.version,
     );
     if (!restored) {
+      // Keep the undo button and its timer so the artist can try again.
       this.setsError.set('That version could not be put back.');
       return;
     }
+    this.clearVersionUndoTimer();
+    this.pendingVersionUndo.set(null);
     if (this.setsVersionsFor() === pending.projectId) {
       this.setsVersions.set(
         await this.projectWorkspace.listLocalVersions(pending.projectId),
