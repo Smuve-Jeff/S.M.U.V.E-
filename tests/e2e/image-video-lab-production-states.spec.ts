@@ -448,57 +448,8 @@ const expectPhotoStudioFailuresFits = async (
   expect(enhanceCalls).toBe(2);
 };
 
-const expectFilmMakerProductionFits = async (
-  page: Page,
-  options: { zoom: boolean }
-) => {
-  const longFile =
-    'smuve_film_section_UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.mp4';
-  await openReadyLab(page, options.zoom);
-  await uploadTimelineStill(page);
-  await page.locator('.film-maker-launch').click();
-  const film = page.locator('.film-maker');
-  await expect(film).toBeVisible({ timeout: 10_000 });
-  await expect(page.locator('.film-maker-row').first()).toBeVisible({
-    timeout: 10_000,
-  });
-  const rowCount = await page.locator('.film-maker-row').count();
-  expect(rowCount).toBeGreaterThan(0);
-  const queueButton = film
-    .locator('.film-maker-panel')
-    .first()
-    .locator('.film-maker-primary');
-  await expect(queueButton).toContainText(/QUEUE \d+ (SECTION|SECTIONS)/);
-
-  const stitchInput = page.locator('.film-maker-file input[type="file"]');
-  await stitchInput.setInputFiles([
-    { name: longFile, mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
-    {
-      name: `second_${longFile}`,
-      mimeType: 'video/mp4',
-      buffer: Buffer.from('bbb'),
-    },
-  ]);
-  await expect(page.locator('.film-maker-file-list li')).toHaveCount(2);
-  await expect(
-    page.locator('.film-maker-file-list li').first()
-  ).toContainText('UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
-  const stitchStatus = film.locator('.film-maker-meta span[role="status"]');
-  await expect(stitchStatus).toHaveText('2 SECTIONS READY TO STITCH.');
-  await expect(
-    film.locator('.film-maker-panel[aria-label="Stitch sections"] .film-maker-primary')
-  ).toBeEnabled();
-
-  // Queueing the offered sections records them as pending, so the manifest
-  // readiness line appears without seeding component state.
-  await queueButton.click();
-  const readiness = film.locator('.film-maker-readiness');
-  await expect(readiness).toBeVisible({ timeout: 10_000 });
-  await expect(readiness).toContainText('MANIFEST BLOCKED:');
-  await expect(queueButton).toContainText(/QUEUE \d+\/\d+/);
-  await settleLabText(page);
-
-  const layout = await page.evaluate(() => {
+const collectFilmMakerLayout = (page: Page) =>
+  page.evaluate(() => {
     const scan = (window as any).__labLayoutScanner;
     const issues: string[] = [];
     const film = document.querySelector('.film-maker') as HTMLElement | null;
@@ -581,8 +532,7 @@ const expectFilmMakerProductionFits = async (
     const statusEl = film.querySelector(
       '.film-maker-meta span[role="status"]'
     ) as HTMLElement | null;
-    if (!readinessEl) issues.push('missing manifest readiness');
-    else if (readinessEl.scrollWidth > readinessEl.clientWidth + 1) {
+    if (readinessEl && readinessEl.scrollWidth > readinessEl.clientWidth + 1) {
       issues.push(`readiness overflow sw=${readinessEl.scrollWidth} cw=${readinessEl.clientWidth}`);
     }
     if (!statusEl) issues.push('missing stitch status');
@@ -598,11 +548,155 @@ const expectFilmMakerProductionFits = async (
       ...scan.pageOverflow(),
     };
   });
+
+const expectFilmMakerProductionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const longFile =
+    'smuve_film_section_UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.mp4';
+  await openReadyLab(page, options.zoom);
+  await uploadTimelineStill(page);
+  await page.locator('.film-maker-launch').click();
+  const film = page.locator('.film-maker');
+  await expect(film).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.film-maker-row').first()).toBeVisible({
+    timeout: 10_000,
+  });
+  const rowCount = await page.locator('.film-maker-row').count();
+  expect(rowCount).toBeGreaterThan(0);
+  const queueButton = film
+    .locator('.film-maker-panel')
+    .first()
+    .locator('.film-maker-primary');
+  await expect(queueButton).toContainText(/QUEUE \d+ (SECTION|SECTIONS)/);
+
+  const stitchInput = page.locator('.film-maker-file input[type="file"]');
+  await stitchInput.setInputFiles([
+    { name: longFile, mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
+    {
+      name: `second_${longFile}`,
+      mimeType: 'video/mp4',
+      buffer: Buffer.from('bbb'),
+    },
+  ]);
+  await expect(page.locator('.film-maker-file-list li')).toHaveCount(2);
+  await expect(
+    page.locator('.film-maker-file-list li').first()
+  ).toContainText('UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
+  const stitchStatus = film.locator('.film-maker-meta span[role="status"]');
+  await expect(stitchStatus).toHaveText('2 SECTIONS READY TO STITCH.');
+  await expect(
+    film.locator('.film-maker-panel[aria-label="Stitch sections"] .film-maker-primary')
+  ).toBeEnabled();
+
+  // Queueing the offered sections records them as pending, so the manifest
+  // readiness line appears without seeding component state.
+  await queueButton.click();
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toBeVisible({ timeout: 10_000 });
+  await expect(readiness).toContainText('MANIFEST BLOCKED:');
+  await expect(queueButton).toContainText(/QUEUE \d+\/\d+/);
+  await settleLabText(page);
+
+  const layout = await collectFilmMakerLayout(page);
   expect(layout.issues).toEqual([]);
   expect(layout.readiness).toContain('MANIFEST BLOCKED:');
   expect(layout.stitchStatus).toBe('2 SECTIONS READY TO STITCH.');
   expect(layout.fileRows).toBe(2);
   expect(layout.rows).toBe(rowCount);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectFilmMakerSkippedSectionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await openReadyLab(page, options.zoom);
+  await uploadTimelineStill(page);
+  await page.locator('.film-maker-launch').click();
+  const film = page.locator('.film-maker');
+  await expect(film).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.film-maker-row').first()).toBeVisible({
+    timeout: 10_000,
+  });
+  const rows = await page.locator('.film-maker-row').count();
+  expect(rows).toBeGreaterThan(1);
+  await page.locator('.film-maker-row input[type="checkbox"]').first().uncheck();
+  const queueButton = film
+    .locator('.film-maker-panel')
+    .first()
+    .locator('.film-maker-primary');
+  await expect(queueButton).toHaveText(`QUEUE ${rows - 1} SECTIONS`);
+  await queueButton.click();
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toBeVisible({ timeout: 10_000 });
+  await expect(readiness).toContainText(
+    'Part 1 was not captured (skipped).'
+  );
+  await expect(queueButton).toContainText(/QUEUE 0\/\d+/);
+  await expect(film.locator('.film-maker-retry')).toHaveText(
+    'CAPTURE 1 BLOCKING SECTION'
+  );
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toContain(
+    'MANIFEST BLOCKED: Part 1 was not captured (skipped).'
+  );
+  expect(layout.rows).toBeGreaterThan(0);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectFilmMakerStitchFailureFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  // Simulate an unreachable FFmpeg CDN so the real stitch button and service
+  // catch run without downloading the 30 MB wasm core.
+  await page.route('**/ffmpeg-core*', (route) => route.abort('failed'));
+  await openReadyLab(page, options.zoom);
+  await uploadTimelineStill(page);
+  await page.locator('.film-maker-launch').click();
+  const film = page.locator('.film-maker');
+  await expect(film).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.film-maker-row').first()).toBeVisible({
+    timeout: 10_000,
+  });
+  const stitchInput = page.locator('.film-maker-file input[type="file"]');
+  await stitchInput.setInputFiles([
+    { name: 'part-001.mp4', mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
+    { name: 'part-002.mp4', mimeType: 'video/mp4', buffer: Buffer.from('bbb') },
+  ]);
+  const stitchPanel = film.locator(
+    '.film-maker-panel[aria-label="Stitch sections"]'
+  );
+  const stitchButton = stitchPanel.locator('.film-maker-primary');
+  await expect(stitchButton).toBeEnabled();
+  await stitchButton.click();
+  const stitchStatus = stitchPanel.locator('.film-maker-meta span[role="status"]');
+  await expect(stitchStatus).toHaveText(
+    'THE FFMPEG CORE COULD NOT LOAD. CHECK THE CONNECTION AND RETRY.',
+    { timeout: 15_000 }
+  );
+  await expect(stitchButton).toBeEnabled();
+  await expect(stitchButton).toHaveText('STITCH TO MP4');
+  await expect(
+    stitchPanel.locator('.film-maker-secondary').filter({ hasText: 'CLEAR' })
+  ).toBeEnabled();
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.stitchStatus).toBe(
+    'THE FFMPEG CORE COULD NOT LOAD. CHECK THE CONNECTION AND RETRY.'
+  );
+  expect(layout.readiness).toBe('');
   expect(layout.shellScrollWidth).toBeLessThanOrEqual(
     layout.shellClientWidth + 1
   );
@@ -651,6 +745,36 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerProductionFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker skipped section on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('shows the skipped section and blocking capture action inside the panel', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerSkippedSectionFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker stitch failure on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps the FFmpeg load error inside the stitch panel and re-enables actions', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerStitchFailureFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });

@@ -353,14 +353,22 @@ export class FfmpegVideoExportService {
           import('@ffmpeg/util'),
         ]);
         const ffmpeg = new FFmpeg() as unknown as FfmpegLike;
-        const coreURL = await toBlobURL(
-          `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`,
-          'text/javascript',
-        );
-        const wasmURL = await toBlobURL(
-          `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`,
-          'application/wasm',
-        );
+        let coreURL: string;
+        let wasmURL: string;
+        try {
+          coreURL = await toBlobURL(
+            `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.js`,
+            'text/javascript',
+          );
+          wasmURL = await toBlobURL(
+            `${FFMPEG_CORE_BASE_URL}/ffmpeg-core.wasm`,
+            'application/wasm',
+          );
+        } catch {
+          throw new Error(
+            'The FFmpeg core could not load. Check the connection and retry.',
+          );
+        }
         let loadTimer: ReturnType<typeof setTimeout> | null = null;
         try {
           await Promise.race([

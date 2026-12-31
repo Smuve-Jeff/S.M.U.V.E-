@@ -9,7 +9,22 @@ import {
   type FfmpegLike,
 } from './ffmpeg-video-export.service';
 import { TestBed } from '@angular/core/testing';
+import { toBlobURL } from '@ffmpeg/util';
 import { LoggingService } from './logging.service';
+
+jest.mock('@ffmpeg/ffmpeg', () => ({
+  FFmpeg: class {
+    load = jest.fn(async () => true);
+    on = jest.fn();
+    terminate = jest.fn();
+  },
+}));
+jest.mock('@ffmpeg/util', () => ({
+  fetchFile: jest.fn(),
+  toBlobURL: jest.fn(async () => {
+    throw new TypeError('Failed to fetch');
+  }),
+}));
 
 /** Build a minimal but structurally valid MP4 byte sequence. */
 function fakeMp4(brand = 'isom'): Uint8Array {
@@ -207,6 +222,18 @@ describe('FfmpegVideoExportService', () => {
       ],
     });
     svc = TestBed.inject(FfmpegVideoExportService);
+  });
+
+  it('reports a clear message when the FFmpeg core download fails', async () => {
+    (toBlobURL as jest.Mock).mockClear();
+    await expect(svc.loadFfmpeg()).rejects.toThrow(
+      'The FFmpeg core could not load. Check the connection and retry.'
+    );
+    // A failed download is not cached; the next call retries the download.
+    await expect(svc.loadFfmpeg()).rejects.toThrow(
+      'The FFmpeg core could not load. Check the connection and retry.'
+    );
+    expect(toBlobURL).toHaveBeenCalledTimes(2);
   });
 
   it('transcodes a capture to a validated MP4 blob via a fake FFmpeg', async () => {
