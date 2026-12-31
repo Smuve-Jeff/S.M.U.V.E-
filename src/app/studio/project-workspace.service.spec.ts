@@ -23,6 +23,7 @@ import { TempoMapService } from "./tempo-map.service";
 import { MeterMapService } from "./meter-map.service";
 import { VcaBusService } from "./vca-bus.service";
 import * as audioChannelCodec from "./audio-channel-codec.util";
+import { makeWavBlobFromChannels } from "../testing/mocks/wav-fixture";
 
 const createFakeAudioBuffer = (
   channels: number[][],
@@ -63,6 +64,7 @@ describe("ProjectWorkspaceService", () => {
   let sceneBaseTempo: ReturnType<typeof signal<number>>;
   let getItem: jest.Mock;
   let getAllItems: jest.Mock;
+  let getAllKeys: jest.Mock;
   let deleteItems: jest.Mock;
   let projectRemove: jest.Mock;
   let tempoMarkers: ReturnType<typeof signal<any[]>>;
@@ -218,6 +220,7 @@ describe("ProjectWorkspaceService", () => {
     sceneBaseTempo = signal(120);
     getItem = jest.fn().mockResolvedValue(null);
     getAllItems = jest.fn().mockResolvedValue([]);
+    getAllKeys = jest.fn().mockResolvedValue([]);
     deleteItems = jest.fn().mockResolvedValue(undefined);
     projectRemove = jest.fn().mockResolvedValue(false);
     tempoMarkers = signal<any[]>([]);
@@ -430,6 +433,7 @@ describe("ProjectWorkspaceService", () => {
             persistenceStatus: jest.fn().mockResolvedValue('ready'),
             getItem,
             getAllItems,
+            getAllKeys,
             deleteItems,
           },
         },
@@ -788,6 +792,389 @@ describe("ProjectWorkspaceService", () => {
     ).toBeGreaterThanOrEqual(4);
   });
 
+  it("writes a long streamed take to storage in blocks and loads them back", async () => {
+    const sampleRate = 8000;
+    const frameCount = sampleRate * 120; // two minutes
+    const blockSize = 65_536;
+    const blockReads: Array<[number, number]> = [];
+    const readPcmBlock = jest.fn(async (start: number, count: number) => {
+      blockReads.push([start, count]);
+      return [
+        Float32Array.from(
+          { length: count },
+          (_, i) => ((start + i) % sampleRate) / sampleRate,
+        ),
+        Float32Array.from(
+          { length: count },
+          (_, i) => -((start + i) % sampleRate) / sampleRate,
+        ),
+      ];
+    });
+    const captureFullBuffer = jest.fn(async () => {
+      throw new Error("save must not copy the whole take into one buffer");
+    });
+    const residentWindow = createFakeAudioBuffer(
+      [[0.1, 0.2], [0.5, 0.6]],
+      sampleRate,
+    );
+    const streamer = {
+      setPlayhead: jest.fn(),
+      getResidentBuffer: jest.fn(() => residentWindow),
+      getRemainingSecondsFrom: jest.fn(() => frameCount / sampleRate),
+      getSampleRate: jest.fn(() => sampleRate),
+      getChannelCount: jest.fn(() => 2),
+      getFrameCount: jest.fn(() => frameCount),
+      getDuration: jest.fn(() => frameCount / sampleRate),
+      readPcmBlock,
+      captureFullBuffer,
+    };
+    const clipId = "clip-long-stream";
+    stemAudioCache.set(clipId, residentWindow);
+    tracks.set([
+      {
+        id: "track-long-stream",
+        type: "audio",
+        notes: [],
+        clips: [
+          {
+            id: clipId,
+            type: "audio",
+            start: 0,
+            length: 240,
+            audioRefId: clipId,
+            clipStreamer: streamer,
+            clipOriginSeconds: 0,
+            clipLengthSeconds: frameCount / sampleRate,
+            clipSampleRate: sampleRate,
+            clipChannels: 2,
+          },
+        ],
+      },
+    ]);
+
+    await service.manualSave();
+
+    expect(captureFullBuffer).not.toHaveBeenCalled();
+    const expectedBlocks = Math.ceil(frameCount / blockSize);
+    expect(expectedBlocks).toBeGreaterThan(2);
+    expect(readPcmBlock).toHaveBeenCalledTimes(expectedBlocks);
+    expect(blockReads[0]).toEqual([0, blockSize]);
+    expect(
+      blockReads.every(
+        ([start, count]) =>
+          count > 0 && count <= blockSize && start + count <= frameCount,
+      ),
+    ).toBe(true);
+    const lastRead = blockReads[blockReads.length - 1];
+    expect(lastRead[0] + lastRead[1]).toBe(frameCount);
+    expect(lastRead[1]).toBeLessThan(blockSize);
+
+    // Each block goes straight to its own storage record with no full-take
+    // channel array in memory or in the project record.
+    const blockSaves = saveItem.mock.calls.filter(
+      ([store]) => store === "project_audio_blocks",
+    );
+    expect(blockSaves).toHaveLength(expectedBlocks);
+    const blockById = new Map<string, any>();
+    let savedFrames = 0;
+    for (const [, record] of blockSaves) {
+      expect(record.channels[0]).toBeInstanceOf(Float32Array);
+      expect(record.channels[0].length).toBe(record.frameCount);
+      expect(record.channels[1]).toHaveLength(record.frameCount);
+      expect(record.frameCount).toBeLessThanOrEqual(blockSize);
+      expect(record.startFrame).toBe(savedFrames);
+      savedFrames += record.frameCount;
+      blockById.set(record.id, record);
+    }
+    expect(savedFrames).toBe(frameCount);
+    expect(blockSaves[0][1].id).toBe(
+      blockSaves[0][1].prefix + ":0",
+    );
+
+    const stored = saveItem.mock.calls.find(
+      ([store]) => store === "projects",
+    )?.[1];
+    const storedClip = stored.tracks[0].clips[0];
+    expect(storedClip.clipStreamer).toBeUndefined();
+    expect(storedClip.offset).toBe(0);
+    const asset = stored.audioAssets.find(
+      (item: any) => item.id === clipId,
+    );
+    expect(asset).toEqual(
+      expect.objectContaining({
+        id: clipId,
+        sampleRate,
+        channelCount: 2,
+        frameCount,
+        channels: [],
+      }),
+    );
+    expect(asset.channels).toHaveLength(0);
+    expect(asset.blocks).toEqual({
+      prefix: blockSaves[0][1].prefix,
+      blockFrames: blockSize,
+      blockCount: expectedBlocks,
+    });
+    expect(service.audioIntegrity()?.ok).toBe(true);
+
+    // Reopen from the stored record: every block is read back and the take is
+    // playable with samples from the start, a block boundary and the end.
+    tracks.set([]);
+    stemAudioCache.clear();
+    const storedRecord = {
+      id: `project_${stored.metadata.id}`,
+      ...stored,
+      savedAt: Date.now(),
+      source: "manual",
+    };
+    getItem.mockImplementation(async (store: string, id: string) => {
+      if (store === "projects") return storedRecord;
+      if (store === "project_audio_blocks") return blockById.get(id) ?? null;
+      return null;
+    });
+
+    const loaded = await service.loadProject(stored.metadata.id);
+
+    expect(loaded).toBeTruthy();
+    expect(getItem).toHaveBeenCalledWith(
+      "project_audio_blocks",
+      `${asset.blocks.prefix}:0`,
+    );
+    expect(stemAudioCache.has(clipId)).toBe(true);
+    const restored = stemAudioCache.get(clipId);
+    expect(restored.getChannelData(0)).toHaveLength(frameCount);
+    const expectedSample = (frame: number, channel: number) =>
+      (((frame % sampleRate) / sampleRate) * (channel === 0 ? 1 : -1));
+    expect(restored.getChannelData(0)[0]).toBeCloseTo(
+      expectedSample(0, 0),
+      5,
+    );
+    expect(restored.getChannelData(0)[blockSize]).toBeCloseTo(
+      expectedSample(blockSize, 0),
+      5,
+    );
+    expect(restored.getChannelData(1)[frameCount - 1]).toBeCloseTo(
+      expectedSample(frameCount - 1, 1),
+      5,
+    );
+  });
+
+  it("restores a block-backed clip on project, local version and recovery restores", async () => {
+    const sampleRate = 48000;
+    const prefix = "proj_restore:manual:v1:clip-block";
+    const blockRecords = new Map<string, any>([
+      [
+        `${prefix}:0`,
+        {
+          id: `${prefix}:0`,
+          prefix,
+          frameCount: 4,
+          channels: [Float32Array.from([0.1, 0.2, 0.3, 0.4])],
+        },
+      ],
+      [
+        `${prefix}:1`,
+        {
+          id: `${prefix}:1`,
+          prefix,
+          frameCount: 2,
+          channels: [Float32Array.from([0.5, 0.6])],
+        },
+      ],
+    ]);
+    const record: any = {
+      id: "project_proj_restore",
+      ...makeBundle(),
+      metadata: { ...metadata, id: "proj_restore", name: "Block Restore" },
+      tracks: [
+        {
+          id: "track-block",
+          type: "audio",
+          notes: [],
+          clips: [
+            {
+              id: "clip-block",
+              type: "audio",
+              start: 0,
+              length: 1,
+              audioRefId: "clip-block",
+            },
+          ],
+        },
+      ],
+      audioAssets: [
+        {
+          id: "clip-block",
+          sampleRate,
+          channelCount: 1,
+          frameCount: 6,
+          duration: 6 / sampleRate,
+          channels: [],
+          blocks: { prefix, blockFrames: 4, blockCount: 2 },
+        },
+      ],
+      savedAt: 500,
+      source: "manual",
+    };
+    const expectRestored = () => {
+      expect(stemAudioCache.has("clip-block")).toBe(true);
+      const samples = Array.from(
+        stemAudioCache.get("clip-block").getChannelData(0),
+      );
+      expect(samples).toHaveLength(6);
+      [0.1, 0.2, 0.3, 0.4, 0.5, 0.6].forEach((value, index) => {
+        expect(samples[index]).toBeCloseTo(value, 5);
+      });
+    };
+    getItem.mockImplementation(async (store: string, id: string) =>
+      store === "project_audio_blocks" ? blockRecords.get(id) ?? null : null,
+    );
+    getAllItems.mockImplementation(async (store: string) =>
+      store === "projects" ? [record] : [],
+    );
+
+    await expect(service.restoreProjectVersion(record.id)).resolves.toBe(true);
+    expectRestored();
+
+    tracks.set([]);
+    stemAudioCache.clear();
+    const version: any = {
+      id: "version_proj_restore_500",
+      projectId: "proj_restore",
+      savedAt: 500,
+      title: "Block Restore",
+      version: 1,
+      payload: record,
+    };
+    await expect(service.restoreLocalVersion(version)).resolves.toBe(true);
+    expectRestored();
+
+    tracks.set([]);
+    stemAudioCache.clear();
+    await expect(service.restoreLatestProjectState()).resolves.toBe(true);
+    expectRestored();
+    expect(service.metadata()?.id).toBe("proj_restore");
+  });
+
+  it("deletes unreferenced audio blocks after a save, a version prune and a project delete", async () => {
+    const stores: Record<string, Map<string, any>> = {
+      projects: new Map(),
+      offline_local_cache: new Map(),
+      project_audio_blocks: new Map(),
+    };
+    saveItem.mockImplementation(async (store: string, item: any) => {
+      (stores[store] ??= new Map()).set(item.id, item);
+    });
+    getItem.mockImplementation(async (store: string, id: string) =>
+      stores[store]?.get(id) ?? null,
+    );
+    getAllItems.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.values() ?? []),
+    );
+    getAllKeys.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.keys() ?? []),
+    );
+    deleteItems.mockImplementation(async (store: string, ids: string[]) => {
+      for (const id of ids) stores[store]?.delete(id);
+    });
+
+    const projectId = "proj_cleanup";
+    const bundle = makeBundle();
+    const withBlocks = (prefix: string, blockCount: number) => ({
+      ...bundle,
+      metadata: { ...metadata, id: projectId },
+      audioAssets: [
+        {
+          id: "clip-clean",
+          sampleRate: 48000,
+          channelCount: 1,
+          frameCount: blockCount * 65536,
+          duration: 1,
+          channels: [],
+          blocks: { prefix, blockFrames: 65536, blockCount },
+        },
+      ],
+    });
+    const block = (prefix: string, index: number) => ({
+      id: `${prefix}:${index}`,
+      prefix,
+      index,
+    });
+    const projectPrefix = "proj_cleanup:manual:v2:clip-clean";
+    const keptPrefix = "proj_cleanup:recovery:v1:keep";
+    const stalePrefix = "proj_cleanup:recovery:v1:stale";
+    stores.projects.set("project_proj_cleanup", {
+      id: "project_proj_cleanup",
+      ...withBlocks(projectPrefix, 2),
+      savedAt: 100,
+      source: "manual",
+    });
+    stores.project_audio_blocks.set(
+      `${projectPrefix}:0`,
+      block(projectPrefix, 0),
+    );
+    stores.project_audio_blocks.set(
+      `${projectPrefix}:1`,
+      block(projectPrefix, 1),
+    );
+    stores.offline_local_cache.set("version_proj_cleanup_200", {
+      id: "version_proj_cleanup_200",
+      projectId,
+      savedAt: 200,
+      title: "Kept",
+      version: 2,
+      payload: { id: "project_proj_cleanup", ...withBlocks(keptPrefix, 1) },
+    });
+    stores.offline_local_cache.set("version_proj_cleanup_100", {
+      id: "version_proj_cleanup_100",
+      projectId,
+      savedAt: 100,
+      title: "Stale",
+      version: 1,
+      payload: { id: "project_proj_cleanup", ...withBlocks(stalePrefix, 1) },
+    });
+    stores.project_audio_blocks.set(
+      `${keptPrefix}:0`,
+      block(keptPrefix, 0),
+    );
+    stores.project_audio_blocks.set(
+      `${stalePrefix}:0`,
+      block(stalePrefix, 0),
+    );
+    const oldSavePrefix = "old-save:manual:v1:clip";
+    stores.project_audio_blocks.set(
+      `${oldSavePrefix}:0`,
+      block(oldSavePrefix, 0),
+    );
+
+    await service.autoSave();
+
+    expect(stores.project_audio_blocks.has(`${oldSavePrefix}:0`)).toBe(false);
+    expect(stores.project_audio_blocks.has(`${projectPrefix}:0`)).toBe(true);
+    expect(stores.project_audio_blocks.has(`${keptPrefix}:0`)).toBe(true);
+    expect(stores.project_audio_blocks.has(`${stalePrefix}:0`)).toBe(true);
+
+    await service.clearOldLocalVersions(projectId);
+
+    expect(stores.project_audio_blocks.has(`${stalePrefix}:0`)).toBe(false);
+    expect(stores.project_audio_blocks.has(`${keptPrefix}:0`)).toBe(true);
+    expect(stores.project_audio_blocks.has(`${projectPrefix}:0`)).toBe(true);
+
+    projectRemove.mockResolvedValue(false);
+    const deletePrefix = "delete-orphan:manual:v1:clip";
+    stores.project_audio_blocks.set(
+      `${deletePrefix}:0`,
+      block(deletePrefix, 0),
+    );
+
+    await expect(service.deleteLocalProject(projectId)).resolves.toBe(true);
+
+    expect(stores.project_audio_blocks.has(`${projectPrefix}:0`)).toBe(false);
+    expect(stores.project_audio_blocks.has(`${projectPrefix}:1`)).toBe(false);
+    expect(stores.project_audio_blocks.has(`${deletePrefix}:0`)).toBe(false);
+    expect(stores.project_audio_blocks.has(`${keptPrefix}:0`)).toBe(true);
+  });
+
   it("restores an older saved clip with a serialized clipStreamer stub as a classic clip", () => {
     const clipId = "clip-legacy-stream";
     const buffer = createFakeAudioBuffer([[0.1, 0.2, 0.3, 0.4]]);
@@ -1024,6 +1411,206 @@ describe("ProjectWorkspaceService", () => {
     expect(deleteItems).toHaveBeenCalledTimes(1);
     expect(deleteItems).toHaveBeenCalledWith('offline_local_cache', [versionId]);
     await expect(service.deleteLocalVersion('')).resolves.toBe(false);
+  });
+
+  it('keeps audio blocks when one version is deleted so undo restores the clip', async () => {
+    const stores: Record<string, Map<string, any>> = {
+      projects: new Map(),
+      offline_local_cache: new Map(),
+      project_audio_blocks: new Map(),
+    };
+    saveItem.mockImplementation(async (store: string, item: any) => {
+      (stores[store] ??= new Map()).set(item.id, item);
+    });
+    getItem.mockImplementation(async (store: string, id: string) =>
+      stores[store]?.get(id) ?? null,
+    );
+    getAllItems.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.values() ?? []),
+    );
+    getAllKeys.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.keys() ?? []),
+    );
+    deleteItems.mockImplementation(async (store: string, ids: string[]) => {
+      for (const id of ids) stores[store]?.delete(id);
+    });
+
+    const projectId = "proj_undo";
+    const prefix = "proj_undo:recovery:v3:clip-undo";
+    const version: any = {
+      id: "version_proj_undo_300",
+      projectId,
+      savedAt: 300,
+      title: "Undo",
+      version: 3,
+      payload: {
+        id: `project_${projectId}`,
+        ...makeBundle(),
+        metadata: { ...metadata, id: projectId, name: "Undo" },
+        tracks: [
+          {
+            id: "track-undo",
+            type: "audio",
+            notes: [],
+            clips: [
+              {
+                id: "clip-undo",
+                type: "audio",
+                start: 0,
+                length: 1,
+                audioRefId: "clip-undo",
+              },
+            ],
+          },
+        ],
+        audioAssets: [
+          {
+            id: "clip-undo",
+            sampleRate: 48000,
+            channelCount: 1,
+            frameCount: 4,
+            duration: 4 / 48000,
+            channels: [],
+            blocks: { prefix, blockFrames: 2, blockCount: 2 },
+          },
+        ],
+      },
+    };
+    stores.offline_local_cache.set(version.id, version);
+    stores.project_audio_blocks.set(`${prefix}:0`, {
+      id: `${prefix}:0`,
+      prefix,
+      frameCount: 2,
+      channels: [Float32Array.from([0.1, 0.2])],
+    });
+    stores.project_audio_blocks.set(`${prefix}:1`, {
+      id: `${prefix}:1`,
+      prefix,
+      frameCount: 2,
+      channels: [Float32Array.from([0.3, 0.4])],
+    });
+
+    await expect(service.deleteLocalVersion(version.id)).resolves.toBe(true);
+    expect(deleteItems).toHaveBeenCalledWith("offline_local_cache", [version.id]);
+    expect(stores.project_audio_blocks.has(`${prefix}:0`)).toBe(true);
+    expect(stores.project_audio_blocks.has(`${prefix}:1`)).toBe(true);
+
+    await expect(service.restoreDeletedVersion(version)).resolves.toBe(true);
+    tracks.set([]);
+    stemAudioCache.clear();
+    await expect(
+      service.restoreLocalVersion(stores.offline_local_cache.get(version.id)),
+    ).resolves.toBe(true);
+
+    expect(stemAudioCache.has("clip-undo")).toBe(true);
+    const samples = Array.from(
+      stemAudioCache.get("clip-undo").getChannelData(0),
+    );
+    expect(samples).toHaveLength(4);
+    [0.1, 0.2, 0.3, 0.4].forEach((value, index) => {
+      expect(samples[index]).toBeCloseTo(value, 5);
+    });
+  });
+
+  it('keeps a deleted version\'s audio blocks through a save before undo', async () => {
+    const stores: Record<string, Map<string, any>> = {
+      projects: new Map(),
+      offline_local_cache: new Map(),
+      project_audio_blocks: new Map(),
+    };
+    saveItem.mockImplementation(async (store: string, item: any) => {
+      (stores[store] ??= new Map()).set(item.id, item);
+    });
+    getItem.mockImplementation(async (store: string, id: string) =>
+      stores[store]?.get(id) ?? null,
+    );
+    getAllItems.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.values() ?? []),
+    );
+    getAllKeys.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.keys() ?? []),
+    );
+    deleteItems.mockImplementation(async (store: string, ids: string[]) => {
+      for (const id of ids) stores[store]?.delete(id);
+    });
+
+    const projectId = "proj_undo_save";
+    const prefix = "proj_undo_save:recovery:v2:clip-undo-save";
+    const version: any = {
+      id: "version_proj_undo_save_200",
+      projectId,
+      savedAt: 200,
+      title: "Undo After Save",
+      version: 2,
+      payload: {
+        id: `project_${projectId}`,
+        ...makeBundle(),
+        metadata: { ...metadata, id: projectId, name: "Undo After Save" },
+        tracks: [
+          {
+            id: "track-undo-save",
+            type: "audio",
+            notes: [],
+            clips: [
+              {
+                id: "clip-undo-save",
+                type: "audio",
+                start: 0,
+                length: 1,
+                audioRefId: "clip-undo-save",
+              },
+            ],
+          },
+        ],
+        audioAssets: [
+          {
+            id: "clip-undo-save",
+            sampleRate: 48000,
+            channelCount: 1,
+            frameCount: 4,
+            duration: 4 / 48000,
+            channels: [],
+            blocks: { prefix, blockFrames: 2, blockCount: 2 },
+          },
+        ],
+      },
+    };
+    stores.offline_local_cache.set(version.id, version);
+    stores.project_audio_blocks.set(`${prefix}:0`, {
+      id: `${prefix}:0`,
+      prefix,
+      frameCount: 2,
+      channels: [Float32Array.from([0.2, 0.4])],
+    });
+    stores.project_audio_blocks.set(`${prefix}:1`, {
+      id: `${prefix}:1`,
+      prefix,
+      frameCount: 2,
+      channels: [Float32Array.from([0.6, 0.8])],
+    });
+
+    await expect(service.deleteLocalVersion(version.id)).resolves.toBe(true);
+    expect(stores.offline_local_cache.has(version.id)).toBe(false);
+
+    await expect(service.autoSave()).resolves.toBe(true);
+    expect(stores.project_audio_blocks.has(`${prefix}:0`)).toBe(true);
+    expect(stores.project_audio_blocks.has(`${prefix}:1`)).toBe(true);
+
+    await expect(service.restoreDeletedVersion(version)).resolves.toBe(true);
+    tracks.set([]);
+    stemAudioCache.clear();
+    await expect(
+      service.restoreLocalVersion(stores.offline_local_cache.get(version.id)),
+    ).resolves.toBe(true);
+
+    expect(stemAudioCache.has("clip-undo-save")).toBe(true);
+    const samples = Array.from(
+      stemAudioCache.get("clip-undo-save").getChannelData(0),
+    );
+    expect(samples).toHaveLength(4);
+    [0.2, 0.4, 0.6, 0.8].forEach((value, index) => {
+      expect(samples[index]).toBeCloseTo(value, 5);
+    });
   });
 
   it('clears only the set it is asked about', async () => {
@@ -1391,6 +1978,53 @@ describe("ProjectWorkspaceService", () => {
     expect(manager.engine.ctx.decodeAudioData).toHaveBeenCalled();
     expect(manager.stemAudioCache.has('clip-vocal')).toBe(true);
     expect(tracks()[0].clips[0].audioRefId).toBe('clip-vocal');
+    expect(service.audioIntegrity()?.ok).toBe(true);
+    expect(service.canRepairAudio()).toBe(false);
+  });
+
+  it('relinks a WAV take into a streamer without decoding the file', async () => {
+    tracks.set([
+      {
+        id: 'track-vocal',
+        name: 'Lead Vocal',
+        notes: [],
+        clips: [
+          {
+            id: 'clip-vocal',
+            name: 'Take 2',
+            type: 'audio',
+            audioRefId: 'missing-take',
+            start: 0,
+            length: 4,
+          },
+        ],
+      },
+    ]);
+    service.inspectCurrentAudioIntegrity();
+    const issue = service.audioIntegrity()!.issues[0];
+    const manager = TestBed.inject(MusicManagerService) as any;
+    const sampleRate = 8000;
+    const data = Array.from(
+      { length: sampleRate },
+      (_, i) => Math.sin((i / sampleRate) * Math.PI * 2 * 220) * 0.2,
+    );
+    const file = makeWavBlobFromChannels([data], sampleRate) as unknown as File;
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error('relink must not decode the whole file'));
+    manager.engine.ctx.decodeAudioData = decode;
+
+    await expect(service.relinkMissingTake(issue, file)).resolves.toBe(true);
+
+    expect(decode).not.toHaveBeenCalled();
+    expect(manager.stemAudioCache.has('clip-vocal')).toBe(false);
+    const clip = tracks()[0].clips[0];
+    expect(clip.audioRefId).toBe('clip-vocal');
+    expect(clip.clipStreamer).toBeTruthy();
+    expect(clip.clipOriginSeconds).toBe(0);
+    expect(clip.clipLengthSeconds).toBeCloseTo(1, 3);
+    expect(clip.clipSampleRate).toBe(sampleRate);
+    expect(clip.clipChannels).toBe(1);
     expect(service.audioIntegrity()?.ok).toBe(true);
     expect(service.canRepairAudio()).toBe(false);
   });

@@ -103,6 +103,7 @@ import {
 } from "./smart-recording.service";
 import {
   ProjectWorkspaceService,
+  LOCAL_VERSION_UNDO_WINDOW_MS,
   type LocalProjectSummary,
   type LocalProjectVersion,
   type LocalStorageUsage,
@@ -951,7 +952,7 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   } | null>(null);
   private versionUndoTimer: ReturnType<typeof setTimeout> | null = null;
   /** How long a version delete stays undoable. */
-  private readonly versionUndoWindowMs = 8_000;
+  private readonly versionUndoWindowMs = LOCAL_VERSION_UNDO_WINDOW_MS;
   /** The shelf warns at this share of the device's quota. */
   private readonly storageWarnPercent = 80;
 
@@ -5147,9 +5148,9 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       const replaced = await this.replaceOpenProject({
         action: 'set_version',
         alreadyConfirmed: true,
-        replace: () => {
+        replace: async () => {
           attempted = true;
-          restored = this.projectWorkspace.restoreLocalVersion(version);
+          restored = await this.projectWorkspace.restoreLocalVersion(version);
           return restored;
         },
         armAutoSave: true,

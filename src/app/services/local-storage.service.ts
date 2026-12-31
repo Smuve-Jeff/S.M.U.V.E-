@@ -36,7 +36,7 @@ export type StorageDurability =
 })
 export class LocalStorageService {
   private dbName = 'SMUVE_OFFLINE_DB';
-  private dbVersion = 12;
+  private dbVersion = 13;
   private db: IDBDatabase | null = null;
   /** Why persistence is unavailable, when it is. Null while everything works. */
   private unavailableReason: Exclude<PersistenceState, 'ready'> | null = null;
@@ -160,6 +160,12 @@ export class LocalStorageService {
       // project list. Added in v12 — earlier DBs get it on upgrade.
       if (!db.objectStoreNames.contains('cinema_drafts')) {
         db.createObjectStore('cinema_drafts', { keyPath: 'id' });
+      }
+      // Bounded PCM blocks for saved streamed clips. Long takes are written
+      // here one block at a time so a durable save never builds one full-take
+      // channel buffer in memory. Added in v13 — earlier DBs get it on upgrade.
+      if (!db.objectStoreNames.contains('project_audio_blocks')) {
+        db.createObjectStore('project_audio_blocks', { keyPath: 'id' });
       }
     };
 

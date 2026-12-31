@@ -261,6 +261,53 @@ describe('SampleStreamer compressed sources', () => {
     expect(streamer.getDuration()).toBe(8);
   });
 
+  it('reads a bounded PCM block from a compressed source without a full buffer', async () => {
+    const fake = fakeCompressedSource({ duration: 8, sampleRate: 10 });
+    const streamer = new SampleStreamer({
+      maxResidentSeconds: 2,
+      compressedSourceLoader: async () => fake.source,
+    });
+    await streamer.attachCompressedSource('blob:long.mp3', new Blob(['x']));
+    expect(streamer.getFrameCount()).toBe(80);
+
+    const block = await streamer.readPcmBlock(20, 30);
+
+    expect(block).not.toBeNull();
+    expect(block![0]).toHaveLength(30);
+    expect(block![1]).toHaveLength(30);
+    expect(block![0][0]).toBe(20);
+    expect(block![0][29]).toBe(49);
+    expect(block![1][29]).toBe(-49);
+    expect(streamer.getResidentBuffer()?.duration).toBe(2);
+  });
+
+  it('reuses one bounded decode window across compressed block reads', async () => {
+    const fake = fakeCompressedSource({ duration: 8, sampleRate: 10 });
+    const streamer = new SampleStreamer({
+      maxResidentSeconds: 2,
+      compressedSourceLoader: async () => fake.source,
+    });
+    await streamer.attachCompressedSource('blob:long.mp3', new Blob(['x']));
+    fake.buffersCalls.length = 0;
+
+    // Frames 20..29 sit in the same 20-frame (2 s) decode window.
+    const first = await streamer.readPcmBlock(20, 5);
+    const second = await streamer.readPcmBlock(25, 5);
+
+    expect(fake.buffersCalls).toEqual([[2, 4]]);
+    expect(Array.from(first![0])).toEqual([20, 21, 22, 23, 24]);
+    expect(Array.from(second![0])).toEqual([25, 26, 27, 28, 29]);
+    expect(Array.from(second![1])).toEqual([-25, -26, -27, -28, -29]);
+
+    // Crossing into the next window decodes that window once too.
+    const next = await streamer.readPcmBlock(40, 5);
+    expect(fake.buffersCalls).toEqual([
+      [2, 4],
+      [4, 6],
+    ]);
+    expect(Array.from(next![0])).toEqual([40, 41, 42, 43, 44]);
+  });
+
   it('borrows the shared engine decode context and never closes it', async () => {
     const decodeAudioData = jest.fn().mockResolvedValue(fakeBuffer([new Float32Array(4)], 8000));
     const engineContext: any = {
