@@ -874,6 +874,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   );
   makerName = computed(() => (this.isMusicVideoMode() ? 'Music Video Maker' : 'Film Maker'));
   makerButtonLabel = computed(() => (this.isMusicVideoMode() ? 'MUSIC VIDEO MAKER' : 'FILM MAKER'));
+  makerLauncherTitle = computed(
+    () =>
+      `Choose delivery ${this.makerUnitFor(2).toLowerCase()}, export a manifest, and stitch the master`
+  );
   makerEyebrow = computed(() => `${this.makerName()} · Delivery`);
   makerTitle = computed(() => (this.isMusicVideoMode() ? 'Cut the song into beat-locked parts' : 'Build the master from sections'));
   makerPickerLabel = computed(() => (this.isMusicVideoMode() ? 'Bar picker' : 'Section picker'));

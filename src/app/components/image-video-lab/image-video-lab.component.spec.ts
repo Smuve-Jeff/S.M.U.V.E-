@@ -6801,6 +6801,18 @@ describe('ImageVideoLabComponent', () => {
       );
     });
 
+    it('uses section wording for the movie launcher title and part wording in music mode', async () => {
+      const { component } = await createComponent();
+      expect(component.makerLauncherTitle()).toBe(
+        'Choose delivery sections, export a manifest, and stitch the master'
+      );
+
+      component.selectProductionMode('music');
+      expect(component.makerLauncherTitle()).toBe(
+        'Choose delivery parts, export a manifest, and stitch the master'
+      );
+    });
+
     it('uses part wording for music video queue, retry and skipped counts', async () => {
       const { component, videoEngine } = await createComponent();
       component.selectProductionMode('music');

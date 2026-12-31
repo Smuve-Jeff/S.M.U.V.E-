@@ -172,7 +172,7 @@
           type="button"
           (click)="openFilmMaker()"
           class="export-queue film-maker-launch"
-          title="Choose delivery parts, export a manifest, and stitch the master"
+          [title]="makerLauncherTitle()"
         >
           {{ makerButtonLabel() }}
         </button>

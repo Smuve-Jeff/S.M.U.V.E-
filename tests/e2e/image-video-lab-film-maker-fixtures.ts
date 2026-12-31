@@ -148,6 +148,10 @@ const openMusicVideoMakerQueue = async (
     .locator('select[aria-label="Export resolution"]')
     .selectOption('1080p');
   const film = await launchFilmMaker(page);
+  await expect(page.locator('.film-maker-launch')).toHaveAttribute(
+    'title',
+    'Choose delivery parts, export a manifest, and stitch the master'
+  );
   await film
     .locator('select[aria-label="Bars per Music Video Maker part"]')
     .selectOption('4');
@@ -299,6 +303,10 @@ export const expectFilmMakerProductionFits = async (
   const longFile =
     'smuve_film_section_UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.mp4';
   const film = await openFilmMaker(page, options.zoom);
+  await expect(page.locator('.film-maker-launch')).toHaveAttribute(
+    'title',
+    'Choose delivery sections, export a manifest, and stitch the master'
+  );
   const rowCount = await page.locator('.film-maker-row').count();
   expect(rowCount).toBeGreaterThan(0);
   const queueButton = film
