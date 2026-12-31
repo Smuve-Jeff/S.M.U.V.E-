@@ -1063,7 +1063,7 @@ export async function expectCameraOfflineAndRecovery(
   expect(pageErrors).toEqual([]);
 }
 
-async function installLiveCameraStub(
+export async function installLiveCameraStub(
   page: Page,
   frame: { width: number; height: number },
   failFirst = false

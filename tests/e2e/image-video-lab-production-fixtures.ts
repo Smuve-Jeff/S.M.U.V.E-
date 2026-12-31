@@ -1,6 +1,7 @@
 import { expect, devices, type Page } from '@playwright/test';
 import {
   installLayoutScanner,
+  installLiveCameraStub,
   mockAppApi,
   seedAuthenticatedSession,
 } from './helpers';
@@ -96,60 +97,24 @@ export const tinyPng = () =>
     'base64'
   );
 
-export const installFakeVideoCamera = async (page: Page) => {
-  await page.addInitScript(() => {
-    if (!navigator.mediaDevices) return;
-    navigator.mediaDevices.enumerateDevices = async () =>
-      [
-        {
-          deviceId: 'front',
-          kind: 'videoinput',
-          label: 'Front Camera',
-          groupId: 'g1',
-        },
-        {
-          deviceId: 'rear',
-          kind: 'videoinput',
-          label: 'Back Camera',
-          groupId: 'g2',
-        },
-        { deviceId: 'mic', kind: 'audioinput', label: 'Built-in Mic', groupId: 'g3' },
-      ] as unknown as MediaDeviceInfo[];
-    navigator.mediaDevices.getUserMedia = async (
-      constraints?: MediaStreamConstraints
-    ) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 640;
-      canvas.height = 360;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#10b981';
-      ctx.fillRect(0, 0, 640, 360);
-      const stream = canvas.captureStream(5);
-      const video = (constraints?.video ?? {}) as MediaTrackConstraints;
-      const requested = video.deviceId as { exact?: string } | undefined;
-      const deviceId = requested?.exact === 'rear' ? 'rear' : 'front';
-      const facingMode = deviceId === 'rear' ? 'environment' : 'user';
-      const track = stream.getVideoTracks()[0];
-      track.getSettings = () =>
-        ({
-          width: 640,
-          height: 360,
-          frameRate: 30,
-          deviceId,
-          facingMode,
-        }) as MediaTrackSettings;
-      track.getCapabilities = () =>
-        ({
-          width: { max: 1920 },
-          height: { max: 1080 },
-          frameRate: { max: 60 },
-          facingMode: ['user', 'environment'],
-        }) as unknown as MediaTrackCapabilities;
-      track.applyConstraints = async () => {};
-      return stream;
-    };
+/** Add one still to the timeline through the real device upload input. */
+export const uploadTimelineStill = async (page: Page) => {
+  await page
+    .locator('input[aria-label="Upload a video or image from this device"]')
+    .setInputFiles({
+      name: 'film-maker-still.png',
+      mimeType: 'image/png',
+      buffer: tinyPng(),
+    });
+  await expect(page.locator('.clip-block').first()).toBeVisible({
+    timeout: 15_000,
   });
+  await settleLabText(page);
 };
+
+/** Reuses the shared live camera stub from helpers.ts at a 640×360 feed. */
+export const installProductionCamera = (page: Page) =>
+  installLiveCameraStub(page, { width: 640, height: 360 });
 
 /**
  * Four host peers, one per viewer join order:
@@ -265,6 +230,53 @@ export interface FakeLiveSocket {
   send: (event: string, data: unknown) => void;
 }
 
+export const seedHostAuth = async (page: Page) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('smuve_jwt_token', 'e2e.jwt.token');
+    localStorage.setItem('smuve_jwt_source', 'api');
+  });
+};
+
+export const mockLiveBroadcastApi = async (page: Page) => {
+  await page.route('**/live-streams/ice*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        iceServers: [{ urls: 'stun:stun.example.test:3478' }],
+        turn: {
+          configured: true,
+          managed: true,
+          available: true,
+          source: 'cloudflare',
+        },
+      }),
+    })
+  );
+  await page.route('**/api/users/*/live-streams', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 77,
+        shareToken: 'tok-live-probe-1',
+        hostId: 'user_e2e_exec',
+        hostDisplayName: 'Executive Artist',
+        platform: 'smuve',
+        gameId: null,
+        lobbyId: null,
+        payload: null,
+        active: true,
+        startedAt: '2026-12-30T09:00:00.000Z',
+        endedAt: null,
+        viewerJoins: 0,
+        shareUrl: 'https://smuve.live/watch/tok-live-probe-1',
+      }),
+    });
+  });
+};
+
 /**
  * Minimal Socket.IO v4 server over Playwright's WebSocket mock. It answers the
  * Engine.IO handshake, records the host join token, and echoes host chat lines
@@ -325,4 +337,19 @@ export const installFakeLiveSocket = async (
       server.send('42' + JSON.stringify([event, data]));
     },
   };
+};
+
+/**
+ * Full broadcast fixture: fake socket plus host auth, camera, peer stats and
+ * the ICE / live-stream API routes. Call before opening the Lab.
+ */
+export const installLiveBroadcastSession = async (
+  page: Page
+): Promise<FakeLiveSocket> => {
+  const socket = await installFakeLiveSocket(page);
+  await seedHostAuth(page);
+  await installProductionCamera(page);
+  await installFakePeerConnections(page);
+  await mockLiveBroadcastApi(page);
+  return socket;
 };

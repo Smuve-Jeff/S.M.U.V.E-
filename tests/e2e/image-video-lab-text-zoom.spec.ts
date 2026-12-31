@@ -1,8 +1,10 @@
 import { test, expect, devices, type Page } from '@playwright/test';
 import {
-  installFakeVideoCamera,
+  installProductionCamera,
+  mockLiveBroadcastApi,
   openReadyLab,
   productionStateProfiles,
+  seedHostAuth,
   settleLabText,
   waitForLabReady,
 } from './image-video-lab-production-fixtures';
@@ -6973,7 +6975,7 @@ const expectCaptureTrayProductionFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  await installFakeVideoCamera(page);
+  await installProductionCamera(page);
   await openReadyLab(page, options.zoom);
   const start = page.locator(
     'button.capture-shutter[aria-label="Start camera"]'
@@ -7070,33 +7072,9 @@ const expectLiveBroadcastProductionFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('smuve_jwt_token', 'e2e.jwt.token');
-    localStorage.setItem('smuve_jwt_source', 'api');
-  });
-  await installFakeVideoCamera(page);
-  await page.route('**/api/users/*/live-streams', (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        id: 77,
-        shareToken: 'tok-live-probe-1',
-        hostId: 'user_e2e_exec',
-        hostDisplayName: 'Executive Artist',
-        platform: 'smuve',
-        gameId: null,
-        lobbyId: null,
-        payload: null,
-        active: true,
-        startedAt: '2026-12-30T09:00:00.000Z',
-        endedAt: null,
-        viewerJoins: 0,
-        shareUrl: 'https://smuve.live/watch/tok-live-probe-1',
-      }),
-    });
-  });
+  await seedHostAuth(page);
+  await installProductionCamera(page);
+  await mockLiveBroadcastApi(page);
   await openReadyLab(page, options.zoom);
   await page
     .locator('.production-mode-card')

@@ -1,13 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
-  installFakeLiveSocket,
-  installFakePeerConnections,
-  installFakeVideoCamera,
+  installLiveBroadcastSession,
   openReadyLab,
   productionStateProfiles,
   settleLabText,
   setupProductionLabPage,
   tinyPng,
+  uploadTimelineStill,
 } from './image-video-lab-production-fixtures';
 
 /**
@@ -26,50 +25,7 @@ const expectLiveBroadcastPopulatedFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
-  const socket = await installFakeLiveSocket(page);
-  await page.addInitScript(() => {
-    localStorage.setItem('smuve_jwt_token', 'e2e.jwt.token');
-    localStorage.setItem('smuve_jwt_source', 'api');
-  });
-  await installFakeVideoCamera(page);
-  await installFakePeerConnections(page);
-  await page.route('**/live-streams/ice*', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        iceServers: [{ urls: 'stun:stun.example.test:3478' }],
-        turn: {
-          configured: true,
-          managed: true,
-          available: true,
-          source: 'cloudflare',
-        },
-      }),
-    })
-  );
-  await page.route('**/api/users/*/live-streams', (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        id: 77,
-        shareToken: 'tok-live-probe-1',
-        hostId: 'user_e2e_exec',
-        hostDisplayName: 'Executive Artist',
-        platform: 'smuve',
-        gameId: null,
-        lobbyId: null,
-        payload: null,
-        active: true,
-        startedAt: '2026-12-30T09:00:00.000Z',
-        endedAt: null,
-        viewerJoins: 0,
-        shareUrl: 'https://smuve.live/watch/tok-live-probe-1',
-      }),
-    });
-  });
+  const socket = await installLiveBroadcastSession(page);
   await openReadyLab(page, options.zoom);
   await page
     .locator('.production-mode-card')
@@ -492,6 +448,167 @@ const expectPhotoStudioFailuresFits = async (
   expect(enhanceCalls).toBe(2);
 };
 
+const expectFilmMakerProductionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const longFile =
+    'smuve_film_section_UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.mp4';
+  await openReadyLab(page, options.zoom);
+  await uploadTimelineStill(page);
+  await page.locator('.film-maker-launch').click();
+  const film = page.locator('.film-maker');
+  await expect(film).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.film-maker-row').first()).toBeVisible({
+    timeout: 10_000,
+  });
+  const rowCount = await page.locator('.film-maker-row').count();
+  expect(rowCount).toBeGreaterThan(0);
+  const queueButton = film
+    .locator('.film-maker-panel')
+    .first()
+    .locator('.film-maker-primary');
+  await expect(queueButton).toContainText(/QUEUE \d+ (SECTION|SECTIONS)/);
+
+  const stitchInput = page.locator('.film-maker-file input[type="file"]');
+  await stitchInput.setInputFiles([
+    { name: longFile, mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
+    {
+      name: `second_${longFile}`,
+      mimeType: 'video/mp4',
+      buffer: Buffer.from('bbb'),
+    },
+  ]);
+  await expect(page.locator('.film-maker-file-list li')).toHaveCount(2);
+  await expect(
+    page.locator('.film-maker-file-list li').first()
+  ).toContainText('UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
+  const stitchStatus = film.locator('.film-maker-meta span[role="status"]');
+  await expect(stitchStatus).toHaveText('2 SECTIONS READY TO STITCH.');
+  await expect(
+    film.locator('.film-maker-panel[aria-label="Stitch sections"] .film-maker-primary')
+  ).toBeEnabled();
+
+  // Queueing the offered sections records them as pending, so the manifest
+  // readiness line appears without seeding component state.
+  await queueButton.click();
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toBeVisible({ timeout: 10_000 });
+  await expect(readiness).toContainText('MANIFEST BLOCKED:');
+  await expect(queueButton).toContainText(/QUEUE \d+\/\d+/);
+  await settleLabText(page);
+
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const film = document.querySelector('.film-maker') as HTMLElement | null;
+    const shell = document.querySelector('.cinema-shell') as HTMLElement | null;
+    if (!film || !shell) {
+      return { issues: ['missing Film Maker'], ...scan.pageOverflow() };
+    }
+    const shellRect = shell.getBoundingClientRect();
+    if (film.scrollWidth > film.clientWidth + 1) {
+      issues.push(`film-maker overflow sw=${film.scrollWidth} cw=${film.clientWidth}`);
+    }
+    for (const selector of [
+      '.film-maker-head',
+      '.film-maker-panel',
+      '.film-maker-readiness',
+      '.film-maker-meta',
+      '.film-maker-meta span[role="status"]',
+      '.film-maker-file-list',
+      '.film-maker-file-list li',
+      '.film-maker-list',
+    ]) {
+      for (const el of [...film.querySelectorAll(selector)] as HTMLElement[]) {
+        const rect = el.getBoundingClientRect();
+        if (rect.left < shellRect.left - 1 || rect.right > shellRect.right + 1) {
+          issues.push(`${selector} escapes shell`);
+        }
+        if (el.scrollWidth > el.clientWidth + 1) {
+          issues.push(`${selector} overflow sw=${el.scrollWidth} cw=${el.clientWidth}`);
+        }
+      }
+    }
+    issues.push(
+      ...scan.scanChildren(film, {
+        name: 'film maker',
+        boundary: film,
+        escapeTolerance: 2,
+        overflow: false,
+        nowrap: false,
+        buttonText: false,
+      })
+    );
+    for (const panel of [...film.querySelectorAll('.film-maker-panel')] as HTMLElement[]) {
+      issues.push(
+        ...scan.scanChildren(panel, {
+          name: 'film-maker panel',
+          boundary: panel,
+          escapeTolerance: 2,
+          overflow: false,
+          nowrap: false,
+          buttonText: false,
+        })
+      );
+    }
+    for (const row of [...film.querySelectorAll('.film-maker-file-list li')] as HTMLElement[]) {
+      const rowRect = row.getBoundingClientRect();
+      for (const span of [...row.querySelectorAll('span')] as HTMLElement[]) {
+        const rect = span.getBoundingClientRect();
+        if (rect.left < rowRect.left - 2 || rect.right > rowRect.right + 2) {
+          issues.push('file row child escapes row');
+        }
+        if (span.scrollWidth > span.clientWidth + 1 || span.scrollHeight > span.clientHeight + 1) {
+          issues.push('file row child clips');
+        }
+      }
+    }
+    for (const el of [
+      ...film.querySelectorAll(
+        '.film-maker-primary, .film-maker-secondary, .film-maker-close, .film-maker-bulk button, .film-maker-row'
+      ),
+    ] as HTMLElement[]) {
+      const rect = el.getBoundingClientRect();
+      if (rect.left < shellRect.left - 1 || rect.right > shellRect.right + 1) {
+        issues.push(`control escapes shell: ${(el.textContent ?? '').trim().slice(0, 30)}`);
+      }
+      if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
+        issues.push(`control clips: ${(el.textContent ?? '').trim().slice(0, 30)}`);
+      }
+    }
+    const readinessEl = film.querySelector('.film-maker-readiness') as HTMLElement | null;
+    const statusEl = film.querySelector(
+      '.film-maker-meta span[role="status"]'
+    ) as HTMLElement | null;
+    if (!readinessEl) issues.push('missing manifest readiness');
+    else if (readinessEl.scrollWidth > readinessEl.clientWidth + 1) {
+      issues.push(`readiness overflow sw=${readinessEl.scrollWidth} cw=${readinessEl.clientWidth}`);
+    }
+    if (!statusEl) issues.push('missing stitch status');
+    else if (statusEl.scrollWidth > statusEl.clientWidth + 1) {
+      issues.push(`stitch status overflow sw=${statusEl.scrollWidth} cw=${statusEl.clientWidth}`);
+    }
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      readiness: (readinessEl?.textContent ?? '').trim().replace(/\s+/g, ' '),
+      stitchStatus: (statusEl?.textContent ?? '').trim(),
+      fileRows: film.querySelectorAll('.film-maker-file-list li').length,
+      rows: film.querySelectorAll('.film-maker-row').length,
+      ...scan.pageOverflow(),
+    };
+  });
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toContain('MANIFEST BLOCKED:');
+  expect(layout.stitchStatus).toBe('2 SECTIONS READY TO STITCH.');
+  expect(layout.fileRows).toBe(2);
+  expect(layout.rows).toBe(rowCount);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
 for (const profile of productionStateProfiles) {
   test.describe(`Populated Broadcast Kit on ${profile.name}`, () => {
     test.use(profile.options);
@@ -519,6 +636,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectPhotoStudioFailuresFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker production states on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps long section files and the blocked manifest inside the panels', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerProductionFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });
