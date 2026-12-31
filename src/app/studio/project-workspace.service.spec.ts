@@ -1613,6 +1613,160 @@ describe("ProjectWorkspaceService", () => {
     });
   });
 
+  it("keeps an autosave's new audio blocks when a version delete runs before its project record is written", async () => {
+    const stores: Record<string, Map<string, any>> = {
+      projects: new Map(),
+      offline_local_cache: new Map(),
+      project_audio_blocks: new Map(),
+    };
+    let releaseProjectsWrite!: () => void;
+    const projectsGate = new Promise<void>((resolve) => {
+      releaseProjectsWrite = resolve;
+    });
+    let projectsWriteStarted!: () => void;
+    const projectsWriteStartedPromise = new Promise<void>((resolve) => {
+      projectsWriteStarted = resolve;
+    });
+    let pausedFirstProjectWrite = false;
+    saveItem.mockImplementation(async (store: string, item: any) => {
+      if (store === "projects" && !pausedFirstProjectWrite) {
+        pausedFirstProjectWrite = true;
+        projectsWriteStarted();
+        await projectsGate;
+      }
+      (stores[store] ??= new Map()).set(item.id, item);
+    });
+    getItem.mockImplementation(async (store: string, id: string) =>
+      stores[store]?.get(id) ?? null,
+    );
+    getAllItems.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.values() ?? []),
+    );
+    getAllKeys.mockImplementation(async (store: string) =>
+      Array.from(stores[store]?.keys() ?? []),
+    );
+    deleteItems.mockImplementation(async (store: string, ids: string[]) => {
+      for (const id of ids) stores[store]?.delete(id);
+    });
+
+    const sampleRate = 48000;
+    const frameCount = 4;
+    const clipId = "clip-delete-race";
+    const readPcmBlock = jest.fn(async (start: number, count: number) => [
+      Float32Array.from([0.1, 0.2, 0.3, 0.4]).slice(start, start + count),
+    ]);
+    const residentWindow = createFakeAudioBuffer(
+      [[0.1, 0.2, 0.3, 0.4]],
+      sampleRate,
+    );
+    const streamer = {
+      setPlayhead: jest.fn(),
+      getResidentBuffer: jest.fn(() => residentWindow),
+      getRemainingSecondsFrom: jest.fn(() => frameCount / sampleRate),
+      getSampleRate: jest.fn(() => sampleRate),
+      getChannelCount: jest.fn(() => 1),
+      getFrameCount: jest.fn(() => frameCount),
+      getDuration: jest.fn(() => frameCount / sampleRate),
+      readPcmBlock,
+      captureFullBuffer: jest.fn(async () => {
+        throw new Error("block path expected");
+      }),
+    };
+    stemAudioCache.set(clipId, residentWindow);
+    tracks.set([
+      {
+        id: "track-delete-race",
+        type: "audio",
+        notes: [],
+        clips: [
+          {
+            id: clipId,
+            type: "audio",
+            start: 0,
+            length: 4,
+            audioRefId: clipId,
+            clipStreamer: streamer,
+            clipOriginSeconds: 0,
+            clipLengthSeconds: frameCount / sampleRate,
+            clipSampleRate: sampleRate,
+            clipChannels: 1,
+          },
+        ],
+      },
+    ]);
+
+    const versionPrefix = "proj_race:recovery:v1:old-clip";
+    const version: any = {
+      id: "version_proj_race_100",
+      projectId: "proj_race",
+      savedAt: 100,
+      title: "Old",
+      version: 1,
+      payload: {
+        id: "project_proj_race",
+        metadata: { id: "proj_race", name: "Old" },
+        tracks: [],
+        audioAssets: [
+          {
+            id: "old-clip",
+            sampleRate,
+            channelCount: 1,
+            frameCount: 2,
+            duration: 2 / sampleRate,
+            channels: [],
+            blocks: { prefix: versionPrefix, blockFrames: 2, blockCount: 1 },
+          },
+        ],
+      },
+    };
+    stores.offline_local_cache.set(version.id, version);
+    stores.project_audio_blocks.set(`${versionPrefix}:0`, {
+      id: `${versionPrefix}:0`,
+      prefix: versionPrefix,
+      frameCount: 2,
+      channels: [Float32Array.from([0.5, 0.6])],
+    });
+
+    const savePromise = service.autoSave();
+    await projectsWriteStartedPromise;
+
+    // The autosave has written its audio blocks and waits to write the record
+    // that points to them. Delete a version in that gap.
+    const autosaveBlockKeys = Array.from(
+      stores.project_audio_blocks.keys(),
+    ).filter((key) => key.includes(":autosave:"));
+    expect(autosaveBlockKeys.length).toBeGreaterThan(0);
+    expect(readPcmBlock).toHaveBeenCalled();
+
+    const deletePromise = service.deleteLocalVersion(version.id);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    // The delete waits for the save to finish, so its cleanup cannot see the
+    // new blocks as unreferenced while the project record is still missing.
+    expect(stores.offline_local_cache.has(version.id)).toBe(true);
+    for (const key of autosaveBlockKeys) {
+      expect(stores.project_audio_blocks.has(key)).toBe(true);
+    }
+
+    releaseProjectsWrite();
+    await expect(savePromise).resolves.toBe(true);
+    await expect(deletePromise).resolves.toBe(true);
+    expect(stores.offline_local_cache.has(version.id)).toBe(false);
+    for (const key of autosaveBlockKeys) {
+      expect(stores.project_audio_blocks.has(key)).toBe(true);
+    }
+
+    // A reload after both must still open the autosaved clip.
+    tracks.set([]);
+    stemAudioCache.clear();
+    await expect(service.restoreLatestProjectState()).resolves.toBe(true);
+    expect(stemAudioCache.has(clipId)).toBe(true);
+    const samples = Array.from(stemAudioCache.get(clipId).getChannelData(0));
+    expect(samples).toHaveLength(4);
+    [0.1, 0.2, 0.3, 0.4].forEach((value, index) => {
+      expect(samples[index]).toBeCloseTo(value, 5);
+    });
+  });
+
   it('clears only the set it is asked about', async () => {
     const id = service.metadata()!.id;
     const payloadFor = (projectId: string) => ({
@@ -1874,8 +2028,7 @@ describe("ProjectWorkspaceService", () => {
     let finish!: () => void;
     saveItem.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     const saving = service.manualSave();
-    await Promise.resolve();
-    await Promise.resolve();
+    while (!finish) await Promise.resolve();
     service.updateMetadata({ name: 'Newer edit' });
     finish();
     await saving;

@@ -495,6 +495,24 @@ export class ProjectWorkspaceService {
   >();
 
   /**
+   * Serialises block writes, record saves and block cleanup. A cleanup that
+   * runs between a save's block write and its project record write would see
+   * those new blocks as unreferenced and delete them.
+   */
+  private blockStoreQueue: Promise<void> = Promise.resolve();
+
+  /** Wait for earlier block work, then hold the lock until the release call. */
+  private async acquireBlockStoreLock(): Promise<() => void> {
+    const previous = this.blockStoreQueue;
+    let release!: () => void;
+    this.blockStoreQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    return release;
+  }
+
+  /**
    * Guest clearance promises work is never written to a vault. Auto-save,
    * manual save and the page-hide recovery snapshot all ignored the session
    * role, so a guest's project was persisted anyway — the opposite of what
@@ -1437,6 +1455,8 @@ export class ProjectWorkspaceService {
       this.logger.warn('ProjectWorkspace: Auto-save refused; another tab owns this set');
       return false;
     }
+    this.isSaving.set(true);
+    const releaseBlockLock = await this.acquireBlockStoreLock();
     try {
       const pendingStreamed = this.streamedClipsToCapture();
       const streamedAssets = pendingStreamed.length
@@ -1457,7 +1477,7 @@ export class ProjectWorkspaceService {
       const stored = this.toStoredBundle(snapshot, "autosave");
       await this.requirePersistence();
       await this.storage.saveItem("projects", stored);
-      await this.cleanupOrphanedAudioBlocks();
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       await this.persistBackingTrack(snapshot.metadata.id);
       // Local only by design: every cloud row must be a restorable
       // version, and autosaves fire while the artist is still mid-thought.
@@ -1480,6 +1500,9 @@ export class ProjectWorkspaceService {
       this.persistenceError.set(e instanceof Error ? e.message : 'Auto-save failed. Save or export a backup.');
       this.logger.warn("ProjectWorkspace: Auto-save failed", e);
       return false;
+    } finally {
+      releaseBlockLock();
+      this.isSaving.set(false);
     }
   }
 
@@ -1505,6 +1528,7 @@ export class ProjectWorkspaceService {
     this.metadata.update((m) =>
       m ? { ...m, version: previousVersion + 1, updatedAt: Date.now() } : m,
     );
+    const releaseBlockLock = await this.acquireBlockStoreLock();
     try {
       const pendingStreamed = this.streamedClipsToCapture();
       const streamedAssets = pendingStreamed.length
@@ -1533,12 +1557,12 @@ export class ProjectWorkspaceService {
         this.logger.warn('ProjectWorkspace: Latest-project pointer failed', error);
       }
       // This save now covers anything a recovery snapshot was holding.
-      await this.pruneRedundantRecoveryRecords();
+      await this.pruneRedundantRecoveryRecordsUnlocked();
       // A save is a version: the Sets browser lists these, so history fills
       // up from ordinary saving instead of waiting for a cloud push. Failures
       // are swallowed — the save itself already succeeded.
-      await this.saveLocalVersion(bundle);
-      await this.cleanupOrphanedAudioBlocks();
+      await this.saveLocalVersionUnlocked(bundle);
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       await this.tryQueueCloudSync(bundle);
       this.logger.info("ProjectWorkspace: Saved " + bundle.metadata.name);
       void this.relationship
@@ -1559,6 +1583,7 @@ export class ProjectWorkspaceService {
       this.logger.warn("ProjectWorkspace: Manual save failed", error);
       throw error;
     } finally {
+      releaseBlockLock();
       this.isSaving.set(false);
     }
   }
@@ -1800,6 +1825,7 @@ export class ProjectWorkspaceService {
       this.logger.warn('ProjectWorkspace: Delete refused; another tab owns this set');
       return false;
     }
+    const releaseBlockLock = await this.acquireBlockStoreLock();
     try {
       await this.projectService.refresh();
       void this.backingTrack
@@ -1813,7 +1839,7 @@ export class ProjectWorkspaceService {
       const removed = await this.projectService.remove(`project_${projectId}`);
       if (removed) {
         await this.deleteSyncStatus(projectId);
-        await this.cleanupOrphanedAudioBlocks();
+        await this.cleanupOrphanedAudioBlocksUnlocked();
         return true;
       }
       // Fallback: a set that only has autosave/recovery records is not in
@@ -1824,7 +1850,7 @@ export class ProjectWorkspaceService {
       if (ids.length === 0) return false;
       await this.storage.deleteItems("projects", ids);
       await this.deleteSyncStatus(projectId);
-      await this.cleanupOrphanedAudioBlocks();
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       // No `projectDeleted$` fires for records ProjectService never listed, so
       // detach the workspace here too. The replacement id is fresh, which lets
       // the new unsaved session autosave without recreating the deleted set.
@@ -1836,6 +1862,8 @@ export class ProjectWorkspaceService {
     } catch (e) {
       this.logger.warn(`ProjectWorkspace: Delete failed for ${projectId}`, e);
       return false;
+    } finally {
+      releaseBlockLock();
     }
   }
 
@@ -1849,6 +1877,15 @@ export class ProjectWorkspaceService {
    * Returns how many rows were removed.
    */
   async pruneRedundantRecoveryRecords(): Promise<number> {
+    const release = await this.acquireBlockStoreLock();
+    try {
+      return await this.pruneRedundantRecoveryRecordsUnlocked();
+    } finally {
+      release();
+    }
+  }
+
+  private async pruneRedundantRecoveryRecordsUnlocked(): Promise<number> {
     try {
       const records = await this.readStoredProjects();
       const newestSaveByProject = new Map<string, number>();
@@ -1880,7 +1917,7 @@ export class ProjectWorkspaceService {
         "projects",
         superseded.map((record) => record.id),
       );
-      await this.cleanupOrphanedAudioBlocks();
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       this.logger.info(
         `ProjectWorkspace: Removed ${superseded.length} superseded recovery snapshot(s)`,
       );
@@ -1942,6 +1979,7 @@ export class ProjectWorkspaceService {
       failureLabel: string;
     },
   ): Promise<boolean> {
+    const releaseBlockLock = await this.acquireBlockStoreLock();
     try {
       this.validateBundle(bundle);
       const integrity = inspectProjectAudioIntegrity(bundle);
@@ -1976,7 +2014,7 @@ export class ProjectWorkspaceService {
         options.source,
       );
       await this.storage.saveItem("projects", stored);
-      await this.cleanupOrphanedAudioBlocks();
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       await this.projectService.refresh();
       await this.storage.saveItem("offline_local_cache", {
         id: "last_saved_project_id",
@@ -1988,7 +2026,7 @@ export class ProjectWorkspaceService {
         await this.tryQueueCloudSync(bundle);
       }
       this.markPersistenceClean(bundle, options.source, stored.savedAt);
-      await this.pruneRedundantRecoveryRecords();
+      await this.pruneRedundantRecoveryRecordsUnlocked();
       this.persistenceError.set('');
       this.logger.info(
         `ProjectWorkspace: ${options.infoLabel} ${bundle.metadata.name}`,
@@ -1998,6 +2036,8 @@ export class ProjectWorkspaceService {
       this.persistenceError.set(e instanceof Error ? e.message : 'Invalid project bundle.');
       this.logger.warn(`ProjectWorkspace: ${options.failureLabel}`, e);
       return false;
+    } finally {
+      releaseBlockLock();
     }
   }
 
@@ -2226,6 +2266,15 @@ export class ProjectWorkspaceService {
    * back to. These snapshots are only read when the cloud cannot answer.
    */
   async saveLocalVersion(bundle?: ProjectBundle): Promise<boolean> {
+    const release = await this.acquireBlockStoreLock();
+    try {
+      return await this.saveLocalVersionUnlocked(bundle);
+    } finally {
+      release();
+    }
+  }
+
+  private async saveLocalVersionUnlocked(bundle?: ProjectBundle): Promise<boolean> {
     if (this.isGuestSession) return false;
     const snapshot = bundle ?? this.createStoredSnapshot();
     const projectId = snapshot.metadata?.id;
@@ -2252,7 +2301,7 @@ export class ProjectWorkspaceService {
         );
       }
       await this.storage.saveItem(LOCAL_VERSION_STORE, record);
-      await this.cleanupOrphanedAudioBlocks();
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       return true;
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Local version snapshot failed", error);
@@ -2413,6 +2462,7 @@ export class ProjectWorkspaceService {
   /** Delete exactly one kept version, by its record id. */
   async deleteLocalVersion(versionId: string): Promise<boolean> {
     if (!versionId) return false;
+    const releaseBlockLock = await this.acquireBlockStoreLock();
     try {
       // Hold the version's payload until the undo window closes so a save
       // that runs meanwhile does not delete audio the undo still needs.
@@ -2427,11 +2477,13 @@ export class ProjectWorkspaceService {
         });
       }
       await this.storage.deleteItems(LOCAL_VERSION_STORE, [versionId]);
-      await this.cleanupOrphanedAudioBlocks();
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       return true;
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Version delete failed", error);
       return false;
+    } finally {
+      releaseBlockLock();
     }
   }
 
@@ -2462,16 +2514,19 @@ export class ProjectWorkspaceService {
       (total, version) => total + this.estimateBundleBytes(version.payload),
       0,
     );
+    const releaseBlockLock = await this.acquireBlockStoreLock();
     try {
       await this.storage.deleteItems(
         LOCAL_VERSION_STORE,
         stale.map((version) => version.id),
       );
-      await this.cleanupOrphanedAudioBlocks();
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       return { removed: stale.length, freedBytes };
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Clearing old versions failed", error);
       return { removed: 0, freedBytes: 0 };
+    } finally {
+      releaseBlockLock();
     }
   }
 
@@ -3304,6 +3359,7 @@ export class ProjectWorkspaceService {
 
   private async persistRecoverySnapshot(): Promise<void> {
     if (this.isGuestSession) return;
+    if (this.isSaving()) return;
     if (!this.metadata() || this.musicManager.tracks().length === 0) return;
     // A recovery snapshot exists to rescue work that is not on disk yet. Every
     // tab hide used to rewrite the whole (binary, multi-megabyte) bundle even
@@ -3316,6 +3372,8 @@ export class ProjectWorkspaceService {
       this.logger.warn('ProjectWorkspace: Recovery snapshot refused; another tab owns this set');
       return;
     }
+    this.isSaving.set(true);
+    const releaseBlockLock = await this.acquireBlockStoreLock();
     try {
       const pendingStreamed = this.streamedClipsToCapture();
       const streamedAssets = pendingStreamed.length
@@ -3335,7 +3393,7 @@ export class ProjectWorkspaceService {
       }
       const bundle = this.toStoredBundle(snapshot, "recovery");
       await this.storage.saveItem("projects", bundle);
-      await this.cleanupOrphanedAudioBlocks();
+      await this.cleanupOrphanedAudioBlocksUnlocked();
       await this.storage.saveItem("offline_local_cache", {
         id: "last_saved_project_id",
         payload: bundle.metadata.id,
@@ -3348,6 +3406,9 @@ export class ProjectWorkspaceService {
       );
     } catch (e) {
       this.logger.warn("ProjectWorkspace: Recovery snapshot failed", e);
+    } finally {
+      releaseBlockLock();
+      this.isSaving.set(false);
     }
   }
 
@@ -3752,6 +3813,15 @@ export class ProjectWorkspaceService {
    * pile up in IndexedDB. Uses keys only, so cleanup never reads block PCM.
    */
   private async cleanupOrphanedAudioBlocks(): Promise<number> {
+    const release = await this.acquireBlockStoreLock();
+    try {
+      return await this.cleanupOrphanedAudioBlocksUnlocked();
+    } finally {
+      release();
+    }
+  }
+
+  private async cleanupOrphanedAudioBlocksUnlocked(): Promise<number> {
     try {
       const now = Date.now();
       for (const [id, pending] of this.pendingDeletedVersions) {
