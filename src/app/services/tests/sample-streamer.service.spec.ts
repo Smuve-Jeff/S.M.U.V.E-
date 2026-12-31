@@ -261,6 +261,26 @@ describe('SampleStreamer compressed sources', () => {
     expect(streamer.getDuration()).toBe(8);
   });
 
+  it('reads a bounded PCM block from a compressed source without a full buffer', async () => {
+    const fake = fakeCompressedSource({ duration: 8, sampleRate: 10 });
+    const streamer = new SampleStreamer({
+      maxResidentSeconds: 2,
+      compressedSourceLoader: async () => fake.source,
+    });
+    await streamer.attachCompressedSource('blob:long.mp3', new Blob(['x']));
+    expect(streamer.getFrameCount()).toBe(80);
+
+    const block = await streamer.readPcmBlock(20, 30);
+
+    expect(block).not.toBeNull();
+    expect(block![0]).toHaveLength(30);
+    expect(block![1]).toHaveLength(30);
+    expect(block![0][0]).toBe(20);
+    expect(block![0][29]).toBe(49);
+    expect(block![1][29]).toBe(-49);
+    expect(streamer.getResidentBuffer()?.duration).toBe(2);
+  });
+
   it('borrows the shared engine decode context and never closes it', async () => {
     const decodeAudioData = jest.fn().mockResolvedValue(fakeBuffer([new Float32Array(4)], 8000));
     const engineContext: any = {

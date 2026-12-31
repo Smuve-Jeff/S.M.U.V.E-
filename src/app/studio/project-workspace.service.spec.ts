@@ -789,6 +789,114 @@ describe("ProjectWorkspaceService", () => {
     ).toBeGreaterThanOrEqual(4);
   });
 
+  it("saves a long streamed take in bounded blocks without a full-take copy", async () => {
+    const sampleRate = 8000;
+    const frameCount = sampleRate * 120; // two minutes
+    const blockSize = 65_536;
+    const blockReads: Array<[number, number]> = [];
+    const readPcmBlock = jest.fn(async (start: number, count: number) => {
+      blockReads.push([start, count]);
+      return [
+        Float32Array.from(
+          { length: count },
+          (_, i) => ((start + i) % sampleRate) / sampleRate,
+        ),
+        Float32Array.from(
+          { length: count },
+          (_, i) => -((start + i) % sampleRate) / sampleRate,
+        ),
+      ];
+    });
+    const captureFullBuffer = jest.fn(async () => {
+      throw new Error("save must not copy the whole take into one buffer");
+    });
+    const residentWindow = createFakeAudioBuffer(
+      [[0.1, 0.2], [0.5, 0.6]],
+      sampleRate,
+    );
+    const streamer = {
+      setPlayhead: jest.fn(),
+      getResidentBuffer: jest.fn(() => residentWindow),
+      getRemainingSecondsFrom: jest.fn(() => frameCount / sampleRate),
+      getSampleRate: jest.fn(() => sampleRate),
+      getChannelCount: jest.fn(() => 2),
+      getFrameCount: jest.fn(() => frameCount),
+      getDuration: jest.fn(() => frameCount / sampleRate),
+      readPcmBlock,
+      captureFullBuffer,
+    };
+    const clipId = "clip-long-stream";
+    stemAudioCache.set(clipId, residentWindow);
+    tracks.set([
+      {
+        id: "track-long-stream",
+        type: "audio",
+        notes: [],
+        clips: [
+          {
+            id: clipId,
+            type: "audio",
+            start: 0,
+            length: 240,
+            audioRefId: clipId,
+            clipStreamer: streamer,
+            clipOriginSeconds: 0,
+            clipLengthSeconds: frameCount / sampleRate,
+            clipSampleRate: sampleRate,
+            clipChannels: 2,
+          },
+        ],
+      },
+    ]);
+
+    await service.manualSave();
+
+    expect(captureFullBuffer).not.toHaveBeenCalled();
+    const expectedBlocks = Math.ceil(frameCount / blockSize);
+    expect(expectedBlocks).toBeGreaterThan(2);
+    expect(readPcmBlock).toHaveBeenCalledTimes(expectedBlocks);
+    expect(blockReads[0]).toEqual([0, blockSize]);
+    expect(
+      blockReads.every(
+        ([start, count]) =>
+          count > 0 && count <= blockSize && start + count <= frameCount,
+      ),
+    ).toBe(true);
+    const lastRead = blockReads[blockReads.length - 1];
+    expect(lastRead[0] + lastRead[1]).toBe(frameCount);
+    expect(lastRead[1]).toBeLessThan(blockSize);
+
+    const stored = saveItem.mock.calls[0][1];
+    const storedClip = stored.tracks[0].clips[0];
+    expect(storedClip.clipStreamer).toBeUndefined();
+    expect(storedClip.offset).toBe(0);
+    const asset = stored.audioAssets.find(
+      (item: any) => item.id === clipId,
+    );
+    expect(asset).toEqual(
+      expect.objectContaining({
+        id: clipId,
+        sampleRate,
+        channelCount: 2,
+        frameCount,
+      }),
+    );
+    expect(asset.channels[0]).toBeInstanceOf(Float32Array);
+    expect(asset.channels[0]).toHaveLength(frameCount);
+    const expectedSample = (frame: number, channel: number) =>
+      (((frame % sampleRate) / sampleRate) * (channel === 0 ? 1 : -1));
+    expect(asset.channels[0][0]).toBeCloseTo(expectedSample(0, 0), 5);
+    expect(asset.channels[0][blockSize]).toBeCloseTo(
+      expectedSample(blockSize, 0),
+      5,
+    );
+    expect(asset.channels[1][frameCount - 1]).toBeCloseTo(
+      expectedSample(frameCount - 1, 1),
+      5,
+    );
+    expect(service.audioIntegrity()?.ok).toBe(true);
+  });
+
   it("restores an older saved clip with a serialized clipStreamer stub as a classic clip", () => {
     const clipId = "clip-legacy-stream";
     const buffer = createFakeAudioBuffer([[0.1, 0.2, 0.3, 0.4]]);

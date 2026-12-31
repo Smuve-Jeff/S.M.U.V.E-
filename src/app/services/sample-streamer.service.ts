@@ -644,6 +644,97 @@ export class SampleStreamer {
     return resident ?? null;
   }
 
+  /** Exact number of frames in the attached source. */
+  getFrameCount(): number {
+    return this.getTotalFrames();
+  }
+
+  /**
+   * Read one bounded frame range directly as Float32 channels, without
+   * building an AudioBuffer. Durable saves call this block by block so a long
+   * streamed take is never copied into one full PCM buffer first.
+   */
+  async readPcmBlock(
+    startFrame: number,
+    frameCount: number,
+  ): Promise<Float32Array[] | null> {
+    const totalFrames = this.getTotalFrames();
+    const requested = Math.floor(Number(frameCount));
+    if (!(totalFrames > 0) || !(requested > 0)) return null;
+    const start = Math.max(0, Math.min(totalFrames, Math.floor(Number(startFrame) || 0)));
+    const end = Math.min(totalFrames, start + requested);
+    const count = end - start;
+    if (count <= 0) return null;
+    const channels = Math.max(1, this.sourceChannels || 1);
+
+    const pcmState = this.pcmBlob;
+    if (pcmState) {
+      const token = this.sourceToken;
+      const frames = await pcmState.reader.readFrames(start, count);
+      if (!frames || token !== this.sourceToken || this.pcmBlob !== pcmState) {
+        return null;
+      }
+      return channels > 1 ? [frames.left, frames.right] : [frames.left];
+    }
+
+    const state = this.compressed;
+    if (state) {
+      const token = this.sourceToken;
+      const sampleRate = state.source.sampleRate || this.sourceSampleRate;
+      const outChannels = Math.max(1, this.sourceChannels || 1);
+      const data = Array.from(
+        { length: outChannels },
+        () => new Float32Array(count),
+      );
+      const startSeconds = start / sampleRate;
+      const endSeconds = end / sampleRate;
+      let received = false;
+      for await (const item of state.source.buffers(startSeconds, endSeconds)) {
+        if (token !== this.sourceToken || this.compressed !== state) return null;
+        const itemBuffer = item.buffer;
+        const itemRate = itemBuffer.sampleRate || sampleRate;
+        const offset = Math.round((item.timestamp - startSeconds) * itemRate);
+        const itemChannels = Math.max(1, itemBuffer.numberOfChannels);
+        let copied = false;
+        for (let ch = 0; ch < outChannels; ch++) {
+          const sourceChannel = itemBuffer.getChannelData(
+            Math.min(ch, itemChannels - 1),
+          );
+          const outStart = Math.max(0, offset);
+          const sourceStart = Math.max(0, -offset);
+          const n = Math.min(
+            sourceChannel.length - sourceStart,
+            count - outStart,
+          );
+          if (n > 0) {
+            data[ch].set(
+              sourceChannel.subarray(sourceStart, sourceStart + n),
+              outStart,
+            );
+            copied = true;
+          }
+        }
+        if (copied) received = true;
+      }
+      return received ? data : null;
+    }
+
+    if (!this.sourceArrayBuffer) return null;
+    if (this.wavPcm) return this.readWavWindow(start, end);
+    if (this.aiffPcm) return this.readAiffWindow(start, end);
+    const pcm = new Float32Array(this.sourceArrayBuffer);
+    const channelsInPcm = Math.floor(pcm.length / Math.max(1, totalFrames));
+    if (channelsInPcm <= 0) return null;
+    const out = Array.from({ length: channels }, () => new Float32Array(count));
+    for (let ch = 0; ch < channels; ch++) {
+      const sourceChannel = Math.min(ch, channelsInPcm - 1);
+      out[ch].set(
+        pcm.subarray(sourceChannel * totalFrames + start, sourceChannel * totalFrames + end),
+      );
+    }
+    return out;
+  }
+
   /** Get the total duration of the source in seconds. Returns 0 if no source. */
   getDuration(): number {
     if (
@@ -717,6 +808,11 @@ export class SampleStreamer {
   }
 
   private buildWavWindowBuffer(startFrame: number, endFrame: number): AudioBuffer | null {
+    const out = this.readWavWindow(startFrame, endFrame);
+    return out ? this.createAudioBuffer(out, this.sourceSampleRate) : null;
+  }
+
+  private readWavWindow(startFrame: number, endFrame: number): Float32Array[] | null {
     const wav = this.wavPcm;
     const source = this.sourceArrayBuffer;
     if (!wav || !source) return null;
@@ -749,10 +845,15 @@ export class SampleStreamer {
         out[channel][frame] = Number.isFinite(sample) ? sample : 0;
       }
     }
-    return this.createAudioBuffer(out, this.sourceSampleRate);
+    return out;
   }
 
   private buildAiffWindowBuffer(startFrame: number, endFrame: number): AudioBuffer | null {
+    const out = this.readAiffWindow(startFrame, endFrame);
+    return out ? this.createAudioBuffer(out, this.sourceSampleRate) : null;
+  }
+
+  private readAiffWindow(startFrame: number, endFrame: number): Float32Array[] | null {
     const aiff = this.aiffPcm;
     const source = this.sourceArrayBuffer;
     if (!aiff || !source) return null;
@@ -771,7 +872,7 @@ export class SampleStreamer {
         out[channel][frame] = readAiffSample(view, offset, aiff);
       }
     }
-    return this.createAudioBuffer(out, this.sourceSampleRate);
+    return out;
   }
 
   private buildPcmWindowBuffer(startFrame: number, endFrame: number): AudioBuffer | null {
