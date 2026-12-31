@@ -395,6 +395,56 @@ describe("ArrangementViewComponent", () => {
     }
   });
 
+  it("matches the CSS phone tiers instead of keying the fit only on height", () => {
+    const width = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const height = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const setSize = (w: number, h: number) => {
+      Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
+      Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
+    };
+    const anyComponent = component as unknown as {
+      playlistContent: { nativeElement: { clientHeight: number } } | undefined;
+      fitPhoneTimeline: () => void;
+    };
+    const savedContent = anyComponent.playlistContent;
+    const fit = () => anyComponent.fitPhoneTimeline();
+    const band = (clientHeight: number) => {
+      anyComponent.playlistContent = { nativeElement: { clientHeight } };
+    };
+    const threeTracks = jest
+      .spyOn(component, "visibleTracks")
+      .mockReturnValue([{}, {}, {}] as never);
+
+    try {
+      // A short but wide desktop Chrome window is not a phone: the old
+      // height <= 500 rule squeezed its rows to 36px.
+      setSize(1280, 480);
+      band(600);
+      fit();
+      expect(component.laneHeight()).toBe(80);
+      expect(component.rulerHeight).toBe(32);
+
+      // A 700px portrait window is in the CSS width <= 768 phone tier.
+      setSize(700, 1000);
+      band(600);
+      fit();
+      expect(component.laneHeight()).toBe(64);
+      expect(component.rulerHeight).toBe(32);
+
+      // 769-932px in landscape is the CSS phone-landscape tier.
+      setSize(900, 600);
+      band(150);
+      fit();
+      expect(component.laneHeight()).toBe(43);
+      expect(component.rulerHeight).toBe(20);
+    } finally {
+      threeTracks.mockRestore();
+      if (savedContent) anyComponent.playlistContent = savedContent;
+      if (width) Object.defineProperty(window, "innerWidth", width);
+      if (height) Object.defineProperty(window, "innerHeight", height);
+    }
+  });
+
   it("mirrors the timeline's horizontal scroll into the automation lanes", () => {
     const viewport = document.createElement("div");
     viewport.className = "grid-viewport";

@@ -848,7 +848,14 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
    */
   private fitPhoneTimeline(): void {
     if (typeof window === "undefined") return;
-    const phone = window.innerWidth <= 600 || window.innerHeight <= 500;
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    // Same breakpoints as the Arrangement CSS phone tiers: width <= 768 is
+    // the phone tier, and width <= 932 in landscape is the phone-landscape
+    // tier. A short but wide desktop Chrome window is not a phone; keying
+    // only on height <= 500 squeezed its rows like a handset.
+    const landscape = viewportWidth > viewportHeight;
+    const phone = viewportWidth <= 768 || (viewportWidth <= 932 && landscape);
     if (!phone) {
       if (this.rulerHeight !== 32) this.rulerHeight = 32;
       if (this.phoneFitApplied && !this.userZoomed) {
@@ -860,7 +867,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
 
     this.phoneFitApplied = true;
-    const landscape = window.innerHeight <= 500;
     const width = this.gridViewport?.nativeElement?.clientWidth ?? 0;
     if (width > 0 && !this.userZoomed) {
       this.barWidth.set(Math.max(24, Math.min(80, Math.round(width / 4))));
