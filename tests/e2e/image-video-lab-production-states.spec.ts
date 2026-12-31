@@ -9,6 +9,7 @@ import {
   expectFilmMakerPausedQueueFits,
   expectFilmMakerQuickReturnCaptureFits,
   expectFilmMakerFailedSectionFits,
+  expectFilmMakerMusicStitchFits,
   expectFilmMakerProductionFits,
   expectFilmMakerRetriedSectionFits,
   expectFilmMakerSkippedSectionFits,
@@ -535,6 +536,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerStitchFailureFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker music stitch on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('shows part stitch status and keeps the FFmpeg error inside the panel', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerMusicStitchFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });

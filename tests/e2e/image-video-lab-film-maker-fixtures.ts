@@ -509,6 +509,61 @@ export const expectFilmMakerFailedQueueFits = async (
   expect(layout.rows).toBe(2);
 };
 
+/**
+ * Stage part files in Music Video Maker and confirm the stitch panel reports
+ * part wording, then fails cleanly when the FFmpeg CDN is unreachable.
+ */
+export const expectFilmMakerMusicStitchFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await page.route('**/ffmpeg-core*', (route) => route.abort('failed'));
+  const film = await openMusicVideoMakerQueue(
+    page,
+    options.zoom,
+    'Pre-roll / Trailer'
+  );
+  await expect(page.locator('.film-maker-row')).toHaveCount(2, {
+    timeout: 10_000,
+  });
+  const stitchPanel = film.locator(
+    '.film-maker-panel[aria-label="Stitch parts"]'
+  );
+  const stitchInput = stitchPanel.locator('input[type="file"]');
+  const stitchButton = stitchPanel.locator('.film-maker-primary');
+  const stitchStatus = stitchPanel.locator('.film-maker-meta span[role="status"]');
+  await expect(stitchButton).toBeDisabled();
+
+  await stitchInput.setInputFiles([
+    { name: 'part-001.mp4', mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
+  ]);
+  await expect(stitchStatus).toHaveText('1 PART READY TO STITCH.');
+  await expect(stitchButton).toBeDisabled();
+  await stitchInput.setInputFiles([
+    { name: 'part-001.mp4', mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
+    { name: 'part-002.mp4', mimeType: 'video/mp4', buffer: Buffer.from('bbb') },
+  ]);
+  await expect(stitchStatus).toHaveText('2 PARTS READY TO STITCH.');
+  await expect(stitchStatus).not.toContainText('SECTION');
+  await expect(stitchButton).toBeEnabled();
+  await expect(stitchPanel.locator('.film-maker-file-list li')).toHaveCount(2);
+
+  await stitchButton.click();
+  await expect(stitchStatus).toHaveText(
+    'THE FFMPEG CORE COULD NOT LOAD. CHECK THE CONNECTION AND RETRY.',
+    { timeout: 15_000 }
+  );
+  await expect(stitchStatus).not.toContainText('SECTION');
+  await expect(stitchButton).toBeEnabled();
+  await expect(stitchButton).toHaveText('STITCH TO MP4');
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expectFilmMakerLayoutFits(layout);
+  expect(layout.stitchStatus).toBe(
+    'THE FFMPEG CORE COULD NOT LOAD. CHECK THE CONNECTION AND RETRY.'
+  );
+};
+
 export const expectFilmMakerStitchFailureFits = async (
   page: Page,
   options: { zoom: boolean }

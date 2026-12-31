@@ -8140,7 +8140,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   downloadExportManifest(): void {
     const sections = this.exportSections();
     if (!sections.length) {
-      this.aiFeedback.set('NO SECTIONS YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.');
+      this.aiFeedback.set(
+        `NO ${this.makerUnitFor(2)} YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.`
+      );
       return;
     }
     const readiness = this.manifestReadiness();
@@ -8149,7 +8151,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.aiFeedback.set(
         `MANIFEST NOT READY — ${first.toUpperCase()}${
           rest.length ? ` (+${rest.length} MORE ${rest.length === 1 ? 'ISSUE' : 'ISSUES'})` : ''
-        } FIX THE SECTIONS BEFORE DOWNLOADING.`
+        } FIX THE ${this.makerUnitFor(2)} BEFORE DOWNLOADING.`
       );
       return;
     }

@@ -7758,6 +7758,62 @@ describe('ImageVideoLabComponent', () => {
       await checkMessages('PART', 'PARTS');
     });
 
+    it('uses section wording for manifest feedback in movie mode and part wording in music mode', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      const emptyMessage = (unit: string) =>
+        `NO ${unit} YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.`;
+      const blockedMessage = (singular: string, plural: string) =>
+        `MANIFEST NOT READY — ${singular} 1 FAILED TO RENDER. FIX THE ${plural} BEFORE DOWNLOADING.`;
+      const downloadedMessage = (maker: string, unit: string) =>
+        `${maker} MANIFEST DOWNLOADED FOR 1 ${unit}. KEEP IT WITH THE MASTER FILES.`;
+      const checkMessages = async (
+        maker: string,
+        singular: string,
+        plural: string
+      ) => {
+        component.exportSections.set([]);
+        component.downloadExportManifest();
+        expect(component.aiFeedback()).toBe(emptyMessage(plural));
+
+        component.exportSections.set([
+          {
+            index: 0,
+            start: 0,
+            seconds: 4,
+            end: 4,
+            fileName: null,
+            status: 'failed',
+          },
+        ]);
+        component.downloadExportManifest();
+        expect(component.aiFeedback()).toBe(blockedMessage(singular, plural));
+
+        component.exportSections.set([
+          {
+            index: 0,
+            start: 0,
+            seconds: 4,
+            end: 4,
+            fileName: `${singular.toLowerCase()}-001.mp4`,
+            status: 'rendered',
+          },
+        ]);
+        component.downloadExportManifest();
+        expect(component.aiFeedback()).toBe(
+          downloadedMessage(maker, singular)
+        );
+      };
+
+      videoEngine.duration.set(4);
+      await checkMessages('FILM MAKER', 'SECTION', 'SECTIONS');
+      component.selectProductionMode('music');
+      videoEngine.duration.set(4);
+      await checkMessages('MUSIC VIDEO MAKER', 'PART', 'PARTS');
+      expect(component.aiFeedback()).not.toContain('SECTION');
+      expect(exportService.downloadBlob).toHaveBeenCalledTimes(2);
+    });
+
     it('starts a master at the selected timeline offset', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(7200);
