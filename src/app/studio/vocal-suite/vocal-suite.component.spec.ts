@@ -1392,15 +1392,29 @@ describe("VocalSuiteComponent", () => {
       .fn()
       .mockRejectedValue(new Error("take must not be decoded"));
     audioEngineMock.ctx.decodeAudioData = decode;
+    component.auditionInMix.set(false);
     component.takeTrim.set({ start: 25, end: 75 });
     const createBufferSpy = jest.spyOn(audioEngineMock.ctx, "createBuffer");
+    const createSourceSpy = jest.spyOn(
+      audioEngineMock.ctx,
+      "createBufferSource",
+    );
 
     await component.auditionTake();
+    await new Promise((resolve) => setTimeout(resolve, 30));
 
     expect(decode).not.toHaveBeenCalled();
     expect(component.isAuditioning()).toBe(true);
-    // 25%..75% of 8000 frames is a 4000-frame region at 8 kHz.
-    expect(createBufferSpy).toHaveBeenCalledWith(1, 4000, sampleRate);
+    // 25%..75% of 8000 frames is a 4000-frame region at 8 kHz. It is scheduled
+    // as 0.25 s chunks and never copied into one 4000-frame buffer.
+    expect(createBufferSpy).not.toHaveBeenCalledWith(1, 4000, sampleRate);
+    expect(createBufferSpy).toHaveBeenCalledWith(1, 2000, sampleRate);
+    const starts = createSourceSpy.mock.results
+      .filter((result) => result.type === "return")
+      .map((result: any) => result.value.start.mock.calls[0]?.[0]);
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toBeCloseTo(0.06, 5);
+    expect(starts[1]).toBeCloseTo(0.31, 5);
 
     await component.auditionTake();
 

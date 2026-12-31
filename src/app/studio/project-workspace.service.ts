@@ -35,6 +35,7 @@ import {
   type ImportedProjectBundle,
 } from "./project-archive.util";
 import {
+  createBlobSampleStreamer,
   isLiveSampleStreamer,
   normalizeRestoredClipStreamer,
   type SampleStreamer,
@@ -2051,6 +2052,42 @@ export class ProjectWorkspaceService {
     if (file.size > 256 * 1024 * 1024) {
       throw new Error('Audio file exceeds the 256 MiB project audio limit.');
     }
+    const refId = issue.clipId;
+    const originSeconds = Math.max(
+      0,
+      Number((clip as any).clipOriginSeconds ?? (clip as any).offset) || 0,
+    );
+
+    // A format the bounded readers can open is streamed instead of decoded: the
+    // clip keeps a SampleStreamer with one resident window and reads the
+    // relinked file on demand. Durable saves still capture the full PCM like
+    // any other streamed clip, so the saved project stays self-contained.
+    let streamer: SampleStreamer | null = null;
+    try {
+      streamer = await createBlobSampleStreamer(file);
+    } catch {
+      streamer = null;
+    }
+    if (streamer) {
+      const durationSeconds = streamer.getDuration();
+      const resident = streamer.getResidentBuffer();
+      if (!resident || !(durationSeconds > 0)) {
+        streamer.destroy();
+      } else {
+        const playableSeconds = Math.max(0.001, durationSeconds - originSeconds);
+        this.musicManager.stemAudioCache?.delete?.(refId);
+        this.musicManager.updateClip(issue.trackId, issue.clipId, {
+          audioRefId: refId,
+          clipStreamer: streamer,
+          clipOriginSeconds: originSeconds,
+          clipLengthSeconds: playableSeconds,
+          clipSampleRate: streamer.getSampleRate(),
+          clipChannels: streamer.getChannelCount(),
+        } as any);
+        return this.isAudioIssueCleared(issue);
+      }
+    }
+
     const ctx = this.musicManager.engine?.ctx;
     if (!ctx?.decodeAudioData) {
       throw new Error('Audio decoding is unavailable in this browser.');
@@ -2062,12 +2099,16 @@ export class ProjectWorkspaceService {
       throw new Error(`Could not decode ${file.name}. Use a WAV, MP3, M4A or OGG file.`);
     }
 
-    const refId = issue.clipId;
     this.musicManager.stemAudioCache.set(refId, buffer);
     this.musicManager.updateClip(issue.trackId, issue.clipId, {
       audioRefId: refId,
     } as any);
 
+    return this.isAudioIssueCleared(issue);
+  }
+
+  /** True when the integrity report no longer lists this clip. */
+  private isAudioIssueCleared(issue: AudioIntegrityIssue): boolean {
     const report = this.inspectCurrentAudioIntegrity();
     return !report.issues.some(
       (candidate) =>

@@ -23,6 +23,7 @@ import { TempoMapService } from "./tempo-map.service";
 import { MeterMapService } from "./meter-map.service";
 import { VcaBusService } from "./vca-bus.service";
 import * as audioChannelCodec from "./audio-channel-codec.util";
+import { makeWavBlobFromChannels } from "../testing/mocks/wav-fixture";
 
 const createFakeAudioBuffer = (
   channels: number[][],
@@ -1391,6 +1392,53 @@ describe("ProjectWorkspaceService", () => {
     expect(manager.engine.ctx.decodeAudioData).toHaveBeenCalled();
     expect(manager.stemAudioCache.has('clip-vocal')).toBe(true);
     expect(tracks()[0].clips[0].audioRefId).toBe('clip-vocal');
+    expect(service.audioIntegrity()?.ok).toBe(true);
+    expect(service.canRepairAudio()).toBe(false);
+  });
+
+  it('relinks a WAV take into a streamer without decoding the file', async () => {
+    tracks.set([
+      {
+        id: 'track-vocal',
+        name: 'Lead Vocal',
+        notes: [],
+        clips: [
+          {
+            id: 'clip-vocal',
+            name: 'Take 2',
+            type: 'audio',
+            audioRefId: 'missing-take',
+            start: 0,
+            length: 4,
+          },
+        ],
+      },
+    ]);
+    service.inspectCurrentAudioIntegrity();
+    const issue = service.audioIntegrity()!.issues[0];
+    const manager = TestBed.inject(MusicManagerService) as any;
+    const sampleRate = 8000;
+    const data = Array.from(
+      { length: sampleRate },
+      (_, i) => Math.sin((i / sampleRate) * Math.PI * 2 * 220) * 0.2,
+    );
+    const file = makeWavBlobFromChannels([data], sampleRate) as unknown as File;
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error('relink must not decode the whole file'));
+    manager.engine.ctx.decodeAudioData = decode;
+
+    await expect(service.relinkMissingTake(issue, file)).resolves.toBe(true);
+
+    expect(decode).not.toHaveBeenCalled();
+    expect(manager.stemAudioCache.has('clip-vocal')).toBe(false);
+    const clip = tracks()[0].clips[0];
+    expect(clip.audioRefId).toBe('clip-vocal');
+    expect(clip.clipStreamer).toBeTruthy();
+    expect(clip.clipOriginSeconds).toBe(0);
+    expect(clip.clipLengthSeconds).toBeCloseTo(1, 3);
+    expect(clip.clipSampleRate).toBe(sampleRate);
+    expect(clip.clipChannels).toBe(1);
     expect(service.audioIntegrity()?.ok).toBe(true);
     expect(service.canRepairAudio()).toBe(false);
   });

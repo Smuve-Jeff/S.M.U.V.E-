@@ -47,12 +47,12 @@ import { SmartRecordingService } from "../smart-recording.service";
 import { AudioImportService } from "../audio-import.service";
 import {
   computeBoundedTakeEnvelope,
-  readTakeRegionBuffer,
   renderNormalizedTake,
   renderPitchShiftedTake,
   renderTakeRegion,
   renderTrimmedTake,
 } from "../bounded-take-edit";
+import { BoundedTakePlayer } from "../bounded-take-player";
 import { VocalBackingTrackService } from "../backing-track.service";
 import {
   clipStartBarForHeadTrim,
@@ -168,6 +168,10 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
   /** True when the preview switched the guide's own loop on. */
   private loopingAuditionGuide = false;
   private auditionSource: AudioBufferSourceNode | null = null;
+  /** Streamed audition player for takes the bounded readers can open. */
+  private auditionPlayer: BoundedTakePlayer | null = null;
+  /** Audition output gain, so stopping can disconnect it. */
+  private auditionGain: GainNode | null = null;
   /** Guide-track position when the take was paused, so it resumes in sync. */
   private pausedBackingSeconds = 0;
 
@@ -1271,26 +1275,13 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
    * track before it is committed.
    */
   /**
-   * The kept region for audition. Built from bounded reads of the working take
-   * when a reader can open it; formats no reader opens fall back to decoding.
+   * The kept region for audition when no bounded reader can open the working
+   * take: decode the take and slice the kept region.
    */
   private async resolveAuditionRegion(): Promise<{
     buffer: AudioBuffer;
     visualStartSeconds: number;
   } | null> {
-    const blob = this.workingTakeBlob();
-    if (blob) {
-      const trim = this.takeTrim();
-      const built = await readTakeRegionBuffer(
-        blob,
-        this.audioEngine.ctx,
-        trim.start / 100,
-        trim.end / 100,
-      );
-      if (built) {
-        return { buffer: built.buffer, visualStartSeconds: built.startSeconds };
-      }
-    }
     const buffer = await this.resolveTakeBuffer();
     if (!buffer) return null;
     return {
@@ -1299,17 +1290,70 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     };
   }
 
+  /** Clear one finished audition without touching the guide's own state. */
+  private finishTakeAudition(gain: GainNode): void {
+    if (this.auditionGain !== gain) return;
+    const player = this.auditionPlayer;
+    this.auditionPlayer = null;
+    player?.dispose();
+    const source = this.auditionSource;
+    this.auditionSource = null;
+    if (source) {
+      try {
+        source.onended = null;
+        source.stop();
+      } catch {
+        /* never started */
+      }
+      try {
+        source.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+    this.auditionGain = null;
+    this.isAuditioning.set(false);
+    // The take finished; leaving the song running under it reads as a
+    // preview that never ended.
+    this.stopAuditionTransport();
+    try {
+      gain.disconnect();
+    } catch {
+      /* already disconnected */
+    }
+  }
+
   async auditionTake(): Promise<void> {
     if (this.isAuditioning()) {
       this.stopAudition();
       return;
     }
-    const regionInfo = await this.resolveAuditionRegion();
-    if (!regionInfo) {
-      this.snackbar.error("Record a take first");
-      return;
-    }
     const ctx = this.audioEngine.ctx;
+    const blob = this.workingTakeBlob();
+    // A take the bounded readers can open plays as scheduled chunks and is
+    // never copied into one full buffer.
+    const streamPlayer = blob ? await BoundedTakePlayer.open(blob, ctx) : null;
+    let regionInfo: { buffer: AudioBuffer; visualStartSeconds: number } | null =
+      null;
+    let visualStartSeconds = 0;
+    let regionDurationSeconds = 0;
+    if (streamPlayer) {
+      const trim = this.takeTrim();
+      const total = streamPlayer.totalDurationSeconds;
+      visualStartSeconds = (trim.start / 100) * total;
+      regionDurationSeconds = Math.max(
+        0.001,
+        ((trim.end - trim.start) / 100) * total,
+      );
+    } else {
+      regionInfo = await this.resolveAuditionRegion();
+      if (!regionInfo) {
+        this.snackbar.error("Record a take first");
+        return;
+      }
+      visualStartSeconds = regionInfo.visualStartSeconds;
+      regionDurationSeconds = regionInfo.buffer.duration;
+    }
     if (ctx.state === "suspended") {
       // Resume first: a transport start that has to wait for the context would
       // schedule the song after the take instead of with it.
@@ -1320,9 +1364,8 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       }
     }
     this.stopAudition();
-    const headTrim =
-      this.headTrimSeconds() + regionInfo.visualStartSeconds;
-    const region = regionInfo.buffer;
+    const headTrim = this.headTrimSeconds() + visualStartSeconds;
+    const region = regionInfo?.buffer ?? null;
     const loop = this.loopAudition();
     let startAt = ctx.currentTime + 0.06;
     const guiding = this.backing.hasTrack();
@@ -1332,7 +1375,11 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       // A running song would be mid-bar under a take that starts at its own
       // first kept sample, so the preview restarts it from that bar.
       if (this.audioEngine.isPlaying()) this.audioEngine.stop();
-      plan = this.startTransportForAudition(headTrim, region.duration, loop);
+      plan = this.startTransportForAudition(
+        headTrim,
+        regionDurationSeconds,
+        loop,
+      );
       if (plan) {
         // The song now carries the guide if that is where it came from; only an
         // uploaded guide has to be played alongside it.
@@ -1345,10 +1392,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       this.startAuditionPreRollCount(plan.beatSecondsByBar);
     }
     const takeDelay = plan && !loop ? plan.preRollSeconds : 0;
-    let auditionBuffer = region;
-    if (plan && loop && plan.preRollSeconds > 0) {
-      auditionBuffer = padBufferStart(region, ctx, plan.preRollSeconds);
-    }
+    const cycleLead = plan && loop && plan.preRollSeconds > 0 ? plan.preRollSeconds : 0;
     if (plan) {
       if (guiding && !this.backingFromSong()) {
         // A looping preview starts the uploaded guide one bar early, so its own
@@ -1364,32 +1408,53 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       this.backing.play(headTrim, startAt);
     }
     try {
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      gain.connect(ctx.destination);
+      this.auditionGain = gain;
+      if (streamPlayer) {
+        const started = streamPlayer.start({
+          destination: gain,
+          startAt: startAt + takeDelay,
+          startSeconds: visualStartSeconds,
+          durationSeconds: regionDurationSeconds,
+          loop,
+          cycleLeadSeconds: cycleLead,
+          onEnded: () => this.finishTakeAudition(gain),
+        });
+        if (!started) throw new Error("The audition region is empty");
+        this.auditionPlayer = streamPlayer;
+        this.isAuditioning.set(true);
+        return;
+      }
+      const auditionBuffer =
+        region && cycleLead > 0
+          ? padBufferStart(region, ctx, cycleLead)
+          : region;
+      if (!auditionBuffer) throw new Error("The audition region is empty");
       const source = ctx.createBufferSource();
       source.buffer = auditionBuffer;
       // Looping the take alone would drift from a song that kept playing, so
       // the transport is looped over the same region in startTransportForAudition.
       source.loop = loop;
-      const gain = ctx.createGain();
-      gain.gain.value = 1;
       source.connect(gain);
-      gain.connect(ctx.destination);
       source.onended = () => {
         if (this.auditionSource !== source) return;
-        this.auditionSource = null;
-        this.isAuditioning.set(false);
-        // The take finished; leaving the song running under it reads as a
-        // preview that never ended.
-        this.stopAuditionTransport();
-        try {
-          gain.disconnect();
-        } catch {
-          /* already disconnected */
-        }
+        this.finishTakeAudition(gain);
       };
       source.start(startAt + takeDelay);
       this.auditionSource = source;
       this.isAuditioning.set(true);
     } catch (error) {
+      streamPlayer?.dispose();
+      this.auditionPlayer = null;
+      const gain = this.auditionGain;
+      this.auditionGain = null;
+      try {
+        gain?.disconnect();
+      } catch {
+        /* already disconnected */
+      }
       this.logger.warn("VocalSuite: could not audition the take", error);
       this.snackbar.error("Could not play the take");
       this.backing.stop();
@@ -1637,9 +1702,14 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
   stopAudition(): void {
     const source = this.auditionSource;
     this.auditionSource = null;
+    const player = this.auditionPlayer;
+    this.auditionPlayer = null;
+    const gain = this.auditionGain;
+    this.auditionGain = null;
     this.isAuditioning.set(false);
     this.clearAuditionPreRollCount();
     this.stopAuditionTransport();
+    player?.dispose();
     if (source) {
       try {
         source.onended = null;
@@ -1649,6 +1719,13 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       }
       try {
         source.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+    if (gain) {
+      try {
+        gain.disconnect();
       } catch {
         /* already disconnected */
       }

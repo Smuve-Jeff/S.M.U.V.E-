@@ -4746,3 +4746,52 @@ trimmed head plus the latency compensation offset and lasts to the trimmed tail.
 | New test | A 2 s WAV take trimmed to 25–75% with 0.1 s latency routes as a streamed clip at origin 0.6 s, length 0.9 s, 8 kHz mono, offset 0.25 bar, with **0 `decodeAudioData` calls** |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 96. Vocal Suite edits, relink and audition run on bounded reads
+
+### 96.1 Change
+
+Editing a Vocal Suite take (Normalize, Trim silence, Voice changer, Reset) and
+routing the edited take decoded the whole blob; relinking a missing take did
+the same; audition copied the kept region into one full-length buffer.
+
+- `bounded-take-edit.ts` (commit `9d37da72`): bounded readers
+  (`openBoundedTakeSource`) back normalize, trim, a streaming WSOLA voice shift
+  that matches `AudioStretchService.pitchShift`, the waveform envelope and
+  region reads. Every edit returns `null` for formats no reader opens, so the
+  decode fallback remains.
+- `VocalSuiteComponent` keeps the edited take as a blob
+  (`workingTakeBlob()`, `adoptEditedTakeBlob()`, `clearEditedTake()`), so
+  Normalize, Trim, Voice changer and Reset run on bounded reads and routing an
+  edited take streams it into the arrangement.
+- `ProjectWorkspaceService.relinkMissingTake()` now opens the relinked file
+  with `createBlobSampleStreamer()` first. On success the clip gets
+  `clipStreamer`, `clipOriginSeconds` (the clip's current source offset),
+  `clipLengthSeconds`, `clipSampleRate`, `clipChannels` and `audioRefId`; no
+  full buffer goes into `stemAudioCache`. Files no bounded reader opens keep
+  the `decodeAudioData` fallback. Durable saves still capture the full PCM with
+  `captureFullBuffer()` like every streamed clip (§75).
+- New `BoundedTakePlayer` opens the working take with `openBoundedTakeSource`
+  and schedules 0.25 s chunks 1.5 s ahead on exact audio-context times. It
+  supports region start and length, looping with the pre-roll bar as cycle
+  lead silence, stop/dispose, and one `onEnded` call for non-looping regions.
+  `auditionTake()` uses it for takes the bounded readers can open; formats they
+  cannot open keep the buffer fallback. The component no longer calls
+  `readTakeRegionBuffer`.
+
+### 96.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused Jest (`bounded-take-edit`, `bounded-take-player`, `vocal-suite`, `project-workspace`) | **4 suites, 165/165 passed** (10 + 4 + 54 + 97) |
+| New relink test | A 1 s 8 kHz WAV relink sets `clipStreamer`, origin 0 s, length 1 s, 8 kHz mono, **0 `decodeAudioData` calls**, no `stemAudioCache` entry, and clears the integrity report |
+| New player tests | Two 2000-frame chunks scheduled at 0.06 s and 0.31 s for a 4000-frame region (no 4000-frame buffer); loop cycle schedules the next chunk after the lead silence; non-looping region calls `onEnded` once; unsupported blob returns `null` |
+| WAV audition test | A 25–75% trimmed 8 kHz take schedules 2000-frame chunks at 0.06 s and 0.31 s with **0 `decodeAudioData` calls**; the existing invalid-blob audition test still covers the decode fallback |
+| Browser check (`tests/e2e/vocal-suite-edited-takes.spec.ts`) | **1 passed (6.1 s)** in local headless Chromium 148 against `ng serve` at `http://127.0.0.1:4200`: a 4 s 8 kHz WAV take went through Normalize, Trim silence and the deep Voice changer, stayed WAV, shrank on trim, and made **0 `decodeAudioData` calls**; solo audition created at least 2 buffers, all ≤ 0.25 s + ceil and far below half the 3 s region, scheduled at least 2 ordered source starts, and Stop cleared the audition state; no page errors |
+| Local browser setup | `npx playwright install chromium` (148.0.7778.96); shared objects unpacked from Ubuntu 24.04 debs to `/tmp/pwqa/sysroot` with `apt-get download` + `dpkg-deb -x`, and `FONTCONFIG_PATH=/tmp/pwqa/fontsdir` (no root, same method as §42) |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |
+| Not checked | Live microphone capture (the browser test injects a WAV into `MicrophoneService.recordedBlob` on the mounted component); long compressed takes in the browser; relink in the browser (covered by unit tests only) |
