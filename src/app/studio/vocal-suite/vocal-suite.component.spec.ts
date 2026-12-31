@@ -19,7 +19,8 @@ import { SnackbarService } from "../../services/snackbar.service";
 import { SmartRecordingService } from "../smart-recording.service";
 import { VocalBackingTrackService } from "../backing-track.service";
 import { AUDITION_PREFS_KEY } from "./audition-settings.util";
-import { makeWavBlob } from "../../testing/mocks/wav-fixture";
+import { AudioImportService } from "../audio-import.service";
+import { makeWavBlob, makeWavBlobFromChannels } from "../../testing/mocks/wav-fixture";
 
 describe("VocalSuiteComponent", () => {
   let component: VocalSuiteComponent;
@@ -36,6 +37,11 @@ describe("VocalSuiteComponent", () => {
   const masteringOutput = { id: "mastering-output" };
   const mockSmartRecording = {
     addTakeFromRecording: jest.fn().mockResolvedValue(null),
+  };
+  const audioImportMock = {
+    pitchShiftBuffer: jest.fn(() => {
+      throw new Error("buffer path should not run for a readable take");
+    }),
   };
 
   beforeEach(async () => {
@@ -177,6 +183,7 @@ describe("VocalSuiteComponent", () => {
       providers: (testProviders = [
         { provide: MusicManagerService, useValue: musicManagerMock },
         { provide: VocalBackingTrackService, useValue: backingMock },
+        { provide: AudioImportService, useValue: audioImportMock },
         {
           provide: AudioEngineLatencyService,
           useValue: (latencyMock = {
@@ -1268,6 +1275,136 @@ describe("VocalSuiteComponent", () => {
     expect(component.headTrimSeconds()).toBe(0);
     expect(component.takeStatus()).toContain("reset");
     expect(component.takeEnvelope().length).toBeGreaterThan(0);
+  });
+
+  it("normalizes, trims and streams a WAV take without decoding it", async () => {
+    const sampleRate = 8000;
+    const frames = 8000;
+    const data = new Array(frames).fill(0);
+    for (let i = 2400; i <= 5600; i++) data[i] = 0.2;
+    microphoneServiceMock.recordedBlob.set(
+      makeWavBlobFromChannels([data], sampleRate),
+    );
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("take must not be decoded"));
+    audioEngineMock.ctx.decodeAudioData = decode;
+
+    const normalized = await component.normalizeTake();
+
+    expect(normalized).toContain("Normalized");
+    expect(decode).not.toHaveBeenCalled();
+    expect((component as any).editedTake).toBeNull();
+    expect((component as any).editedTakeBlob).toBeTruthy();
+    expect(component.takeEnvelope().length).toBe(160);
+    expect(Math.max(...component.takeEnvelope())).toBeGreaterThan(0.5);
+
+    const trimmed = await component.trimTakeSilence();
+
+    expect(trimmed).toContain("Trimmed");
+    expect(decode).not.toHaveBeenCalled();
+    // 20 ms of room tone at 8 kHz is 160 frames: 2400 - 160 = 2240 frames.
+    expect(component.headTrimSeconds()).toBeCloseTo(2240 / sampleRate, 4);
+
+    await component.routeTakeToArrangement();
+
+    expect(decode).not.toHaveBeenCalled();
+    const routed = musicManagerMock.addAudioTrack.mock.calls[0][0];
+    expect(routed.name).toBe("Vocal Take 1");
+    expect(routed.clipStreamer).toBeTruthy();
+    expect(routed.clipStreamer.isAsyncWindowed()).toBe(true);
+    expect(routed.clipOriginSeconds).toBe(0);
+    // The kept region: silent head cut at 2240, tail padded to 5600 + 160 + 1.
+    expect(routed.clipLengthSeconds).toBeCloseTo((5761 - 2240) / sampleRate, 3);
+    // 0.28 s of trimmed head at 120 BPM 4/4 (2 s per bar) = 0.14 bar.
+    expect(routed.offset).toBeCloseTo(0.14, 4);
+    routed.clipStreamer.destroy();
+  });
+
+  it("voice-shifts a WAV take from bounded reads and streams the shifted take", async () => {
+    const sampleRate = 8000;
+    const frames = 8000;
+    const data = Array.from(
+      { length: frames },
+      (_, i) => Math.sin((i / sampleRate) * Math.PI * 2 * 220) * 0.3,
+    );
+    microphoneServiceMock.recordedBlob.set(
+      makeWavBlobFromChannels([data], sampleRate),
+    );
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("take must not be decoded"));
+    audioEngineMock.ctx.decodeAudioData = decode;
+    audioImportMock.pitchShiftBuffer.mockClear();
+
+    const status = await component.shiftVoice(7);
+
+    expect(status).toContain("Voice shifted +7");
+    expect(decode).not.toHaveBeenCalled();
+    expect(audioImportMock.pitchShiftBuffer).not.toHaveBeenCalled();
+    expect((component as any).editedTake).toBeNull();
+    expect((component as any).editedTakeBlob).toBeTruthy();
+    expect(component.takeEnvelope().length).toBe(160);
+
+    await component.routeTakeToArrangement();
+
+    expect(decode).not.toHaveBeenCalled();
+    const routed = musicManagerMock.addAudioTrack.mock.calls[0][0];
+    expect(routed.clipStreamer).toBeTruthy();
+    // Voice shift keeps the take's length.
+    expect(routed.clipLengthSeconds).toBeCloseTo(frames / sampleRate, 2);
+    expect(routed.offset).toBe(0);
+    routed.clipStreamer.destroy();
+  });
+
+  it("resets edits on a WAV take without decoding it", async () => {
+    microphoneServiceMock.recordedBlob.set(makeWavBlob(0.5, 8000, 1));
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("take must not be decoded"));
+    audioEngineMock.ctx.decodeAudioData = decode;
+    expect(await component.normalizeTake()).toContain("Normalized");
+    component.headTrimSeconds.set(0.25);
+    component.takeTrim.set({ start: 10, end: 80 });
+
+    await component.resetTakeEdits();
+
+    expect(decode).not.toHaveBeenCalled();
+    expect((component as any).editedTakeBlob).toBeNull();
+    expect((component as any).editedTake).toBeNull();
+    expect(component.headTrimSeconds()).toBe(0);
+    expect(component.takeTrim()).toEqual({ start: 0, end: 100 });
+    expect(component.takeStatus()).toContain("reset");
+    expect(component.takeEnvelope().length).toBe(160);
+  });
+
+  it("auditions the kept region of a WAV take without decoding it", async () => {
+    const sampleRate = 8000;
+    const frames = 8000;
+    const data = Array.from(
+      { length: frames },
+      (_, i) => Math.sin((i / sampleRate) * Math.PI * 2 * 220) * 0.3,
+    );
+    microphoneServiceMock.recordedBlob.set(
+      makeWavBlobFromChannels([data], sampleRate),
+    );
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("take must not be decoded"));
+    audioEngineMock.ctx.decodeAudioData = decode;
+    component.takeTrim.set({ start: 25, end: 75 });
+    const createBufferSpy = jest.spyOn(audioEngineMock.ctx, "createBuffer");
+
+    await component.auditionTake();
+
+    expect(decode).not.toHaveBeenCalled();
+    expect(component.isAuditioning()).toBe(true);
+    // 25%..75% of 8000 frames is a 4000-frame region at 8 kHz.
+    expect(createBufferSpy).toHaveBeenCalledWith(1, 4000, sampleRate);
+
+    await component.auditionTake();
+
+    expect(component.isAuditioning()).toBe(false);
   });
 
   describe("mounted template", () => {

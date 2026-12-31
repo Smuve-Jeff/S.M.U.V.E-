@@ -45,6 +45,14 @@ import {
 } from "../count-in.util";
 import { SmartRecordingService } from "../smart-recording.service";
 import { AudioImportService } from "../audio-import.service";
+import {
+  computeBoundedTakeEnvelope,
+  readTakeRegionBuffer,
+  renderNormalizedTake,
+  renderPitchShiftedTake,
+  renderTakeRegion,
+  renderTrimmedTake,
+} from "../bounded-take-edit";
 import { VocalBackingTrackService } from "../backing-track.service";
 import {
   clipStartBarForHeadTrim,
@@ -103,8 +111,12 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
   takeStatus = signal<string | null>(null);
   /** Envelope of the loaded take, drawn by the Edit-step waveform. */
   takeEnvelope = signal<number[]>([]);
-  /** Working (edited) take buffer; null until a take has been decoded. */
+  /** Working (edited) take buffer for formats no bounded reader can open. */
   private editedTake: AudioBuffer | null = null;
+  /** Working (edited) take as a bounded-rendered WAV blob. */
+  private editedTakeBlob: Blob | null = null;
+  /** Length of the edited working take, so placement labels follow it. */
+  private readonly editedTakeDuration = signal<number | null>(null);
   /**
    * Leading seconds removed by Trim Silence. Routing adds the take this much
    * further into the arrangement so an edited vocal stays behind its backing.
@@ -273,11 +285,11 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
 
   /** Where the next routed take starts, so it stays behind the backing track. */
   readonly takeStartBarLabel = computed(() => {
-    const buffer = this.editedTake;
-    const bars = this.takeStartBar(
-      this.headTrimSeconds() +
-        (buffer ? this.visualHeadTrimSeconds(buffer) : 0),
-    );
+    const duration = this.editedTakeDuration();
+    const visualHead = duration
+      ? (this.takeTrim().start / 100) * duration
+      : 0;
+    const bars = this.takeStartBar(this.headTrimSeconds() + visualHead);
     return bars > 0
       ? `Take starts at bar ${(bars + 1).toFixed(2)} to stay on the backing track`
       : "Take starts at bar 1";
@@ -431,7 +443,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       // This must happen whether or not auto-route commits the take straight
       // away: keeping the old cache made the next Normalize/Trim edit the
       // previous take and route that stale audio to the arrangement.
-      this.editedTake = null;
+      this.clearEditedTake();
       this.headTrimSeconds.set(0);
       this.takeTrim.set({ start: 0, end: 100 });
       this.takeEnvelope.set([]);
@@ -583,15 +595,36 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
 
   // ── Take editing ─────────────────────────────────────────
 
-  /** Decode the current take once; edits then work on the same buffer. */
+  /** Blob that holds the working take: the edited render, or the recording. */
+  private workingTakeBlob(): Blob | null {
+    return this.editedTakeBlob ?? this.takeBlob();
+  }
+
+  /** Drop every edited working copy (new take or reset). */
+  private clearEditedTake(): void {
+    this.editedTake = null;
+    this.editedTakeBlob = null;
+    this.editedTakeDuration.set(null);
+  }
+
+  /** Adopt a bounded-edited WAV render as the working take. */
+  private adoptEditedTakeBlob(blob: Blob, durationSeconds: number): void {
+    this.editedTake = null;
+    this.editedTakeBlob = blob;
+    this.editedTakeDuration.set(durationSeconds);
+  }
+
+  /** Decode the current take once; fallback for formats with no bounded reader. */
   private async resolveTakeBuffer(): Promise<AudioBuffer | null> {
     if (this.editedTake) return this.editedTake;
-    const blob = this.takeBlob();
+    const blob = this.workingTakeBlob();
     if (!blob) return null;
     try {
       const arrayBuffer = await blob.arrayBuffer();
       const buffer = await this.audioEngine.ctx.decodeAudioData(arrayBuffer);
       this.editedTake = buffer;
+      this.editedTakeBlob = null;
+      this.editedTakeDuration.set(buffer.duration);
       return buffer;
     } catch (error) {
       this.logger.error("VocalSuite: could not decode the take", error);
@@ -600,24 +633,57 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  /** Load the take, run one edit and report the outcome. */
+  /**
+   * Run one take edit. The bounded renderer handles formats its readers can
+   * open without decoding the take; `null` from it falls back to decoding the
+   * take and running `bufferEdit` on the buffer.
+   */
   private async editTake(
     label: string,
-    edit: (buffer: AudioBuffer) => string,
+    boundedEdit: () => Promise<{
+      status: string;
+      blob?: Blob;
+      durationSeconds?: number;
+    } | null>,
+    bufferEdit?: (buffer: AudioBuffer) => string,
   ): Promise<string | null> {
     if (this.isProcessingTake()) return null;
     this.isProcessingTake.set(true);
     this.takeStatus.set(label);
     try {
+      if (!this.takeBlob()) {
+        this.takeStatus.set("Record a take first");
+        this.snackbar.error("Record a take first");
+        return null;
+      }
+      const bounded = await boundedEdit();
+      if (bounded) {
+        if (bounded.blob) {
+          this.adoptEditedTakeBlob(bounded.blob, bounded.durationSeconds ?? 0);
+          const envelope = await computeBoundedTakeEnvelope(bounded.blob);
+          this.takeEnvelope.set(envelope ?? []);
+        }
+        this.takeStatus.set(bounded.status);
+        this.snackbar.success(bounded.status);
+        return bounded.status;
+      }
+      if (!bufferEdit) {
+        this.takeStatus.set("Take edit failed");
+        this.snackbar.error("Could not process the take");
+        return null;
+      }
       const buffer = await this.resolveTakeBuffer();
       if (!buffer) {
         this.takeStatus.set("Record a take first");
         this.snackbar.error("Record a take first");
         return null;
       }
-      const status = edit(buffer);
+      const status = bufferEdit(buffer);
+      this.editedTakeBlob = null;
+      const working = this.editedTake ?? buffer;
+      this.editedTakeDuration.set(working.duration);
       this.takeStatus.set(status);
-      this.takeEnvelope.set(this.computeEnvelope(buffer));
+      this.takeEnvelope.set(this.computeEnvelope(working));
       this.snackbar.success(status);
       return status;
     } catch (error) {
@@ -632,34 +698,74 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
 
   /** Peak-normalize the take to -1 dBFS. */
   async normalizeTake(): Promise<string | null> {
-    return this.editTake("Normalizing take…", (buffer) => {
-      const gain = peakNormalizeInPlace(buffer, -1);
-      return gain === 1
-        ? "Take is silent — nothing to normalize"
-        : `Normalized to -1 dBFS (×${gain.toFixed(2)})`;
-    });
+    return this.editTake(
+      "Normalizing take…",
+      async () => {
+        const blob = this.workingTakeBlob();
+        if (!blob) return null;
+        const result = await renderNormalizedTake(blob, -1);
+        if (!result) return null;
+        if (!result.changed) {
+          return { status: "Take is silent — nothing to normalize" };
+        }
+        return {
+          status: `Normalized to -1 dBFS (×${result.gain.toFixed(2)})`,
+          blob: result.blob,
+          durationSeconds: result.durationSeconds,
+        };
+      },
+      (buffer) => {
+        const gain = peakNormalizeInPlace(buffer, -1);
+        return gain === 1
+          ? "Take is silent — nothing to normalize"
+          : `Normalized to -1 dBFS (×${gain.toFixed(2)})`;
+      },
+    );
   }
 
   /** Trim silent head/tail from the take, keeping 20 ms of room tone. */
   async trimTakeSilence(): Promise<string | null> {
-    return this.editTake("Trimming silence…", (buffer) => {
-      const before = buffer.duration;
-      const result = trimSilenceEdgesWithRange(
-        buffer,
-        this.audioEngine.ctx,
-        -50,
-        20,
-      );
-      if (result.buffer === buffer) return "No silent edges to trim";
-      this.editedTake = result.buffer;
-      // Remember how much head was cut: the take is routed that much later so
-      // the first kept word still lands on the beat it was sung on.
-      if (result.headTrimSeconds > 0) {
-        this.headTrimSeconds.update((seconds) => seconds + result.headTrimSeconds);
-      }
-      const removed = before - result.buffer.duration;
-      return `Trimmed ${removed.toFixed(2)}s of silence · the take keeps its place`;
-    });
+    return this.editTake(
+      "Trimming silence…",
+      async () => {
+        const blob = this.workingTakeBlob();
+        if (!blob) return null;
+        const result = await renderTrimmedTake(blob, -50, 20);
+        if (!result) return null;
+        if (!result.trimmed) return { status: "No silent edges to trim" };
+        // Remember how much head was cut: the take is routed that much later
+        // so the first kept word still lands on the beat it was sung on.
+        if (result.headTrimSeconds > 0) {
+          this.headTrimSeconds.update(
+            (seconds) => seconds + result.headTrimSeconds,
+          );
+        }
+        const removed = result.sourceDurationSeconds - result.durationSeconds;
+        return {
+          status: `Trimmed ${removed.toFixed(2)}s of silence · the take keeps its place`,
+          blob: result.blob,
+          durationSeconds: result.durationSeconds,
+        };
+      },
+      (buffer) => {
+        const before = buffer.duration;
+        const result = trimSilenceEdgesWithRange(
+          buffer,
+          this.audioEngine.ctx,
+          -50,
+          20,
+        );
+        if (result.buffer === buffer) return "No silent edges to trim";
+        this.editedTake = result.buffer;
+        if (result.headTrimSeconds > 0) {
+          this.headTrimSeconds.update(
+            (seconds) => seconds + result.headTrimSeconds,
+          );
+        }
+        const removed = before - result.buffer.duration;
+        return `Trimmed ${removed.toFixed(2)}s of silence · the take keeps its place`;
+      },
+    );
   }
 
   /**
@@ -672,12 +778,25 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       this.snackbar.error("Voice shifting is unavailable on this host");
       return null;
     }
+    const label = `Shifting voice ${semitones > 0 ? "+" : ""}${semitones} st…`;
+    const status = `Voice shifted ${semitones > 0 ? "+" : ""}${semitones} semitones`;
     return this.editTake(
-      `Shifting voice ${semitones > 0 ? "+" : ""}${semitones} st…`,
+      label,
+      async () => {
+        const blob = this.workingTakeBlob();
+        if (!blob) return null;
+        const result = await renderPitchShiftedTake(blob, semitones);
+        if (!result) return null;
+        return {
+          status,
+          blob: result.blob,
+          durationSeconds: result.durationSeconds,
+        };
+      },
       (buffer) => {
         const shifted = this.audioImport!.pitchShiftBuffer(buffer, semitones);
         this.editedTake = shifted;
-        return `Voice shifted ${semitones > 0 ? "+" : ""}${semitones} semitones`;
+        return status;
       },
     );
   }
@@ -858,10 +977,13 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     this.markTakeRouted(take);
   }
 
-  /** Add an untouched take with a bounded streamer so the whole blob is not decoded. */
+  /**
+   * Add the working take (recorded or bounded-edited) with a bounded streamer
+   * so the whole blob is never decoded into memory.
+   */
   private async tryRouteStreamedTake(take: number): Promise<boolean> {
     if (this.editedTake) return false;
-    const blob = this.takeBlob();
+    const blob = this.workingTakeBlob();
     if (!blob) return false;
     const compensationSeconds = (
       this.engineLatency as Partial<AudioEngineLatencyService>
@@ -1148,13 +1270,42 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
    * position in the song — so the preview proves the vocal sits behind the
    * track before it is committed.
    */
+  /**
+   * The kept region for audition. Built from bounded reads of the working take
+   * when a reader can open it; formats no reader opens fall back to decoding.
+   */
+  private async resolveAuditionRegion(): Promise<{
+    buffer: AudioBuffer;
+    visualStartSeconds: number;
+  } | null> {
+    const blob = this.workingTakeBlob();
+    if (blob) {
+      const trim = this.takeTrim();
+      const built = await readTakeRegionBuffer(
+        blob,
+        this.audioEngine.ctx,
+        trim.start / 100,
+        trim.end / 100,
+      );
+      if (built) {
+        return { buffer: built.buffer, visualStartSeconds: built.startSeconds };
+      }
+    }
+    const buffer = await this.resolveTakeBuffer();
+    if (!buffer) return null;
+    return {
+      buffer: this.takeRegion(buffer),
+      visualStartSeconds: this.visualHeadTrimSeconds(buffer),
+    };
+  }
+
   async auditionTake(): Promise<void> {
     if (this.isAuditioning()) {
       this.stopAudition();
       return;
     }
-    const buffer = await this.resolveTakeBuffer();
-    if (!buffer) {
+    const regionInfo = await this.resolveAuditionRegion();
+    if (!regionInfo) {
       this.snackbar.error("Record a take first");
       return;
     }
@@ -1170,8 +1321,8 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     }
     this.stopAudition();
     const headTrim =
-      this.headTrimSeconds() + this.visualHeadTrimSeconds(buffer);
-    const region = this.takeRegion(buffer);
+      this.headTrimSeconds() + regionInfo.visualStartSeconds;
+    const region = regionInfo.buffer;
     const loop = this.loopAudition();
     let startAt = ctx.currentTime + 0.06;
     const guiding = this.backing.hasTrack();
@@ -1515,13 +1666,20 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
         this.snackbar.error("Record a take first");
         return;
       }
-      const buffer = await this.audioEngine.ctx.decodeAudioData(
-        await blob.arrayBuffer(),
-      );
-      this.editedTake = buffer;
+      this.clearEditedTake();
       this.headTrimSeconds.set(0);
       this.takeTrim.set({ start: 0, end: 100 });
-      this.takeEnvelope.set(this.computeEnvelope(buffer));
+      let envelope = await computeBoundedTakeEnvelope(blob);
+      if (!envelope) {
+        // Fallback for formats the bounded readers cannot open.
+        const buffer = await this.audioEngine.ctx.decodeAudioData(
+          await blob.arrayBuffer(),
+        );
+        this.editedTake = buffer;
+        this.editedTakeDuration.set(buffer.duration);
+        envelope = this.computeEnvelope(buffer);
+      }
+      this.takeEnvelope.set(envelope);
       this.takeStatus.set("Edits reset to the recorded take");
       this.snackbar.success("Edits reset to the recorded take");
     } catch (error) {
@@ -1691,11 +1849,28 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
 
   async downloadRecording() {
     // Export what the artist edited, encoded as real WAV — not the raw webm
-    // capture with a .wav filename.
-    const buffer = await this.resolveTakeBuffer();
-    const blob = buffer
-      ? this.encodeTake(this.takeRegion(buffer))
-      : this.takeBlob();
+    // capture with a .wav filename. A readable take renders the kept region
+    // through bounded reads, so the download never decodes the whole take.
+    let blob: Blob | null = null;
+    let isWav = false;
+    const working = this.workingTakeBlob();
+    if (working) {
+      const trim = this.takeTrim();
+      const rendered = await renderTakeRegion(
+        working,
+        trim.start / 100,
+        trim.end / 100,
+      );
+      if (rendered) {
+        blob = rendered.blob;
+        isWav = true;
+      }
+    }
+    if (!blob) {
+      const buffer = await this.resolveTakeBuffer();
+      blob = buffer ? this.encodeTake(this.takeRegion(buffer)) : this.takeBlob();
+      isWav = !!buffer;
+    }
     if (!blob) return;
 
     this.showUplink.set(true);
@@ -1707,7 +1882,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `SMUVE_Vocal_${Date.now()}${buffer ? ".wav" : ".webm"}`;
+    a.download = `SMUVE_Vocal_${Date.now()}${isWav ? ".wav" : ".webm"}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
