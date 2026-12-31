@@ -771,6 +771,88 @@ export const expectFilmMakerQuickReturnCaptureFits = async (
 };
 
 /**
+ * Pause a single Film Maker capture when the tab hides, confirm the paused
+ * notice and feedback, then return and confirm the same pass restarts and
+ * downloads one section file.
+ */
+export const expectFilmMakerPausedCaptureFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const { names: downloads } = trackFilmMakerDownloads(page);
+  await installTabVisibilityStub(page);
+  await installFakeWakeLock(page);
+  await installFakeVideoEncoder(page);
+  await openReadyLab(page, options.zoom);
+  await uploadTimelineStill(page);
+  await page
+    .locator('select[aria-label="Video export capture window in seconds"]')
+    .selectOption('5');
+  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
+  await page
+    .locator('select[aria-label="Export resolution"]')
+    .selectOption('1080p');
+  const film = await launchFilmMaker(page);
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = true;
+    scope.__videoEncodeAllowedParts = 0;
+    scope.__videoEncodeDelayMs = 12;
+    scope.MediaRecorder = undefined;
+  });
+  const exportButton = page.locator('button.export-primary');
+  const feedback = page.locator('.ai-feedback-card');
+  await exportButton.click();
+  await expect(exportButton).toContainText('RENDERING', { timeout: 10_000 });
+  await expect(feedback).toContainText('AUDIO CAPTURED - RENDERING', {
+    timeout: 10_000,
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__encodedFrames ?? 0), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+
+  await page.evaluate(() => (window as any).__setTabHidden(true));
+  const paused = film.locator('.film-maker-paused');
+  await expect(paused).toBeVisible({ timeout: 10_000 });
+  await expect(paused).toContainText(
+    'Export paused — return to this tab and the active section will restart. Completed sections are kept.'
+  );
+  await expect(feedback).toContainText(
+    'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED SECTIONS ARE KEPT.'
+  );
+  await expect(feedback).not.toContainText('RETRY IT');
+  expect(downloads).toHaveLength(0);
+  await settleLabText(page);
+  const pausedLayout = await collectFilmMakerLayout(page);
+  expectFilmMakerLayoutFits(pausedLayout);
+  expect(pausedLayout.readiness).toBe('');
+  expect(pausedLayout.rows).toBeGreaterThan(0);
+
+  await page.evaluate(() => (window as any).__setTabHidden(false));
+  await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(1);
+  expect(downloads[0]).toMatch(/^smuve_movie_movie-cinema-4k_\d+\.webm$/);
+  await expect(paused).toHaveCount(0);
+  await expect(exportButton).toHaveText('EXPORT VIDEO');
+  await expect(feedback).toContainText('FRAME-LOCKED EXPORT COMPLETE');
+  await expect(feedback).toContainText('150/150 EXACT FRAMES');
+  await expect(feedback).not.toContainText('EXPORT PAUSED');
+  const wake = await page.evaluate(() => ({
+    requests: (window as any).__wakeLockRequests,
+    releases: (window as any).__wakeLockReleases,
+    active: (window as any).__wakeLockActive,
+  }));
+  expect(wake.requests).toBe(2);
+  expect(wake.releases).toBe(1);
+  expect(wake.active).toBe(0);
+  await settleLabText(page);
+  const resumedLayout = await collectFilmMakerLayout(page);
+  expectFilmMakerLayoutFits(resumedLayout);
+  expect(resumedLayout.readiness).toBe('');
+};
+
+/**
  * Render one Film Maker section, download its manifest and confirm the
  * feedback, file name and manifest record all describe one section.
  */

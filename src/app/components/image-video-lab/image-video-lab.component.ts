@@ -4461,9 +4461,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     // stale sentinel so the visible path can request a fresh one.
     this.exportWakeLock = null;
     this.exportAbort?.();
-    this.aiFeedback.set(
-      `EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE ${this.makerUnitFor(1)} WILL RESTART WHEN YOU RETURN; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
-    );
+    this.aiFeedback.set(this.hiddenPauseFeedback());
+  }
+
+  /** Feedback for a capture a hidden tab paused; it restarts on return. */
+  private hiddenPauseFeedback(): string {
+    return `EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE ${this.makerUnitFor(1)} WILL RESTART WHEN YOU RETURN; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`;
   }
 
   @HostListener('document:pointerdown', ['$event'])
@@ -8540,9 +8543,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
       if (this.exportPausedForHidden) {
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          `EXPORT PAUSED — THE ACTIVE ${this.makerUnitFor(1)} WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 
@@ -8760,9 +8761,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         encoder.close();
         encoder = null;
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          `EXPORT PAUSED — THE ACTIVE ${this.makerUnitFor(1)} WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 
@@ -8987,9 +8986,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         encoder.close();
         encoder = null;
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          `EXPORT PAUSED — THE ACTIVE ${this.makerUnitFor(1)} WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 

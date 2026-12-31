@@ -7177,9 +7177,49 @@ describe('ImageVideoLabComponent', () => {
 
       expect(await pending).toBe(false);
       expect(component.aiFeedback()).toContain(
-        'EXPORT PAUSED — THE ACTIVE PART WAS NOT KEPT.'
+        'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE PART WILL RESTART WHEN YOU RETURN; COMPLETED PARTS ARE KEPT.'
       );
       expect(component.aiFeedback()).not.toContain('SECTION');
+      expect(component.aiFeedback()).not.toContain('RETRY IT');
+    });
+
+    it('uses section wording when a hidden tab aborts a movie capture', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      videoEngine.duration.set(80);
+      component.exportCodec.set('webm');
+      let resolveBlob!: (blob: Blob) => void;
+      exportService.startVideoExport.mockResolvedValue({
+        recorder: { stop: jest.fn() },
+        result: new Promise<Blob>((resolve) => {
+          resolveBlob = resolve;
+        }),
+        mimeType: 'video/webm;codecs=vp9',
+      });
+
+      const pending = (
+        component as unknown as {
+          runExportRange: (start: number, seconds: number) => Promise<boolean>;
+        }
+      ).runExportRange(0, 0.2);
+      for (
+        let index = 0;
+        index < 20 && exportService.startVideoExport.mock.calls.length === 0;
+        index += 1
+      ) {
+        await Promise.resolve();
+      }
+      expect(exportService.startVideoExport).toHaveBeenCalled();
+
+      (component as any).exportPausedForHidden = true;
+      resolveBlob(new Blob(['frame'], { type: 'video/webm' }));
+
+      expect(await pending).toBe(false);
+      expect(component.aiFeedback()).toContain(
+        'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED SECTIONS ARE KEPT.'
+      );
+      expect(component.aiFeedback()).not.toContain('PART');
+      expect(component.aiFeedback()).not.toContain('RETRY IT');
     });
 
     it('restarts a single capture when the tab returns', async () => {

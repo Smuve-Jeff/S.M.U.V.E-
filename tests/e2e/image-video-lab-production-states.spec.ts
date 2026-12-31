@@ -4,6 +4,7 @@ import {
   expectFilmMakerFailedQueueFits,
   expectFilmMakerMovieManifestFits,
   expectFilmMakerMoviePausedQueueFits,
+  expectFilmMakerPausedCaptureFits,
   expectFilmMakerPartiallyRetriedQueueFits,
   expectFilmMakerPausedQueueFits,
   expectFilmMakerQuickReturnCaptureFits,
@@ -624,6 +625,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerMoviePausedQueueFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker paused capture on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('pauses a single section capture when the tab hides and restarts it when the tab returns', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerPausedCaptureFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });
