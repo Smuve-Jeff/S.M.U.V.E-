@@ -7614,6 +7614,55 @@ describe('ImageVideoLabComponent', () => {
       );
     });
 
+    it('keeps a rounded bar-aligned part end inside its bar span and manifest bars', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.bpm.set(124);
+      videoEngine.barSeconds.set((60 / 124) * 4);
+      videoEngine.duration.set(15);
+      component.exportStart.set(0);
+      component.setMusicBarsPerPart(4);
+      jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementation(async (_start, _seconds, hint) => {
+          component.lastExportFileName.set(`${hint}.webm`);
+          return true;
+        });
+
+      component.openFilmMaker();
+
+      expect(
+        component
+          .availableExportRanges()
+          .map((range) => [range.start, range.end])
+      ).toEqual([
+        [0, 7.742],
+        [7.742, 15],
+      ]);
+      expect(
+        component
+          .availableExportRanges()
+          .map((range) => component.rangeGroupLabel(range))
+      ).toEqual(['BAR 1–4', 'BAR 5–8']);
+
+      await component.queueSelectedRanges();
+      component.downloadExportManifest();
+      const blob = exportService.downloadBlob.mock.calls[0][0] as Blob;
+      const manifest = JSON.parse(
+        new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()))
+      );
+      expect(
+        manifest.sections.map((section: any) => [
+          section.barStart,
+          section.barEnd,
+        ])
+      ).toEqual([
+        [1, 4],
+        [5, 8],
+      ]);
+    });
+
     it('offers 4, 8, 16, and 32-bar parts and replans the music video', async () => {
       const { component, videoEngine } = await createComponent();
       component.selectProductionMode('music');

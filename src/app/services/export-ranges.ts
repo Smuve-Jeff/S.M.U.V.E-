@@ -93,6 +93,33 @@ export function barLengthSeconds(bpm: number): number {
 }
 
 /**
+ * One millisecond of slack: stored range timecodes are rounded to the nearest
+ * millisecond, so a part that ends on a bar line can sit half a millisecond
+ * past it. Without this slack the last bar would spill into the next bar span.
+ */
+const BAR_EDGE_TOLERANCE_SECONDS = 0.001;
+
+/**
+ * 1-based inclusive bar span a range covers. Returns null when the tempo has
+ * no usable bar length, so callers can fall back to part numbering.
+ */
+export function barSpanForRange(
+  start: number,
+  end: number,
+  barSeconds: number
+): { barStart: number; barEnd: number } | null {
+  if (!Number.isFinite(barSeconds) || barSeconds <= 0) return null;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  const barStart =
+    Math.floor((Math.max(0, start) + BAR_EDGE_TOLERANCE_SECONDS) / barSeconds) + 1;
+  const barEnd = Math.max(
+    barStart,
+    Math.ceil((end - BAR_EDGE_TOLERANCE_SECONDS) / barSeconds)
+  );
+  return { barStart, barEnd };
+}
+
+/**
  * Split a music-video timeline on bar boundaries.
  *
  * A song is cut in bars, not fixed minute windows. Sections therefore span
@@ -335,26 +362,22 @@ export function buildFilmManifest(
       },
       sectionSeconds: meta.sectionSeconds,
       ...(meta.music ? { music: meta.music } : {}),
-      sections: sections.map((section) => ({
-        index: section.index,
-        start: section.start,
-        end: section.end,
-        seconds: section.seconds,
-        fileName: section.fileName,
-        status: section.status,
+      sections: sections.map((section) => {
         // 1-based inclusive bar span, so a music-video manifest can be
         // checked against the song grid without recomputing the tempo.
-        ...(meta.music && meta.music.barSeconds > 0
-          ? {
-              barStart:
-                Math.floor(section.start / meta.music.barSeconds + 1e-6) + 1,
-              barEnd: Math.max(
-                1,
-                Math.ceil(section.end / meta.music.barSeconds - 1e-6)
-              ),
-            }
-          : {}),
-      })),
+        const span = meta.music
+          ? barSpanForRange(section.start, section.end, meta.music.barSeconds)
+          : null;
+        return {
+          index: section.index,
+          start: section.start,
+          end: section.end,
+          seconds: section.seconds,
+          fileName: section.fileName,
+          status: section.status,
+          ...(span ? span : {}),
+        };
+      }),
     },
     null,
     2

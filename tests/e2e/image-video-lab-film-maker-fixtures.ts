@@ -1003,6 +1003,8 @@ export const expectFilmMakerMovieManifestFits = async (
   const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   expect(manifest.format).toBe('smuve-film-manifest/v1');
   expect(manifest.productionMode).toBe('movie');
+  // A movie delivery carries no beat grid or bar span.
+  expect(manifest.music).toBeUndefined();
   expect(manifest.sections).toHaveLength(1);
   expect(manifest.sections[0]).toMatchObject({
     index: 0,
@@ -1012,6 +1014,8 @@ export const expectFilmMakerMovieManifestFits = async (
     status: 'rendered',
     fileName: sectionFile,
   });
+  expect(manifest.sections[0].barStart).toBeUndefined();
+  expect(manifest.sections[0].barEnd).toBeUndefined();
   await settleLabText(page);
   const layout = await collectFilmMakerLayout(page);
   expectFilmMakerLayoutFits(layout);
@@ -1036,6 +1040,15 @@ export const expectFilmMakerMusicManifestFits = async (
   await expect(page.locator('.film-maker-row')).toHaveCount(2, {
     timeout: 10_000,
   });
+  // Four bars at the session tempo: the header, the row labels and the
+  // manifest must all name the same beat grid.
+  await expect(film.locator('.film-maker-copy')).toContainText(
+    /124\.0 BPM\s*·\s*4 BARS\/PART/
+  );
+  await expect(page.locator('.film-maker-part')).toHaveText([
+    'BAR 1–4',
+    'BAR 5–8',
+  ]);
   const { queueButton, meta, manifestButton, readiness, feedback } =
     filmMakerQueueLocators(page, film);
   await expect(queueButton).toHaveText('QUEUE 2 PARTS');
@@ -1078,6 +1091,14 @@ export const expectFilmMakerMusicManifestFits = async (
   const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   expect(manifest.format).toBe('smuve-film-manifest/v1');
   expect(manifest.productionMode).toBe('music');
+  expect(manifest.music.bpm).toBe(124);
+  expect(manifest.music.beatSeconds).toBeCloseTo(60 / 124, 12);
+  expect(manifest.music.barSeconds).toBeCloseTo((60 / 124) * 4, 12);
+  expect(manifest.music.barsPerSection).toBe(4);
+  expect(manifest.sectionSeconds).toBeCloseTo(
+    manifest.music.barsPerSection * manifest.music.barSeconds,
+    12
+  );
   expect(manifest.sections).toHaveLength(2);
   expect(manifest.sections.map((section: any) => section.status)).toEqual([
     'rendered',
@@ -1086,6 +1107,15 @@ export const expectFilmMakerMusicManifestFits = async (
   expect(manifest.sections.map((section: any) => section.fileName)).toEqual(
     partFiles
   );
+  expect(
+    manifest.sections.map((section: any) => [
+      section.barStart,
+      section.barEnd,
+    ])
+  ).toEqual([
+    [1, 4],
+    [5, 8],
+  ]);
   await settleLabText(page);
   const layout = await collectFilmMakerLayout(page);
   expectFilmMakerLayoutFits(layout);

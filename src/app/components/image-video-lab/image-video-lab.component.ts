@@ -97,6 +97,7 @@ import {
 } from '../../services/webm-opus';
 import {
   MUSIC_BARS_PER_PART_OPTIONS,
+  barSpanForRange,
   buildFilmManifest,
   checkFilmManifestReadiness,
   planMasterRanges,
@@ -7858,11 +7859,13 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   /** Section label for film, bar span for a music video. */
   rangeGroupLabel(range: MasterExportRange): string {
     if (!this.isMusicVideoMode()) return `${this.makerUnitFor(1)} ${range.index + 1}`;
-    const bar = this.videoEngine.barSeconds();
-    if (!Number.isFinite(bar) || bar <= 0) return `${this.makerUnitFor(1)} ${range.index + 1}`;
-    const startBar = Math.floor(range.start / bar + 1e-6) + 1;
-    const endBar = Math.max(startBar, Math.ceil(range.end / bar - 1e-6));
-    return `BAR ${startBar}–${endBar}`;
+    const span = barSpanForRange(
+      range.start,
+      range.end,
+      this.videoEngine.barSeconds()
+    );
+    if (!span) return `${this.makerUnitFor(1)} ${range.index + 1}`;
+    return `BAR ${span.barStart}–${span.barEnd}`;
   }
 
   toggleExportRange(index: number): void {

@@ -1,4 +1,5 @@
 import {
+  barSpanForRange,
   buildFilmManifest,
   checkFilmManifestReadiness,
   planMasterRanges,
@@ -279,5 +280,52 @@ describe('buildFilmManifest', () => {
       barEnd: 16,
       fileName: 'music_part-001.mp4',
     });
+  });
+
+  it('keeps a rounded bar-aligned end inside its bar span', () => {
+    const bpm = 124;
+    const barSeconds = (60 / bpm) * 4;
+    const ranges = planMusicVideoRanges(0, 15, bpm, 4);
+
+    expect(ranges.map((range) => [range.start, range.end])).toEqual([
+      [0, 7.742],
+      [7.742, 15],
+    ]);
+    expect(ranges.map((range) => barSpanForRange(range.start, range.end, barSeconds))).toEqual([
+      { barStart: 1, barEnd: 4 },
+      { barStart: 5, barEnd: 8 },
+    ]);
+
+    const manifest = JSON.parse(
+      buildFilmManifest(
+        {
+          project: 'Neon Performance',
+          productionMode: 'music',
+          presetId: 'music-video-master',
+          presetName: 'Music Video Master',
+          width: 1920,
+          height: 1080,
+          fps: 30,
+          codec: 'mp4',
+          bitrate: 16_000_000,
+          sectionSeconds: 4 * barSeconds,
+          music: { bpm, beatSeconds: 60 / bpm, barSeconds, barsPerSection: 4 },
+        },
+        ranges.map((range) => ({
+          ...range,
+          fileName: `music_part-${String(range.index + 1).padStart(3, '0')}.mp4`,
+          status: 'rendered' as const,
+        })),
+        '2026-11-15T00:00:00.000Z'
+      )
+    );
+
+    expect(
+      manifest.sections.map((section: any) => [section.barStart, section.barEnd])
+    ).toEqual([
+      [1, 4],
+      [5, 8],
+    ]);
+    expect(barSpanForRange(0, 1, 0)).toBeNull();
   });
 });
