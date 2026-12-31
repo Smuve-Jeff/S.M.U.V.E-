@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   expectFilmMakerCancelledQueueFits,
   expectFilmMakerFailedQueueFits,
+  expectFilmMakerMovieManifestFits,
   expectFilmMakerMoviePausedQueueFits,
   expectFilmMakerPartiallyRetriedQueueFits,
   expectFilmMakerPausedQueueFits,
@@ -623,6 +624,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerMoviePausedQueueFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker movie manifest on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('downloads one rendered section manifest with section wording', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerMovieManifestFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });

@@ -7526,6 +7526,9 @@ describe('ImageVideoLabComponent', () => {
         status: 'rendered',
       });
       expect(manifest.sections[0].fileName).toMatch(/\.mp4$/);
+      expect(component.aiFeedback()).toBe(
+        'FILM MAKER MANIFEST DOWNLOADED FOR 3 SECTIONS. KEEP IT WITH THE MASTER FILES.'
+      );
     });
 
     it('orders staged stitch files by part filename', async () => {

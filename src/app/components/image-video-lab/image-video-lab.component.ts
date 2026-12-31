@@ -8159,9 +8159,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       `${prefix}_${this.exportStamp()}.json`
     );
     this.aiFeedback.set(
-      `${this.makerName().toUpperCase()} MANIFEST DOWNLOADED FOR ${sections.length} ${
-        sections.length === 1 ? 'PART' : 'PARTS'
-      }. KEEP IT WITH THE MASTER FILES.`
+      `${this.makerName().toUpperCase()} MANIFEST DOWNLOADED FOR ${sections.length} ${this.makerUnitFor(sections.length)}. KEEP IT WITH THE MASTER FILES.`
     );
   }
 

@@ -771,6 +771,79 @@ export const expectFilmMakerQuickReturnCaptureFits = async (
 };
 
 /**
+ * Render one Film Maker section, download its manifest and confirm the
+ * feedback, file name and manifest record all describe one section.
+ */
+export const expectFilmMakerMovieManifestFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const { downloads } = trackFilmMakerDownloads(page);
+  await installFakeVideoEncoder(page);
+  const film = await openFilmMaker(page, options.zoom);
+  await setFilmMakerStartFromEnd(film, 1);
+  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
+  await page
+    .locator('select[aria-label="Export resolution"]')
+    .selectOption('1080p');
+  await expect(page.locator('.film-maker-row')).toHaveCount(1, {
+    timeout: 10_000,
+  });
+  const { queueButton, meta, manifestButton, readiness, feedback } =
+    filmMakerQueueLocators(page, film);
+  await expect(queueButton).toHaveText('QUEUE 1 SECTION');
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = true;
+    scope.__videoEncodeDelayMs = 0;
+    scope.MediaRecorder = undefined;
+  });
+
+  await queueButton.click();
+  await expect(meta).toHaveText('1 / 1 RENDERED', { timeout: 30_000 });
+  await expect(readiness).toHaveCount(0);
+  await expect(queueButton).toHaveText('QUEUE 1 SECTION');
+  await expect(manifestButton).toBeEnabled();
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE COMPLETE: 1 SECTION DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.'
+  );
+  await expect.poll(() => downloads.length, { timeout: 10_000 }).toBe(1);
+  const sectionFile = downloads[0].suggestedFilename();
+  expect(sectionFile).toMatch(
+    /^smuve_movie_movie-cinema-4k_\d{8}_\d{6}_part-001_1-59-59\.webm$/
+  );
+
+  await manifestButton.click();
+  await expect.poll(() => downloads.length, { timeout: 10_000 }).toBe(2);
+  await expect(feedback).toContainText(
+    'FILM MAKER MANIFEST DOWNLOADED FOR 1 SECTION. KEEP IT WITH THE MASTER FILES.'
+  );
+  expect(downloads[1].suggestedFilename()).toMatch(
+    /^smuve_film_manifest_\d{8}_\d{6}\.json$/
+  );
+  const stream = await downloads[1].createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk as Buffer));
+  const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(manifest.format).toBe('smuve-film-manifest/v1');
+  expect(manifest.productionMode).toBe('movie');
+  expect(manifest.sections).toHaveLength(1);
+  expect(manifest.sections[0]).toMatchObject({
+    index: 0,
+    start: 7199,
+    end: 7200,
+    seconds: 1,
+    status: 'rendered',
+    fileName: sectionFile,
+  });
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expectFilmMakerLayoutFits(layout);
+  expect(layout.readiness).toBe('');
+  expect(layout.rows).toBe(1);
+};
+
+/**
  * Pause a running two-part queue when the tab hides, then confirm the queue
  * restarts the interrupted part when the tab returns.
  */
