@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { isPhoneViewport, seedAuthenticatedSession } from './helpers';
 
 async function expectReachable(control: Locator) {
   // Retry the centre-and-hit check: a route transition can move the scroll
@@ -82,7 +82,9 @@ for (const viewport of [
   { width: 900, height: 900 },
   { width: 1440, height: 900 },
 ]) {
-  test(`auth controls are reachable at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+  test.describe(`${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: isPhoneViewport(viewport) });
+    test(`auth controls are reachable at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -171,6 +173,7 @@ for (const viewport of [
     await expect(page.getByText('100% complete', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Finish Tour', exact: true }).click();
     await expect(page).toHaveURL(/\/hub$/);
+    });
   });
 }
 

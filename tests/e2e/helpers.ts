@@ -2,6 +2,19 @@ import { expect, type Page } from '@playwright/test';
 import { APP_SECURITY_CONFIG } from '../../src/app/app.security';
 
 /**
+ * True for phone viewports used by the e2e sweeps: up to 768px wide on any
+ * pointer, or a short landscape handset up to 932px wide. Specs that sweep
+ * these sizes use it to turn on touch emulation, because the Studio gates
+ * its phone-landscape CSS on `(pointer: coarse)`.
+ */
+export function isPhoneViewport(viewport: { width: number; height: number }): boolean {
+  return (
+    viewport.width <= 768 ||
+    (viewport.width <= 932 && viewport.height <= 500 && viewport.height < viewport.width)
+  );
+}
+
+/**
  * Stand-in for the app's API during e2e runs.
  *
  * The profile endpoint is stateful: the app GETs `/api/profile/:userId` on every

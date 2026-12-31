@@ -1,5 +1,5 @@
 import { test, expect as baseExpect } from '@playwright/test';
-import { mockAppApi, seedAuthenticatedSession } from './helpers';
+import { isPhoneViewport, mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * The Studio defers its heavy workspaces (`@defer (on viewport)`), so on a cold
@@ -516,13 +516,15 @@ test('Effects Rack modulation matrix saves several LFO routes', async ({ page })
   await expect(rows.nth(1)).toContainText('50%');
 });
 
-test('classic project menu stays inside short landscape viewports', async ({ page }) => {
-  for (const viewport of [
-    { width: 740, height: 360 },
-    { width: 667, height: 375 },
-    { width: 844, height: 390 },
-    { width: 1440, height: 900 },
-  ]) {
+for (const viewport of [
+  { width: 740, height: 360 },
+  { width: 667, height: 375 },
+  { width: 844, height: 390 },
+  { width: 1440, height: 900 },
+]) {
+  test.describe(`classic project menu at ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: isPhoneViewport(viewport) });
+    test(`classic project menu stays inside short landscape viewports at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/studio-classic?view=arrangement');
     await expect(page.locator('.comp-shell')).toBeVisible();
@@ -551,8 +553,9 @@ test('classic project menu stays inside short landscape viewports', async ({ pag
         }),
       )
       .toBe(true);
-  }
-});
+    });
+  });
+}
 
 test('safe-area insets keep classic Studio chrome clear of the notch', async ({
   page,
@@ -805,7 +808,9 @@ for (const viewport of [
   { width: 900, height: 900 },
   { width: 1440, height: 900 },
 ]) {
-  test(`Studio menus, mixer and panels remain reachable at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+  test.describe(`${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: isPhoneViewport(viewport) });
+    test(`Studio menus, mixer and panels remain reachable at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     await page.goto('/studio-classic?view=mixer');
@@ -897,6 +902,7 @@ for (const viewport of [
       await expect.poll(() => page.evaluate((flag) => (window as any).ng.getComponent(document.querySelector('app-studio'))[flag](), flag)).toBe(false);
     }
     await page.screenshot({ path: testInfo.outputPath('studio-sweep.png') });
+    });
   });
 }
 

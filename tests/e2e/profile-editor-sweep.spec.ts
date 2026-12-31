@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mockAppApi, seedAuthenticatedSession } from './helpers';
+import { isPhoneViewport, mockAppApi, seedAuthenticatedSession } from './helpers';
 
 async function expectActionInViewport(action: import('@playwright/test').Locator) {
   await expect(action).toBeInViewport({ ratio: 1 });
@@ -142,7 +142,9 @@ for (const viewport of [
   { width: 900, height: 900 },
   { width: 1440, height: 900 },
 ]) {
-  test(`profile and questionnaire actions remain reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  test.describe(`${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: isPhoneViewport(viewport) });
+    test(`profile and questionnaire actions remain reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     await page.goto('/profile');
@@ -250,6 +252,7 @@ for (const viewport of [
     await expectActionInViewport(returnButton);
     await returnButton.click();
     await expect(page.locator('app-uplink-console')).toHaveCount(0);
+    });
   });
 }
 

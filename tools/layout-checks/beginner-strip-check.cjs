@@ -15,7 +15,8 @@ const PORTRAIT = { width: 360, height: 640 };
 const LANDSCAPE = { width: 568, height: 320 };
 
 async function measure(browser, viewport) {
-  const ctx = await browser.newContext({ viewport });
+  // Both probes are phones; touch emulation makes `(pointer: coarse)` match.
+  const ctx = await browser.newContext({ viewport, hasTouch: true });
   const page = await ctx.newPage();
   await page.addInitScript(() => {
     localStorage.setItem('smuve_beginner_mode', 'true');
