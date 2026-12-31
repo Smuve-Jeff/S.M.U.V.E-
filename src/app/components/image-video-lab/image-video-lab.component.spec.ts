@@ -6743,8 +6743,14 @@ describe('ImageVideoLabComponent', () => {
 
       expect(component.makerUnitFor(1)).toBe('SECTION');
       expect(component.makerUnitFor(2)).toBe('SECTIONS');
+      expect(component.rangeGroupLabel(component.availableExportRanges()[0])).toBe(
+        'SECTION 1'
+      );
       expect(component.aiFeedback()).toContain(
         'EXPORT QUEUE ARMED: 1 SECTION OF'
+      );
+      expect(component.aiFeedback()).toContain(
+        'EACH SECTION DOWNLOADS WHEN IT FINISHES.'
       );
       expect(component.aiFeedback()).not.toContain('1 SECTIONS');
     });
@@ -6772,6 +6778,184 @@ describe('ImageVideoLabComponent', () => {
       expect(component.aiFeedback()).toContain(
         'EXPORT QUEUE STOPPED AFTER 1 OF 1 SECTION.'
       );
+    });
+
+    it('uses section wording for a movie retry summary', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockResolvedValue(false);
+
+      await component.queueExportRanges();
+      let retryMessage = '';
+      run.mockReset().mockImplementation(async () => {
+        if (!retryMessage) retryMessage = component.aiFeedback();
+        component.lastExportFileName.set('section.mp4');
+        return true;
+      });
+      await component.retryBlockingExportSections();
+
+      expect(retryMessage).toContain(
+        'RETRYING 3 SECTIONS. COMPLETED SECTIONS ARE KEPT.'
+      );
+    });
+
+    it('uses section wording for the movie launcher title and part wording in music mode', async () => {
+      const { component } = await createComponent();
+      expect(component.makerLauncherTitle()).toBe(
+        'Choose delivery sections, export a manifest, and stitch the master'
+      );
+
+      component.selectProductionMode('music');
+      expect(component.makerLauncherTitle()).toBe(
+        'Choose delivery parts, export a manifest, and stitch the master'
+      );
+    });
+
+    it('uses section wording for the stitch panel in movie mode and part wording in music mode', async () => {
+      const { component } = await createComponent();
+      expect(component.stitchHelpText()).toBe(
+        'Select the downloaded section files. They are ordered by section filename. MP4 sections are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.'
+      );
+      expect(component.stitchChooseLabel()).toBe('CHOOSE SECTION FILES');
+      expect(component.stitchPanelLabel()).toBe('Stitch sections');
+
+      component.selectProductionMode('music');
+      expect(component.stitchHelpText()).toBe(
+        'Select the downloaded part files. They are ordered by part filename. MP4 parts are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.'
+      );
+      expect(component.stitchChooseLabel()).toBe('CHOOSE PART FILES');
+      expect(component.stitchPanelLabel()).toBe('Stitch parts');
+    });
+
+    it('uses section wording for the blocking retry title in movie mode and part wording in music mode', async () => {
+      const { component } = await createComponent();
+      const failed = {
+        index: 0,
+        start: 0,
+        seconds: 120,
+        end: 120,
+        fileName: null,
+        status: 'failed' as const,
+      };
+      const skipped = {
+        index: 1,
+        start: 120,
+        seconds: 30,
+        end: 150,
+        fileName: null,
+        status: 'skipped' as const,
+      };
+      component.exportSections.set([failed]);
+      expect(component.retryBlockingTitle()).toBe(
+        'Capture only failed, incomplete and skipped section; rendered files are kept'
+      );
+      component.exportSections.set([failed, skipped]);
+      expect(component.retryBlockingTitle()).toBe(
+        'Capture only failed, incomplete and skipped sections; rendered files are kept'
+      );
+
+      component.selectProductionMode('music');
+      expect(component.retryBlockingTitle()).toBe(
+        'Capture only failed, incomplete and skipped parts; rendered files are kept'
+      );
+      component.exportSections.set([failed]);
+      expect(component.retryBlockingTitle()).toBe(
+        'Capture only failed, incomplete and skipped part; rendered files are kept'
+      );
+    });
+
+    it('uses part wording for music video queue, retry and skipped counts', async () => {
+      const { component, videoEngine } = await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.duration.set(40);
+      component.openFilmMaker();
+      expect(component.availableExportRanges()).toHaveLength(2);
+      component.toggleExportRange(1);
+      expect(component.makerUnitFor(1)).toBe('PART');
+      expect(component.makerUnitFor(2)).toBe('PARTS');
+
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockResolvedValue(false);
+      await component.queueSelectedRanges();
+      expect(component.aiFeedback()).toContain('EXPORT QUEUE ARMED: 1 PART OF');
+      expect(component.aiFeedback()).toContain(
+        'EACH PART DOWNLOADS WHEN IT FINISHES.'
+      );
+      expect(component.aiFeedback()).toContain(
+        '1 UNCHECKED PART IS MARKED SKIPPED'
+      );
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE STOPPED AT PART 1 OF 1.'
+      );
+      expect(component.blockingExportSections()).toHaveLength(2);
+
+      let retryMessage = '';
+      run.mockReset().mockImplementation(async () => {
+        if (!retryMessage) retryMessage = component.aiFeedback();
+        component.lastExportFileName.set('part.mp4');
+        return true;
+      });
+      await component.retryBlockingExportSections();
+      expect(retryMessage).toContain(
+        'RETRYING 2 PARTS. COMPLETED PARTS ARE KEPT.'
+      );
+      expect(component.exportSections().map((section) => section.status)).toEqual([
+        'rendered',
+        'rendered',
+      ]);
+    });
+
+    it('keeps part wording when a music video queue is cancelled mid-part', async () => {
+      const { component, videoEngine } = await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.duration.set(80);
+      let releaseFirst!: (ok: boolean) => void;
+      jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementation(
+          () =>
+            new Promise<boolean>((resolve) => {
+              releaseFirst = resolve;
+            })
+        );
+
+      const queue = component.queueExportRanges();
+      await Promise.resolve();
+      component.cancelExportQueue();
+      expect(component.aiFeedback()).toContain(
+        'WILL STOP AFTER THE CURRENT PART.'
+      );
+      releaseFirst(true);
+      await queue;
+
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE STOPPED AFTER 1 OF 3 PARTS.'
+      );
+      expect(component.plannedSectionCount()).toBe(3);
+    });
+
+    it('keeps the failure reason when STOP is pressed during a failing section', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      jest.spyOn(component as any, 'runExportRange').mockImplementation(async () => {
+        component.cancelExportQueue();
+        return false;
+      });
+
+      await component.queueExportRanges();
+
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE STOPPED AT SECTION 1 OF 3.'
+      );
+      expect(component.aiFeedback()).not.toContain('STOPPED AFTER');
+      expect(component.exportSections().map((section) => section.status)).toEqual([
+        'failed',
+        'skipped',
+        'skipped',
+      ]);
     });
 
     it('stops the queue at the first failed section', async () => {
@@ -6949,9 +7133,164 @@ describe('ImageVideoLabComponent', () => {
       (component as any).exportAbort = null;
     });
 
+    it('uses section wording for hidden-tab pauses in a movie queue', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      const abort = jest.fn();
+      (component as any).exportAbort = abort;
+      component.isQueueing.set(true);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+      component.onExportVisibilityChange();
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(component.aiFeedback()).toContain(
+        'THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED SECTIONS ARE KEPT.'
+      );
+      expect(component.aiFeedback()).not.toContain('PART');
+
+      hidden.mockReturnValue(false);
+      component.onExportVisibilityChange();
+      expect(component.aiFeedback()).toContain(
+        'TAB VISIBLE — RESTARTING THE PAUSED SECTION.'
+      );
+      hidden.mockRestore();
+    });
+
+    it('uses part wording for hidden-tab pauses in a music video queue', async () => {
+      const { component, videoEngine } = await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.duration.set(80);
+      const abort = jest.fn();
+      (component as any).exportAbort = abort;
+      component.isQueueing.set(true);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+      component.onExportVisibilityChange();
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(component.aiFeedback()).toContain(
+        'THE ACTIVE PART WILL RESTART WHEN YOU RETURN'
+      );
+      expect(component.aiFeedback()).not.toContain('SECTION');
+
+      hidden.mockReturnValue(false);
+      component.onExportVisibilityChange();
+      expect(component.aiFeedback()).toContain(
+        'TAB VISIBLE — RESTARTING THE PAUSED PART.'
+      );
+
+      component.isQueueing.set(false);
+      (component as any).exportAbort = null;
+      (component as any).exportPausedForHidden = false;
+      jest.spyOn(component as any, 'runExportRange').mockImplementation(
+        async () => {
+          component.lastExportFileName.set('part.webm');
+          return true;
+        }
+      );
+      let pausedMessage = '';
+      jest
+        .spyOn(component as any, 'waitForVisibleTab')
+        .mockImplementation(async () => {
+          pausedMessage = component.aiFeedback();
+          hidden.mockReturnValue(false);
+        });
+      hidden.mockReturnValue(true);
+
+      await component.queueExportRanges();
+
+      expect(pausedMessage).toContain(
+        'PART 1 PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.'
+      );
+      expect(pausedMessage).not.toContain('SECTION');
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE COMPLETE: 3 PARTS DOWNLOADED.'
+      );
+      hidden.mockRestore();
+    });
+
+    it('uses part wording when a hidden tab aborts a music video capture', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.duration.set(80);
+      component.exportCodec.set('webm');
+      let resolveBlob!: (blob: Blob) => void;
+      exportService.startVideoExport.mockResolvedValue({
+        recorder: { stop: jest.fn() },
+        result: new Promise<Blob>((resolve) => {
+          resolveBlob = resolve;
+        }),
+        mimeType: 'video/webm;codecs=vp9',
+      });
+
+      const pending = (
+        component as unknown as {
+          runExportRange: (start: number, seconds: number) => Promise<boolean>;
+        }
+      ).runExportRange(0, 0.2);
+      for (
+        let index = 0;
+        index < 20 && exportService.startVideoExport.mock.calls.length === 0;
+        index += 1
+      ) {
+        await Promise.resolve();
+      }
+      expect(exportService.startVideoExport).toHaveBeenCalled();
+
+      (component as any).exportPausedForHidden = true;
+      resolveBlob(new Blob(['frame'], { type: 'video/webm' }));
+
+      expect(await pending).toBe(false);
+      expect(component.aiFeedback()).toContain(
+        'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE PART WILL RESTART WHEN YOU RETURN; COMPLETED PARTS ARE KEPT.'
+      );
+      expect(component.aiFeedback()).not.toContain('SECTION');
+      expect(component.aiFeedback()).not.toContain('RETRY IT');
+    });
+
+    it('uses section wording when a hidden tab aborts a movie capture', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      videoEngine.duration.set(80);
+      component.exportCodec.set('webm');
+      let resolveBlob!: (blob: Blob) => void;
+      exportService.startVideoExport.mockResolvedValue({
+        recorder: { stop: jest.fn() },
+        result: new Promise<Blob>((resolve) => {
+          resolveBlob = resolve;
+        }),
+        mimeType: 'video/webm;codecs=vp9',
+      });
+
+      const pending = (
+        component as unknown as {
+          runExportRange: (start: number, seconds: number) => Promise<boolean>;
+        }
+      ).runExportRange(0, 0.2);
+      for (
+        let index = 0;
+        index < 20 && exportService.startVideoExport.mock.calls.length === 0;
+        index += 1
+      ) {
+        await Promise.resolve();
+      }
+      expect(exportService.startVideoExport).toHaveBeenCalled();
+
+      (component as any).exportPausedForHidden = true;
+      resolveBlob(new Blob(['frame'], { type: 'video/webm' }));
+
+      expect(await pending).toBe(false);
+      expect(component.aiFeedback()).toContain(
+        'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED SECTIONS ARE KEPT.'
+      );
+      expect(component.aiFeedback()).not.toContain('PART');
+      expect(component.aiFeedback()).not.toContain('RETRY IT');
+    });
+
     it('restarts a single capture when the tab returns', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(10);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
       const run = jest
         .spyOn(component as any, 'runExportRange')
         .mockImplementationOnce(async () => {
@@ -6963,11 +7302,46 @@ describe('ImageVideoLabComponent', () => {
       await component.exportVideo();
       expect(run).toHaveBeenCalledTimes(1);
 
+      hidden.mockReturnValue(false);
       component.onExportVisibilityChange();
       await new Promise((resolve) => setTimeout(resolve, 0));
 
       expect(run).toHaveBeenCalledTimes(2);
       expect(component.exportPaused()).toBe(false);
+      hidden.mockRestore();
+    });
+
+    it('restarts a single capture when the tab returns before the paused pass finishes', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(10);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      const release = jest.fn().mockResolvedValue(undefined);
+      const request = jest.fn().mockResolvedValue({ release });
+      Object.defineProperty(navigator, 'wakeLock', {
+        configurable: true,
+        value: { request },
+      });
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementationOnce(async () => {
+          component.isExporting.set(true);
+          component.onExportVisibilityChange();
+          hidden.mockReturnValue(false);
+          component.onExportVisibilityChange();
+          component.isExporting.set(false);
+          return false;
+        })
+        .mockResolvedValue(true);
+
+      await component.exportVideo();
+
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(component.exportPaused()).toBe(false);
+      expect((component as any).pendingHiddenExport).toBeNull();
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(release).toHaveBeenCalledTimes(1);
+      delete (navigator as unknown as { wakeLock?: unknown }).wakeLock;
+      hidden.mockRestore();
     });
 
     it('does not pause an idle tab', async () => {
@@ -7051,7 +7425,7 @@ describe('ImageVideoLabComponent', () => {
       expect(exportService.downloadBlob).not.toHaveBeenCalled();
       expect(component.aiFeedback()).toContain('MANIFEST NOT READY');
       expect(component.manifestReadiness().issues.join(' ')).toContain(
-        'Part 2 was not captured (skipped)'
+        'Section 2 was not captured (skipped)'
       );
     });
 
@@ -7095,11 +7469,13 @@ describe('ImageVideoLabComponent', () => {
       ]);
 
       const issues = component.manifestReadiness().issues.join(' ');
-      expect(issues).toContain('Part 2');
+      expect(issues).toContain('Section 2');
       expect(issues).toContain('failed to render');
-      expect(issues).toContain('Parts 1 and 3 share the file name');
-      expect(issues).toContain('Coverage gap');
-      expect(issues).toContain('Part 4 is marked rendered but has no file name');
+      expect(issues).toContain('Sections 1 and 3 share the file name');
+      expect(issues).toContain(
+        'Coverage gap: section 2 ends at 240s but section 3 starts at 260s'
+      );
+      expect(issues).toContain('Section 4 is marked rendered but has no file name');
       expect(issues).toContain('is missing from the export record');
       expect(component.manifestReadiness().ready).toBe(false);
 
@@ -7238,6 +7614,55 @@ describe('ImageVideoLabComponent', () => {
       );
     });
 
+    it('keeps a rounded bar-aligned part end inside its bar span and manifest bars', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.bpm.set(124);
+      videoEngine.barSeconds.set((60 / 124) * 4);
+      videoEngine.duration.set(15);
+      component.exportStart.set(0);
+      component.setMusicBarsPerPart(4);
+      jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementation(async (_start, _seconds, hint) => {
+          component.lastExportFileName.set(`${hint}.webm`);
+          return true;
+        });
+
+      component.openFilmMaker();
+
+      expect(
+        component
+          .availableExportRanges()
+          .map((range) => [range.start, range.end])
+      ).toEqual([
+        [0, 7.742],
+        [7.742, 15],
+      ]);
+      expect(
+        component
+          .availableExportRanges()
+          .map((range) => component.rangeGroupLabel(range))
+      ).toEqual(['BAR 1–4', 'BAR 5–8']);
+
+      await component.queueSelectedRanges();
+      component.downloadExportManifest();
+      const blob = exportService.downloadBlob.mock.calls[0][0] as Blob;
+      const manifest = JSON.parse(
+        new TextDecoder().decode(new Uint8Array(await blob.arrayBuffer()))
+      );
+      expect(
+        manifest.sections.map((section: any) => [
+          section.barStart,
+          section.barEnd,
+        ])
+      ).toEqual([
+        [1, 4],
+        [5, 8],
+      ]);
+    });
+
     it('offers 4, 8, 16, and 32-bar parts and replans the music video', async () => {
       const { component, videoEngine } = await createComponent();
       component.selectProductionMode('music');
@@ -7310,6 +7735,9 @@ describe('ImageVideoLabComponent', () => {
         status: 'rendered',
       });
       expect(manifest.sections[0].fileName).toMatch(/\.mp4$/);
+      expect(component.aiFeedback()).toBe(
+        'FILM MAKER MANIFEST DOWNLOADED FOR 3 SECTIONS. KEEP IT WITH THE MASTER FILES.'
+      );
     });
 
     it('orders staged stitch files by part filename', async () => {
@@ -7351,6 +7779,128 @@ describe('ImageVideoLabComponent', () => {
       );
       expect(component.stitchStatus()).toContain('STITCHED 2 SECTIONS');
       expect(component.stitchProgress()).toBe(100);
+    });
+
+    it('uses section wording for stitch status and errors in movie mode and part wording in music mode', async () => {
+      const { component, ffmpegExport } = await createComponent();
+      const stage = (names: string[]) => {
+        const input = document.createElement('input');
+        Object.defineProperty(input, 'files', {
+          value: names.map(
+            (name) => new File(['x'], name, { type: 'video/mp4' })
+          ),
+        });
+        component.onStitchFiles({ target: input } as unknown as Event);
+      };
+      const checkMessages = async (singular: string, plural: string) => {
+        stage([`${singular}-001.mp4`]);
+        expect(component.stitchStatus()).toBe(
+          `1 ${singular} READY TO STITCH.`
+        );
+        stage([`${singular}-001.mp4`, `${singular}-002.mp4`]);
+        expect(component.stitchStatus()).toBe(
+          `2 ${plural} READY TO STITCH.`
+        );
+        stage([]);
+        expect(component.stitchStatus()).toBe(
+          `CHOOSE AT LEAST TWO MP4 OR WEBM ${plural}.`
+        );
+        component.stitchFiles.set([]);
+        await component.stitchFilm();
+        expect(component.stitchStatus()).toBe(
+          `CHOOSE AT LEAST TWO ${plural} TO STITCH.`
+        );
+
+        const files = [
+          new File(['one'], `${singular}-001.mp4`, { type: 'video/mp4' }),
+          new File(['two'], `${singular}-002.mp4`, { type: 'video/mp4' }),
+        ];
+        component.stitchFiles.set(files);
+        let release!: (blob: Blob) => void;
+        ffmpegExport.stitchToMp4.mockImplementationOnce(
+          () =>
+            new Promise<Blob>((resolve) => {
+              release = resolve;
+            })
+        );
+        const run = component.stitchFilm();
+        expect(component.stitchStatus()).toBe(`STITCHING 2 ${plural}...`);
+        release(new Blob(['stitched'], { type: 'video/mp4' }));
+        await run;
+        expect(component.stitchStatus()).toBe(
+          `STITCHED 2 ${plural} INTO ONE MP4 MASTER.`
+        );
+
+        ffmpegExport.stitchToMp4.mockRejectedValueOnce(null);
+        component.stitchFiles.set(files);
+        await component.stitchFilm();
+        expect(component.stitchStatus()).toBe(
+          `THE ${plural} COULD NOT BE STITCHED.`
+        );
+      };
+
+      await checkMessages('SECTION', 'SECTIONS');
+      component.selectProductionMode('music');
+      await checkMessages('PART', 'PARTS');
+    });
+
+    it('uses section wording for manifest feedback in movie mode and part wording in music mode', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      const emptyMessage = (unit: string) =>
+        `NO ${unit} YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.`;
+      const blockedMessage = (singular: string, plural: string) =>
+        `MANIFEST NOT READY — ${singular} 1 FAILED TO RENDER. FIX THE ${plural} BEFORE DOWNLOADING.`;
+      const downloadedMessage = (maker: string, unit: string) =>
+        `${maker} MANIFEST DOWNLOADED FOR 1 ${unit}. KEEP IT WITH THE MASTER FILES.`;
+      const checkMessages = async (
+        maker: string,
+        singular: string,
+        plural: string
+      ) => {
+        component.exportSections.set([]);
+        expect(component.manifestReadiness().issues).toEqual([
+          `No ${singular.toLowerCase()} files have been queued yet.`,
+        ]);
+        component.downloadExportManifest();
+        expect(component.aiFeedback()).toBe(emptyMessage(plural));
+
+        component.exportSections.set([
+          {
+            index: 0,
+            start: 0,
+            seconds: 4,
+            end: 4,
+            fileName: null,
+            status: 'failed',
+          },
+        ]);
+        component.downloadExportManifest();
+        expect(component.aiFeedback()).toBe(blockedMessage(singular, plural));
+
+        component.exportSections.set([
+          {
+            index: 0,
+            start: 0,
+            seconds: 4,
+            end: 4,
+            fileName: `${singular.toLowerCase()}-001.mp4`,
+            status: 'rendered',
+          },
+        ]);
+        component.downloadExportManifest();
+        expect(component.aiFeedback()).toBe(
+          downloadedMessage(maker, singular)
+        );
+      };
+
+      videoEngine.duration.set(4);
+      await checkMessages('FILM MAKER', 'SECTION', 'SECTIONS');
+      component.selectProductionMode('music');
+      videoEngine.duration.set(4);
+      await checkMessages('MUSIC VIDEO MAKER', 'PART', 'PARTS');
+      expect(component.aiFeedback()).not.toContain('SECTION');
+      expect(exportService.downloadBlob).toHaveBeenCalledTimes(2);
     });
 
     it('starts a master at the selected timeline offset', async () => {

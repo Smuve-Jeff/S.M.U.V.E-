@@ -172,7 +172,7 @@
           type="button"
           (click)="openFilmMaker()"
           class="export-queue film-maker-launch"
-          title="Choose delivery parts, export a manifest, and stitch the master"
+          [title]="makerLauncherTitle()"
         >
           {{ makerButtonLabel() }}
         </button>
@@ -363,8 +363,9 @@
           </button>
           @if (exportPaused()) {
             <p class="film-maker-paused" role="status">
-              Export paused — return to this tab and the active section will
-              restart. Completed parts are kept.
+              Export paused — return to this tab and the active
+              {{ makerUnitFor(1).toLowerCase() }} will restart. Completed
+              {{ makerUnitFor(2).toLowerCase() }} are kept.
             </p>
           }
           <div class="film-maker-meta">
@@ -399,25 +400,21 @@
               class="film-maker-secondary film-maker-retry"
               (click)="retryBlockingExportSections()"
               [disabled]="isExporting() || isQueueing()"
-              title="Capture only failed, incomplete and skipped sections; rendered files are kept"
+              [title]="retryBlockingTitle()"
             >
               CAPTURE {{ blockingExportSections().length }} BLOCKING
-              {{ blockingExportSections().length === 1 ? 'SECTION' : 'SECTIONS' }}
+              {{ makerUnitFor(blockingExportSections().length) }}
             </button>
           }
         </section>
 
-        <section class="film-maker-panel" aria-label="Stitch sections">
+        <section class="film-maker-panel" [attr.aria-label]="stitchPanelLabel()">
           <div class="film-maker-panel-head">
             <strong>02 · Stitch the master</strong>
           </div>
-          <p class="film-maker-help">
-            Select the downloaded section files. They are ordered by part
-            filename. MP4 sections are joined without re-encoding; mixed formats
-            are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.
-          </p>
+          <p class="film-maker-help">{{ stitchHelpText() }}</p>
           <label class="film-maker-file">
-            <span>CHOOSE SECTION FILES</span>
+            <span>{{ stitchChooseLabel() }}</span>
             <input
               type="file"
               multiple

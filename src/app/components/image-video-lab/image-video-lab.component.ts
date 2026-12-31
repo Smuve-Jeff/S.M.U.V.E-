@@ -97,12 +97,14 @@ import {
 } from '../../services/webm-opus';
 import {
   MUSIC_BARS_PER_PART_OPTIONS,
+  barSpanForRange,
   buildFilmManifest,
   checkFilmManifestReadiness,
   planMasterRanges,
   planMusicVideoRanges,
   sanitizeMusicBarsPerPart,
   type FilmSectionRecord,
+  type FilmSectionUnit,
   type MasterExportRange,
 } from '../../services/export-ranges';
 import { assessSource, MASTER_CAPTURE_WINDOW_SECONDS, type SourceAssessment } from 'cinema-engine';
@@ -692,6 +694,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   readonly exportPaused = signal(false);
   private exportPausedForHidden = false;
   private exportWakeLock: { release: () => Promise<void> } | null = null;
+  private exportWakeLockPending: Promise<void> | null = null;
   /** A single capture stopped by a hidden tab, restarted when it returns. */
   private pendingHiddenExport: { start: number; seconds: number } | null = null;
   /** Stops the real-time recorder; the frame-locked loop checks the flag. */
@@ -872,12 +875,41 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   );
   makerName = computed(() => (this.isMusicVideoMode() ? 'Music Video Maker' : 'Film Maker'));
   makerButtonLabel = computed(() => (this.isMusicVideoMode() ? 'MUSIC VIDEO MAKER' : 'FILM MAKER'));
+  makerLauncherTitle = computed(
+    () =>
+      `Choose delivery ${this.makerUnitFor(2).toLowerCase()}, export a manifest, and stitch the master`
+  );
+  stitchPanelLabel = computed(
+    () => `Stitch ${this.makerUnitFor(2).toLowerCase()}`
+  );
+  stitchChooseLabel = computed(
+    () => `CHOOSE ${this.makerUnitFor(1)} FILES`
+  );
+  stitchHelpText = computed(
+    () =>
+      `Select the downloaded ${this.makerUnitFor(1).toLowerCase()} files. They are ordered by ${this.makerUnitFor(1).toLowerCase()} filename. MP4 ${this.makerUnitFor(2).toLowerCase()} are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.`
+  );
+  retryBlockingTitle = computed(
+    () =>
+      `Capture only failed, incomplete and skipped ${this.makerUnitFor(
+        this.blockingExportSections().length
+      ).toLowerCase()}; rendered files are kept`
+  );
   makerEyebrow = computed(() => `${this.makerName()} · Delivery`);
   makerTitle = computed(() => (this.isMusicVideoMode() ? 'Cut the song into beat-locked parts' : 'Build the master from sections'));
   makerPickerLabel = computed(() => (this.isMusicVideoMode() ? 'Bar picker' : 'Section picker'));
   makerUnitFor(count: number): string {
     if (this.isMusicVideoMode()) return count === 1 ? 'PART' : 'PARTS';
     return count === 1 ? 'SECTION' : 'SECTIONS';
+  }
+  /** Capitalized unit words for manifest readiness messages. */
+  private makerSectionUnitWords(): FilmSectionUnit {
+    const capitalize = (word: string) =>
+      `${word.charAt(0)}${word.slice(1).toLowerCase()}`;
+    return {
+      singular: capitalize(this.makerUnitFor(1)),
+      plural: capitalize(this.makerUnitFor(2)),
+    };
   }
 
   /** Engine bar length with a sane tempo fallback while the grid is empty. */
@@ -934,7 +966,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   readonly manifestReadiness = computed(() =>
     checkFilmManifestReadiness(
       this.exportSections(),
-      this.availableExportRanges()
+      this.availableExportRanges(),
+      this.makerSectionUnitWords()
     )
   );
   exportManifestReady = computed(() => this.manifestReadiness().ready);
@@ -4438,7 +4471,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.exportPaused.set(false);
       void this.acquireExportWakeLock();
       this.aiFeedback.set(
-        'TAB VISIBLE — RESTARTING THE PAUSED SECTION.'
+        `TAB VISIBLE — RESTARTING THE PAUSED ${this.makerUnitFor(1)}.`
       );
       return;
     }
@@ -4449,9 +4482,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     // stale sentinel so the visible path can request a fresh one.
     this.exportWakeLock = null;
     this.exportAbort?.();
-    this.aiFeedback.set(
-      'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED PARTS ARE KEPT.'
-    );
+    this.aiFeedback.set(this.hiddenPauseFeedback());
+  }
+
+  /** Feedback for a capture a hidden tab paused; it restarts on return. */
+  private hiddenPauseFeedback(): string {
+    return `EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE ${this.makerUnitFor(1)} WILL RESTART WHEN YOU RETURN; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`;
   }
 
   @HostListener('document:pointerdown', ['$event'])
@@ -7820,14 +7856,16 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     return this.selectedRangeIndexes().has(index);
   }
 
-  /** Part number for film, bar span for a music video. */
+  /** Section label for film, bar span for a music video. */
   rangeGroupLabel(range: MasterExportRange): string {
-    if (!this.isMusicVideoMode()) return `PART ${range.index + 1}`;
-    const bar = this.videoEngine.barSeconds();
-    if (!Number.isFinite(bar) || bar <= 0) return `PART ${range.index + 1}`;
-    const startBar = Math.floor(range.start / bar + 1e-6) + 1;
-    const endBar = Math.max(startBar, Math.ceil(range.end / bar - 1e-6));
-    return `BAR ${startBar}–${endBar}`;
+    if (!this.isMusicVideoMode()) return `${this.makerUnitFor(1)} ${range.index + 1}`;
+    const span = barSpanForRange(
+      range.start,
+      range.end,
+      this.videoEngine.barSeconds()
+    );
+    if (!span) return `${this.makerUnitFor(1)} ${range.index + 1}`;
+    return `BAR ${span.barStart}–${span.barEnd}`;
   }
 
   toggleExportRange(index: number): void {
@@ -7877,7 +7915,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   async queueSelectedRanges(): Promise<void> {
     const ranges = this.selectedExportRanges();
     if (!ranges.length) {
-      this.aiFeedback.set('SELECT AT LEAST ONE SECTION TO QUEUE.');
+      this.aiFeedback.set(
+        `SELECT AT LEAST ONE ${this.makerUnitFor(1)} TO QUEUE.`
+      );
       return;
     }
     await this.queueExportRanges(ranges);
@@ -7938,29 +7978,28 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const skippedCount = records.length - queued.length;
     this.aiFeedback.set(
       preserveCompleted
-        ? `RETRYING ${queued.length} ${
-            queued.length === 1 ? 'SECTION' : 'SECTIONS'
-          }. COMPLETED PARTS ARE KEPT.`
+        ? `RETRYING ${queued.length} ${this.makerUnitFor(queued.length)}. COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
         : `EXPORT QUEUE ARMED: ${queued.length} ${this.makerUnitFor(queued.length)} OF ${this.makerSectionSummary()}.${
             skippedCount
-              ? ` ${skippedCount} UNCHECKED ${
-                  skippedCount === 1 ? 'PART IS' : 'PARTS ARE'
+              ? ` ${skippedCount} UNCHECKED ${this.makerUnitFor(skippedCount)} ${
+                  skippedCount === 1 ? 'IS' : 'ARE'
                 } MARKED SKIPPED IN THE MANIFEST.`
               : ''
-          } EACH PART DOWNLOADS WHEN IT FINISHES.`
+          } EACH ${this.makerUnitFor(1)} DOWNLOADS WHEN IT FINISHES.`
     );
 
     const stamp = this.exportStamp();
     const originalStart = this.exportStart();
     let completed = 0;
     let queuedIndex = 0;
+    let stoppedByFailure = false;
     try {
       while (queuedIndex < queued.length && !this.exportQueueCancelled) {
         const record = queued[queuedIndex];
         if (typeof document !== 'undefined' && document.hidden) {
           this.updateSectionRecord(record.index, { status: 'incomplete' });
           this.aiFeedback.set(
-            `SECTION ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.`
+            `${this.makerUnitFor(1)} ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
           );
           await this.waitForVisibleTab();
           if (this.exportQueueCancelled) break;
@@ -7983,7 +8022,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
             // same section instead of skipping it or failing the queue.
             this.updateSectionRecord(record.index, { status: 'incomplete' });
             this.aiFeedback.set(
-              `SECTION ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.`
+              `${this.makerUnitFor(1)} ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
             );
             await this.waitForVisibleTab();
             if (this.exportQueueCancelled) break;
@@ -7991,9 +8030,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
             continue;
           }
           this.updateSectionRecord(record.index, { status: 'failed' });
+          stoppedByFailure = true;
           this.aiFeedback.update(
             (message) =>
-              `${message} EXPORT QUEUE STOPPED AT SECTION ${record.index + 1} OF ${queued.length}.`
+              `${message} EXPORT QUEUE STOPPED AT ${this.makerUnitFor(1)} ${record.index + 1} OF ${queued.length}.`
           );
           break;
         }
@@ -8006,7 +8046,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         this.queueCompleted.set(completed);
         if (completed < queued.length) {
           this.aiFeedback.set(
-            `SECTION ${completed}/${queued.length} COMPLETE. NEXT SECTION STARTS AT ${this.formatClock(record.end)}.`
+            `${this.makerUnitFor(1)} ${completed}/${queued.length} COMPLETE. NEXT ${this.makerUnitFor(1)} STARTS AT ${this.formatClock(record.end)}.`
           );
         }
       }
@@ -8015,11 +8055,11 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         this.markPendingSectionsSkipped();
       }
 
-      if (this.exportQueueCancelled) {
+      if (this.exportQueueCancelled && !stoppedByFailure) {
         this.aiFeedback.set(
           `EXPORT QUEUE STOPPED AFTER ${completed} OF ${queued.length} ${this.makerUnitFor(queued.length)}.`
         );
-      } else if (completed === queued.length) {
+      } else if (!stoppedByFailure && completed === queued.length) {
         this.aiFeedback.set(
           `EXPORT QUEUE COMPLETE: ${completed} ${this.makerUnitFor(completed)} DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.`
         );
@@ -8043,6 +8083,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    */
   private acquireExportWakeLock(): Promise<void> | null {
     if (this.exportWakeLock) return null;
+    if (this.exportWakeLockPending) return this.exportWakeLockPending;
     const wakeLock =
       typeof navigator === 'undefined'
         ? undefined
@@ -8054,15 +8095,24 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
             };
           }).wakeLock;
     if (!wakeLock?.request) return null;
-    return (async () => {
+    // A hidden tab and the returning capture path can both ask for a lock in
+    // the same turn; share the pending request so the second lock is not lost.
+    let pending: Promise<void>;
+    pending = (async () => {
       try {
         this.exportWakeLock = await wakeLock.request('screen');
       } catch {
         // A denied or unsupported lock must not fail the render; the manual
         // keep-visible rule still applies.
         this.exportWakeLock = null;
+      } finally {
+        if (this.exportWakeLockPending === pending) {
+          this.exportWakeLockPending = null;
+        }
       }
     })();
+    this.exportWakeLockPending = pending;
+    return pending;
   }
 
   private releaseExportWakeLock(): void {
@@ -8090,14 +8140,18 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   cancelExportQueue(): void {
     if (!this.isQueueing()) return;
     this.exportQueueCancelled = true;
-    this.aiFeedback.set('EXPORT QUEUE WILL STOP AFTER THE CURRENT SECTION.');
+    this.aiFeedback.set(
+      `EXPORT QUEUE WILL STOP AFTER THE CURRENT ${this.makerUnitFor(1)}.`
+    );
   }
 
   /** Download the JSON manifest that maps each file back to its timecode. */
   downloadExportManifest(): void {
     const sections = this.exportSections();
     if (!sections.length) {
-      this.aiFeedback.set('NO SECTIONS YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.');
+      this.aiFeedback.set(
+        `NO ${this.makerUnitFor(2)} YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.`
+      );
       return;
     }
     const readiness = this.manifestReadiness();
@@ -8106,7 +8160,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.aiFeedback.set(
         `MANIFEST NOT READY — ${first.toUpperCase()}${
           rest.length ? ` (+${rest.length} MORE ${rest.length === 1 ? 'ISSUE' : 'ISSUES'})` : ''
-        } FIX THE SECTIONS BEFORE DOWNLOADING.`
+        } FIX THE ${this.makerUnitFor(2)} BEFORE DOWNLOADING.`
       );
       return;
     }
@@ -8144,9 +8198,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       `${prefix}_${this.exportStamp()}.json`
     );
     this.aiFeedback.set(
-      `${this.makerName().toUpperCase()} MANIFEST DOWNLOADED FOR ${sections.length} ${
-        sections.length === 1 ? 'PART' : 'PARTS'
-      }. KEEP IT WITH THE MASTER FILES.`
+      `${this.makerName().toUpperCase()} MANIFEST DOWNLOADED FOR ${sections.length} ${this.makerUnitFor(sections.length)}. KEEP IT WITH THE MASTER FILES.`
     );
   }
 
@@ -8167,8 +8219,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.stitchFiles.set(files);
     this.stitchStatus.set(
       files.length
-        ? `${files.length} SECTION${files.length === 1 ? '' : 'S'} READY TO STITCH.`
-        : 'CHOOSE AT LEAST TWO MP4 OR WEBM SECTIONS.'
+        ? `${files.length} ${this.makerUnitFor(files.length)} READY TO STITCH.`
+        : `CHOOSE AT LEAST TWO MP4 OR WEBM ${this.makerUnitFor(2)}.`
     );
   }
 
@@ -8183,7 +8235,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (this.isStitching() || this.isExporting() || this.isQueueing()) return;
     const files = this.stitchFiles();
     if (files.length < 2) {
-      this.stitchStatus.set('CHOOSE AT LEAST TWO SECTIONS TO STITCH.');
+      this.stitchStatus.set(
+        `CHOOSE AT LEAST TWO ${this.makerUnitFor(2)} TO STITCH.`
+      );
       return;
     }
     if (!this.ffmpegExport) {
@@ -8193,7 +8247,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
     this.isStitching.set(true);
     this.stitchProgress.set(0);
-    this.stitchStatus.set(`STITCHING ${files.length} SECTIONS...`);
+    this.stitchStatus.set(
+      `STITCHING ${files.length} ${this.makerUnitFor(files.length)}...`
+    );
     try {
       const blob = await this.ffmpegExport.stitchToMp4(files, {
         onProgress: (progress) =>
@@ -8205,13 +8261,13 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         `smuve_${this.isMusicVideoMode() ? 'music_video' : 'film'}_stitched_${this.exportStamp()}.mp4`
       );
       this.stitchStatus.set(
-        `STITCHED ${files.length} SECTIONS INTO ONE MP4 MASTER.`
+        `STITCHED ${files.length} ${this.makerUnitFor(files.length)} INTO ONE MP4 MASTER.`
       );
     } catch (error: any) {
       this.stitchStatus.set(
         error?.message
           ? String(error.message).toUpperCase()
-          : 'THE SECTIONS COULD NOT BE STITCHED.'
+          : `THE ${this.makerUnitFor(2)} COULD NOT BE STITCHED.`
       );
     } finally {
       this.isStitching.set(false);
@@ -8279,13 +8335,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const wakeLock = this.acquireExportWakeLock();
     if (wakeLock) await wakeLock;
     try {
-      const ok = await this.runExportRange(plan.start, plan.seconds);
-      if (!ok && this.exportPausedForHidden) {
-        this.pendingHiddenExport = {
-          start: plan.start,
-          seconds: plan.seconds,
-        };
-      }
+      await this.runSingleExportAttempt({
+        start: plan.start,
+        seconds: plan.seconds,
+      });
     } finally {
       this.releaseExportWakeLock();
     }
@@ -8299,12 +8352,32 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const wakeLock = this.acquireExportWakeLock();
     if (wakeLock) await wakeLock;
     try {
-      const ok = await this.runExportRange(plan.start, plan.seconds);
-      if (!ok && this.exportPausedForHidden) {
-        this.pendingHiddenExport = plan;
-      }
+      await this.runSingleExportAttempt(plan);
     } finally {
       this.releaseExportWakeLock();
+    }
+  }
+
+  /**
+   * Run one single-range capture and handle a hidden tab. If the tab returns
+   * before the interrupted pass finishes, no later visibility event will come
+   * to restart it, so restart the same range here instead of parking it.
+   */
+  private async runSingleExportAttempt(plan: {
+    start: number;
+    seconds: number;
+  }): Promise<void> {
+    while (true) {
+      const ok = await this.runExportRange(plan.start, plan.seconds);
+      if (ok || !this.exportPausedForHidden) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.pendingHiddenExport = plan;
+        return;
+      }
+      this.exportPausedForHidden = false;
+      this.exportPaused.set(false);
+      const wakeLock = this.acquireExportWakeLock();
+      if (wakeLock) await wakeLock;
     }
   }
 
@@ -8357,7 +8430,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.exportPausedForHidden = true;
       this.exportPaused.set(true);
       this.aiFeedback.set(
-        'EXPORT PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO START THE CAPTURE; COMPLETED PARTS ARE KEPT.'
+        `EXPORT PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO START THE CAPTURE; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
       );
       return false;
     }
@@ -8499,9 +8572,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
       if (this.exportPausedForHidden) {
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 
@@ -8719,9 +8790,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         encoder.close();
         encoder = null;
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 
@@ -8946,9 +9015,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         encoder.close();
         encoder = null;
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 
