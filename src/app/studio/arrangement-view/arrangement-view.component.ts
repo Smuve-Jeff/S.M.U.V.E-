@@ -924,12 +924,37 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
   }
 
+  /**
+   * The element that owns vertical scrolling right now. Portrait and taller
+   * phones scroll `.playlist-content`; the short-landscape tier makes the
+   * container the single column scroller and leaves the content its natural
+   * height, so writing `scrollTop` to the content would move nothing.
+   */
+  private verticalScroller(): HTMLElement | null {
+    const content = this.playlistContent?.nativeElement;
+    if (!content) return null;
+    const contentScrolls =
+      typeof content.scrollHeight === "number" &&
+      content.scrollHeight > content.clientHeight + 1;
+    if (!contentScrolls && typeof content.closest === "function") {
+      const container = content.closest(".playlist-container") as HTMLElement | null;
+      if (
+        container &&
+        typeof container.scrollHeight === "number" &&
+        container.scrollHeight > container.clientHeight + 1
+      ) {
+        return container;
+      }
+    }
+    return content;
+  }
+
   /** Handle scroll wheel for zoom */
   onGridWheel(e: WheelEvent): void {
     if (!e.ctrlKey && !e.metaKey) {
       // The grid cannot scroll vertically (that would drift from the header
       // column), so hand a plain wheel to the shared scroller both live in.
-      const content = this.playlistContent?.nativeElement;
+      const content = this.verticalScroller();
       if (content && e.deltaY) {
         content.scrollTop += e.deltaY;
         e.preventDefault();
@@ -1460,7 +1485,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   onGridTouchStart(event: TouchEvent) {
     if (event.touches.length === 1) {
       const touch = event.touches[0];
-      const content = this.playlistContent?.nativeElement;
+      const content = this.verticalScroller();
       this.gridPan = content
         ? {
             startX: touch.clientX,
@@ -1484,7 +1509,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     if (event.touches.length === 1) {
       const pan = this.gridPan;
       const touch = event.touches[0];
-      const content = this.playlistContent?.nativeElement;
+      const content = this.verticalScroller();
       if (!pan || !content) return;
 
       const dy = pan.startY - touch.clientY;

@@ -128,8 +128,8 @@ test.describe('S.M.U.V.E Voice Lab (runtime)', () => {
     // ── The lab renders the whole roster ──────────────────────────────
     await page.locator('button[aria-label="Open the Voice Lab"]').click();
     const roster = page.locator('button[aria-label^="Audition "]');
-    await expect(roster).toHaveCount(11);
-    await expect(page.getByText(/11 tones/)).toBeVisible();
+    await expect(roster).toHaveCount(17);
+    await expect(page.getByText(/17 tones/)).toBeVisible();
 
     // ── Auditioning holds ONE tone, in that tone's own register ────────
     await page.locator('button[aria-label^="Audition Creature"]').click();

@@ -316,6 +316,14 @@ body .comp-shell .comp-chrome-rail {
     margin: 0;
   }
 
+  /* The band's trailing 4px margin (the stacked layout's gap to the canvas)
+     sat inside the shared rail and pushed the MORE trigger 6px below the band
+     top. Sharing the row means both start at the same edge. */
+  body .comp-shell .comp-chrome-rail .ai-band {
+    margin: 0;
+    padding-block: 3px;
+  }
+
   /* A row that continues past the edge must say so. A fade is the affordance;
      a hard cut reads as a broken layout. Only the session band gets it: the
      transport is no longer a scroller at this width (5b below), and masking it
@@ -1012,6 +1020,28 @@ details panel behind the same pill. Dropping it gives the saved-state label
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* The update badge kept its 24px desktop height inside the 22px phone
+     strip, making the whole row 27px tall. It takes the pill height like the
+     status pills do. */
+  body .comp-shell .studio-project-status .studio-update-badge {
+    height: 20px;
+    min-height: 20px;
+    flex: 0 0 auto;
+    padding: 0 6px;
+    gap: 0;
+  }
+
+  /* The release note is a one-time shortcut; its icon carries the action and
+     the aria-label keeps the sentence. The text cost 73px and pushed the
+     status pills and the saved-state label past the right edge on 320-360px
+     phones. */
+  body .comp-shell
+    .studio-project-status
+    .studio-update-badge
+    > span:not(.material-symbols-outlined) {
+    display: none;
   }
 
   body .comp-shell

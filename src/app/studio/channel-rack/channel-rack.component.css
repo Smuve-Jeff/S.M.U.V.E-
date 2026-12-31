@@ -2064,9 +2064,11 @@ them. Desktop keeps the inline panel. */
     -webkit-touch-callout: none;
   }
 
+  /* Step cells keep `touch-action: none` from their own rule: a drag-paint
+     swipe must own the gesture, or the browser claims it as a pan and cancels
+     the pointer stream after the first cells. */
   .channel-rack-header button,
-  .channel-rack-channel button,
-  .channel-rack-step-cell {
+  .channel-rack-channel button {
     touch-action: manipulation;
   }
 

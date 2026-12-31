@@ -64,7 +64,20 @@ async function measure(page) {
       };
     };
 
+    // Measure every control's own tap target before opening the More panel:
+    // the open sheet is allowed to cover the primary row while it is showing.
+    const loopInfo = describeToggle(loop);
     const clickInfo = describeToggle(click);
+    const local = document.querySelector('.dm-metronome-toggle');
+    const localRect = rectOf(local);
+    let localHitSelf = false;
+    if (localRect) {
+      const hit = document.elementFromPoint(
+        localRect.left + localRect.width / 2,
+        localRect.top + localRect.height / 2,
+      );
+      localHitSelf = !!hit && hit.closest('.dm-metronome-toggle') === local;
+    }
     const bpm = document.querySelector('.ctb-bpm');
     const bpmRect = rectOf(bpm);
     const bpmInfo = bpmRect
@@ -98,23 +111,17 @@ async function measure(page) {
     const volumeRect = rectOf(volume);
     const countin = document.querySelector('.ctb-click-settings .ctb-countin');
     const countinStyle = countin ? getComputedStyle(countin) : null;
-
-    const local = document.querySelector('.dm-metronome-toggle');
-    const localRect = rectOf(local);
-    let localHitSelf = false;
-    if (localRect) {
-      const hit = document.elementFromPoint(
-        localRect.left + localRect.width / 2,
-        localRect.top + localRect.height / 2,
-      );
-      localHitSelf = !!hit && hit.closest('.dm-metronome-toggle') === local;
-    }
+    const countinLabels = countin
+      ? [...countin.querySelectorAll('.ctb-countin-chip')].map((chip) =>
+          (chip.textContent || '').trim(),
+        )
+      : [];
 
     return {
       viewportWidth: innerWidth,
       pageOverflow: document.documentElement.scrollWidth - innerWidth,
       row: rowRect,
-      loop: describeToggle(loop),
+      loop: loopInfo,
       click: clickInfo,
       bpm: bpmInfo,
       more: moreRect
@@ -135,7 +142,8 @@ async function measure(page) {
       countin: countin
         ? {
             display: countinStyle ? countinStyle.display : null,
-            chips: countin.querySelectorAll('.ctb-countin-chip').length,
+            chips: countinLabels.length,
+            labels: [...new Set(countinLabels)],
           }
         : null,
       local: localRect
@@ -167,7 +175,10 @@ async function runViewport(browser, viewport) {
       history.pushState({}, '', '/studio?view=drum-machine');
       dispatchEvent(new PopStateEvent('popstate'));
     });
-    await page.waitForSelector('.wizard-shell', { timeout: 30000 });
+    // Only Arrangement mounts the begin-from-scratch wizard shell; Drum
+    // Machine stays in guided mode with its step hint, so wait for the Studio
+    // shell itself and dismiss the wizard only when it is present.
+    await page.waitForSelector('.comp-shell', { timeout: 30000 });
     const showPro = page.getByRole('button', { name: /Show Pro Mode/i });
     if ((await showPro.count()) > 0) await showPro.click();
     await page.waitForSelector('.ctb-shell', { timeout: 20000 });
@@ -190,6 +201,7 @@ async function runViewport(browser, viewport) {
       const result = await runViewport(browser, viewport);
       console.log(viewport.name, JSON.stringify(result));
       const failures = [];
+      const isLandscape = viewport.width > viewport.height;
 
       if (!result.row) failures.push('no primary transport row');
       if (result.pageOverflow > 1) failures.push('page overflows horizontally');
@@ -252,14 +264,24 @@ async function runViewport(browser, viewport) {
         if (result.countin.display === 'none') {
           failures.push('count-in picker is hidden on a phone');
         }
-        if (result.countin.chips !== 3) {
+        // Audio/Play and MIDI Rec each render the OFF/1B/2B row, so the
+        // picker has 6 chips covering those 3 values.
+        if (
+          result.countin.chips < 3 ||
+          !['OFF', '1B', '2B'].every((label) =>
+            result.countin.labels.includes(label),
+          )
+        ) {
           failures.push('count-in picker does not offer OFF/1B/2B');
         }
       }
 
       if (result.local) {
-        if (result.local.width < 43.5 || result.local.height < 43.5) {
-          failures.push('Drum Machine click toggle is not 44x44');
+        // Short landscape keeps the Drum Machine context row at 32px; portrait
+        // keeps the full 44px touch target.
+        const minLocal = isLandscape ? 32 : 44;
+        if (result.local.width < minLocal - 0.5 || result.local.height < minLocal - 0.5) {
+          failures.push(`Drum Machine click toggle is smaller than ${minLocal}px`);
         }
         if (!result.local.hitSelf) {
           failures.push('Drum Machine click toggle does not receive its tap');

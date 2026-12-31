@@ -257,8 +257,8 @@ test.describe('S.M.U.V.E voice spectrum (runtime)', () => {
       ).not.toBe(archetypes[i - 1]);
     }
 
-    // The whole archetype table is consumed — all 11 distinct vocal tones.
-    expect(distinctTones.length).toBe(11);
+    // The whole archetype table is consumed — all 17 distinct vocal tones.
+    expect(distinctTones.length).toBe(17);
     expect(distinctTones).toContain('Deep Bass (Male)');
     expect(distinctTones).toContain('Soprano Elite (Female)');
 

@@ -168,9 +168,8 @@ test('WAV export downloads RIFF PCM and honors track gain and mute in a real off
   });
   expect(render.silentPeak).toBe(0);
   expect(render.audiblePeak).toBeGreaterThan(0.01);
-  // The trigger's label grew a description of what it opens, so match its
-  // stable opening rather than the whole sentence.
-  await page.getByLabel(/^More studio controls/).click();
+  // Export lives in the transport bar's secondary studio-controls panel.
+  await page.getByLabel(/^Studio controls — click volume/).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export WAV', exact: true }).click();
   const download = await downloading;

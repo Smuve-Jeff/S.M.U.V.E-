@@ -43,7 +43,11 @@ test('mixed project records render without anomalies and confirmed deletion surv
   await expect(page.getByRole('heading', { name: 'Studio QA Session', exact: true })).toHaveCount(2);
   await page.getByRole('button', { name: 'Delete project Studio QA Session', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete project', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Studio QA Session', exact: true })).toHaveCount(0);
+  // The role locator hides inert background content while the dialog closes,
+  // so wait for the list row to leave the DOM before reloading and committing.
+  await expect(page.locator('app-projects h3').filter({ hasText: 'Studio QA Session' })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Keep Release', exact: true })).toHaveCount(2);
   const keys = await page.evaluate(() => new Promise<IDBValidKey[]>((resolve, reject) => {

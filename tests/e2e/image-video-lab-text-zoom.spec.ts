@@ -6572,7 +6572,12 @@ const expectCgiFullObjectListFitsOnDesktop = async (page: Page) => {
   await page.getByRole('button', { name: 'ADD CGI LAYER' }).click();
   const addObject = page.getByRole('button', { name: 'ADD OBJECT' });
   await expect(addObject).toBeVisible();
-  for (let index = 0; index < 3; index += 1) await addObject.click();
+  const objectRows = page.locator('app-cgi-scene-panel .cgi-object');
+  const initialObjects = await objectRows.count();
+  for (let index = 0; index < 3; index += 1) {
+    await addObject.click();
+    await expect(objectRows).toHaveCount(initialObjects + index + 1);
+  }
   await page
     .locator('app-cgi-scene-panel .cgi-import input[type="file"]')
     .setInputFiles({

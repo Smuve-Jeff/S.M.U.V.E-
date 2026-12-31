@@ -2117,7 +2117,9 @@
   flex: 1 1 auto;
   align-items: center;
   min-width: 0;
-  padding: 0 0 0 5px;
+  /* 8px keeps the 20px group caret's -8px hit expansion inside the track
+     header so its left edge is tappable. */
+  padding: 0 0 0 8px;
   gap: 5px;
 }
 

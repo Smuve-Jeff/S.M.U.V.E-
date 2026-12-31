@@ -838,7 +838,10 @@ const FIXED_PHONE_ROUTES = [
   {
     path: '/adaptive-profile',
     ready: '.adaptive-dashboard',
-    surfaces: ['.adaptive-dashboard', '.container'],
+    // Without a committed profile the dashboard renders its state cards and
+    // never mounts the `.container` card grid, so only the dashboard shell is
+    // guaranteed at every width.
+    surfaces: ['.adaptive-dashboard'],
   },
   {
     path: '/case-file',
@@ -1617,7 +1620,7 @@ test.describe('Career surfaces at 320px', () => {
     await expect(page.locator('app-smuve-case-file')).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByText('Cut 180Hz on the kick')).toBeVisible({
+    await expect(page.getByText('Cut 180Hz on the kick').first()).toBeVisible({
       timeout: 30_000,
     });
 
@@ -1640,7 +1643,7 @@ test.describe('Career surfaces at 320px', () => {
 
     // Filtering, closing a loop and the no-match state all keep the record honest.
     await page.getByRole('button', { name: /Open loops 1/i }).click();
-    await expect(page.getByText('Cut 180Hz on the kick')).toBeVisible();
+    await expect(page.getByText('Cut 180Hz on the kick').first()).toBeVisible();
     await expect(
       page.locator('app-smuve-case-file article')
     ).toHaveCount(1);

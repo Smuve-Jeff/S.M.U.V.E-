@@ -292,4 +292,30 @@
   .permissions-grid .flex.gap-2 {
     flex-wrap: wrap;
   }
+
+  /* Storage tab at 320px: the content area's 32px padding and p-8 cards left
+     156px for long action labels and backup rows, so buttons and the Remove
+     chip ran 36px past the content edge. Tighten the outer padding and let
+     the rows wrap instead of forcing one line. */
+  .settings-content-area {
+    padding: 1rem;
+  }
+
+  .settings-content-area ul li {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .settings-content-area ul li > span {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .settings-content-area .flex.flex-wrap.gap-4 > button,
+  .settings-content-area .flex.flex-wrap.gap-4 > label {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
