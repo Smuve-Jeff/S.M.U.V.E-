@@ -6732,6 +6732,48 @@ describe('ImageVideoLabComponent', () => {
       expect(component.aiFeedback()).toContain('EXPORT QUEUE COMPLETE');
     });
 
+    it('uses singular section wording when one section is queued', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(120);
+      jest
+        .spyOn(component as any, 'runExportRange')
+        .mockResolvedValue(false);
+
+      await component.queueExportRanges();
+
+      expect(component.makerUnitFor(1)).toBe('SECTION');
+      expect(component.makerUnitFor(2)).toBe('SECTIONS');
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE ARMED: 1 SECTION OF'
+      );
+      expect(component.aiFeedback()).not.toContain('1 SECTIONS');
+    });
+
+    it('uses singular section wording when one section completes or is cancelled', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(120);
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementation(async () => {
+          component.lastExportFileName.set('part-001.mp4');
+          return true;
+        });
+
+      await component.queueExportRanges();
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE COMPLETE: 1 SECTION DOWNLOADED.'
+      );
+
+      run.mockImplementation(async () => {
+        component.cancelExportQueue();
+        return true;
+      });
+      await component.queueExportRanges();
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE STOPPED AFTER 1 OF 1 SECTION.'
+      );
+    });
+
     it('stops the queue at the first failed section', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(250);

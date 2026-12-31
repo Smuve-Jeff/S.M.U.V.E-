@@ -358,7 +358,7 @@
             @if (isQueueing()) {
               QUEUE {{ queueCompleted() }}/{{ queueTotal() }}
             } @else {
-              QUEUE {{ selectedRangeCount() }} {{ makerUnit() }}
+              QUEUE {{ selectedRangeCount() }} {{ makerUnitFor(selectedRangeCount()) }}
             }
           </button>
           @if (exportPaused()) {

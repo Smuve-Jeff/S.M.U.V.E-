@@ -875,7 +875,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   makerEyebrow = computed(() => `${this.makerName()} · Delivery`);
   makerTitle = computed(() => (this.isMusicVideoMode() ? 'Cut the song into beat-locked parts' : 'Build the master from sections'));
   makerPickerLabel = computed(() => (this.isMusicVideoMode() ? 'Bar picker' : 'Section picker'));
-  makerUnit = computed(() => (this.isMusicVideoMode() ? 'PARTS' : 'SECTIONS'));
+  makerUnitFor(count: number): string {
+    if (this.isMusicVideoMode()) return count === 1 ? 'PART' : 'PARTS';
+    return count === 1 ? 'SECTION' : 'SECTIONS';
+  }
 
   /** Engine bar length with a sane tempo fallback while the grid is empty. */
   private barSecondsOrFallback(): number {
@@ -7933,7 +7936,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         ? `RETRYING ${queued.length} ${
             queued.length === 1 ? 'SECTION' : 'SECTIONS'
           }. COMPLETED PARTS ARE KEPT.`
-        : `EXPORT QUEUE ARMED: ${queued.length} ${this.makerUnit()} OF ${this.makerSectionSummary()}.${
+        : `EXPORT QUEUE ARMED: ${queued.length} ${this.makerUnitFor(queued.length)} OF ${this.makerSectionSummary()}.${
             skippedCount
               ? ` ${skippedCount} UNCHECKED ${
                   skippedCount === 1 ? 'PART IS' : 'PARTS ARE'
@@ -8009,11 +8012,11 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
       if (this.exportQueueCancelled) {
         this.aiFeedback.set(
-          `EXPORT QUEUE STOPPED AFTER ${completed} OF ${queued.length} SECTIONS.`
+          `EXPORT QUEUE STOPPED AFTER ${completed} OF ${queued.length} ${this.makerUnitFor(queued.length)}.`
         );
       } else if (completed === queued.length) {
         this.aiFeedback.set(
-          `EXPORT QUEUE COMPLETE: ${completed} SECTIONS DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.`
+          `EXPORT QUEUE COMPLETE: ${completed} ${this.makerUnitFor(completed)} DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.`
         );
       }
     } finally {
