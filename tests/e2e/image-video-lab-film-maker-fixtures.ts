@@ -111,6 +111,52 @@ const setFilmMakerStartFromEnd = async (
   await startInput.fill(String(max - secondsFromEnd));
 };
 
+type MusicCutdownPlatform = 'Instagram / Facebook Feed' | 'Pre-roll / Trailer';
+
+/** Open Music Video Maker with short four-bar parts for a queue check. */
+const openMusicVideoMakerQueue = async (
+  page: Page,
+  zoom: boolean,
+  cutdownPlatform: MusicCutdownPlatform
+): Promise<Locator> => {
+  await installFakeVideoEncoder(page);
+  await openReadyLab(page, zoom);
+  await page
+    .locator('.production-mode-card')
+    .filter({ hasText: /MUSIC VIDEOS/i })
+    .first()
+    .click();
+  await page
+    .locator(`button[aria-label="Arm ${cutdownPlatform} cutdown"]`)
+    .click();
+  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
+  await page
+    .locator('select[aria-label="Export resolution"]')
+    .selectOption('1080p');
+  const film = await launchFilmMaker(page);
+  await film
+    .locator('select[aria-label="Bars per Music Video Maker part"]')
+    .selectOption('4');
+  await expect(page.locator('.film-maker-row').first()).toBeVisible({
+    timeout: 10_000,
+  });
+  return film;
+};
+
+/** Shared locators for the queue panel and its readiness feedback. */
+const filmMakerQueueLocators = (page: Page, film: Locator) => {
+  const queuePanel = film.locator('.film-maker-panel').first();
+  return {
+    queuePanel,
+    queueButton: queuePanel.locator('.film-maker-primary'),
+    meta: queuePanel.locator('.film-maker-meta span').first(),
+    manifestButton: queuePanel.locator('.film-maker-meta button'),
+    readiness: film.locator('.film-maker-readiness'),
+    feedback: page.locator('.ai-feedback-card'),
+    retry: film.locator('.film-maker-retry'),
+  };
+};
+
 type FilmMakerLayout = {
   issues: string[];
   shellScrollWidth: number;
@@ -478,12 +524,8 @@ export const expectFilmMakerRetriedSectionFits = async (
   await expect(page.locator('.film-maker-row')).toHaveCount(1, {
     timeout: 10_000,
   });
-  const queuePanel = film.locator('.film-maker-panel').first();
-  const queueButton = queuePanel.locator('.film-maker-primary');
-  const meta = queuePanel.locator('.film-maker-meta span').first();
-  const manifestButton = queuePanel.locator('.film-maker-meta button');
-  const readiness = film.locator('.film-maker-readiness');
-  const feedback = page.locator('.ai-feedback-card');
+  const { queueButton, meta, manifestButton, readiness, feedback, retry } =
+    filmMakerQueueLocators(page, film);
   await expect(queueButton).toHaveText('QUEUE 1 SECTION');
   await page.evaluate(() => {
     (window as any).MediaRecorder = undefined;
@@ -494,7 +536,6 @@ export const expectFilmMakerRetriedSectionFits = async (
     timeout: 20_000,
   });
   await expect(meta).toHaveText('0 / 1 RENDERED');
-  const retry = film.locator('.film-maker-retry');
   await expect(retry).toHaveText('CAPTURE 1 BLOCKING SECTION');
   await expect(retry).toBeEnabled();
   await expect(queueButton).toHaveText('QUEUE 1 SECTION');
@@ -548,34 +589,15 @@ export const expectFilmMakerPartiallyRetriedQueueFits = async (
 ) => {
   const downloads: Download[] = [];
   page.on('download', (download) => downloads.push(download));
-  await installFakeVideoEncoder(page);
-  await openReadyLab(page, options.zoom);
-  await page
-    .locator('.production-mode-card')
-    .filter({ hasText: /MUSIC VIDEOS/i })
-    .first()
-    .click();
-  await page
-    .locator('button[aria-label="Arm Instagram / Facebook Feed cutdown"]')
-    .click();
-  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
-  await page
-    .locator('select[aria-label="Export resolution"]')
-    .selectOption('1080p');
-  const film = await launchFilmMaker(page);
-  await film
-    .locator('select[aria-label="Bars per Music Video Maker part"]')
-    .selectOption('4');
-  const rows = page.locator('.film-maker-row');
-  await expect(rows.first()).toBeVisible({ timeout: 10_000 });
-  const partCount = await rows.count();
+  const film = await openMusicVideoMakerQueue(
+    page,
+    options.zoom,
+    'Instagram / Facebook Feed'
+  );
+  const partCount = await page.locator('.film-maker-row').count();
   expect(partCount).toBeGreaterThanOrEqual(3);
-  const queuePanel = film.locator('.film-maker-panel').first();
-  const queueButton = queuePanel.locator('.film-maker-primary');
-  const meta = queuePanel.locator('.film-maker-meta span').first();
-  const manifestButton = queuePanel.locator('.film-maker-meta button');
-  const readiness = film.locator('.film-maker-readiness');
-  const feedback = page.locator('.ai-feedback-card');
+  const { queueButton, meta, manifestButton, readiness, feedback, retry } =
+    filmMakerQueueLocators(page, film);
   await expect(queueButton).toHaveText(`QUEUE ${partCount} PARTS`);
   await page.evaluate(() => {
     const scope = window as any;
@@ -594,7 +616,6 @@ export const expectFilmMakerPartiallyRetriedQueueFits = async (
     { timeout: 60_000 }
   );
   await expect(meta).toHaveText(`1 / ${partCount} RENDERED`);
-  const retry = film.locator('.film-maker-retry');
   await expect(retry).toHaveText(`CAPTURE ${partCount - 1} BLOCKING PARTS`);
   await expect(retry).toBeEnabled();
   await expect(queueButton).toHaveText(`QUEUE ${partCount} PARTS`);
@@ -679,29 +700,16 @@ export const expectFilmMakerCancelledQueueFits = async (
 ) => {
   const downloads: string[] = [];
   page.on('download', (download) => downloads.push(download.suggestedFilename()));
-  await installFakeVideoEncoder(page);
-  await openReadyLab(page, options.zoom);
-  await page
-    .locator('.production-mode-card')
-    .filter({ hasText: /MUSIC VIDEOS/i })
-    .first()
-    .click();
-  await page
-    .locator('button[aria-label="Arm Pre-roll / Trailer cutdown"]')
-    .click();
-  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
-  await page
-    .locator('select[aria-label="Export resolution"]')
-    .selectOption('1080p');
-  const film = await launchFilmMaker(page);
-  await film
-    .locator('select[aria-label="Bars per Music Video Maker part"]')
-    .selectOption('4');
+  const film = await openMusicVideoMakerQueue(
+    page,
+    options.zoom,
+    'Pre-roll / Trailer'
+  );
   await expect(page.locator('.film-maker-row')).toHaveCount(2, {
     timeout: 10_000,
   });
-  const queuePanel = film.locator('.film-maker-panel').first();
-  const queueButton = queuePanel.locator('.film-maker-primary');
+  const { queueButton, meta, manifestButton, readiness, feedback, retry } =
+    filmMakerQueueLocators(page, film);
   await expect(queueButton).toHaveText('QUEUE 2 PARTS');
   await page.evaluate(() => {
     const scope = window as any;
@@ -716,7 +724,6 @@ export const expectFilmMakerCancelledQueueFits = async (
     .filter({ hasText: /^\s*STOP\s*$/ });
   await expect(stop).toBeVisible({ timeout: 5_000 });
   await stop.click();
-  const feedback = page.locator('.ai-feedback-card');
   await expect(feedback).toContainText(
     'EXPORT QUEUE WILL STOP AFTER THE CURRENT PART.'
   );
@@ -725,20 +732,16 @@ export const expectFilmMakerCancelledQueueFits = async (
     { timeout: 60_000 }
   );
   await expect(stop).toHaveCount(0);
-  const readiness = film.locator('.film-maker-readiness');
   await expect(readiness).toHaveText(
     'MANIFEST BLOCKED: Part 2 was not captured (skipped).'
   );
   // Part 2 was queued and became skipped; both parts stay planned.
-  await expect(queuePanel.locator('.film-maker-meta span').first()).toHaveText(
-    '1 / 2 RENDERED'
-  );
+  await expect(meta).toHaveText('1 / 2 RENDERED');
   await expect(queueButton).toHaveText('QUEUE 2 PARTS');
   await expect(queueButton).toBeEnabled();
-  const retry = film.locator('.film-maker-retry');
   await expect(retry).toHaveText('CAPTURE 1 BLOCKING PART');
   await expect(retry).toBeEnabled();
-  await expect(queuePanel.locator('.film-maker-meta button')).toBeDisabled();
+  await expect(manifestButton).toBeDisabled();
   await settleLabText(page);
   const layout = await collectFilmMakerLayout(page);
   expectFilmMakerLayoutFits(layout);
