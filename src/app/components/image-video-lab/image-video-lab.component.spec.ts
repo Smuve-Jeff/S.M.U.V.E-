@@ -6862,6 +6862,8 @@ describe('ImageVideoLabComponent', () => {
         'failed',
         'skipped',
       ]);
+      // The stopped queue left section 3 skipped, but it was still planned.
+      expect(component.plannedSectionCount()).toBe(3);
 
       run.mockReset().mockResolvedValue(true);
       await component.retryBlockingExportSections();
@@ -7012,6 +7014,7 @@ describe('ImageVideoLabComponent', () => {
         'skipped',
         'skipped',
       ]);
+      expect(component.plannedSectionCount()).toBe(3);
     });
 
     it('opens Film Maker with all sections selected and queues only checks', async () => {

@@ -942,11 +942,13 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   renderedSectionCount = computed(
     () => this.exportSections().filter((section) => section.status === 'rendered').length
   );
-  /** Planned parts only: unchecked ranges are recorded as skipped, not queued. */
+  /**
+   * Planned parts include every queued section, even when a stopped queue
+   * turns the remaining ones into skipped. Only ranges left unchecked before
+   * the queue started stay out of this count.
+   */
   plannedSectionCount = computed(
-    () =>
-      this.exportSections().filter((section) => section.status !== 'skipped')
-        .length
+    () => this.exportSections().filter((section) => !section.unchecked).length
   );
 
   /** Safari drops WebM alpha; name the limitation before a take is armed. */
@@ -7913,16 +7915,19 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const records: FilmSectionRecord[] = preserveCompleted
       ? this.exportSections().map((section) =>
           selected.has(section.index)
-            ? { ...section, status: 'pending' as const }
+            ? { ...section, status: 'pending' as const, unchecked: false }
             : section
         )
-      : this.availableExportRanges().map((range) => ({
-          ...range,
-          fileName: null,
-          status: selected.has(range.index)
-            ? ('pending' as const)
-            : ('skipped' as const),
-        }));
+      : this.availableExportRanges().map((range) =>
+          selected.has(range.index)
+            ? { ...range, fileName: null, status: 'pending' as const }
+            : {
+                ...range,
+                fileName: null,
+                status: 'skipped' as const,
+                unchecked: true,
+              }
+        );
     const queued = records.filter((record) => record.status === 'pending');
     this.exportSections.set(records);
 

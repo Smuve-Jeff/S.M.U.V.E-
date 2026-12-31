@@ -159,6 +159,8 @@ export type ExportSectionStatus =
 export interface FilmSectionRecord extends MasterExportRange {
   fileName: string | null;
   status: ExportSectionStatus;
+  /** True for a range left unchecked before the queue started. */
+  unchecked?: boolean;
 }
 
 export interface FilmManifestReadiness {

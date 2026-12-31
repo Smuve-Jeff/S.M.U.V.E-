@@ -654,13 +654,14 @@ const expectFilmMakerSkippedSectionFits = async (
   expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
 };
 
-const expectFilmMakerFailedSectionFits = async (
+const openFilmMakerForFailedCapture = async (
   page: Page,
-  options: { zoom: boolean }
+  options: { zoom: boolean },
+  startSecondsFromEnd: number
 ) => {
   // Simulate a browser that exposes WebCodecs but has no VP9 or VP8 encoder.
-  // The frame-locked capture path runs its audio pass, then the real encoder
-  // setup fails and the queue records the section as failed.
+  // The frame-locked capture path runs, then the real encoder setup fails and
+  // the queue records the section as failed.
   await page.addInitScript(() => {
     const Native = (window as any).VideoEncoder;
     if (typeof Native === 'function') {
@@ -681,14 +682,22 @@ const expectFilmMakerFailedSectionFits = async (
   });
   const initialRows = await page.locator('.film-maker-row').count();
   expect(initialRows).toBeGreaterThan(1);
-  // Keep the last second as the only offered section so the real-time audio
-  // pass finishes quickly before the encoder failure is reported.
   const startInput = film.locator(
     'input[aria-label="Film Maker export start in seconds"]'
   );
   const max = Number(await startInput.getAttribute('max'));
-  expect(max).toBeGreaterThan(1);
-  await startInput.fill(String(max - 1));
+  expect(max).toBeGreaterThan(startSecondsFromEnd);
+  await startInput.fill(String(max - startSecondsFromEnd));
+  return film;
+};
+
+const expectFilmMakerFailedSectionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  // Keep the last second as the only offered section so the real-time audio
+  // pass finishes quickly before the encoder failure is reported.
+  const film = await openFilmMakerForFailedCapture(page, options, 1);
   await expect(page.locator('.film-maker-row')).toHaveCount(1, {
     timeout: 10_000,
   });
@@ -723,6 +732,60 @@ const expectFilmMakerFailedSectionFits = async (
   expect(layout.issues).toEqual([]);
   expect(layout.readiness).toBe('MANIFEST BLOCKED: Part 1 failed to render.');
   expect(layout.rows).toBe(1);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectFilmMakerFailedQueueFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  // Start 121 seconds before the end: the queue offers one 120 s section and
+  // a final 1 s section. With no audio recorder, the encoder failure stops the
+  // queue before the long first section can record audio.
+  const film = await openFilmMakerForFailedCapture(page, options, 121);
+  await expect(page.locator('.film-maker-row')).toHaveCount(2, {
+    timeout: 10_000,
+  });
+  const queuePanel = film.locator('.film-maker-panel').first();
+  const queueButton = queuePanel.locator('.film-maker-primary');
+  await expect(queueButton).toHaveText('QUEUE 2 SECTIONS');
+  await page.evaluate(() => {
+    (window as any).MediaRecorder = undefined;
+  });
+  await queueButton.click();
+
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toHaveText(
+    'MANIFEST BLOCKED: Part 1 failed to render. +1 MORE ISSUE.',
+    { timeout: 20_000 }
+  );
+  // Section 2 was queued and became skipped; both sections stay planned.
+  await expect(queuePanel.locator('.film-maker-meta span').first()).toHaveText(
+    '0 / 2 RENDERED'
+  );
+  const retry = film.locator('.film-maker-retry');
+  await expect(retry).toHaveText('CAPTURE 2 BLOCKING SECTIONS');
+  await expect(retry).toBeEnabled();
+  await expect(queueButton).toHaveText('QUEUE 2 SECTIONS');
+  await expect(queueButton).toBeEnabled();
+  await expect(queuePanel.locator('.film-maker-meta button')).toBeDisabled();
+  const feedback = page.locator('.ai-feedback-card');
+  await expect(feedback).toContainText(
+    'FRAME-LOCKED EXPORT FAILED: THIS BROWSER CANNOT ENCODE VP9 OR VP8 VIDEO.'
+  );
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE STOPPED AT SECTION 1 OF 2.'
+  );
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toBe(
+    'MANIFEST BLOCKED: Part 1 failed to render. +1 MORE ISSUE.'
+  );
+  expect(layout.rows).toBe(2);
   expect(layout.shellScrollWidth).toBeLessThanOrEqual(
     layout.shellClientWidth + 1
   );
@@ -865,6 +928,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerFailedSectionFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker failed multi-section queue on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('stops at the first failed section and counts the skipped remainder as planned', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerFailedQueueFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });
