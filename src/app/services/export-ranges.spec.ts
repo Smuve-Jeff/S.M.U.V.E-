@@ -116,6 +116,21 @@ describe('checkFilmManifestReadiness', () => {
     expect(readiness.issues).toEqual(['Part 1 failed to render.']);
   });
 
+  it('uses the supplied unit in the empty-record message', () => {
+    expect(
+      checkFilmManifestReadiness([], [], {
+        singular: 'Section',
+        plural: 'Sections',
+      }).issues
+    ).toEqual(['No section files have been queued yet.']);
+    expect(
+      checkFilmManifestReadiness([], [], {
+        singular: 'Part',
+        plural: 'Parts',
+      }).issues
+    ).toEqual(['No part files have been queued yet.']);
+  });
+
   it('uses the supplied unit for section wording', () => {
     const readiness = checkFilmManifestReadiness(
       [

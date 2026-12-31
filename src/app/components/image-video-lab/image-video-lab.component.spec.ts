@@ -7773,6 +7773,9 @@ describe('ImageVideoLabComponent', () => {
         plural: string
       ) => {
         component.exportSections.set([]);
+        expect(component.manifestReadiness().issues).toEqual([
+          `No ${singular.toLowerCase()} files have been queued yet.`,
+        ]);
         component.downloadExportManifest();
         expect(component.aiFeedback()).toBe(emptyMessage(plural));
 

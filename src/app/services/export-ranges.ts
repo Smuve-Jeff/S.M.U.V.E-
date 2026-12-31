@@ -199,7 +199,9 @@ export function checkFilmManifestReadiness(
   if (!sections.length) {
     return {
       ready: false,
-      issues: ['No section files have been queued yet.'],
+      issues: [
+        `No ${unit.singular.toLowerCase()} files have been queued yet.`,
+      ],
     };
   }
 
