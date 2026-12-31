@@ -112,6 +112,64 @@ export const uploadTimelineStill = async (page: Page) => {
   await settleLabText(page);
 };
 
+/** Let a test toggle the browser's own tab visibility and fire the real event. */
+export const installTabVisibilityStub = async (page: Page) => {
+  await page.addInitScript(() => {
+    let hidden = false;
+    (window as any).__setTabHidden = (value: boolean) => {
+      hidden = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    Object.defineProperty(Document.prototype, 'hidden', {
+      configurable: true,
+      get: () => hidden,
+    });
+    Object.defineProperty(Document.prototype, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    });
+  });
+};
+
+/** Count screen wake-lock requests and releases from the real UI path. */
+export const installFakeWakeLock = async (page: Page) => {
+  await page.addInitScript(() => {
+    const scope = window as any;
+    const locks: { active: boolean }[] = [];
+    scope.__wakeLockRequests = 0;
+    scope.__wakeLockReleases = 0;
+    scope.__wakeLockActive = 0;
+    // The browser releases a screen lock when the document hides.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      for (const lock of locks) {
+        if (!lock.active) continue;
+        lock.active = false;
+        scope.__wakeLockActive -= 1;
+      }
+    });
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: async () => {
+          scope.__wakeLockRequests += 1;
+          const lock = { active: true };
+          locks.push(lock);
+          scope.__wakeLockActive += 1;
+          return {
+            release: async () => {
+              scope.__wakeLockReleases += 1;
+              if (!lock.active) return;
+              lock.active = false;
+              scope.__wakeLockActive -= 1;
+            },
+          };
+        },
+      },
+    });
+  });
+};
+
 /** Reuses the shared live camera stub from helpers.ts at a 640×360 feed. */
 export const installProductionCamera = (page: Page) =>
   installLiveCameraStub(page, { width: 640, height: 360 });
