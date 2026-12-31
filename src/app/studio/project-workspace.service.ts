@@ -1447,6 +1447,7 @@ export class ProjectWorkspaceService {
       const stored = this.toStoredBundle(snapshot, "autosave");
       await this.requirePersistence();
       await this.storage.saveItem("projects", stored);
+      await this.cleanupOrphanedAudioBlocks();
       await this.persistBackingTrack(snapshot.metadata.id);
       // Local only by design: every cloud row must be a restorable
       // version, and autosaves fire while the artist is still mid-thought.
@@ -1527,6 +1528,7 @@ export class ProjectWorkspaceService {
       // up from ordinary saving instead of waiting for a cloud push. Failures
       // are swallowed — the save itself already succeeded.
       await this.saveLocalVersion(bundle);
+      await this.cleanupOrphanedAudioBlocks();
       await this.tryQueueCloudSync(bundle);
       this.logger.info("ProjectWorkspace: Saved " + bundle.metadata.name);
       void this.relationship
@@ -1801,6 +1803,7 @@ export class ProjectWorkspaceService {
       const removed = await this.projectService.remove(`project_${projectId}`);
       if (removed) {
         await this.deleteSyncStatus(projectId);
+        await this.cleanupOrphanedAudioBlocks();
         return true;
       }
       // Fallback: a set that only has autosave/recovery records is not in
@@ -1811,6 +1814,7 @@ export class ProjectWorkspaceService {
       if (ids.length === 0) return false;
       await this.storage.deleteItems("projects", ids);
       await this.deleteSyncStatus(projectId);
+      await this.cleanupOrphanedAudioBlocks();
       // No `projectDeleted$` fires for records ProjectService never listed, so
       // detach the workspace here too. The replacement id is fresh, which lets
       // the new unsaved session autosave without recreating the deleted set.
@@ -1866,6 +1870,7 @@ export class ProjectWorkspaceService {
         "projects",
         superseded.map((record) => record.id),
       );
+      await this.cleanupOrphanedAudioBlocks();
       this.logger.info(
         `ProjectWorkspace: Removed ${superseded.length} superseded recovery snapshot(s)`,
       );
@@ -1961,6 +1966,7 @@ export class ProjectWorkspaceService {
         options.source,
       );
       await this.storage.saveItem("projects", stored);
+      await this.cleanupOrphanedAudioBlocks();
       await this.projectService.refresh();
       await this.storage.saveItem("offline_local_cache", {
         id: "last_saved_project_id",
@@ -2236,6 +2242,7 @@ export class ProjectWorkspaceService {
         );
       }
       await this.storage.saveItem(LOCAL_VERSION_STORE, record);
+      await this.cleanupOrphanedAudioBlocks();
       return true;
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Local version snapshot failed", error);
@@ -2397,6 +2404,7 @@ export class ProjectWorkspaceService {
     if (!versionId) return false;
     try {
       await this.storage.deleteItems(LOCAL_VERSION_STORE, [versionId]);
+      await this.cleanupOrphanedAudioBlocks();
       return true;
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Version delete failed", error);
@@ -2436,6 +2444,7 @@ export class ProjectWorkspaceService {
         LOCAL_VERSION_STORE,
         stale.map((version) => version.id),
       );
+      await this.cleanupOrphanedAudioBlocks();
       return { removed: stale.length, freedBytes };
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Clearing old versions failed", error);
@@ -3303,6 +3312,7 @@ export class ProjectWorkspaceService {
       }
       const bundle = this.toStoredBundle(snapshot, "recovery");
       await this.storage.saveItem("projects", bundle);
+      await this.cleanupOrphanedAudioBlocks();
       await this.storage.saveItem("offline_local_cache", {
         id: "last_saved_project_id",
         payload: bundle.metadata.id,
@@ -3711,6 +3721,57 @@ export class ProjectWorkspaceService {
     const buffer = await streamer.captureFullBuffer();
     if (!this.isAudioBufferLike(buffer)) return null;
     return this.serializeAudioAsset(refId, buffer, "binary");
+  }
+
+  /**
+   * Delete block records no stored project or local version still points to.
+   * Runs after saves, project deletes and version pruning so old takes do not
+   * pile up in IndexedDB. Uses keys only, so cleanup never reads block PCM.
+   */
+  private async cleanupOrphanedAudioBlocks(): Promise<number> {
+    try {
+      const referenced = new Set<string>();
+      const collect = (bundle: any) => {
+        for (const asset of bundle?.audioAssets ?? []) {
+          const blocks = asset?.blocks;
+          if (!blocks || typeof blocks.prefix !== 'string') continue;
+          const count = Math.max(0, Math.floor(Number(blocks.blockCount) || 0));
+          for (let index = 0; index < count; index++) {
+            referenced.add(`${blocks.prefix}:${index}`);
+          }
+        }
+      };
+      const projects = await this.storage.getAllItems("projects");
+      for (const record of Array.isArray(projects) ? projects : []) {
+        collect(record);
+      }
+      const cached = await this.storage.getAllItems(LOCAL_VERSION_STORE);
+      for (const item of Array.isArray(cached) ? cached : []) {
+        collect(item);
+        collect(item?.payload);
+      }
+
+      let keys: string[];
+      if (typeof (this.storage as any).getAllKeys === 'function') {
+        keys = (await this.storage.getAllKeys(PROJECT_AUDIO_BLOCKS_STORE))
+          .filter((key): key is string => typeof key === 'string');
+      } else {
+        const records = await this.storage.getAllItems(PROJECT_AUDIO_BLOCKS_STORE);
+        keys = (Array.isArray(records) ? records : [])
+          .map((record) => record?.id)
+          .filter((id): id is string => typeof id === 'string');
+      }
+      const staleIds = keys.filter((id) => !referenced.has(id));
+      if (!staleIds.length) return 0;
+      await this.storage.deleteItems(PROJECT_AUDIO_BLOCKS_STORE, staleIds);
+      this.logger.info(
+        `ProjectWorkspace: Removed ${staleIds.length} unreferenced audio block(s)`,
+      );
+      return staleIds.length;
+    } catch (error) {
+      this.logger.warn("ProjectWorkspace: Audio block cleanup failed", error);
+      return 0;
+    }
   }
 
   /**
