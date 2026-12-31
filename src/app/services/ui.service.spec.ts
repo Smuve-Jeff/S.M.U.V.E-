@@ -6,7 +6,9 @@ import { UserProfileService } from './user-profile.service';
 describe('UIService responsive breakpoints', () => {
   let service: UIService;
 
-  const setViewport = (width: number, height: number) => {
+  const originalMatchMedia = window.matchMedia;
+
+  const setViewport = (width: number, height: number, touch = false) => {
     Object.defineProperty(window, 'innerWidth', {
       value: width,
       configurable: true,
@@ -17,8 +19,35 @@ describe('UIService responsive breakpoints', () => {
       configurable: true,
       writable: true,
     });
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches:
+          query === '(pointer: coarse)'
+            ? touch
+            : query === '(orientation: portrait)'
+              ? height >= width
+              : false,
+        media: query,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+      }),
+    });
     window.dispatchEvent(new Event('resize'));
   };
+
+  afterEach(() => {
+    if (originalMatchMedia) {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+    } else {
+      delete (window as any).matchMedia;
+    }
+  });
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -68,36 +97,77 @@ describe('UIService responsive breakpoints', () => {
     expect(service.showMobileNav()).toBe(true);
   });
 
-  it('enables the mobile nav for portrait tablets (769–1024px, taller than wide)', () => {
-    setViewport(900, 1200);
+  it('enables the mobile nav for touch portrait tablets (769–1024px, portrait)', () => {
+    setViewport(900, 1200, true);
 
     expect(service.isCompactMobile()).toBe(false);
     expect(service.isPortraitTablet()).toBe(true);
     expect(service.showMobileNav()).toBe(true);
+  });
+
+  it('counts a square touch window as portrait, matching CSS orientation', () => {
+    setViewport(900, 900, true);
+
+    expect(service.isCompactMobile()).toBe(false);
+    expect(service.isPortraitTablet()).toBe(true);
+    expect(service.showMobileNav()).toBe(true);
+  });
+
+  it('keeps the desktop shell for a desktop Chrome portrait window with a mouse', () => {
+    setViewport(900, 1200, false);
+
+    expect(service.isCompactMobile()).toBe(false);
+    expect(service.isPortraitTablet()).toBe(false);
+    expect(service.showMobileNav()).toBe(false);
   });
 
   it('keeps the desktop shell for landscape tablets (wider than tall)', () => {
-    setViewport(900, 600);
+    setViewport(900, 600, true);
 
     expect(service.isCompactMobile()).toBe(false);
     expect(service.isPortraitTablet()).toBe(false);
     expect(service.showMobileNav()).toBe(false);
-  });
-
-  it('counts a square Chrome window as portrait, matching CSS orientation', () => {
-    setViewport(900, 900);
-
-    expect(service.isCompactMobile()).toBe(false);
-    expect(service.isPortraitTablet()).toBe(true);
-    expect(service.showMobileNav()).toBe(true);
   });
 
   it('keeps the desktop shell above 1024px', () => {
-    setViewport(1440, 900);
+    setViewport(1440, 900, true);
 
     expect(service.isCompactMobile()).toBe(false);
     expect(service.isPortraitTablet()).toBe(false);
     expect(service.showMobileNav()).toBe(false);
+  });
+
+  it('falls back to geometry and touch points when matchMedia is missing', () => {
+    delete (window as any).matchMedia;
+    const originalTouchPoints = Object.getOwnPropertyDescriptor(
+      navigator,
+      'maxTouchPoints',
+    );
+    Object.defineProperty(navigator, 'maxTouchPoints', {
+      value: 5,
+      configurable: true,
+    });
+
+    try {
+      Object.defineProperty(window, 'innerWidth', {
+        value: 900,
+        configurable: true,
+      });
+      Object.defineProperty(window, 'innerHeight', {
+        value: 900,
+        configurable: true,
+      });
+      window.dispatchEvent(new Event('resize'));
+
+      expect(service.isPortraitTablet()).toBe(true);
+      expect(service.showMobileNav()).toBe(true);
+    } finally {
+      if (originalTouchPoints) {
+        Object.defineProperty(navigator, 'maxTouchPoints', originalTouchPoints);
+      } else {
+        delete (navigator as any).maxTouchPoints;
+      }
+    }
   });
 });
 

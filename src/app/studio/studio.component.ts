@@ -466,10 +466,11 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           flex-direction: column;
         }
       }
-      /* Phones and portrait tablets both use the mobile navigation shell, so
-         both get the one-tap lane; landscape tablets and desktops keep the
-         Smart Creation sheet only. */
-      @media (max-width: 768px), (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
+      /* Phones and touch portrait tablets both use the mobile navigation
+         shell, so both get the one-tap lane; landscape tablets and desktops
+         (including a desktop Chrome portrait window) keep the Smart Creation
+         sheet only. */
+      @media (max-width: 768px), (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) and (pointer: coarse) {
         .comp-mobile-start {
           display: grid;
           flex: 0 0 auto;
@@ -716,9 +717,9 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           font-size: 18px;
         }
       }
-      /* Portrait tablets keep the side rail below the lane instead of letting
-         the lane become a third flex column beside it. */
-      @media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
+      /* Touch portrait tablets keep the side rail below the lane instead of
+         letting the lane become a third flex column beside it. */
+      @media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) and (pointer: coarse) {
         .comp-main.comp-has-quick-start {
           display: grid;
           grid-template-columns: 64px minmax(0, 1fr);

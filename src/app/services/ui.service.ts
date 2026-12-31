@@ -69,7 +69,7 @@ export class UIService {
   pendingChatPrompt = signal<string | null>(null);
   visualIntensity = signal(0);
   isCompactMobile = signal(false);
-  /** Portrait tablets (769–1024px, taller than wide) get the mobile shell. */
+  /** Touch portrait tablets (769–1024px, portrait) get the mobile shell. */
   isPortraitTablet = signal(false);
   holographicMode = signal(false);
 
@@ -234,21 +234,46 @@ export class UIService {
   /**
    * Responsive tiering:
    *  - ≤768px → phone (compact shell)
-   *  - 769–1024px in portrait → tablet (mobile nav/drawer, desktop canvas)
-   *  - everything else → desktop shell
+   *  - 769–1024px in portrait on touch → tablet (mobile nav/drawer)
+   *  - everything else → desktop shell, including a desktop Chrome portrait
+   *    window with a mouse
    */
   private applyBreakpoints(): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
     this.isCompactMobile.set(width <= 768);
-    // CSS `orientation: portrait` counts a square viewport as portrait
-    // (height >= width). Ask the browser so JS and the stylesheet agree on
-    // which shell a square Chrome window gets.
-    const portrait =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(orientation: portrait)').matches
-        : height >= width;
-    this.isPortraitTablet.set(width > 768 && width <= 1024 && portrait);
+    this.isPortraitTablet.set(
+      width > 768 &&
+        width <= 1024 &&
+        this.isTouchPrimary() &&
+        this.isPortraitViewport(width, height),
+    );
+  }
+
+  /** CSS counts a square viewport as portrait (height >= width). */
+  private isPortraitViewport(width: number, height: number): boolean {
+    try {
+      if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(orientation: portrait)').matches;
+      }
+    } catch {
+      /* fall through to the geometry check */
+    }
+    return height >= width;
+  }
+
+  /** True when the primary pointer is touch; a desktop keeps its shell. */
+  private isTouchPrimary(): boolean {
+    try {
+      if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(pointer: coarse)').matches;
+      }
+    } catch {
+      /* fall through to the touch-point check */
+    }
+    return (
+      typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0
+    );
   }
 
   private readModes(key: string): MainViewMode[] {

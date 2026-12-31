@@ -780,9 +780,11 @@
   }
 }
 
-/* Portrait tablets (769–1024px, taller than wide): the drawer renders, so its
-   opener must too — the rule above intentionally stops at 1024px. */
-@media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
+/* Touch portrait tablets (769–1024px, portrait): the drawer renders, so its
+   opener must too — the rule above intentionally stops at 1024px. A desktop
+   Chrome portrait window has a mouse and keeps the desktop shell, so it must
+   not get an opener for a drawer that is not rendered. */
+@media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) and (pointer: coarse) {
   .comp-shell button[class~='md:hidden'] {
     display: grid;
   }
