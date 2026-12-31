@@ -168,6 +168,17 @@ export interface FilmManifestReadiness {
   issues: string[];
 }
 
+/** Noun used for each planned delivery range in readiness messages. */
+export interface FilmSectionUnit {
+  singular: string;
+  plural: string;
+}
+
+const DEFAULT_FILM_SECTION_UNIT: FilmSectionUnit = {
+  singular: 'Part',
+  plural: 'Parts',
+};
+
 /** Rounded timecodes can differ by a millisecond without leaving a real gap. */
 const COVERAGE_TOLERANCE = 0.001;
 
@@ -178,10 +189,12 @@ const COVERAGE_TOLERANCE = 0.001;
  * part must have rendered, every rendered part must name its file, no two parts
  * may point at the same file, and the recorded timecodes must be contiguous.
  * `expectedRanges` catches a record that stops early or omits a planned part.
+ * `unit` names each range; it defaults to part wording for music videos.
  */
 export function checkFilmManifestReadiness(
   sections: readonly FilmSectionRecord[],
-  expectedRanges: readonly MasterExportRange[] = []
+  expectedRanges: readonly MasterExportRange[] = [],
+  unit: FilmSectionUnit = DEFAULT_FILM_SECTION_UNIT
 ): FilmManifestReadiness {
   if (!sections.length) {
     return {
@@ -206,12 +219,12 @@ export function checkFilmManifestReadiness(
             : section.status === 'incomplete'
               ? 'was interrupted and is incomplete'
               : 'is still pending';
-      issues.push(`Part ${section.index + 1} ${state}.`);
+      issues.push(`${unit.singular} ${section.index + 1} ${state}.`);
       continue;
     }
     if (!section.fileName?.trim()) {
       issues.push(
-        `Part ${section.index + 1} is marked rendered but has no file name.`
+        `${unit.singular} ${section.index + 1} is marked rendered but has no file name.`
       );
     }
   }
@@ -229,7 +242,7 @@ export function checkFilmManifestReadiness(
     if (matches.length < 2) continue;
     const parts = matches.map((section) => section.index + 1).join(' and ');
     const name = matches[0].fileName?.trim() ?? '';
-    issues.push(`Parts ${parts} share the file name "${name}".`);
+    issues.push(`${unit.plural} ${parts} share the file name "${name}".`);
   }
 
   for (let index = 1; index < ordered.length; index += 1) {
@@ -237,11 +250,11 @@ export function checkFilmManifestReadiness(
     const current = ordered[index];
     if (current.start > previous.end + COVERAGE_TOLERANCE) {
       issues.push(
-        `Coverage gap: part ${previous.index + 1} ends at ${previous.end}s but part ${current.index + 1} starts at ${current.start}s.`
+        `Coverage gap: ${unit.singular.toLowerCase()} ${previous.index + 1} ends at ${previous.end}s but ${unit.singular.toLowerCase()} ${current.index + 1} starts at ${current.start}s.`
       );
     } else if (current.start < previous.end - COVERAGE_TOLERANCE) {
       issues.push(
-        `Parts ${previous.index + 1} and ${current.index + 1} overlap in the timeline.`
+        `${unit.plural} ${previous.index + 1} and ${current.index + 1} overlap in the timeline.`
       );
     }
   }
@@ -254,7 +267,7 @@ export function checkFilmManifestReadiness(
     );
     if (!matched) {
       issues.push(
-        `Part ${expected.index + 1} (${expected.start}s–${expected.end}s) is missing from the export record.`
+        `${unit.singular} ${expected.index + 1} (${expected.start}s–${expected.end}s) is missing from the export record.`
       );
     }
   }

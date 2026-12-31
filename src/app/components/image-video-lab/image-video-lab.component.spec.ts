@@ -6780,6 +6780,27 @@ describe('ImageVideoLabComponent', () => {
       );
     });
 
+    it('uses section wording for a movie retry summary', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockResolvedValue(false);
+
+      await component.queueExportRanges();
+      let retryMessage = '';
+      run.mockReset().mockImplementation(async () => {
+        if (!retryMessage) retryMessage = component.aiFeedback();
+        component.lastExportFileName.set('section.mp4');
+        return true;
+      });
+      await component.retryBlockingExportSections();
+
+      expect(retryMessage).toContain(
+        'RETRYING 3 SECTIONS. COMPLETED SECTIONS ARE KEPT.'
+      );
+    });
+
     it('uses part wording for music video queue, retry and skipped counts', async () => {
       const { component, videoEngine } = await createComponent();
       component.selectProductionMode('music');
@@ -7047,6 +7068,29 @@ describe('ImageVideoLabComponent', () => {
       (component as any).exportAbort = null;
     });
 
+    it('uses section wording for hidden-tab pauses in a movie queue', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      const abort = jest.fn();
+      (component as any).exportAbort = abort;
+      component.isQueueing.set(true);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+      component.onExportVisibilityChange();
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(component.aiFeedback()).toContain(
+        'THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED SECTIONS ARE KEPT.'
+      );
+      expect(component.aiFeedback()).not.toContain('PART');
+
+      hidden.mockReturnValue(false);
+      component.onExportVisibilityChange();
+      expect(component.aiFeedback()).toContain(
+        'TAB VISIBLE — RESTARTING THE PAUSED SECTION.'
+      );
+      hidden.mockRestore();
+    });
+
     it('uses part wording for hidden-tab pauses in a music video queue', async () => {
       const { component, videoEngine } = await createComponent();
       component.selectProductionMode('music');
@@ -7276,7 +7320,7 @@ describe('ImageVideoLabComponent', () => {
       expect(exportService.downloadBlob).not.toHaveBeenCalled();
       expect(component.aiFeedback()).toContain('MANIFEST NOT READY');
       expect(component.manifestReadiness().issues.join(' ')).toContain(
-        'Part 2 was not captured (skipped)'
+        'Section 2 was not captured (skipped)'
       );
     });
 
@@ -7320,11 +7364,13 @@ describe('ImageVideoLabComponent', () => {
       ]);
 
       const issues = component.manifestReadiness().issues.join(' ');
-      expect(issues).toContain('Part 2');
+      expect(issues).toContain('Section 2');
       expect(issues).toContain('failed to render');
-      expect(issues).toContain('Parts 1 and 3 share the file name');
-      expect(issues).toContain('Coverage gap');
-      expect(issues).toContain('Part 4 is marked rendered but has no file name');
+      expect(issues).toContain('Sections 1 and 3 share the file name');
+      expect(issues).toContain(
+        'Coverage gap: section 2 ends at 240s but section 3 starts at 260s'
+      );
+      expect(issues).toContain('Section 4 is marked rendered but has no file name');
       expect(issues).toContain('is missing from the export record');
       expect(component.manifestReadiness().ready).toBe(false);
 

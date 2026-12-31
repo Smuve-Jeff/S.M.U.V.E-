@@ -1,5 +1,6 @@
 import {
   buildFilmManifest,
+  checkFilmManifestReadiness,
   planMasterRanges,
   planMusicVideoRanges,
 } from './export-ranges';
@@ -93,6 +94,47 @@ describe('planMusicVideoRanges', () => {
   it('does not plan a pass from the tail or an empty song', () => {
     expect(planMusicVideoRanges(100, 100, 120)).toEqual([]);
     expect(planMusicVideoRanges(0, 0, 120)).toEqual([]);
+  });
+});
+
+describe('checkFilmManifestReadiness', () => {
+  const record = (index: number, overrides: Record<string, unknown> = {}) => ({
+    index,
+    start: index * 120,
+    seconds: 120,
+    end: (index + 1) * 120,
+    fileName: `part-${index + 1}.mp4`,
+    status: 'rendered' as const,
+    ...overrides,
+  });
+
+  it('uses part wording by default', () => {
+    const readiness = checkFilmManifestReadiness([
+      record(0, { status: 'failed', fileName: null }),
+    ]);
+
+    expect(readiness.issues).toEqual(['Part 1 failed to render.']);
+  });
+
+  it('uses the supplied unit for section wording', () => {
+    const readiness = checkFilmManifestReadiness(
+      [
+        record(0, { status: 'failed', fileName: null }),
+        record(1, { fileName: null }),
+        record(2, { fileName: 'part-1.mp4' }),
+        record(3, { fileName: 'part-3.mp4' }),
+        record(4, { start: 500, end: 620, fileName: 'part-1.mp4' }),
+      ],
+      [],
+      { singular: 'Section', plural: 'Sections' }
+    );
+
+    expect(readiness.issues).toEqual([
+      'Section 1 failed to render.',
+      'Section 2 is marked rendered but has no file name.',
+      'Sections 3 and 5 share the file name "part-1.mp4".',
+      'Coverage gap: section 4 ends at 480s but section 5 starts at 500s.',
+    ]);
   });
 });
 

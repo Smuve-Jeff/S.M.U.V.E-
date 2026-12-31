@@ -360,7 +360,7 @@ export const expectFilmMakerSkippedSectionFits = async (
   const readiness = film.locator('.film-maker-readiness');
   await expect(readiness).toBeVisible({ timeout: 10_000 });
   await expect(readiness).toContainText(
-    'Part 1 was not captured (skipped).'
+    'Section 1 was not captured (skipped).'
   );
   await expect(queueButton).toContainText(/QUEUE 0\/\d+/);
   await expect(film.locator('.film-maker-retry')).toHaveText(
@@ -370,7 +370,7 @@ export const expectFilmMakerSkippedSectionFits = async (
   const layout = await collectFilmMakerLayout(page);
   expectFilmMakerLayoutFits(layout);
   expect(layout.readiness).toContain(
-    'MANIFEST BLOCKED: Part 1 was not captured (skipped).'
+    'MANIFEST BLOCKED: Section 1 was not captured (skipped).'
   );
   expect(layout.rows).toBeGreaterThan(0);
 };
@@ -407,7 +407,7 @@ export const expectFilmMakerFailedSectionFits = async (
   await queueButton.click();
 
   const readiness = film.locator('.film-maker-readiness');
-  await expect(readiness).toHaveText('MANIFEST BLOCKED: Part 1 failed to render.', {
+  await expect(readiness).toHaveText('MANIFEST BLOCKED: Section 1 failed to render.', {
     timeout: 20_000,
   });
   const retry = film.locator('.film-maker-retry');
@@ -428,7 +428,7 @@ export const expectFilmMakerFailedSectionFits = async (
   await settleLabText(page);
   const layout = await collectFilmMakerLayout(page);
   expectFilmMakerLayoutFits(layout);
-  expect(layout.readiness).toBe('MANIFEST BLOCKED: Part 1 failed to render.');
+  expect(layout.readiness).toBe('MANIFEST BLOCKED: Section 1 failed to render.');
   expect(layout.rows).toBe(1);
 };
 
@@ -453,7 +453,7 @@ export const expectFilmMakerFailedQueueFits = async (
 
   const readiness = film.locator('.film-maker-readiness');
   await expect(readiness).toHaveText(
-    'MANIFEST BLOCKED: Part 1 failed to render. +1 MORE ISSUE.',
+    'MANIFEST BLOCKED: Section 1 failed to render. +1 MORE ISSUE.',
     { timeout: 20_000 }
   );
   // Section 2 was queued and became skipped; both sections stay planned.
@@ -477,7 +477,7 @@ export const expectFilmMakerFailedQueueFits = async (
   const layout = await collectFilmMakerLayout(page);
   expectFilmMakerLayoutFits(layout);
   expect(layout.readiness).toBe(
-    'MANIFEST BLOCKED: Part 1 failed to render. +1 MORE ISSUE.'
+    'MANIFEST BLOCKED: Section 1 failed to render. +1 MORE ISSUE.'
   );
   expect(layout.rows).toBe(2);
 };
@@ -544,7 +544,7 @@ export const expectFilmMakerRetriedSectionFits = async (
   });
   await queueButton.click();
 
-  await expect(readiness).toHaveText('MANIFEST BLOCKED: Part 1 failed to render.', {
+  await expect(readiness).toHaveText('MANIFEST BLOCKED: Section 1 failed to render.', {
     timeout: 20_000,
   });
   await expect(meta).toHaveText('0 / 1 RENDERED');
@@ -855,6 +855,7 @@ const expectPausedQueueFits = async (
 ) => {
   const music = mode === 'music';
   const unit = music ? 'PART' : 'SECTION';
+  const unitTitle = music ? 'Part' : 'Section';
   const unitLower = music ? 'part' : 'section';
   const units = music ? 'PARTS' : 'SECTIONS';
   const { names: downloads } = trackFilmMakerDownloads(page);
@@ -911,17 +912,17 @@ const expectPausedQueueFits = async (
     await page.evaluate(() => (window as any).__setTabHidden(true));
   }
   await expect(feedback).toContainText(
-    `${unit} 1 PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.`
+    `${unit} 1 PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED ${units} ARE KEPT.`
   );
   const paused = film.locator('.film-maker-paused');
   await expect(paused).toBeVisible();
   await expect(paused).toContainText(
-    `Export paused — return to this tab and the active ${unitLower} will restart. Completed parts are kept.`
+    `Export paused — return to this tab and the active ${unitLower} will restart. Completed ${unitLower}s are kept.`
   );
   if (music) await expect(paused).not.toContainText('section');
   await expect(meta).toHaveText('0 / 2 RENDERED');
   const blocked =
-    'MANIFEST BLOCKED: Part 1 was interrupted and is incomplete. +1 MORE ISSUE.';
+    `MANIFEST BLOCKED: ${unitTitle} 1 was interrupted and is incomplete. +1 MORE ISSUE.`;
   await expect(readiness).toHaveText(blocked);
   await expect(queueButton).toHaveText('QUEUE 0/2');
   await expect(queueButton).toBeDisabled();
