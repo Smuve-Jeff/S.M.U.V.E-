@@ -365,7 +365,9 @@
   font-size: 0.52rem;
   font-weight: 900;
   letter-spacing: 0.1em;
-  line-height: 1.3;
+  /* Keep the inherited line box so adding wrap rules does not change the
+     inspector's desktop height; wrapped long model names still space evenly. */
+  line-height: inherit;
   text-transform: uppercase;
   overflow-wrap: anywhere;
   white-space: normal;
