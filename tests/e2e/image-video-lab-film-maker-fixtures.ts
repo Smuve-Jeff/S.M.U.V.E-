@@ -132,6 +132,45 @@ const installTabVisibilityStub = async (page: Page) => {
   });
 };
 
+/** Count screen wake-lock requests and releases from the real UI path. */
+const installFakeWakeLock = async (page: Page) => {
+  await page.addInitScript(() => {
+    const scope = window as any;
+    const locks: { active: boolean }[] = [];
+    scope.__wakeLockRequests = 0;
+    scope.__wakeLockReleases = 0;
+    scope.__wakeLockActive = 0;
+    // The browser releases a screen lock when the document hides.
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      for (const lock of locks) {
+        if (!lock.active) continue;
+        lock.active = false;
+        scope.__wakeLockActive -= 1;
+      }
+    });
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: async () => {
+          scope.__wakeLockRequests += 1;
+          const lock = { active: true };
+          locks.push(lock);
+          scope.__wakeLockActive += 1;
+          return {
+            release: async () => {
+              scope.__wakeLockReleases += 1;
+              if (!lock.active) return;
+              lock.active = false;
+              scope.__wakeLockActive -= 1;
+            },
+          };
+        },
+      },
+    });
+  });
+};
+
 /** Open Music Video Maker with short four-bar parts for a queue check. */
 const openMusicVideoMakerQueue = async (
   page: Page,
@@ -705,6 +744,83 @@ export const expectFilmMakerPartiallyRetriedQueueFits = async (
   expectFilmMakerLayoutFits(layout);
   expect(layout.readiness).toBe('');
   expect(layout.rows).toBe(partCount);
+};
+
+/**
+ * Hide and show the tab during a single Film Maker capture, then confirm the
+ * interrupted pass restarts, finishes its one download and reuses one wake
+ * lock for the returned capture.
+ */
+export const expectFilmMakerQuickReturnCaptureFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await installTabVisibilityStub(page);
+  await installFakeWakeLock(page);
+  await installFakeVideoEncoder(page);
+  await openReadyLab(page, options.zoom);
+  await uploadTimelineStill(page);
+  await page
+    .locator('select[aria-label="Video export capture window in seconds"]')
+    .selectOption('5');
+  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
+  await page
+    .locator('select[aria-label="Export resolution"]')
+    .selectOption('1080p');
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = true;
+    scope.__videoEncodeAllowedParts = 0;
+    scope.__videoEncodeDelayMs = 12;
+    scope.MediaRecorder = undefined;
+  });
+  const exportButton = page.locator('button.export-primary');
+  const feedback = page.locator('.ai-feedback-card');
+  await exportButton.click();
+  await expect(exportButton).toContainText('RENDERING', { timeout: 10_000 });
+  await expect(feedback).toContainText('AUDIO CAPTURED - RENDERING', {
+    timeout: 10_000,
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__encodedFrames ?? 0), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+
+  // Hide and show in one turn: the return event lands before the interrupted
+  // frame loop exits, so no later visibility event can restart it.
+  await page.evaluate(() => {
+    (window as any).__setTabHidden(true);
+    (window as any).__setTabHidden(false);
+  });
+  await expect.poll(() => downloads.length, { timeout: 30_000 }).toBe(1);
+  expect(downloads).toHaveLength(1);
+  await expect(exportButton).toHaveText('EXPORT VIDEO');
+  await expect(feedback).toContainText('FRAME-LOCKED EXPORT COMPLETE');
+  await expect(feedback).toContainText('150/150 EXACT FRAMES');
+  await expect(feedback).not.toContainText('EXPORT PAUSED');
+  expect(downloads[0]).toMatch(
+    /^smuve_movie_movie-cinema-4k_\d+\.webm$/
+  );
+  const wake = await page.evaluate(() => ({
+    requests: (window as any).__wakeLockRequests,
+    releases: (window as any).__wakeLockReleases,
+    active: (window as any).__wakeLockActive,
+  }));
+  expect(wake.requests).toBe(2);
+  expect(wake.releases).toBe(1);
+  expect(wake.active).toBe(0);
+  await settleLabText(page);
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    return scan.pageOverflow();
+  });
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
 };
 
 /**

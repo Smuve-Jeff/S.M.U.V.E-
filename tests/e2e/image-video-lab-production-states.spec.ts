@@ -4,6 +4,7 @@ import {
   expectFilmMakerFailedQueueFits,
   expectFilmMakerPartiallyRetriedQueueFits,
   expectFilmMakerPausedQueueFits,
+  expectFilmMakerQuickReturnCaptureFits,
   expectFilmMakerFailedSectionFits,
   expectFilmMakerProductionFits,
   expectFilmMakerRetriedSectionFits,
@@ -606,6 +607,23 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerPausedQueueFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker quick-return capture on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('restarts the single capture and reuses one wake lock after a quick hide and show', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerQuickReturnCaptureFits(page, {
+        zoom: profile.zoom,
+      });
       expect(pageErrors).toEqual([]);
     });
   });
