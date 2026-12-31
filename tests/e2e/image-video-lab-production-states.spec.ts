@@ -9,6 +9,7 @@ import {
   expectFilmMakerPausedQueueFits,
   expectFilmMakerQuickReturnCaptureFits,
   expectFilmMakerFailedSectionFits,
+  expectFilmMakerMusicManifestFits,
   expectFilmMakerMusicStitchFits,
   expectFilmMakerProductionFits,
   expectFilmMakerRetriedSectionFits,
@@ -671,6 +672,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerMovieManifestFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker music manifest on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('downloads a two-part manifest with part wording', async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerMusicManifestFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });

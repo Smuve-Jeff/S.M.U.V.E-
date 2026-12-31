@@ -534,6 +534,9 @@ export const expectFilmMakerMusicStitchFits = async (
   const stitchStatus = stitchPanel.locator('.film-maker-meta span[role="status"]');
   await expect(stitchButton).toBeDisabled();
 
+  await stitchInput.setInputFiles([]);
+  await expect(stitchStatus).toHaveText('CHOOSE AT LEAST TWO MP4 OR WEBM PARTS.');
+  await expect(stitchStatus).not.toContainText('SECTION');
   await stitchInput.setInputFiles([
     { name: 'part-001.mp4', mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
   ]);
@@ -1006,6 +1009,80 @@ export const expectFilmMakerMovieManifestFits = async (
   expectFilmMakerLayoutFits(layout);
   expect(layout.readiness).toBe('');
   expect(layout.rows).toBe(1);
+};
+
+/**
+ * Render two music-video parts, download the manifest and confirm the
+ * feedback, file name and manifest record use part wording.
+ */
+export const expectFilmMakerMusicManifestFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const { downloads } = trackFilmMakerDownloads(page);
+  const film = await openMusicVideoMakerQueue(
+    page,
+    options.zoom,
+    'Pre-roll / Trailer'
+  );
+  await expect(page.locator('.film-maker-row')).toHaveCount(2, {
+    timeout: 10_000,
+  });
+  const { queueButton, meta, manifestButton, readiness, feedback } =
+    filmMakerQueueLocators(page, film);
+  await expect(queueButton).toHaveText('QUEUE 2 PARTS');
+  await expect(manifestButton).toBeDisabled();
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = true;
+    scope.__videoEncodeDelayMs = 0;
+    scope.MediaRecorder = undefined;
+  });
+
+  await queueButton.click();
+  await expect(meta).toHaveText('2 / 2 RENDERED', { timeout: 60_000 });
+  await expect(readiness).toHaveCount(0);
+  await expect(queueButton).toHaveText('QUEUE 2 PARTS');
+  await expect(manifestButton).toBeEnabled();
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE COMPLETE: 2 PARTS DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.'
+  );
+  await expect.poll(() => downloads.length, { timeout: 10_000 }).toBe(2);
+  const partFiles = downloads.map((download) => download.suggestedFilename());
+  for (const name of partFiles) {
+    expect(name).toMatch(
+      /^smuve_music_music-video-master_\d{8}_\d{6}_part-\d{3}_\d+-\d{2}\.webm$/
+    );
+  }
+
+  await manifestButton.click();
+  await expect.poll(() => downloads.length, { timeout: 10_000 }).toBe(3);
+  await expect(feedback).toContainText(
+    'MUSIC VIDEO MAKER MANIFEST DOWNLOADED FOR 2 PARTS. KEEP IT WITH THE MASTER FILES.'
+  );
+  await expect(feedback).not.toContainText('SECTION');
+  expect(downloads[2].suggestedFilename()).toMatch(
+    /^smuve_music_video_manifest_\d{8}_\d{6}\.json$/
+  );
+  const stream = await downloads[2].createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk as Buffer));
+  const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(manifest.format).toBe('smuve-film-manifest/v1');
+  expect(manifest.productionMode).toBe('music');
+  expect(manifest.sections).toHaveLength(2);
+  expect(manifest.sections.map((section: any) => section.status)).toEqual([
+    'rendered',
+    'rendered',
+  ]);
+  expect(manifest.sections.map((section: any) => section.fileName)).toEqual(
+    partFiles
+  );
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expectFilmMakerLayoutFits(layout);
+  expect(layout.readiness).toBe('');
+  expect(layout.rows).toBe(2);
 };
 
 /**
