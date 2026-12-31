@@ -7,6 +7,8 @@ import {
   expectFilmMakerRetriedSectionFits,
   expectFilmMakerSkippedSectionFits,
   expectFilmMakerStitchFailureFits,
+} from './image-video-lab-film-maker-fixtures';
+import {
   installLiveBroadcastSession,
   openReadyLab,
   productionStateProfiles,

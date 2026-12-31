@@ -4438,7 +4438,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.exportPaused.set(false);
       void this.acquireExportWakeLock();
       this.aiFeedback.set(
-        'TAB VISIBLE — RESTARTING THE PAUSED SECTION.'
+        `TAB VISIBLE — RESTARTING THE PAUSED ${this.makerUnitFor(1)}.`
       );
       return;
     }
@@ -4450,7 +4450,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.exportWakeLock = null;
     this.exportAbort?.();
     this.aiFeedback.set(
-      'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED PARTS ARE KEPT.'
+      `EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE ${this.makerUnitFor(1)} WILL RESTART WHEN YOU RETURN; COMPLETED PARTS ARE KEPT.`
     );
   }
 
@@ -8504,7 +8504,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       if (this.exportPausedForHidden) {
         this.exportProgress.set(0);
         this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
+          `EXPORT PAUSED — THE ACTIVE ${this.makerUnitFor(1)} WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.`
         );
         return false;
       }
@@ -8724,7 +8724,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         encoder = null;
         this.exportProgress.set(0);
         this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
+          `EXPORT PAUSED — THE ACTIVE ${this.makerUnitFor(1)} WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.`
         );
         return false;
       }
@@ -8951,7 +8951,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         encoder = null;
         this.exportProgress.set(0);
         this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
+          `EXPORT PAUSED — THE ACTIVE ${this.makerUnitFor(1)} WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.`
         );
         return false;
       }

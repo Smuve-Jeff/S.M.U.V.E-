@@ -7038,6 +7038,97 @@ describe('ImageVideoLabComponent', () => {
       (component as any).exportAbort = null;
     });
 
+    it('uses part wording for hidden-tab pauses in a music video queue', async () => {
+      const { component, videoEngine } = await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.duration.set(80);
+      const abort = jest.fn();
+      (component as any).exportAbort = abort;
+      component.isQueueing.set(true);
+      const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+
+      component.onExportVisibilityChange();
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(component.aiFeedback()).toContain(
+        'THE ACTIVE PART WILL RESTART WHEN YOU RETURN'
+      );
+      expect(component.aiFeedback()).not.toContain('SECTION');
+
+      hidden.mockReturnValue(false);
+      component.onExportVisibilityChange();
+      expect(component.aiFeedback()).toContain(
+        'TAB VISIBLE — RESTARTING THE PAUSED PART.'
+      );
+
+      component.isQueueing.set(false);
+      (component as any).exportAbort = null;
+      (component as any).exportPausedForHidden = false;
+      jest.spyOn(component as any, 'runExportRange').mockImplementation(
+        async () => {
+          component.lastExportFileName.set('part.webm');
+          return true;
+        }
+      );
+      let pausedMessage = '';
+      jest
+        .spyOn(component as any, 'waitForVisibleTab')
+        .mockImplementation(async () => {
+          pausedMessage = component.aiFeedback();
+          hidden.mockReturnValue(false);
+        });
+      hidden.mockReturnValue(true);
+
+      await component.queueExportRanges();
+
+      expect(pausedMessage).toContain(
+        'PART 1 PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.'
+      );
+      expect(pausedMessage).not.toContain('SECTION');
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE COMPLETE: 3 PARTS DOWNLOADED.'
+      );
+      hidden.mockRestore();
+    });
+
+    it('uses part wording when a hidden tab aborts a music video capture', async () => {
+      const { component, videoEngine, exportService } =
+        await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.duration.set(80);
+      component.exportCodec.set('webm');
+      let resolveBlob!: (blob: Blob) => void;
+      exportService.startVideoExport.mockResolvedValue({
+        recorder: { stop: jest.fn() },
+        result: new Promise<Blob>((resolve) => {
+          resolveBlob = resolve;
+        }),
+        mimeType: 'video/webm;codecs=vp9',
+      });
+
+      const pending = (
+        component as unknown as {
+          runExportRange: (start: number, seconds: number) => Promise<boolean>;
+        }
+      ).runExportRange(0, 0.2);
+      for (
+        let index = 0;
+        index < 20 && exportService.startVideoExport.mock.calls.length === 0;
+        index += 1
+      ) {
+        await Promise.resolve();
+      }
+      expect(exportService.startVideoExport).toHaveBeenCalled();
+
+      (component as any).exportPausedForHidden = true;
+      resolveBlob(new Blob(['frame'], { type: 'video/webm' }));
+
+      expect(await pending).toBe(false);
+      expect(component.aiFeedback()).toContain(
+        'EXPORT PAUSED — THE ACTIVE PART WAS NOT KEPT.'
+      );
+      expect(component.aiFeedback()).not.toContain('SECTION');
+    });
+
     it('restarts a single capture when the tab returns', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(10);
