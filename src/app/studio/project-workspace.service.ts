@@ -2399,12 +2399,16 @@ export class ProjectWorkspaceService {
     }
   }
 
-  /** Delete exactly one kept version, by its record id. */
+  /**
+   * Delete exactly one kept version, by its record id.
+   * Block cleanup is skipped here: the UI offers an undo for a short window,
+   * and the blocks must survive so undo can still open the restored clip.
+   * Later saves and version pruning clean the blocks once they are unused.
+   */
   async deleteLocalVersion(versionId: string): Promise<boolean> {
     if (!versionId) return false;
     try {
       await this.storage.deleteItems(LOCAL_VERSION_STORE, [versionId]);
-      await this.cleanupOrphanedAudioBlocks();
       return true;
     } catch (error) {
       this.logger.warn("ProjectWorkspace: Version delete failed", error);
