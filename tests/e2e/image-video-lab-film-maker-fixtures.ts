@@ -771,50 +771,78 @@ export const expectFilmMakerQuickReturnCaptureFits = async (
 };
 
 /**
- * Pause a running two-part Music Video Maker queue when the tab hides, then
- * confirm the queue restarts the interrupted part when the tab returns.
+ * Pause a running two-part queue when the tab hides, then confirm the queue
+ * restarts the interrupted part when the tab returns.
  */
-export const expectFilmMakerPausedQueueFits = async (
+const expectPausedQueueFits = async (
   page: Page,
-  options: { zoom: boolean }
+  options: { zoom: boolean },
+  mode: 'movie' | 'music'
 ) => {
+  const music = mode === 'music';
+  const unit = music ? 'PART' : 'SECTION';
+  const unitLower = music ? 'part' : 'section';
+  const units = music ? 'PARTS' : 'SECTIONS';
   const { names: downloads } = trackFilmMakerDownloads(page);
   await installTabVisibilityStub(page);
-  const film = await openMusicVideoMakerQueue(
-    page,
-    options.zoom,
-    'Pre-roll / Trailer'
-  );
+  let film: Locator;
+  if (music) {
+    film = await openMusicVideoMakerQueue(
+      page,
+      options.zoom,
+      'Pre-roll / Trailer'
+    );
+  } else {
+    // Start 121 seconds before the end: the queue offers one 120 s section
+    // and a final 1 s section. With no audio recorder, the encoder stub
+    // reaches the frame loop at once so the pause lands in section 1.
+    await installFakeVideoEncoder(page);
+    film = await openFilmMaker(page, options.zoom);
+    await setFilmMakerStartFromEnd(film, 121);
+    await page.locator('select[aria-label="Export codec"]').selectOption('webm');
+    await page
+      .locator('select[aria-label="Export resolution"]')
+      .selectOption('1080p');
+  }
   const rows = page.locator('.film-maker-row');
   await expect(rows).toHaveCount(2, { timeout: 10_000 });
   const { queueButton, meta, manifestButton, readiness, feedback } =
     filmMakerQueueLocators(page, film);
-  await expect(queueButton).toHaveText('QUEUE 2 PARTS');
-  await page.evaluate(() => {
+  await expect(queueButton).toHaveText(`QUEUE 2 ${units}`);
+  await page.evaluate((delayMs) => {
     const scope = window as any;
     scope.__videoEncodeAllowed = true;
-    scope.__videoEncodeDelayMs = 12;
+    scope.__videoEncodeDelayMs = delayMs;
     scope.MediaRecorder = undefined;
-  });
+  }, music ? 12 : 0);
 
   await queueButton.click();
   await expect(feedback).toContainText('AUDIO CAPTURED - RENDERING', {
     timeout: 10_000,
   });
-  await page.evaluate(() => (window as any).__setTabHidden(true));
+  if (music) {
+    await page.evaluate(() => (window as any).__setTabHidden(true));
+  } else {
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__encodedFrames ?? 0), {
+        timeout: 10_000,
+      })
+      .toBeGreaterThan(0);
+    await page.evaluate(() => (window as any).__setTabHidden(true));
+  }
   await expect(feedback).toContainText(
-    'PART 1 PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.'
+    `${unit} 1 PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.`
   );
   const paused = film.locator('.film-maker-paused');
   await expect(paused).toBeVisible();
   await expect(paused).toContainText(
-    'Export paused — return to this tab and the active part will restart. Completed parts are kept.'
+    `Export paused — return to this tab and the active ${unitLower} will restart. Completed parts are kept.`
   );
-  await expect(paused).not.toContainText('section');
+  if (music) await expect(paused).not.toContainText('section');
   await expect(meta).toHaveText('0 / 2 RENDERED');
-  await expect(readiness).toHaveText(
-    'MANIFEST BLOCKED: Part 1 was interrupted and is incomplete. +1 MORE ISSUE.'
-  );
+  const blocked =
+    'MANIFEST BLOCKED: Part 1 was interrupted and is incomplete. +1 MORE ISSUE.';
+  await expect(readiness).toHaveText(blocked);
   await expect(queueButton).toHaveText('QUEUE 0/2');
   await expect(queueButton).toBeDisabled();
   await expect(manifestButton).toBeDisabled();
@@ -822,34 +850,53 @@ export const expectFilmMakerPausedQueueFits = async (
   await settleLabText(page);
   const pausedLayout = await collectFilmMakerLayout(page);
   expectFilmMakerLayoutFits(pausedLayout);
-  expect(pausedLayout.readiness).toBe(
-    'MANIFEST BLOCKED: Part 1 was interrupted and is incomplete. +1 MORE ISSUE.'
-  );
+  expect(pausedLayout.readiness).toBe(blocked);
   expect(pausedLayout.rows).toBe(2);
 
   await page.evaluate(() => (window as any).__setTabHidden(false));
-  await expect(meta).toHaveText('2 / 2 RENDERED', { timeout: 60_000 });
+  await expect(meta).toHaveText('2 / 2 RENDERED', {
+    timeout: music ? 60_000 : 150_000,
+  });
   await expect(readiness).toHaveCount(0);
   await expect(film.locator('.film-maker-paused')).toHaveCount(0);
-  await expect(queueButton).toHaveText('QUEUE 2 PARTS');
+  await expect(queueButton).toHaveText(`QUEUE 2 ${units}`);
   await expect(queueButton).toBeEnabled();
   await expect(manifestButton).toBeEnabled();
   await expect(feedback).toContainText(
-    'EXPORT QUEUE COMPLETE: 2 PARTS DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.'
+    `EXPORT QUEUE COMPLETE: 2 ${units} DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.`
   );
   await expect.poll(() => downloads.length, { timeout: 10_000 }).toBe(2);
-  expect(downloads[0]).toMatch(
-    /^smuve_music_music-video-master_\d{8}_\d{6}_part-001_0-00\.webm$/
-  );
-  expect(downloads[1]).toMatch(
-    /^smuve_music_music-video-master_\d{8}_\d{6}_part-002_\d+-\d{2}\.webm$/
-  );
+  if (music) {
+    expect(downloads[0]).toMatch(
+      /^smuve_music_music-video-master_\d{8}_\d{6}_part-001_0-00\.webm$/
+    );
+    expect(downloads[1]).toMatch(
+      /^smuve_music_music-video-master_\d{8}_\d{6}_part-002_\d+-\d{2}\.webm$/
+    );
+  } else {
+    expect(downloads[0]).toMatch(
+      /^smuve_movie_movie-cinema-4k_\d{8}_\d{6}_part-001_1-57-59\.webm$/
+    );
+    expect(downloads[1]).toMatch(
+      /^smuve_movie_movie-cinema-4k_\d{8}_\d{6}_part-002_1-59-59\.webm$/
+    );
+  }
   await settleLabText(page);
   const resumedLayout = await collectFilmMakerLayout(page);
   expectFilmMakerLayoutFits(resumedLayout);
   expect(resumedLayout.readiness).toBe('');
   expect(resumedLayout.rows).toBe(2);
 };
+
+export const expectFilmMakerPausedQueueFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => expectPausedQueueFits(page, options, 'music');
+
+export const expectFilmMakerMoviePausedQueueFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => expectPausedQueueFits(page, options, 'movie');
 
 /**
  * Cancel a running two-part Music Video Maker queue. Four-bar parts (≈ 7 s)

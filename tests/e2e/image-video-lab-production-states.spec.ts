@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   expectFilmMakerCancelledQueueFits,
   expectFilmMakerFailedQueueFits,
+  expectFilmMakerMoviePausedQueueFits,
   expectFilmMakerPartiallyRetriedQueueFits,
   expectFilmMakerPausedQueueFits,
   expectFilmMakerQuickReturnCaptureFits,
@@ -607,6 +608,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerPausedQueueFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker movie paused queue on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('pauses the active section when the tab hides and resumes it when the tab returns', async ({
+      page,
+    }) => {
+      test.setTimeout(240_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerMoviePausedQueueFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });
