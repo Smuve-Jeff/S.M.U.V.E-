@@ -6595,6 +6595,19 @@ const expectPhotoStudioResultsFitOnDesktop = async (page: Page) => {
   await expect(page.locator('.photo-talking-head')).toBeVisible({
     timeout: 10_000,
   });
+  // Press the real result action: the enhanced still cuts onto the overlay lane.
+  await page
+    .locator('.photo-studio button')
+    .filter({ hasText: 'Place on lane' })
+    .first()
+    .click();
+  await expect(page.locator('.ai-feedback-card')).toContainText(
+    'PLACED ON THE OVERLAY LANE',
+    { timeout: 10_000 }
+  );
+  await expect(
+    page.locator('.clip-block').filter({ hasText: 'Enhanced Photo' }).first()
+  ).toBeVisible({ timeout: 10_000 });
   await settleLabText(page);
 
   const layout = await page.evaluate(() => {
@@ -6694,6 +6707,16 @@ const expectPhotoStudioResultsFitOnDesktop = async (page: Page) => {
 
 const expectLongProjectListFitsOnDesktop = async (page: Page) => {
   await openReadyLab(page, false);
+  // Save one real, openable project through the UI, then add 29 older records
+  // to storage so the list is long and one card can be reopened for real.
+  await page
+    .locator('label.director-field', { hasText: 'Project name' })
+    .locator('input')
+    .fill('REAL LIST PROJECT');
+  await page.getByRole('button', { name: /SAVE AS NEW/i }).click();
+  await expect(page.locator('.project-card').first()).toBeVisible({
+    timeout: 15_000,
+  });
   const seeded = await page.evaluate(
     () =>
       new Promise<number>((resolve, reject) => {
@@ -6703,10 +6726,9 @@ const expectLongProjectListFitsOnDesktop = async (page: Page) => {
           const db = request.result;
           const tx = db.transaction(['cinema_projects'], 'readwrite');
           const store = tx.objectStore('cinema_projects');
-          store.clear();
           const now = Date.now();
-          const total = 30;
-          for (let index = 0; index < total; index += 1) {
+          const extra = 29;
+          for (let index = 0; index < extra; index += 1) {
             const name =
               index % 3 === 0
                 ? `LONG_${'X'.repeat(70)}_${index}`
@@ -6715,7 +6737,7 @@ const expectLongProjectListFitsOnDesktop = async (page: Page) => {
               id: `p${index}`,
               name,
               createdAt: now - index * 1000,
-              updatedAt: now - index * 60000,
+              updatedAt: now - (index + 1) * 60000,
               productionMode: index % 2 ? 'music' : 'movie',
               presetName:
                 index % 4 === 0 ? 'Cinema Wide 2.39:1' : 'Vertical 9:16',
@@ -6726,18 +6748,27 @@ const expectLongProjectListFitsOnDesktop = async (page: Page) => {
               snapshot: { version: 12 },
             });
           }
-          tx.oncomplete = () => resolve(total);
+          tx.oncomplete = () => resolve(extra);
           tx.onerror = () => reject(tx.error);
         };
       })
   );
-  expect(seeded).toBe(30);
+  expect(seeded).toBe(29);
   await page.reload();
   await expect(page.locator('.project-console')).toBeVisible({
     timeout: 60_000,
   });
   await waitForLabReady(page, false);
   await expect(page.locator('.project-list .project-card')).toHaveCount(30, {
+    timeout: 15_000,
+  });
+  await page
+    .locator('.project-card .project-open[title="REAL LIST PROJECT"]')
+    .evaluate((el: HTMLButtonElement) => el.click());
+  await expect(
+    page.locator('.project-card.active .project-name')
+  ).toHaveText('REAL LIST PROJECT', { timeout: 15_000 });
+  await expect(page.locator('.cinema-resume-overlay')).toHaveCount(0, {
     timeout: 15_000,
   });
   await settleLabText(page);
@@ -6976,6 +7007,451 @@ for (const profile of desktopNormalProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectCgiFullObjectListFitsOnDesktop(page);
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+/*
+ * Production-build checks for the states that used to be seeded only:
+ * - Capture Deck tray fed by a real camera shutter on a fake video track;
+ * - Broadcast Kit taken ON AIR through the real GO LIVE click against a
+ *   mocked /api/users/:id/live-streams POST;
+ * - the boot resume overlay, held open by delaying cinema_projects reads,
+ *   showing the long saved project name while the project reopens.
+ */
+
+const RESUME_OVERLAY_NAME =
+  'RESUME_PROBE_LONG_PROJECT_ABCDEFGHIJKLMNOPQRSTUVWXYZ_2026_OK';
+
+const installFakeVideoCamera = async (page: Page) => {
+  await page.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices.enumerateDevices = async () =>
+      [
+        {
+          deviceId: 'front',
+          kind: 'videoinput',
+          label: 'Front Camera',
+          groupId: 'g1',
+        },
+        {
+          deviceId: 'rear',
+          kind: 'videoinput',
+          label: 'Back Camera',
+          groupId: 'g2',
+        },
+        { deviceId: 'mic', kind: 'audioinput', label: 'Built-in Mic', groupId: 'g3' },
+      ] as unknown as MediaDeviceInfo[];
+    navigator.mediaDevices.getUserMedia = async (
+      constraints?: MediaStreamConstraints
+    ) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(0, 0, 640, 360);
+      const stream = canvas.captureStream(5);
+      const video = (constraints?.video ?? {}) as MediaTrackConstraints;
+      const requested = video.deviceId as { exact?: string } | undefined;
+      const deviceId = requested?.exact === 'rear' ? 'rear' : 'front';
+      const facingMode = deviceId === 'rear' ? 'environment' : 'user';
+      const track = stream.getVideoTracks()[0];
+      track.getSettings = () =>
+        ({
+          width: 640,
+          height: 360,
+          frameRate: 30,
+          deviceId,
+          facingMode,
+        }) as MediaTrackSettings;
+      track.getCapabilities = () =>
+        ({
+          width: { max: 1920 },
+          height: { max: 1080 },
+          frameRate: { max: 60 },
+          facingMode: ['user', 'environment'],
+        }) as unknown as MediaTrackCapabilities;
+      track.applyConstraints = async () => {};
+      return stream;
+    };
+  });
+};
+
+const expectCaptureTrayProductionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await installFakeVideoCamera(page);
+  await openReadyLab(page, options.zoom);
+  const start = page.locator(
+    'button.capture-shutter[aria-label="Start camera"]'
+  );
+  await expect(start).toBeEnabled({ timeout: 10_000 });
+  await start.click();
+  const photo = page.locator('button[aria-label="Take a photo"]');
+  await expect(photo).toBeEnabled({ timeout: 20_000 });
+  await photo.click();
+  await expect(page.locator('.capture-card')).toHaveCount(1, {
+    timeout: 20_000,
+  });
+  await photo.click();
+  await expect(page.locator('.capture-card')).toHaveCount(2, {
+    timeout: 20_000,
+  });
+  await settleLabText(page);
+
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const list = document.querySelector(
+      '.capture-tray-list'
+    ) as HTMLElement | null;
+    const tray = document.querySelector('.capture-tray') as HTMLElement | null;
+    const cards = [...document.querySelectorAll('.capture-card')] as HTMLElement[];
+    if (!list || !tray || cards.length !== 2) {
+      return { issues: ['missing capture tray'], ...scan.pageOverflow() };
+    }
+    if (tray.scrollWidth > tray.clientWidth + 1) {
+      issues.push(`capture tray overflow sw=${tray.scrollWidth} cw=${tray.clientWidth}`);
+    }
+    const listRect = list.getBoundingClientRect();
+    const scrollLeft = list.scrollLeft;
+    const contentRight = listRect.left - scrollLeft + list.scrollWidth + 1;
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    for (const card of cards) {
+      const cardRect = card.getBoundingClientRect();
+      if (
+        cardRect.left < listRect.left - scrollLeft - 1 ||
+        cardRect.right > contentRight
+      ) {
+        issues.push('capture card escapes tray content');
+      }
+      if (card.scrollWidth > card.clientWidth + 1) {
+        issues.push(
+          `capture card overflow sw=${card.scrollWidth} cw=${card.clientWidth}`
+        );
+      }
+      if (cardRect.width > list.clientWidth + 1) {
+        issues.push('capture card wider than tray');
+      }
+      const name = (card.querySelector('.capture-name')?.textContent ?? '').trim();
+      if (!name.includes('Camera Photo')) {
+        issues.push(`capture name changed: ${name}`);
+      }
+      for (const button of [...card.querySelectorAll('.capture-card-actions button')]) {
+        const br = button.getBoundingClientRect();
+        if (br.left < cardRect.left - 1 || br.right > cardRect.right + 1) {
+          issues.push(`capture action escapes: ${button.getAttribute('aria-label')}`);
+        }
+        if (br.height < 43.5 || (coarse && br.width < 43.5)) {
+          issues.push(
+            `capture action too small: ${button.getAttribute('aria-label')} ${br.width.toFixed(1)}x${br.height.toFixed(1)}`
+          );
+        }
+      }
+      for (const text of [...card.querySelectorAll('.capture-name, .capture-sub')] as HTMLElement[]) {
+        if (
+          text.scrollWidth > text.clientWidth + 1 ||
+          text.scrollHeight > text.clientHeight + 1
+        ) {
+          issues.push(`capture text clips: ${text.className}`);
+        }
+      }
+    }
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      names: cards.map((card) =>
+        (card.querySelector('.capture-name')?.textContent ?? '').trim()
+      ),
+      ...scan.pageOverflow(),
+    };
+  });
+  expect(layout.issues).toEqual([]);
+  expect(layout.names).toEqual(['Camera Photo 2', 'Camera Photo 1']);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectLiveBroadcastProductionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('smuve_jwt_token', 'e2e.jwt.token');
+    localStorage.setItem('smuve_jwt_source', 'api');
+  });
+  await installFakeVideoCamera(page);
+  await page.route('**/api/users/*/live-streams', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 77,
+        shareToken: 'tok-live-probe-1',
+        hostId: 'user_e2e_exec',
+        hostDisplayName: 'Executive Artist',
+        platform: 'smuve',
+        gameId: null,
+        lobbyId: null,
+        payload: null,
+        active: true,
+        startedAt: '2026-12-30T09:00:00.000Z',
+        endedAt: null,
+        viewerJoins: 0,
+        shareUrl: 'https://smuve.live/watch/tok-live-probe-1',
+      }),
+    });
+  });
+  await openReadyLab(page, options.zoom);
+  await page
+    .locator('.production-mode-card')
+    .filter({ hasText: 'Social Streaming' })
+    .click();
+  const consoleEl = page.locator('.broadcast-console');
+  await expect(consoleEl).toBeVisible({ timeout: 10_000 });
+  await waitForLabReady(page, options.zoom);
+  await page
+    .locator('.broadcast-console button')
+    .filter({ hasText: /^\s*GO LIVE\s*$/ })
+    .first()
+    .click();
+  await expect(consoleEl).toContainText('ON AIR', { timeout: 20_000 });
+  await expect(page.locator('.ai-feedback-card')).toContainText(
+    'SMUVE IS LIVE',
+    { timeout: 10_000 }
+  );
+  await settleLabText(page);
+
+  const layout = await page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const consoleEl = document.querySelector(
+      '.broadcast-console'
+    ) as HTMLElement | null;
+    if (!consoleEl) {
+      return { issues: ['missing Broadcast Kit'], ...scan.pageOverflow() };
+    }
+    const text = consoleEl.textContent ?? '';
+    if (consoleEl.scrollWidth > consoleEl.clientWidth + 1) {
+      issues.push(
+        `Broadcast Kit overflow sw=${consoleEl.scrollWidth} cw=${consoleEl.clientWidth}`
+      );
+    }
+    issues.push(
+      ...scan.scanChildren(consoleEl, {
+        name: 'broadcast',
+        boundary: consoleEl,
+        vertical: true,
+        overflow: false,
+        nowrap: false,
+        targets: 'button, select, input, textarea, a',
+      })
+    );
+    const actions = [...consoleEl.querySelectorAll('.director-actions button')].map(
+      (button) => ({
+        text: (button.textContent ?? '').trim().replace(/\s+/g, ' '),
+        disabled: (button as HTMLButtonElement).disabled,
+      })
+    );
+    const action = (label: string) =>
+      actions.find((entry) => entry.text === label);
+    if (!action('GO LIVE')?.disabled) issues.push('GO LIVE is not disabled on air');
+    if (action('END LIVE')?.disabled !== false) issues.push('END LIVE is not enabled on air');
+    if (action('COPY VIEWER LINK')?.disabled !== false) {
+      issues.push('COPY VIEWER LINK is not enabled on air');
+    }
+    if (!text.includes('LIVE — COPY THE VIEWER LINK')) {
+      issues.push('Broadcast Kit next step is not live');
+    }
+    return { issues: [...new Set(issues)].slice(0, 30), ...scan.pageOverflow() };
+  });
+  expect(layout.issues).toEqual([]);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const expectBootResumeOverlayFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  await openReadyLab(page, options.zoom);
+  await ingestStill(page, 'resume-probe-clip.png');
+  await page
+    .locator('label.director-field', { hasText: 'Project name' })
+    .locator('input')
+    .fill(RESUME_OVERLAY_NAME);
+  await page.getByRole('button', { name: /SAVE AS NEW/i }).click();
+  await expect(page.locator('.project-card').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        localStorage.getItem('smuve_cinema_last_project')
+      )
+    )
+    .not.toBeNull();
+
+  // Hold the boot project read so the real resume overlay stays on screen long
+  // enough to measure; no component state is touched.
+  await page.addInitScript(() => {
+    for (const method of ['get', 'getAll'] as const) {
+      const original = (IDBObjectStore.prototype as any)[method];
+      (IDBObjectStore.prototype as any)[method] = function (
+        this: IDBObjectStore,
+        ...args: any[]
+      ) {
+        const request = original.apply(this, args) as IDBRequest;
+        if (this.name !== 'cinema_projects') return request;
+        return new Proxy(request, {
+          set(target: any, prop: string | symbol, value: any) {
+            if (prop === 'onsuccess') {
+              target.onsuccess = (event: Event) =>
+                setTimeout(() => value.call(target, event), 1800);
+              return true;
+            }
+            target[prop] = value;
+            return true;
+          },
+          get(target: any, prop: string | symbol) {
+            const value = target[prop];
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+      };
+    }
+  });
+  await page.reload();
+  await page.waitForSelector('.cinema-resume-overlay', {
+    state: 'visible',
+    timeout: 20_000,
+  });
+  await page.waitForFunction(
+    (name) =>
+      (document.querySelector('.cinema-resume-title')?.textContent ?? '').includes(
+        name
+      ),
+    RESUME_OVERLAY_NAME,
+    { timeout: 15_000 }
+  );
+
+  const layout = await page.evaluate((name) => {
+    const issues: string[] = [];
+    const root = document.querySelector('.cinema-resume-overlay') as HTMLElement | null;
+    const card = root?.querySelector('.cinema-resume-card') as HTMLElement | null;
+    const pulse = root?.querySelector('.cinema-resume-pulse') as HTMLElement | null;
+    const copy = root?.querySelector('.cinema-resume-copy') as HTMLElement | null;
+    const title = root?.querySelector('.cinema-resume-title') as HTMLElement | null;
+    const detail = root?.querySelector('.cinema-resume-detail') as HTMLElement | null;
+    if (!root || !card || !pulse || !copy || !title || !detail) {
+      return { issues: ['missing resume overlay parts'] };
+    }
+    const rootRect = root.getBoundingClientRect();
+    if (
+      Math.abs(rootRect.left) > 1 ||
+      Math.abs(rootRect.top) > 1 ||
+      Math.abs(rootRect.width - window.innerWidth) > 1 ||
+      Math.abs(rootRect.height - window.innerHeight) > 1
+    ) {
+      issues.push('resume overlay does not cover the viewport');
+    }
+    const cardRect = card.getBoundingClientRect();
+    for (const el of [card, pulse, copy, title, detail] as HTMLElement[]) {
+      const rect = el.getBoundingClientRect();
+      if (
+        rect.left < -1 ||
+        rect.right > window.innerWidth + 1 ||
+        rect.top < -1 ||
+        rect.bottom > window.innerHeight + 1
+      ) {
+        issues.push(`resume ${el.className} leaves viewport`);
+      }
+      if (
+        el !== card &&
+        (rect.left < cardRect.left - 1 ||
+          rect.right > cardRect.right + 1 ||
+          rect.top < cardRect.top - 1 ||
+          rect.bottom > cardRect.bottom + 1)
+      ) {
+        issues.push(`resume ${el.className} escapes card`);
+      }
+      if (el !== card && el.scrollWidth > el.clientWidth + 1) {
+        issues.push(`resume ${el.className} overflows`);
+      }
+    }
+    if (root.scrollWidth > root.clientWidth + 1) issues.push('resume overlay overflow');
+    if (card.scrollWidth > card.clientWidth + 1) issues.push('resume card overflow');
+    if (copy.scrollWidth > copy.clientWidth + 1) issues.push('resume copy overflow');
+    if (!(title.textContent ?? '').includes(name)) {
+      issues.push('resume title lost the project name');
+    }
+    return { issues };
+  }, RESUME_OVERLAY_NAME);
+  expect(layout.issues).toEqual([]);
+
+  await expect(page.locator('.cinema-resume-overlay')).toHaveCount(0, {
+    timeout: 30_000,
+  });
+  await expect(page.locator('.project-console')).toBeVisible({
+    timeout: 15_000,
+  });
+};
+
+for (const profile of productionStateProfiles) {
+  test.describe(`Capture Deck real camera tray on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps two real shutter photos and their actions inside the tray', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectCaptureTrayProductionFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Live Broadcast Kit go-live on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('takes the real GO LIVE path on air and keeps its actions inside the console', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectLiveBroadcastProductionFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+const resumeOverlayProfiles = productionStateProfiles.filter(
+  (profile) => profile.zoom || profile.options.viewport.width === 1280
+);
+
+for (const profile of resumeOverlayProfiles) {
+  test.describe(`Boot resume overlay on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps the boot resume overlay and long project name inside the viewport', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectBootResumeOverlayFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });
