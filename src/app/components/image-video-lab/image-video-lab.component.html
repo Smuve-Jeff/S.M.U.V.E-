@@ -408,13 +408,13 @@
           }
         </section>
 
-        <section class="film-maker-panel" aria-label="Stitch sections">
+        <section class="film-maker-panel" [attr.aria-label]="stitchPanelLabel()">
           <div class="film-maker-panel-head">
             <strong>02 · Stitch the master</strong>
           </div>
           <p class="film-maker-help">{{ stitchHelpText() }}</p>
           <label class="film-maker-file">
-            <span>CHOOSE SECTION FILES</span>
+            <span>{{ stitchChooseLabel() }}</span>
             <input
               type="file"
               multiple

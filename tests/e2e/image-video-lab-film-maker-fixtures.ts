@@ -152,9 +152,16 @@ const openMusicVideoMakerQueue = async (
     'title',
     'Choose delivery parts, export a manifest, and stitch the master'
   );
-  await expect(
-    film.locator('.film-maker-panel[aria-label="Stitch sections"] .film-maker-help')
-  ).toContainText('ordered by part filename');
+  const stitchPanel = film.locator('.film-maker-panel[aria-label="Stitch parts"]');
+  await expect(stitchPanel.locator('.film-maker-help')).toContainText(
+    'Select the downloaded part files. They are ordered by part filename. MP4 parts are joined without re-encoding'
+  );
+  await expect(stitchPanel.locator('.film-maker-help')).not.toContainText(
+    'section'
+  );
+  await expect(stitchPanel.locator('.film-maker-file span')).toHaveText(
+    'CHOOSE PART FILES'
+  );
   await film
     .locator('select[aria-label="Bars per Music Video Maker part"]')
     .selectOption('4');
@@ -310,9 +317,15 @@ export const expectFilmMakerProductionFits = async (
     'title',
     'Choose delivery sections, export a manifest, and stitch the master'
   );
-  await expect(
-    film.locator('.film-maker-panel[aria-label="Stitch sections"] .film-maker-help')
-  ).toContainText('ordered by section filename');
+  const stitchPanel = film.locator(
+    '.film-maker-panel[aria-label="Stitch sections"]'
+  );
+  await expect(stitchPanel.locator('.film-maker-help')).toContainText(
+    'Select the downloaded section files. They are ordered by section filename. MP4 sections are joined without re-encoding'
+  );
+  await expect(stitchPanel.locator('.film-maker-file span')).toHaveText(
+    'CHOOSE SECTION FILES'
+  );
   const rowCount = await page.locator('.film-maker-row').count();
   expect(rowCount).toBeGreaterThan(0);
   const queueButton = film

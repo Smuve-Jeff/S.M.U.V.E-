@@ -6813,16 +6813,20 @@ describe('ImageVideoLabComponent', () => {
       );
     });
 
-    it('uses section wording for the stitch help order in movie mode and part wording in music mode', async () => {
+    it('uses section wording for the stitch panel in movie mode and part wording in music mode', async () => {
       const { component } = await createComponent();
-      expect(component.stitchHelpText()).toContain(
-        'ordered by section filename'
+      expect(component.stitchHelpText()).toBe(
+        'Select the downloaded section files. They are ordered by section filename. MP4 sections are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.'
       );
-      expect(component.stitchHelpText()).not.toContain('part filename');
+      expect(component.stitchChooseLabel()).toBe('CHOOSE SECTION FILES');
+      expect(component.stitchPanelLabel()).toBe('Stitch sections');
 
       component.selectProductionMode('music');
-      expect(component.stitchHelpText()).toContain('ordered by part filename');
-      expect(component.stitchHelpText()).not.toContain('section filename');
+      expect(component.stitchHelpText()).toBe(
+        'Select the downloaded part files. They are ordered by part filename. MP4 parts are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.'
+      );
+      expect(component.stitchChooseLabel()).toBe('CHOOSE PART FILES');
+      expect(component.stitchPanelLabel()).toBe('Stitch parts');
     });
 
     it('uses part wording for music video queue, retry and skipped counts', async () => {

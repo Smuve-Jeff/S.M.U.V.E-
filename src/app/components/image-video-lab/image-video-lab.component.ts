@@ -878,9 +878,15 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     () =>
       `Choose delivery ${this.makerUnitFor(2).toLowerCase()}, export a manifest, and stitch the master`
   );
+  stitchPanelLabel = computed(
+    () => `Stitch ${this.makerUnitFor(2).toLowerCase()}`
+  );
+  stitchChooseLabel = computed(
+    () => `CHOOSE ${this.makerUnitFor(1)} FILES`
+  );
   stitchHelpText = computed(
     () =>
-      `Select the downloaded section files. They are ordered by ${this.makerUnitFor(1).toLowerCase()} filename. MP4 sections are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.`
+      `Select the downloaded ${this.makerUnitFor(1).toLowerCase()} files. They are ordered by ${this.makerUnitFor(1).toLowerCase()} filename. MP4 ${this.makerUnitFor(2).toLowerCase()} are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.`
   );
   makerEyebrow = computed(() => `${this.makerName()} · Delivery`);
   makerTitle = computed(() => (this.isMusicVideoMode() ? 'Cut the song into beat-locked parts' : 'Build the master from sections'));
