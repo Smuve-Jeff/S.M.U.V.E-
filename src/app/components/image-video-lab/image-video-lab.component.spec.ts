@@ -6774,6 +6774,95 @@ describe('ImageVideoLabComponent', () => {
       );
     });
 
+    it('uses part wording for music video queue, retry and skipped counts', async () => {
+      const { component, videoEngine } = await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.duration.set(40);
+      component.openFilmMaker();
+      expect(component.availableExportRanges()).toHaveLength(2);
+      component.toggleExportRange(1);
+      expect(component.makerUnitFor(1)).toBe('PART');
+      expect(component.makerUnitFor(2)).toBe('PARTS');
+
+      const run = jest
+        .spyOn(component as any, 'runExportRange')
+        .mockResolvedValue(false);
+      await component.queueSelectedRanges();
+      expect(component.aiFeedback()).toContain('EXPORT QUEUE ARMED: 1 PART OF');
+      expect(component.aiFeedback()).toContain(
+        '1 UNCHECKED PART IS MARKED SKIPPED'
+      );
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE STOPPED AT PART 1 OF 1.'
+      );
+      expect(component.blockingExportSections()).toHaveLength(2);
+
+      let retryMessage = '';
+      run.mockReset().mockImplementation(async () => {
+        if (!retryMessage) retryMessage = component.aiFeedback();
+        component.lastExportFileName.set('part.mp4');
+        return true;
+      });
+      await component.retryBlockingExportSections();
+      expect(retryMessage).toContain(
+        'RETRYING 2 PARTS. COMPLETED PARTS ARE KEPT.'
+      );
+      expect(component.exportSections().map((section) => section.status)).toEqual([
+        'rendered',
+        'rendered',
+      ]);
+    });
+
+    it('keeps part wording when a music video queue is cancelled mid-part', async () => {
+      const { component, videoEngine } = await createComponent();
+      component.selectProductionMode('music');
+      videoEngine.duration.set(80);
+      let releaseFirst!: (ok: boolean) => void;
+      jest
+        .spyOn(component as any, 'runExportRange')
+        .mockImplementation(
+          () =>
+            new Promise<boolean>((resolve) => {
+              releaseFirst = resolve;
+            })
+        );
+
+      const queue = component.queueExportRanges();
+      await Promise.resolve();
+      component.cancelExportQueue();
+      expect(component.aiFeedback()).toContain(
+        'WILL STOP AFTER THE CURRENT PART.'
+      );
+      releaseFirst(true);
+      await queue;
+
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE STOPPED AFTER 1 OF 3 PARTS.'
+      );
+      expect(component.plannedSectionCount()).toBe(3);
+    });
+
+    it('keeps the failure reason when STOP is pressed during a failing section', async () => {
+      const { component, videoEngine } = await createComponent();
+      videoEngine.duration.set(250);
+      jest.spyOn(component as any, 'runExportRange').mockImplementation(async () => {
+        component.cancelExportQueue();
+        return false;
+      });
+
+      await component.queueExportRanges();
+
+      expect(component.aiFeedback()).toContain(
+        'EXPORT QUEUE STOPPED AT SECTION 1 OF 3.'
+      );
+      expect(component.aiFeedback()).not.toContain('STOPPED AFTER');
+      expect(component.exportSections().map((section) => section.status)).toEqual([
+        'failed',
+        'skipped',
+        'skipped',
+      ]);
+    });
+
     it('stops the queue at the first failed section', async () => {
       const { component, videoEngine } = await createComponent();
       videoEngine.duration.set(250);

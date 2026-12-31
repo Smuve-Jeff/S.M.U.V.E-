@@ -1,4 +1,4 @@
-import { expect, devices, type Page } from '@playwright/test';
+import { expect, devices, type Locator, type Page } from '@playwright/test';
 import {
   installLayoutScanner,
   installLiveCameraStub,
@@ -352,4 +352,613 @@ export const installLiveBroadcastSession = async (
   await installFakePeerConnections(page);
   await mockLiveBroadcastApi(page);
   return socket;
+};
+
+// ── Film Maker production helpers ──────────────────────────────────────────
+
+/**
+ * Deterministic WebCodecs boundary: `VideoEncoder.isConfigSupported` refuses
+ * every candidate while `__videoEncodeAllowed` is false, so the real
+ * frame-locked path reports the unsupported-browser failure. When a test
+ * allows encoding, the stub emits real EncodedVideoChunk objects so the
+ * frame-locked loop and WebM muxer complete quickly without a codec.
+ */
+export const installFakeVideoEncoder = async (page: Page) => {
+  await page.addInitScript(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = false;
+    scope.__videoEncodeDelayMs = 0;
+    class FakeVideoEncoder {
+      pending = 0;
+      output: (chunk: any, meta?: any) => void;
+      error: (error: any) => void;
+      static async isConfigSupported(config: any) {
+        return { supported: scope.__videoEncodeAllowed === true, config };
+      }
+      constructor(init: any) {
+        this.output = init.output;
+        this.error = init.error;
+      }
+      get encodeQueueSize() {
+        return this.pending;
+      }
+      configure() {}
+      encode(frame: any, options?: any) {
+        scope.__encodedFrames = (scope.__encodedFrames ?? 0) + 1;
+        const chunk = new EncodedVideoChunk({
+          type: options?.keyFrame ? 'key' : 'delta',
+          timestamp: frame.timestamp,
+          duration: frame.duration,
+          data: new Uint8Array([0x12, 0x34, 0x56]),
+        });
+        this.pending += 1;
+        const emit = () => {
+          this.pending -= 1;
+          this.output(chunk, undefined);
+        };
+        const delay = Number(scope.__videoEncodeDelayMs) || 0;
+        if (delay > 0) setTimeout(emit, delay);
+        else emit();
+      }
+      async flush() {
+        while (this.pending > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+      }
+      close() {}
+    }
+    scope.VideoEncoder = FakeVideoEncoder;
+  });
+};
+
+/** Open Film Maker on an already-ready Lab page and wait for its rows. */
+export const launchFilmMaker = async (page: Page): Promise<Locator> => {
+  await page.locator('.film-maker-launch').click();
+  const film = page.locator('.film-maker');
+  await expect(film).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.film-maker-row').first()).toBeVisible({
+    timeout: 10_000,
+  });
+  return film;
+};
+
+/** Open the Lab, add one still to the timeline and open Film Maker. */
+export const openFilmMaker = async (
+  page: Page,
+  zoom: boolean
+): Promise<Locator> => {
+  await openReadyLab(page, zoom);
+  await uploadTimelineStill(page);
+  return launchFilmMaker(page);
+};
+
+const setFilmMakerStartFromEnd = async (
+  film: Locator,
+  secondsFromEnd: number
+) => {
+  const startInput = film.locator(
+    'input[aria-label="Film Maker export start in seconds"]'
+  );
+  const max = Number(await startInput.getAttribute('max'));
+  expect(max).toBeGreaterThan(secondsFromEnd);
+  await startInput.fill(String(max - secondsFromEnd));
+};
+
+export const collectFilmMakerLayout = (page: Page) =>
+  page.evaluate(() => {
+    const scan = (window as any).__labLayoutScanner;
+    const issues: string[] = [];
+    const film = document.querySelector('.film-maker') as HTMLElement | null;
+    const shell = document.querySelector('.cinema-shell') as HTMLElement | null;
+    if (!film || !shell) {
+      return { issues: ['missing Film Maker'], ...scan.pageOverflow() };
+    }
+    const shellRect = shell.getBoundingClientRect();
+    if (film.scrollWidth > film.clientWidth + 1) {
+      issues.push(`film-maker overflow sw=${film.scrollWidth} cw=${film.clientWidth}`);
+    }
+    for (const selector of [
+      '.film-maker-head',
+      '.film-maker-panel',
+      '.film-maker-readiness',
+      '.film-maker-meta',
+      '.film-maker-meta span[role="status"]',
+      '.film-maker-file-list',
+      '.film-maker-file-list li',
+      '.film-maker-list',
+    ]) {
+      for (const el of [...film.querySelectorAll(selector)] as HTMLElement[]) {
+        const rect = el.getBoundingClientRect();
+        if (rect.left < shellRect.left - 1 || rect.right > shellRect.right + 1) {
+          issues.push(`${selector} escapes shell`);
+        }
+        if (el.scrollWidth > el.clientWidth + 1) {
+          issues.push(`${selector} overflow sw=${el.scrollWidth} cw=${el.clientWidth}`);
+        }
+      }
+    }
+    issues.push(
+      ...scan.scanChildren(film, {
+        name: 'film maker',
+        boundary: film,
+        escapeTolerance: 2,
+        overflow: false,
+        nowrap: false,
+        buttonText: false,
+      })
+    );
+    for (const panel of [...film.querySelectorAll('.film-maker-panel')] as HTMLElement[]) {
+      issues.push(
+        ...scan.scanChildren(panel, {
+          name: 'film-maker panel',
+          boundary: panel,
+          escapeTolerance: 2,
+          overflow: false,
+          nowrap: false,
+          buttonText: false,
+        })
+      );
+    }
+    for (const row of [...film.querySelectorAll('.film-maker-file-list li')] as HTMLElement[]) {
+      const rowRect = row.getBoundingClientRect();
+      for (const span of [...row.querySelectorAll('span')] as HTMLElement[]) {
+        const rect = span.getBoundingClientRect();
+        if (rect.left < rowRect.left - 2 || rect.right > rowRect.right + 2) {
+          issues.push('file row child escapes row');
+        }
+        if (span.scrollWidth > span.clientWidth + 1 || span.scrollHeight > span.clientHeight + 1) {
+          issues.push('file row child clips');
+        }
+      }
+    }
+    for (const el of [
+      ...film.querySelectorAll(
+        '.film-maker-primary, .film-maker-secondary, .film-maker-close, .film-maker-bulk button, .film-maker-row'
+      ),
+    ] as HTMLElement[]) {
+      const rect = el.getBoundingClientRect();
+      if (rect.left < shellRect.left - 1 || rect.right > shellRect.right + 1) {
+        issues.push(`control escapes shell: ${(el.textContent ?? '').trim().slice(0, 30)}`);
+      }
+      if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
+        issues.push(`control clips: ${(el.textContent ?? '').trim().slice(0, 30)}`);
+      }
+    }
+    const readinessEl = film.querySelector('.film-maker-readiness') as HTMLElement | null;
+    const statusEl = film.querySelector(
+      '.film-maker-meta span[role="status"]'
+    ) as HTMLElement | null;
+    if (readinessEl && readinessEl.scrollWidth > readinessEl.clientWidth + 1) {
+      issues.push(`readiness overflow sw=${readinessEl.scrollWidth} cw=${readinessEl.clientWidth}`);
+    }
+    if (!statusEl) issues.push('missing stitch status');
+    else if (statusEl.scrollWidth > statusEl.clientWidth + 1) {
+      issues.push(`stitch status overflow sw=${statusEl.scrollWidth} cw=${statusEl.clientWidth}`);
+    }
+    return {
+      issues: [...new Set(issues)].slice(0, 30),
+      readiness: (readinessEl?.textContent ?? '').trim().replace(/\s+/g, ' '),
+      stitchStatus: (statusEl?.textContent ?? '').trim(),
+      fileRows: film.querySelectorAll('.film-maker-file-list li').length,
+      rows: film.querySelectorAll('.film-maker-row').length,
+      ...scan.pageOverflow(),
+    };
+  });
+
+export const expectFilmMakerProductionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const longFile =
+    'smuve_film_section_UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.mp4';
+  const film = await openFilmMaker(page, options.zoom);
+  const rowCount = await page.locator('.film-maker-row').count();
+  expect(rowCount).toBeGreaterThan(0);
+  const queueButton = film
+    .locator('.film-maker-panel')
+    .first()
+    .locator('.film-maker-primary');
+  await expect(queueButton).toContainText(/QUEUE \d+ (SECTION|SECTIONS)/);
+
+  const stitchInput = page.locator('.film-maker-file input[type="file"]');
+  await stitchInput.setInputFiles([
+    { name: longFile, mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
+    {
+      name: `second_${longFile}`,
+      mimeType: 'video/mp4',
+      buffer: Buffer.from('bbb'),
+    },
+  ]);
+  await expect(page.locator('.film-maker-file-list li')).toHaveCount(2);
+  await expect(
+    page.locator('.film-maker-file-list li').first()
+  ).toContainText('UNBROKEN_FILENAME_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789');
+  const stitchStatus = film.locator('.film-maker-meta span[role="status"]');
+  await expect(stitchStatus).toHaveText('2 SECTIONS READY TO STITCH.');
+  await expect(
+    film.locator('.film-maker-panel[aria-label="Stitch sections"] .film-maker-primary')
+  ).toBeEnabled();
+
+  // Queueing the offered sections records them as pending, so the manifest
+  // readiness line appears without seeding component state.
+  await queueButton.click();
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toBeVisible({ timeout: 10_000 });
+  await expect(readiness).toContainText('MANIFEST BLOCKED:');
+  await expect(queueButton).toContainText(/QUEUE \d+\/\d+/);
+  await settleLabText(page);
+
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toContain('MANIFEST BLOCKED:');
+  expect(layout.stitchStatus).toBe('2 SECTIONS READY TO STITCH.');
+  expect(layout.fileRows).toBe(2);
+  expect(layout.rows).toBe(rowCount);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+export const expectFilmMakerSkippedSectionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const film = await openFilmMaker(page, options.zoom);
+  const rows = await page.locator('.film-maker-row').count();
+  expect(rows).toBeGreaterThan(1);
+  await page.locator('.film-maker-row input[type="checkbox"]').first().uncheck();
+  const queueButton = film
+    .locator('.film-maker-panel')
+    .first()
+    .locator('.film-maker-primary');
+  await expect(queueButton).toHaveText(`QUEUE ${rows - 1} SECTIONS`);
+  await queueButton.click();
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toBeVisible({ timeout: 10_000 });
+  await expect(readiness).toContainText(
+    'Part 1 was not captured (skipped).'
+  );
+  await expect(queueButton).toContainText(/QUEUE 0\/\d+/);
+  await expect(film.locator('.film-maker-retry')).toHaveText(
+    'CAPTURE 1 BLOCKING SECTION'
+  );
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toContain(
+    'MANIFEST BLOCKED: Part 1 was not captured (skipped).'
+  );
+  expect(layout.rows).toBeGreaterThan(0);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+const openFilmMakerForFailedCapture = async (
+  page: Page,
+  options: { zoom: boolean },
+  startSecondsFromEnd: number
+) => {
+  // Simulate a browser that exposes WebCodecs but has no VP9 or VP8 encoder.
+  // The frame-locked capture path runs, then the real encoder setup fails and
+  // the queue records the section as failed.
+  await installFakeVideoEncoder(page);
+  const film = await openFilmMaker(page, options.zoom);
+  await setFilmMakerStartFromEnd(film, startSecondsFromEnd);
+  return film;
+};
+
+export const expectFilmMakerFailedSectionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  // Keep the last second as the only offered section so the real-time audio
+  // pass finishes quickly before the encoder failure is reported.
+  const film = await openFilmMakerForFailedCapture(page, options, 1);
+  await expect(page.locator('.film-maker-row')).toHaveCount(1, {
+    timeout: 10_000,
+  });
+  const queueButton = film
+    .locator('.film-maker-panel')
+    .first()
+    .locator('.film-maker-primary');
+  await expect(queueButton).toHaveText('QUEUE 1 SECTION');
+  await queueButton.click();
+
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toHaveText('MANIFEST BLOCKED: Part 1 failed to render.', {
+    timeout: 20_000,
+  });
+  const retry = film.locator('.film-maker-retry');
+  await expect(retry).toHaveText('CAPTURE 1 BLOCKING SECTION');
+  await expect(retry).toBeEnabled();
+  await expect(queueButton).toHaveText('QUEUE 1 SECTION');
+  await expect(queueButton).toBeEnabled();
+  await expect(
+    film.locator('.film-maker-panel').first().locator('.film-maker-meta button')
+  ).toBeDisabled();
+  const feedback = page.locator('.ai-feedback-card');
+  await expect(feedback).toContainText(
+    'FRAME-LOCKED EXPORT FAILED: THIS BROWSER CANNOT ENCODE VP9 OR VP8 VIDEO.'
+  );
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE STOPPED AT SECTION 1 OF 1.'
+  );
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toBe('MANIFEST BLOCKED: Part 1 failed to render.');
+  expect(layout.rows).toBe(1);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+export const expectFilmMakerFailedQueueFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  // Start 121 seconds before the end: the queue offers one 120 s section and
+  // a final 1 s section. With no audio recorder, the encoder failure stops the
+  // queue before the long first section can record audio.
+  const film = await openFilmMakerForFailedCapture(page, options, 121);
+  await expect(page.locator('.film-maker-row')).toHaveCount(2, {
+    timeout: 10_000,
+  });
+  const queuePanel = film.locator('.film-maker-panel').first();
+  const queueButton = queuePanel.locator('.film-maker-primary');
+  await expect(queueButton).toHaveText('QUEUE 2 SECTIONS');
+  await page.evaluate(() => {
+    (window as any).MediaRecorder = undefined;
+  });
+  await queueButton.click();
+
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toHaveText(
+    'MANIFEST BLOCKED: Part 1 failed to render. +1 MORE ISSUE.',
+    { timeout: 20_000 }
+  );
+  // Section 2 was queued and became skipped; both sections stay planned.
+  await expect(queuePanel.locator('.film-maker-meta span').first()).toHaveText(
+    '0 / 2 RENDERED'
+  );
+  const retry = film.locator('.film-maker-retry');
+  await expect(retry).toHaveText('CAPTURE 2 BLOCKING SECTIONS');
+  await expect(retry).toBeEnabled();
+  await expect(queueButton).toHaveText('QUEUE 2 SECTIONS');
+  await expect(queueButton).toBeEnabled();
+  await expect(queuePanel.locator('.film-maker-meta button')).toBeDisabled();
+  const feedback = page.locator('.ai-feedback-card');
+  await expect(feedback).toContainText(
+    'FRAME-LOCKED EXPORT FAILED: THIS BROWSER CANNOT ENCODE VP9 OR VP8 VIDEO.'
+  );
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE STOPPED AT SECTION 1 OF 2.'
+  );
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toBe(
+    'MANIFEST BLOCKED: Part 1 failed to render. +1 MORE ISSUE.'
+  );
+  expect(layout.rows).toBe(2);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+export const expectFilmMakerStitchFailureFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  // Simulate an unreachable FFmpeg CDN so the real stitch button and service
+  // catch run without downloading the 30 MB wasm core.
+  await page.route('**/ffmpeg-core*', (route) => route.abort('failed'));
+  await openReadyLab(page, options.zoom);
+  await uploadTimelineStill(page);
+  const film = await launchFilmMaker(page);
+  const stitchInput = page.locator('.film-maker-file input[type="file"]');
+  await stitchInput.setInputFiles([
+    { name: 'part-001.mp4', mimeType: 'video/mp4', buffer: Buffer.from('aaa') },
+    { name: 'part-002.mp4', mimeType: 'video/mp4', buffer: Buffer.from('bbb') },
+  ]);
+  const stitchPanel = film.locator(
+    '.film-maker-panel[aria-label="Stitch sections"]'
+  );
+  const stitchButton = stitchPanel.locator('.film-maker-primary');
+  await expect(stitchButton).toBeEnabled();
+  await stitchButton.click();
+  const stitchStatus = stitchPanel.locator('.film-maker-meta span[role="status"]');
+  await expect(stitchStatus).toHaveText(
+    'THE FFMPEG CORE COULD NOT LOAD. CHECK THE CONNECTION AND RETRY.',
+    { timeout: 15_000 }
+  );
+  await expect(stitchButton).toBeEnabled();
+  await expect(stitchButton).toHaveText('STITCH TO MP4');
+  await expect(
+    stitchPanel.locator('.film-maker-secondary').filter({ hasText: 'CLEAR' })
+  ).toBeEnabled();
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.stitchStatus).toBe(
+    'THE FFMPEG CORE COULD NOT LOAD. CHECK THE CONNECTION AND RETRY.'
+  );
+  expect(layout.readiness).toBe('');
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+};
+
+/** Retry the failed final second and confirm the queue and count reset. */
+export const expectFilmMakerRetriedSectionFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  const film = await openFilmMakerForFailedCapture(page, options, 1);
+  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
+  await page
+    .locator('select[aria-label="Export resolution"]')
+    .selectOption('1080p');
+  await expect(page.locator('.film-maker-row')).toHaveCount(1, {
+    timeout: 10_000,
+  });
+  const queuePanel = film.locator('.film-maker-panel').first();
+  const queueButton = queuePanel.locator('.film-maker-primary');
+  const meta = queuePanel.locator('.film-maker-meta span').first();
+  const manifestButton = queuePanel.locator('.film-maker-meta button');
+  const readiness = film.locator('.film-maker-readiness');
+  const feedback = page.locator('.ai-feedback-card');
+  await expect(queueButton).toHaveText('QUEUE 1 SECTION');
+  await page.evaluate(() => {
+    (window as any).MediaRecorder = undefined;
+  });
+  await queueButton.click();
+
+  await expect(readiness).toHaveText('MANIFEST BLOCKED: Part 1 failed to render.', {
+    timeout: 20_000,
+  });
+  await expect(meta).toHaveText('0 / 1 RENDERED');
+  const retry = film.locator('.film-maker-retry');
+  await expect(retry).toHaveText('CAPTURE 1 BLOCKING SECTION');
+  await expect(retry).toBeEnabled();
+  await expect(queueButton).toHaveText('QUEUE 1 SECTION');
+  await expect(queueButton).toBeEnabled();
+  await expect(manifestButton).toBeDisabled();
+  await expect(feedback).toContainText(
+    'FRAME-LOCKED EXPORT FAILED: THIS BROWSER CANNOT ENCODE VP9 OR VP8 VIDEO.'
+  );
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE STOPPED AT SECTION 1 OF 1.'
+  );
+
+  // Let the stub encode the retry, paced so the running queue state is visible.
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = true;
+    scope.__videoEncodeDelayMs = 40;
+  });
+  await retry.click();
+  // The retry resets the queue counter and keeps the queue locked while it runs.
+  await expect(queueButton).toHaveText('QUEUE 0/1');
+  await expect(queueButton).toBeDisabled();
+
+  await expect(meta).toHaveText('1 / 1 RENDERED', { timeout: 20_000 });
+  await expect(readiness).toHaveCount(0);
+  await expect(film.locator('.film-maker-retry')).toHaveCount(0);
+  await expect(queueButton).toHaveText('QUEUE 1 SECTION');
+  await expect(queueButton).toBeEnabled();
+  await expect(manifestButton).toBeEnabled();
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE COMPLETE: 1 SECTION DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.'
+  );
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toBe('');
+  expect(layout.rows).toBe(1);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+  expect(downloads).toHaveLength(1);
+  expect(downloads[0]).toMatch(
+    /^smuve_movie_movie-cinema-4k_\d{8}_\d{6}_part-001_1-59-59\.webm$/
+  );
+};
+
+/**
+ * Cancel a running two-part Music Video Maker queue. Four-bar parts (≈ 7 s)
+ * after a 15 s cutdown keep each real capture pass short; without timeline
+ * clips the programme paint stays cheap, and the stop still lands while part 1
+ * is encoding.
+ */
+export const expectFilmMakerCancelledQueueFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  await installFakeVideoEncoder(page);
+  await openReadyLab(page, options.zoom);
+  await page
+    .locator('.production-mode-card')
+    .filter({ hasText: /MUSIC VIDEOS/i })
+    .first()
+    .click();
+  await page
+    .locator('button[aria-label="Arm Pre-roll / Trailer cutdown"]')
+    .click();
+  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
+  await page
+    .locator('select[aria-label="Export resolution"]')
+    .selectOption('1080p');
+  const film = await launchFilmMaker(page);
+  await film
+    .locator('select[aria-label="Bars per Music Video Maker part"]')
+    .selectOption('4');
+  await expect(page.locator('.film-maker-row')).toHaveCount(2, {
+    timeout: 10_000,
+  });
+  const queuePanel = film.locator('.film-maker-panel').first();
+  const queueButton = queuePanel.locator('.film-maker-primary');
+  await expect(queueButton).toHaveText('QUEUE 2 PARTS');
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = true;
+    scope.__videoEncodeDelayMs = 12;
+    scope.MediaRecorder = undefined;
+  });
+
+  await queueButton.click();
+  const stop = page
+    .locator('.export-queue-stop')
+    .filter({ hasText: /^\s*STOP\s*$/ });
+  await expect(stop).toBeVisible({ timeout: 5_000 });
+  await stop.click();
+  const feedback = page.locator('.ai-feedback-card');
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE WILL STOP AFTER THE CURRENT PART.'
+  );
+  await expect(feedback).toContainText(
+    'EXPORT QUEUE STOPPED AFTER 1 OF 2 PARTS.',
+    { timeout: 60_000 }
+  );
+  await expect(stop).toHaveCount(0);
+  const readiness = film.locator('.film-maker-readiness');
+  await expect(readiness).toHaveText(
+    'MANIFEST BLOCKED: Part 2 was not captured (skipped).'
+  );
+  // Part 2 was queued and became skipped; both parts stay planned.
+  await expect(queuePanel.locator('.film-maker-meta span').first()).toHaveText(
+    '1 / 2 RENDERED'
+  );
+  await expect(queueButton).toHaveText('QUEUE 2 PARTS');
+  await expect(queueButton).toBeEnabled();
+  const retry = film.locator('.film-maker-retry');
+  await expect(retry).toHaveText('CAPTURE 1 BLOCKING PART');
+  await expect(retry).toBeEnabled();
+  await expect(queuePanel.locator('.film-maker-meta button')).toBeDisabled();
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expect(layout.issues).toEqual([]);
+  expect(layout.readiness).toBe(
+    'MANIFEST BLOCKED: Part 2 was not captured (skipped).'
+  );
+  expect(layout.rows).toBe(2);
+  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
+    layout.shellClientWidth + 1
+  );
+  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
+  expect(downloads).toHaveLength(1);
+  expect(downloads[0]).toMatch(
+    /^smuve_music_music-video-master_\d{8}_\d{6}_part-001_0-00\.webm$/
+  );
 };

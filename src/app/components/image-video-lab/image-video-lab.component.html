@@ -363,8 +363,9 @@
           </button>
           @if (exportPaused()) {
             <p class="film-maker-paused" role="status">
-              Export paused — return to this tab and the active section will
-              restart. Completed parts are kept.
+              Export paused — return to this tab and the active
+              {{ makerUnitFor(1).toLowerCase() }} will restart. Completed parts
+              are kept.
             </p>
           }
           <div class="film-maker-meta">
@@ -402,7 +403,7 @@
               title="Capture only failed, incomplete and skipped sections; rendered files are kept"
             >
               CAPTURE {{ blockingExportSections().length }} BLOCKING
-              {{ blockingExportSections().length === 1 ? 'SECTION' : 'SECTIONS' }}
+              {{ makerUnitFor(blockingExportSections().length) }}
             </button>
           }
         </section>
