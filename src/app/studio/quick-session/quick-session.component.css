@@ -1297,7 +1297,7 @@
    back: the card's first row ends inside the window at both sizes. The same
    trick as the score's short-landscape toolbar rail. Declared last so it wins on
    source order rather than !important. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   /* The 44px touch floor stays: styles.css pins the tempo buttons and the
      channel toggles at 44px with !important, and a finger still needs it.
      The room comes from the chrome around those controls instead. */

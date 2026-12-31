@@ -1548,7 +1548,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   /* The header was 61 of the 172px band at 740x360 (12px padding around a 36px
      title row) and left the body a 119px window onto 669px; at 4px padding the
      header measures 45 and the body keeps 125. */
@@ -2199,7 +2199,7 @@
 /* Landscape phones: the master strip is the last block of a squeezed column, so its
    50px of content was clipped into a 32px box (padding 16px alone). It keeps its own
    height and the slot list above it scrolls instead. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .er-body {
     overflow-y: auto;
   }

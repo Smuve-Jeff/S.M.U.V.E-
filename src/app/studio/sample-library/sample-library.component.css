@@ -914,7 +914,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .sl-shell {
     padding-top: 8px;
     padding-bottom: 8px;
@@ -1169,7 +1169,7 @@
    416/439. The shell is a two-row grid now — header across the top, the
    category/pack rail down the left, the sample grid on the right, each pane
    scrolling on its own. Declared last so it wins on source order. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .sl-shell {
     display: grid;
     grid-template-columns: 156px minmax(0, 1fr);

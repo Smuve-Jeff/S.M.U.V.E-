@@ -722,7 +722,7 @@
    Landscape phones fill the wide viewport; slider touch sizes;
    focus rings.
    ============================================================ */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   /* Square pads in a four-column grid measured 174px tall inside a 95px grid
      window, so only the top half of the first row of eight was visible. Eight
      columns make each pad 85px: all eight fit in the window with no scrolling,
@@ -1497,7 +1497,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .performance-shell {
     padding: 8px;
     gap: 7px;
@@ -1675,7 +1675,7 @@
    pad grid 89px, and the pads kept a 1:1 ratio at 165px each, so they overflowed the
    band instead of filling it. The strip is one scrolling row and the sixteen pads lay
    out in two rows of eight at the 44px touch size. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .performance-shell {
     min-height: 0;
     height: 100%;
@@ -1776,7 +1776,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 380px) {
   /* Short landscape phones have very little height. Give the open panel and
      the pad row every spare pixel and hide the panel heading so its file
      actions stay visible. */

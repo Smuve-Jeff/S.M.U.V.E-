@@ -701,7 +701,7 @@ the four steps collapse to one row of tabs. */
    and the 40px status bar took 132 of the 182px band, leaving the workspace a
    63px window onto 2350px. The chrome drops to the 32px rows the other
    compact tiers use, so the workspace keeps ~100px and still scrolls. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   :host {
     
   }

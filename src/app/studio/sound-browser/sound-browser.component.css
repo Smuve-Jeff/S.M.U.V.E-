@@ -1489,7 +1489,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .sb-header {
     padding-top: 8px;
     padding-bottom: 8px;
@@ -1700,7 +1700,7 @@ screen. Search and the category rail stay; the rest is a Filters disclosure. */
    clipped 292px of it with overflow hidden at 844. Two panes now: title and
    search on one row, the rail down a 140px column, the list scrolling beside
    it. Declared last so it wins on source order. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .sb-shell {
     display: grid;
     grid-template-columns: 140px minmax(0, 1fr);

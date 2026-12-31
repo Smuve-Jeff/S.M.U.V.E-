@@ -1066,7 +1066,7 @@
    334px of a 202px shell at 740 and its action footer sat at 368-429 — outside the
    frame and outside the view's scroll box, so "continue" was unreachable. The shell is
    its own scroller now and each band is trimmed to what it carries. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .wizard-shell {
     height: 100%;
     min-height: 0;

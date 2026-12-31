@@ -94,7 +94,7 @@
 }
 
 /* ── 4. TOUCH TARGETS — mobile floors across both components ── */
-@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .dj-booth .performance-pad,
   .dj-booth .hotcue,
   .dj-booth .transport-button,

@@ -438,7 +438,7 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           padding-bottom: env(safe-area-inset-bottom, 0px);
         }
       }
-      @media (max-width: 932px) and (orientation: landscape) {
+      @media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
         .comp-view {
           padding-bottom: 0;
         }

@@ -529,7 +529,7 @@
 
 /* Landscape Android: use the short viewport efficiently and keep the dock
    shallow enough for the creative surface. */
-@media (max-width: 900px) and (orientation: landscape) {
+@media (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
   .comp-topbar {
     min-height: 64px;
     height: 64px;
@@ -584,7 +584,7 @@
    readable by reducing the surrounding chrome to its essential controls.
    The workspace still exposes the complete desktop utility set when the
    viewport has room. */
-@media (max-width: 900px) and (orientation: landscape) and (max-height: 480px) {
+@media (max-width: 900px) and (orientation: landscape) and (pointer: coarse) and (max-height: 480px) {
   .comp-topbar-left {
     flex: 0 0 auto;
     width: 42px;

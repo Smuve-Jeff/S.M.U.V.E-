@@ -108,7 +108,7 @@
 }
 
 /* ── 3. TOUCH FLOORS (Android) ───────────────────────────────────── */
-@media (max-width: 1023px), (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 1023px), (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .dj-booth .performance-pad,
   .dj-booth .hotcue,
   .dj-booth .cue-button,

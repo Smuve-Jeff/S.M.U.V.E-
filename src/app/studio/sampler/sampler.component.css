@@ -708,7 +708,7 @@
     min-width: 36px;
   }
 }
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .sampler-keyboard {
     max-height: 130px;
   }
@@ -1280,7 +1280,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .sampler-main {
     gap: 8px;
   }
@@ -1405,7 +1405,7 @@
    shell is a fixed-height frame here, the bar and drop zone keep one line each,
    and the main column takes the rest and scrolls, so the waveform is on the
    first screen instead of past it. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .sampler-shell {
     height: 100%;
     min-height: 0;

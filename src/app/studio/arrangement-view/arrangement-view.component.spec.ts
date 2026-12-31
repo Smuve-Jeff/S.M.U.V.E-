@@ -27,6 +27,33 @@ import { TempoMapService } from "../tempo-map.service";
 import { MeterMapService } from "../meter-map.service";
 import { WebGLRenderer } from "../webgl/webgl-renderer";
 
+const originalMatchMedia = window.matchMedia;
+
+const setCoarsePointer = (coarse: boolean) => {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: query === "(pointer: coarse)" ? coarse : false,
+      media: query,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    }),
+  });
+};
+
+const restoreMatchMedia = () => {
+  if (originalMatchMedia) {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
+  } else {
+    delete (window as any).matchMedia;
+  }
+};
+
 describe("ArrangementViewComponent", () => {
   let component: ArrangementViewComponent;
   let fixture: ComponentFixture<ArrangementViewComponent>;
@@ -288,6 +315,7 @@ describe("ArrangementViewComponent", () => {
       .mockReturnValue([...tracks, ...tracks, ...tracks].slice(0, 3));
 
     try {
+      setCoarsePointer(true);
       setSize(844, 390);
       anyComponent.gridViewport = { nativeElement: { clientWidth: 604 } };
 
@@ -297,17 +325,18 @@ describe("ArrangementViewComponent", () => {
       anyComponent.playlistContent = { nativeElement: { clientHeight: 100 } };
       anyComponent.fitPhoneTimeline();
       // The rows keep 36 and the ruler stays whole, because shrinking it could
-      // not make three 36px rows fit either.
+      // not make three touch rows fit either.
       expect(component.rulerHeight).toBe(20);
-      expect(component.laneHeight()).toBe(36);
+      expect(component.laneHeight()).toBe(48);
 
-      // A band with room grows the rows up to the 64px ceiling.
+      // A touch landscape band caps rows at the 48px side-on header.
       anyComponent.playlistContent = { nativeElement: { clientHeight: 300 } };
       anyComponent.fitPhoneTimeline();
       expect(component.rulerHeight).toBe(20);
-      expect(component.laneHeight()).toBe(64);
+      expect(component.laneHeight()).toBe(48);
     } finally {
       threeTracks.mockRestore();
+      restoreMatchMedia();
       if (savedContent) anyComponent.playlistContent = savedContent;
       if (savedGrid) anyComponent.gridViewport = savedGrid;
       if (width) Object.defineProperty(window, "innerWidth", width);
@@ -337,38 +366,39 @@ describe("ArrangementViewComponent", () => {
       .mockReturnValue([{}, {}, {}] as never);
 
     try {
-      // A portrait phone with a tall band fits comfortable rows, capped at 64.
+      setCoarsePointer(true);
+      // A portrait phone with a tall band fits rows that hold its touch header.
       setSize(390, 844);
       band(600);
       fit();
-      expect(component.laneHeight()).toBe(64);
+      expect(component.laneHeight()).toBe(126);
       expect(component.rulerHeight).toBe(32);
 
       // Landscape gets the tight band: rows come from what is measured.
       setSize(844, 390);
       band(150);
       fit();
-      expect(component.laneHeight()).toBe(43);
-      expect(component.rulerHeight).toBe(20);
+      expect(component.laneHeight()).toBe(48);
+      expect(component.rulerHeight).toBe(16);
 
       // An unmeasured scroller keeps the last real fit instead of falling back.
       anyComponent.playlistContent = { nativeElement: { clientHeight: 0 } };
       fit();
-      expect(component.laneHeight()).toBe(43);
+      expect(component.laneHeight()).toBe(48);
 
       // A band that cannot hold even one floor-height row keeps the comfort
       // row and scrolls; it must not invent a size of its own.
       band(40);
       fit();
-      expect(component.laneHeight()).toBe(36);
+      expect(component.laneHeight()).toBe(48);
       expect(component.rulerHeight).toBe(20);
 
-      // Portrait has its own comfort floor (60) for the same branch, so rows
+      // Portrait has its own touch header floor for the same branch, so rows
       // stay out of the compact-lanes side-on header that widens to 284px.
       setSize(390, 844);
       band(60);
       fit();
-      expect(component.laneHeight()).toBe(60);
+      expect(component.laneHeight()).toBe(126);
       expect(component.rulerHeight).toBe(32);
       setSize(844, 390);
       band(150);
@@ -389,6 +419,7 @@ describe("ArrangementViewComponent", () => {
       expect(component.barWidth()).toBe(300);
     } finally {
       threeTracks.mockRestore();
+      restoreMatchMedia();
       if (savedContent) anyComponent.playlistContent = savedContent;
       if (width) Object.defineProperty(window, "innerWidth", width);
       if (height) Object.defineProperty(window, "innerHeight", height);
@@ -398,9 +429,10 @@ describe("ArrangementViewComponent", () => {
   it("matches the CSS phone tiers instead of keying the fit only on height", () => {
     const width = Object.getOwnPropertyDescriptor(window, "innerWidth");
     const height = Object.getOwnPropertyDescriptor(window, "innerHeight");
-    const setSize = (w: number, h: number) => {
+    const setSize = (w: number, h: number, coarse = false) => {
       Object.defineProperty(window, "innerWidth", { value: w, configurable: true });
       Object.defineProperty(window, "innerHeight", { value: h, configurable: true });
+      setCoarsePointer(coarse);
     };
     const anyComponent = component as unknown as {
       playlistContent: { nativeElement: { clientHeight: number } } | undefined;
@@ -435,10 +467,17 @@ describe("ArrangementViewComponent", () => {
       setSize(900, 600);
       band(150);
       fit();
-      expect(component.laneHeight()).toBe(43);
-      expect(component.rulerHeight).toBe(20);
+      expect(component.laneHeight()).toBe(80);
+      expect(component.rulerHeight).toBe(32);
+
+      // The same size on a touch phone takes the phone-landscape tier.
+      setSize(900, 600, true);
+      fit();
+      expect(component.laneHeight()).toBe(48);
+      expect(component.rulerHeight).toBe(16);
     } finally {
       threeTracks.mockRestore();
+      restoreMatchMedia();
       if (savedContent) anyComponent.playlistContent = savedContent;
       if (width) Object.defineProperty(window, "innerWidth", width);
       if (height) Object.defineProperty(window, "innerHeight", height);

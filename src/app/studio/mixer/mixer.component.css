@@ -1310,7 +1310,7 @@
    Landscape phones: tighter strips + shorter faders so more
    channels fit the short viewport; VCA rack compactness.
    ============================================================ */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .mix-header {
     padding: 6px 10px;
   }
@@ -1899,7 +1899,7 @@
   .mix-mobile-inspector { margin-inline: 6px; }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .mix-header { padding-block: 6px; }
   .mix-fine-toggle { min-height: 44px; }
   .mix-phase-bar { padding-block: 7px; }
@@ -2636,7 +2636,7 @@ the workspace. */
 /* Landscape phones sit above the 768px portrait breakpoint on many devices.
    Move the phase/VCA bands behind the existing disclosure, keep the header on
    one rail, and give the five MSR controls two rows instead of five. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .mix-header {
     flex-wrap: nowrap;
     gap: 6px;
@@ -3457,7 +3457,7 @@ the workspace. */
    the whole group fits the window. Pan, AUX sends, inserts and the sidechain
    chip keep their full layout behind the fader, still scrollable, not hidden.
    Declared last so it wins on source order rather than !important. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .mix-header {
     padding: 2px 6px;
     gap: 6px;
@@ -3634,7 +3634,7 @@ the workspace. */
 /* Short landscape windows taller than 380px (844x390, 932x430) have room under
    the MSR row, so the fader gets a longer throw back; 740x360 keeps the 40px
    rail, where a 64px fader would push every strip's MSR under the canvas. */
-@media (max-width: 932px) and (orientation: landscape) and (min-height: 381px) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (min-height: 381px) and (max-height: 430px) {
   .mix-fader-area {
     min-height: 64px;
   }
@@ -3644,7 +3644,7 @@ the workspace. */
    row: the two stat rows are 34px of readout in a strip that has 131px. The
    readouts go, the master mute/solo stays, and the 7px they release go into
    every fader's throw. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 380px) {
   .mix-master-stats {
     display: none;
   }

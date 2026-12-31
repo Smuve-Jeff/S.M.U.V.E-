@@ -275,7 +275,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   :host {
     height: 63px;
     min-height: 63px;
@@ -1388,7 +1388,7 @@
 /* Media list, not a plain max-width: a rotated phone is 915px wide, and
    without the landscape arm the transport's 38px base buttons (plus the
    36px nudges and 32px take buttons) came back on the tightest shell tier. */
-@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .ctb-btn {
     min-width: 44px;
     min-height: 44px;
@@ -1664,7 +1664,7 @@
 /* Phone strip: behave like a native scroller. `overscroll-behavior`
    stops a swipe past the end from firing the browser's back gesture,
    and the padding keeps the first/last group clear of the screen edge. */
-@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .ctb-primary-row {
     overscroll-behavior-x: contain;
     scroll-padding-inline: 6px;

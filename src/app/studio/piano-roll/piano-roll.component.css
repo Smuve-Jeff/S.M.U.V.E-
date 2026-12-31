@@ -1592,7 +1592,7 @@
    Landscape phones: tighter cells so more rows fit the short
    viewport; focus rings.
    ============================================================ */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   :host {
     --pr-cell: 20px;
     --pr-row: 16px;
@@ -1964,7 +1964,7 @@
   .pr-cc-lane { min-width: 136px; }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .pr-header { padding-block: 5px; }
   .pr-key-scale-bar { padding-block: 4px; }
   .pr-velocity { height: 58px; }
@@ -2787,7 +2787,7 @@ text also stops selecting or opening the long-press menu mid-session. */
 
 /* Landscape phones: the CC record button and its output select sat at 24px,
    under the 32px these rows can afford. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .pr-cc-rec {
     min-height: 32px;
   }
@@ -2819,7 +2819,7 @@ text also stops selecting or opening the long-press menu mid-session. */
    the view, the editor row takes the space that is left, the grid scrolls inside it,
    and the key column is dropped exactly as the app already does below 768px (its
    1716px of keys were clipped in a 215px box and could not follow the grid). */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   /* A fixed share of the view height, not `flex: 1`: the row is inside a shell that
      scrolls, so a flexible row just takes its content height back (1717px) while a
      zero basis crushed it to 1px at 740 under the ≤768px `min-height: 200px` grid.

@@ -309,7 +309,7 @@ const SAMPLES_PER_BAR = 16;
       }
       /* On a landscape phone the lane is panned by drag and the visible
          scrollbar only ate height from the 72px curve. */
-      @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+      @media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
         .automation-scroll {
           scrollbar-width: none;
         }

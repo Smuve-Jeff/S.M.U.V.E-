@@ -234,19 +234,21 @@ export class UIService {
   /**
    * Responsive tiering:
    *  - ≤768px → phone (compact shell)
+   *  - 769–932px in landscape on touch → phone-landscape tier (compact shell)
    *  - 769–1024px in portrait on touch → tablet (mobile nav/drawer)
-   *  - everything else → desktop shell, including a desktop Chrome portrait
-   *    window with a mouse
+   *  - everything else → desktop shell, including a desktop Chrome window
+   *    in portrait or in the phone-landscape width range with a mouse
    */
   private applyBreakpoints(): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    this.isCompactMobile.set(width <= 768);
+    const touch = this.isTouchPrimary();
+    const portrait = this.isPortraitViewport(width, height);
+    this.isCompactMobile.set(
+      width <= 768 || (touch && width <= 932 && !portrait),
+    );
     this.isPortraitTablet.set(
-      width > 768 &&
-        width <= 1024 &&
-        this.isTouchPrimary() &&
-        this.isPortraitViewport(width, height),
+      width > 768 && width <= 1024 && touch && portrait,
     );
   }
 

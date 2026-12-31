@@ -862,7 +862,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .mastering-surface {
     padding: 10px 12px;
   }
@@ -1284,7 +1284,7 @@
   }
 }
 
-@media (max-width: 932px) and (max-height: 500px) and (orientation: landscape) {
+@media (max-width: 932px) and (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
   .mastering-surface {
     padding-top: 8px;
     gap: 10px;
@@ -1408,7 +1408,7 @@
    clip box. The panel is decorative — let it take the canvas' height instead
    of clipping it. (A canvas height rule here never applied — its own
    attribute-driven box wins — so the container height is the only knob.) */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .mastering-visualizer {
     height: auto !important;
     min-height: 124px;

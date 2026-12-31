@@ -947,7 +947,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .plugin-store-surface {
     padding: 6px 8px;
     gap: 6px;
@@ -1092,7 +1092,7 @@
    frame and its one-line clamp cut the description through the middle of a line
    (15px box, 30px of text), leaving the catalog a 68px strip. The header is a 28px
    icon row with a whole two-line description, and the catalog scrolls in the rest. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .plugin-store {
     display: flex;
     flex-direction: column;

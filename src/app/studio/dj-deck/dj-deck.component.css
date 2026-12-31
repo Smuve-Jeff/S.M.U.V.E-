@@ -3088,7 +3088,7 @@ Loop length chips were 11×30 and the LPF/HPF switches 27×24 on a 390px phone
    floor) plus a 30px response strip puts the crossfader inside the window at
    both sizes; the scope rail's heading and lanes follow underneath.
    Declared last so it wins on source order rather than !important. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   /* The <=768px rule already puts the crossfader on the phone's first screen;
      a landscape phone (844x390) is wider than that but its console copy sits
      ~1400px down the page, so this tier carries the same swap upward. */
@@ -3479,7 +3479,7 @@ Loop length chips were 11×30 and the LPF/HPF switches 27×24 on a 390px phone
     flex: 1 1 0;
   }
 }
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .booth-library {
     padding: 2px 8px;
   }

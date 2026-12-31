@@ -850,12 +850,18 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     if (typeof window === "undefined") return;
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
+    const coarse =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
     // Same breakpoints as the Arrangement CSS phone tiers: width <= 768 is
-    // the phone tier, and width <= 932 in landscape is the phone-landscape
-    // tier. A short but wide desktop Chrome window is not a phone; keying
-    // only on height <= 500 squeezed its rows like a handset.
+    // the phone tier, and width <= 932 in landscape on a touch pointer is
+    // the phone-landscape tier. A short but wide desktop Chrome window is
+    // not a phone; keying only on height <= 500 squeezed its rows like a
+    // handset.
     const landscape = viewportWidth > viewportHeight;
-    const phone = viewportWidth <= 768 || (viewportWidth <= 932 && landscape);
+    const phone =
+      viewportWidth <= 768 ||
+      (coarse && viewportWidth <= 932 && landscape);
     if (!phone) {
       if (this.rulerHeight !== 32) this.rulerHeight = 32;
       if (this.phoneFitApplied && !this.userZoomed) {
@@ -884,9 +890,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     // header holds four 44px buttons: a 2 x 2 grid under the 32px name row in
     // portrait (32 + 2 * 44 + 4 = 124px, so 126), and one 44px side-on row in
     // landscape (48 with its padding). A shorter row would clip the header.
-    const coarse =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(pointer: coarse)").matches;
     const touchLane = coarse ? (landscape ? 48 : 126) : 0;
     // Portrait keeps rows at 60px or taller. Below 60 the header switches to
     // the side-on compact layout and widens to 284px, which leaves a narrow

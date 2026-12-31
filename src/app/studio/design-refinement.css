@@ -130,7 +130,7 @@
 }
 
 /* ── 5. TOUCH PHYSICS — unified press language on phones ── */
-@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .comp-shell button:active:not(:disabled) {
     transition-duration: 70ms;
   }

@@ -121,8 +121,24 @@ describe('UIService responsive breakpoints', () => {
     expect(service.showMobileNav()).toBe(false);
   });
 
+  it('enables the compact shell on touch landscape phones (769–932px landscape)', () => {
+    setViewport(844, 390, true);
+
+    expect(service.isCompactMobile()).toBe(true);
+    expect(service.isPortraitTablet()).toBe(false);
+    expect(service.showMobileNav()).toBe(true);
+  });
+
+  it('keeps the desktop shell for a desktop Chrome landscape window in the 932px tier', () => {
+    setViewport(900, 600, false);
+
+    expect(service.isCompactMobile()).toBe(false);
+    expect(service.isPortraitTablet()).toBe(false);
+    expect(service.showMobileNav()).toBe(false);
+  });
+
   it('keeps the desktop shell for landscape tablets (wider than tall)', () => {
-    setViewport(900, 600, true);
+    setViewport(1024, 768, true);
 
     expect(service.isCompactMobile()).toBe(false);
     expect(service.isPortraitTablet()).toBe(false);
