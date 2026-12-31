@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Download, type Locator, type Page } from '@playwright/test';
 import {
   openReadyLab,
   settleLabText,
@@ -22,13 +22,25 @@ const installFakeVideoEncoder = async (page: Page) => {
   await page.addInitScript(() => {
     const scope = window as any;
     scope.__videoEncodeAllowed = false;
+    // Optional count of successful encoder setups before support is refused.
+    scope.__videoEncodeAllowedParts = 0;
     scope.__videoEncodeDelayMs = 0;
     class FakeVideoEncoder {
       pending = 0;
       output: (chunk: any, meta?: any) => void;
       error: (error: any) => void;
       static async isConfigSupported(config: any) {
-        return { supported: scope.__videoEncodeAllowed === true, config };
+        const allowed =
+          scope.__videoEncodeAllowed === true ||
+          scope.__videoEncodeAllowedParts > 0;
+        if (
+          allowed &&
+          scope.__videoEncodeAllowed !== true &&
+          scope.__videoEncodeAllowedParts > 0
+        ) {
+          scope.__videoEncodeAllowedParts -= 1;
+        }
+        return { supported: allowed, config };
       }
       constructor(init: any) {
         this.output = init.output;
@@ -524,6 +536,135 @@ export const expectFilmMakerRetriedSectionFits = async (
   expect(downloads[0]).toMatch(
     /^smuve_movie_movie-cinema-4k_\d{8}_\d{6}_part-001_1-59-59\.webm$/
   );
+};
+
+/**
+ * Fail the second part of a multi-part queue after the first part renders,
+ * then retry the failed and skipped parts and keep the downloaded first file.
+ */
+export const expectFilmMakerPartiallyRetriedQueueFits = async (
+  page: Page,
+  options: { zoom: boolean }
+) => {
+  const downloads: Download[] = [];
+  page.on('download', (download) => downloads.push(download));
+  await installFakeVideoEncoder(page);
+  await openReadyLab(page, options.zoom);
+  await page
+    .locator('.production-mode-card')
+    .filter({ hasText: /MUSIC VIDEOS/i })
+    .first()
+    .click();
+  await page
+    .locator('button[aria-label="Arm Instagram / Facebook Feed cutdown"]')
+    .click();
+  await page.locator('select[aria-label="Export codec"]').selectOption('webm');
+  await page
+    .locator('select[aria-label="Export resolution"]')
+    .selectOption('1080p');
+  const film = await launchFilmMaker(page);
+  await film
+    .locator('select[aria-label="Bars per Music Video Maker part"]')
+    .selectOption('4');
+  const rows = page.locator('.film-maker-row');
+  await expect(rows.first()).toBeVisible({ timeout: 10_000 });
+  const partCount = await rows.count();
+  expect(partCount).toBeGreaterThanOrEqual(3);
+  const queuePanel = film.locator('.film-maker-panel').first();
+  const queueButton = queuePanel.locator('.film-maker-primary');
+  const meta = queuePanel.locator('.film-maker-meta span').first();
+  const manifestButton = queuePanel.locator('.film-maker-meta button');
+  const readiness = film.locator('.film-maker-readiness');
+  const feedback = page.locator('.ai-feedback-card');
+  await expect(queueButton).toHaveText(`QUEUE ${partCount} PARTS`);
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = false;
+    scope.__videoEncodeAllowedParts = 1;
+    scope.__videoEncodeDelayMs = 0;
+    scope.MediaRecorder = undefined;
+  });
+
+  await queueButton.click();
+  const extraIssues = partCount - 2;
+  const extraLabel =
+    extraIssues === 1 ? '1 MORE ISSUE' : `${extraIssues} MORE ISSUES`;
+  await expect(readiness).toHaveText(
+    `MANIFEST BLOCKED: Part 2 failed to render. +${extraLabel}.`,
+    { timeout: 60_000 }
+  );
+  await expect(meta).toHaveText(`1 / ${partCount} RENDERED`);
+  const retry = film.locator('.film-maker-retry');
+  await expect(retry).toHaveText(`CAPTURE ${partCount - 1} BLOCKING PARTS`);
+  await expect(retry).toBeEnabled();
+  await expect(queueButton).toHaveText(`QUEUE ${partCount} PARTS`);
+  await expect(queueButton).toBeEnabled();
+  await expect(manifestButton).toBeDisabled();
+  await expect(feedback).toContainText(
+    'FRAME-LOCKED EXPORT FAILED: THIS BROWSER CANNOT ENCODE VP9 OR VP8 VIDEO.'
+  );
+  await expect(feedback).toContainText(
+    `EXPORT QUEUE STOPPED AT PART 2 OF ${partCount}.`
+  );
+  await expect.poll(() => downloads.length).toBe(1);
+  const firstFile = downloads[0].suggestedFilename();
+
+  await page.evaluate(() => {
+    const scope = window as any;
+    scope.__videoEncodeAllowed = true;
+    scope.__videoEncodeDelayMs = 0;
+  });
+  await retry.click();
+  await expect(meta).toHaveText(`${partCount} / ${partCount} RENDERED`, {
+    timeout: 60_000,
+  });
+  await expect(readiness).toHaveCount(0);
+  await expect(film.locator('.film-maker-retry')).toHaveCount(0);
+  await expect(queueButton).toHaveText(`QUEUE ${partCount} PARTS`);
+  await expect(queueButton).toBeEnabled();
+  await expect(manifestButton).toBeEnabled();
+  await expect(feedback).toContainText(
+    `EXPORT QUEUE COMPLETE: ${partCount - 1} PARTS DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.`
+  );
+  await expect.poll(() => downloads.length, { timeout: 10_000 }).toBe(partCount);
+  const renderedFiles = downloads.map((download) =>
+    download.suggestedFilename()
+  );
+  expect(renderedFiles[0]).toBe(firstFile);
+  for (let part = 1; part <= partCount; part += 1) {
+    const marker = `_part-${String(part).padStart(3, '0')}_`;
+    expect(
+      renderedFiles.filter((name) => name.includes(marker)),
+      `part ${part} downloaded once`
+    ).toHaveLength(1);
+  }
+  for (const name of renderedFiles) {
+    expect(name).toMatch(
+      /^smuve_music_music-video-master_\d{8}_\d{6}_part-\d{3}_\d+-\d{2}\.webm$/
+    );
+  }
+
+  // The manifest keeps the first rendered file name and marks every part done.
+  await manifestButton.click();
+  await expect.poll(() => downloads.length, { timeout: 10_000 }).toBe(
+    partCount + 1
+  );
+  const stream = await downloads[partCount].createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk as Buffer));
+  const manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(manifest.sections).toHaveLength(partCount);
+  expect(manifest.sections.map((section: any) => section.status)).toEqual(
+    Array(partCount).fill('rendered')
+  );
+  expect(
+    manifest.sections.map((section: any) => section.fileName)
+  ).toEqual(renderedFiles);
+  await settleLabText(page);
+  const layout = await collectFilmMakerLayout(page);
+  expectFilmMakerLayoutFits(layout);
+  expect(layout.readiness).toBe('');
+  expect(layout.rows).toBe(partCount);
 };
 
 /**

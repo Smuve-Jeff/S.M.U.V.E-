@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   expectFilmMakerCancelledQueueFits,
   expectFilmMakerFailedQueueFits,
+  expectFilmMakerPartiallyRetriedQueueFits,
   expectFilmMakerFailedSectionFits,
   expectFilmMakerProductionFits,
   expectFilmMakerRetriedSectionFits,
@@ -574,6 +575,21 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerRetriedSectionFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test.describe(`Film Maker partial retry on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('keeps the rendered part when retry recaptures the failed and skipped parts', async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerPartiallyRetriedQueueFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });
