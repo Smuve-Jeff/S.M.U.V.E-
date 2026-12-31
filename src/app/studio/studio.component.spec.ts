@@ -137,6 +137,7 @@ describe("StudioComponent", () => {
     updateMetadata: jest.fn(),
     isDirty: signal(false),
     isSaving: signal(false),
+    waitForSaveToFinish: jest.fn(() => Promise.resolve()),
     storageDurability: signal('unknown'),
     persistenceError: signal(''),
     cloudSyncRefusal: signal(''),

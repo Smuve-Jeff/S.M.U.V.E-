@@ -501,6 +501,22 @@ export class ProjectWorkspaceService {
    */
   private blockStoreQueue: Promise<void> = Promise.resolve();
 
+  /** Callbacks awakened when the running save releases the save flag. */
+  private readonly saveWaiters: Array<() => void> = [];
+
+  /** Release the save flag and wake any caller waiting for the save. */
+  private endSave(): void {
+    this.isSaving.set(false);
+    for (const resume of this.saveWaiters.splice(0)) resume();
+  }
+
+  /** Resolves when no save is running; resolves at once when idle. */
+  async waitForSaveToFinish(): Promise<void> {
+    while (this.isSaving()) {
+      await new Promise<void>((resolve) => this.saveWaiters.push(resolve));
+    }
+  }
+
   /** Wait for earlier block work, then hold the lock until the release call. */
   private async acquireBlockStoreLock(): Promise<() => void> {
     const previous = this.blockStoreQueue;
@@ -1502,7 +1518,7 @@ export class ProjectWorkspaceService {
       return false;
     } finally {
       releaseBlockLock();
-      this.isSaving.set(false);
+      this.endSave();
     }
   }
 
@@ -1584,7 +1600,7 @@ export class ProjectWorkspaceService {
       throw error;
     } finally {
       releaseBlockLock();
-      this.isSaving.set(false);
+      this.endSave();
     }
   }
 
@@ -3408,7 +3424,7 @@ export class ProjectWorkspaceService {
       this.logger.warn("ProjectWorkspace: Recovery snapshot failed", e);
     } finally {
       releaseBlockLock();
-      this.isSaving.set(false);
+      this.endSave();
     }
   }
 
