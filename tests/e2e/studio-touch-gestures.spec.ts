@@ -79,16 +79,28 @@ async function touchDrag(
   to: Point,
   steps = 10
 ) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  // Break the rack's 8px drag dead zone on the very first move, before any
+  // frame wait. A touch that stays in its starting cell for 520ms becomes a
+  // velocity long-press; under a busy two-worker host even two frames plus the
+  // small first interpolation steps could cross that timer and the whole drag
+  // was swallowed.
+  const leadDistance = Math.min(10, distance);
+  const lead: Point = {
+    x: from.x + (dx / distance) * leadDistance,
+    y: from.y + (dy / distance) * leadDistance,
+  };
   await sendTouch(client, 'touchStart', from);
-  // Let the pointerdown handler arm its gesture before the first move. Under a
-  // busy main thread the old back-to-back CDP stream could coalesce or arrive
-  // before Angular had settled, leaving the next drag without a paint mode.
-  await settleFrame(page);
-  for (let i = 1; i <= steps; i++) {
-    const ratio = i / steps;
+  await sendTouch(client, 'touchMove', lead);
+  await page.waitForTimeout(16);
+  const remainingSteps = Math.max(1, steps - 1);
+  for (let i = 1; i <= remainingSteps; i++) {
+    const ratio = i / remainingSteps;
     await sendTouch(client, 'touchMove', {
-      x: from.x + (to.x - from.x) * ratio,
-      y: from.y + (to.y - from.y) * ratio,
+      x: lead.x + (to.x - lead.x) * ratio,
+      y: lead.y + (to.y - lead.y) * ratio,
     });
     await page.waitForTimeout(16);
   }
