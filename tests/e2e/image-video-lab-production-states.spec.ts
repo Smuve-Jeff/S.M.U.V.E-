@@ -622,7 +622,7 @@ for (const profile of productionStateProfiles) {
     test('pauses the active part when the tab hides and resumes it when the tab returns', async ({
       page,
     }) => {
-      test.setTimeout(120_000);
+      test.setTimeout(240_000);
       const pageErrors: string[] = [];
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
@@ -637,7 +637,7 @@ for (const profile of productionStateProfiles) {
     test('pauses the active section when the tab hides and resumes it when the tab returns', async ({
       page,
     }) => {
-      test.setTimeout(240_000);
+      test.setTimeout(420_000);
       const pageErrors: string[] = [];
       page.on('pageerror', (error) => pageErrors.push(error.message));
 

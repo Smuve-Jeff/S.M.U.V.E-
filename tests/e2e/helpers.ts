@@ -579,6 +579,14 @@ export async function expectResumeOverlayFits(
         }
         const component = ng.getComponent(host);
         if (!component) return false;
+        // The route enter animation is only 320ms. Slow it down while the
+        // overlay is mounted so a busy host cannot finish the enter state
+        // between setting the gate and checking that the host is still
+        // animating; playbackRate keeps ng-animating active without freezing
+        // the page or hiding the overlay.
+        for (const animation of document.getAnimations()) {
+          if (animation.playState === 'running') animation.playbackRate = 0.001;
+        }
         component.resumingProjectName.set(
           'THE LAST ORCHESTRA OF THE NORTHERN COAST — DIRECTOR CUT'
         );
@@ -588,10 +596,16 @@ export async function expectResumeOverlayFits(
       null,
       { timeout: 60_000 }
     );
-    await expect(page.locator('.cinema-resume-overlay')).toBeVisible();
+    await expect(page.locator('.cinema-resume-overlay')).toBeVisible({
+      timeout: 60_000,
+    });
     await expect
-      .poll(() =>
-        page.evaluate(() => getComputedStyle(document.documentElement).fontSize)
+      .poll(
+        () =>
+          page.evaluate(
+            () => getComputedStyle(document.documentElement).fontSize
+          ),
+        { timeout: 30_000 }
       )
       .toBe('32px');
     const stillEntering = await page.evaluate(

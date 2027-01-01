@@ -63,6 +63,15 @@ async function touchHoldUntil(
   await sendTouch(client, 'touchEnd');
 }
 
+async function settleFrame(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
+}
+
 async function touchDrag(
   page: Page,
   client: CDPSession,
@@ -71,6 +80,10 @@ async function touchDrag(
   steps = 10
 ) {
   await sendTouch(client, 'touchStart', from);
+  // Let the pointerdown handler arm its gesture before the first move. Under a
+  // busy main thread the old back-to-back CDP stream could coalesce or arrive
+  // before Angular had settled, leaving the next drag without a paint mode.
+  await settleFrame(page);
   for (let i = 1; i <= steps; i++) {
     const ratio = i / steps;
     await sendTouch(client, 'touchMove', {
@@ -79,7 +92,11 @@ async function touchDrag(
     });
     await page.waitForTimeout(16);
   }
+  await settleFrame(page);
   await sendTouch(client, 'touchEnd');
+  // Do not let the following assertion or second drag race the queued
+  // pointerup / change-detection work.
+  await settleFrame(page);
 }
 
 async function centerOf(locator: Locator): Promise<Point> {
@@ -304,7 +321,7 @@ test.describe('phone touch gestures', () => {
         )
       );
 
-    expect(await cellState()).toEqual([
+    await expect.poll(cellState, { timeout: 15_000 }).toEqual([
       true, false, false, false, false, false, false,
     ]);
 
@@ -312,39 +329,56 @@ test.describe('phone touch gestures', () => {
     // inside the phone viewport, otherwise the touch never lands on the lane —
     // which is exactly the bug the lane's overflow alignment used to cause.
     const client = await page.context().newCDPSession(page);
+    const hitStepAt = (point: Point) =>
+      page.evaluate(
+        ({ x, y }) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest('[data-step-index]')
+            ?.getAttribute('data-step-index') ?? null,
+        point
+      );
     const from = await centerOf(cells.nth(1));
     const to = await centerOf(cells.nth(5));
     expect(Math.min(from.x, to.x)).toBeGreaterThan(0);
     expect(Math.max(from.x, to.x)).toBeLessThan(390);
+    expect(await hitStepAt(from), 'paint touch must start on step 1').toBe('1');
+    expect(await hitStepAt(to), 'paint touch must end on step 5').toBe('5');
     await touchDrag(page, client, from, to);
 
-    expect(await cellState()).toEqual([
+    await expect.poll(cellState, { timeout: 15_000 }).toEqual([
       true, true, true, true, true, true, false,
     ]);
 
-    const painted = await page.evaluate(
-      ({ trackId, start }) => {
-        const rack = (window as any).ng.getComponent(
-          document.querySelector('app-channel-rack')
-        );
-        const track = rack.musicManager
-          .tracks()
-          .find((t: any) => t.id === trackId);
-        return track.notes
-          .map((note: any) => note.step)
-          .filter((step: number) => step > 0)
-          .sort((a: number, b: number) => a - b)
-          .map((step: number) => step - start);
-      },
-      { trackId: seeded.trackId, start }
-    );
-    expect(painted).toEqual([0, 1, 2, 3, 4]);
+    const paintedNotes = () =>
+      page.evaluate(
+        ({ trackId, start }) => {
+          const rack = (window as any).ng.getComponent(
+            document.querySelector('app-channel-rack')
+          );
+          const track = rack.musicManager
+            .tracks()
+            .find((t: any) => t.id === trackId);
+          return track.notes
+            .map((note: any) => note.step)
+            .filter((step: number) => step > 0)
+            .sort((a: number, b: number) => a - b)
+            .map((step: number) => step - start);
+        },
+        { trackId: seeded.trackId, start }
+      );
+    await expect.poll(paintedNotes, { timeout: 15_000 }).toEqual([0, 1, 2, 3, 4]);
 
-    // Erase steps 1 → 3 by dragging across the lit run.
-    await touchDrag(page, client, await centerOf(cells.nth(1)), await centerOf(cells.nth(3)));
+    // Erase steps 1 → 3 by dragging across the lit run. Re-read the cell boxes
+    // after the paint pass and prove the touch starts on the lit step itself.
+    await cells.nth(1).scrollIntoViewIfNeeded();
+    const eraseFrom = await centerOf(cells.nth(1));
+    const eraseTo = await centerOf(cells.nth(3));
+    expect(await hitStepAt(eraseFrom), 'erase touch must start on step 1').toBe('1');
+    expect(await hitStepAt(eraseTo), 'erase touch must end on step 3').toBe('3');
+    await touchDrag(page, client, eraseFrom, eraseTo);
 
-
-    expect(await cellState()).toEqual([
+    await expect.poll(cellState, { timeout: 15_000 }).toEqual([
       true, false, false, false, true, true, false,
     ]);
     expect(pageErrors).toEqual([]);

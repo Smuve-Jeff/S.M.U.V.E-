@@ -1213,9 +1213,27 @@ const expectPausedQueueFits = async (
   expect(pausedLayout.readiness).toBe(blocked);
   expect(pausedLayout.rows).toBe(2);
 
+  const framesAtPause = await page.evaluate(
+    () => (window as any).__encodedFrames ?? 0
+  );
   await page.evaluate(() => (window as any).__setTabHidden(false));
+  await expect
+    .poll(() => page.evaluate(() => document.hidden), {
+      timeout: 15_000,
+      message: 'tab visibility stub did not return to visible',
+    })
+    .toBe(false);
+  // Prove the paused queue really restarted its encoder before waiting for
+  // the long software-rendered section to finish. On a shared two-worker host
+  // that section can take more than the old 150s budget.
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__encodedFrames ?? 0), {
+      timeout: 60_000,
+      message: 'Film Maker queue did not resume encoding after the tab returned',
+    })
+    .toBeGreaterThan(framesAtPause);
   await expect(meta).toHaveText('2 / 2 RENDERED', {
-    timeout: music ? 60_000 : 150_000,
+    timeout: music ? 120_000 : 300_000,
   });
   await expect(readiness).toHaveCount(0);
   await expect(film.locator('.film-maker-paused')).toHaveCount(0);

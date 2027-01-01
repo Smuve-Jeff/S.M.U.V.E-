@@ -308,7 +308,7 @@ for (const viewport of [PHONE_TINY, PHONE_SMALL]) {
        to promise persistent storage; when the test browser does promise it,
        the pill's own markup is mounted instead so the strip's worst case is
        still covered. */
-    await page.evaluate(async () => {
+    const driven = await page.evaluate(() => {
       const studio = (window as any).ng.getComponent(
         document.querySelector("app-studio"),
       );
@@ -327,48 +327,105 @@ for (const viewport of [PHONE_TINY, PHONE_SMALL]) {
         },
       });
       studio.monitorMono.set(true);
-
+      return {
+        sync: !!workspace.currentSyncStatus(),
+        mono: studio.monitorMono() === true,
+        durability: workspace.storageDurability?.() === "denied",
+      };
     });
+
+    // Signal updates render on Angular's scheduler. Wait for the pills those
+    // signals really produce before mounting any fallback: appending a fallback
+    // in the same turn raced the template and left two matching buttons in
+    // the strip under a loaded worker.
+    const stripSelector = ".studio-project-status";
+    if (driven.sync) {
+      await expect(page.locator(`${stripSelector} .studio-sync-status`)).toHaveCount(1, {
+        timeout: 20_000,
+      });
+    }
+    if (driven.mono) {
+      await expect(page.locator(`${stripSelector} .studio-monitor-status`)).toHaveCount(1, {
+        timeout: 20_000,
+      });
+    }
+    if (driven.durability) {
+      await expect(page.locator(`${stripSelector} .studio-durability-status`)).toHaveCount(1, {
+        timeout: 20_000,
+      });
+    }
 
     /* Mount whichever pill the environment did not produce. A brand-new
        workspace has no cloud status yet, and a browser that grants persistent
        storage never shows the durability warning — but the strip's worst case
        is all three at once, and that is the case this test locks in. The
        markup is the template's own, classes and all. */
-    await page.evaluate(() => {
-      const strip = document.querySelector(".studio-project-status");
-      if (!strip) throw new Error("the status strip is not in the shell");
-      const mount = (className: string, html: string) => {
-        if (strip.querySelector(`.${className}`)) return;
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.className = className;
-        pill.innerHTML = html;
-        strip.appendChild(pill);
-      };
-      mount(
-        "studio-durability-status",
-        '<span class="material-symbols-outlined" aria-hidden="true">shield</span>' +
-          '<span>Not protected</span>' +
-          '<span class="studio-durability-action" aria-hidden="true">Back up</span>',
-      );
-      mount(
-        "studio-sync-status",
-        '<span class="material-symbols-outlined" aria-hidden="true">cloud_done</span>' +
-          "<span>Saved</span>" +
-          '<span class="studio-sync-size">4.2 MB</span>',
-      );
-      mount(
-        "studio-monitor-status",
-        '<span class="material-symbols-outlined" aria-hidden="true">hearing</span>' +
-          '<span class="studio-monitor-label">MONO</span>',
-      );
-    });
+    await page.evaluate(
+      ({
+        drivenSync,
+        drivenMono,
+        drivenDurability,
+        pillSelectors,
+      }: {
+        drivenSync: boolean;
+        drivenMono: boolean;
+        drivenDurability: boolean;
+        pillSelectors: string[];
+      }) => {
+        const strip = document.querySelector(".studio-project-status");
+        if (!strip) throw new Error("the status strip is not in the shell");
+        const mount = (className: string, html: string) => {
+          if (strip.querySelector(`.${className}`)) return;
+          const pill = document.createElement("button");
+          pill.type = "button";
+          pill.className = className;
+          pill.innerHTML = html;
+          strip.appendChild(pill);
+        };
+        if (!drivenDurability) {
+          mount(
+            "studio-durability-status",
+            '<span class="material-symbols-outlined" aria-hidden="true">shield</span>' +
+              '<span>Not protected</span>' +
+              '<span class="studio-durability-action" aria-hidden="true">Back up</span>',
+          );
+        }
+        if (!drivenSync) {
+          mount(
+            "studio-sync-status",
+            '<span class="material-symbols-outlined" aria-hidden="true">cloud_done</span>' +
+              "<span>Saved</span>" +
+              '<span class="studio-sync-size">4.2 MB</span>',
+          );
+        }
+        if (!drivenMono) {
+          mount(
+            "studio-monitor-status",
+            '<span class="material-symbols-outlined" aria-hidden="true">hearing</span>' +
+              '<span class="studio-monitor-label">MONO</span>',
+          );
+        }
+        // A late signal render must never leave two copies of one pill.
+        for (const selector of pillSelectors) {
+          const matches = [...strip.querySelectorAll(selector)];
+          for (const extra of matches.slice(1)) extra.remove();
+        }
+      },
+      {
+        drivenSync: driven.sync,
+        drivenMono: driven.mono,
+        drivenDurability: driven.durability,
+        pillSelectors: [...STATUS_PILLS],
+      },
+    );
 
     // Signals drive change detection; give Angular a frame before measuring.
-    await expect(page.locator(".studio-sync-status")).toBeVisible();
-    await expect(page.locator(".studio-monitor-status")).toBeVisible();
-    await expect(page.locator(".studio-durability-status")).toBeVisible();
+    await expect(page.locator(`${stripSelector} .studio-sync-status`)).toHaveCount(1);
+    await expect(page.locator(`${stripSelector} .studio-monitor-status`)).toHaveCount(1);
+    await expect(page.locator(`${stripSelector} .studio-durability-status`)).toHaveCount(1);
+    await expect(page.locator(`${stripSelector} .studio-sync-status`)).toBeVisible();
+    await expect(page.locator(`${stripSelector} .studio-monitor-status`)).toBeVisible();
+    await expect(page.locator(`${stripSelector} .studio-durability-status`)).toBeVisible();
 
     const strip = await page.evaluate((pillSelectors) => {
       const host = document.querySelector(".studio-project-status")!;
