@@ -1149,9 +1149,12 @@ const expectPausedQueueFits = async (
   } else {
     // Start 121 seconds before the end: the queue offers one 120 s section
     // and a final 1 s section. With no audio recorder, the encoder stub
-    // reaches the frame loop at once so the pause lands in section 1.
+    // reaches the frame loop at once so the pause lands in section 1. No
+    // timeline media is needed: the default 7200 s project supplies the
+    // ranges, and an empty programme keeps each software-painted frame cheap.
     await installFakeVideoEncoder(page);
-    film = await openFilmMaker(page, options.zoom);
+    await openReadyLab(page, options.zoom);
+    film = await launchFilmMaker(page);
     await setFilmMakerStartFromEnd(film, 121);
     await page.locator('select[aria-label="Export codec"]').selectOption('webm');
     await page

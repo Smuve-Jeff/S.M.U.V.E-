@@ -56,6 +56,10 @@ const expectLiveBroadcastPopulatedFits = async (
     .first()
     .click();
   await expect(consoleEl).toContainText('ON AIR', { timeout: 20_000 });
+  await expect(page.locator('.ai-feedback-card')).toContainText(
+    'SMUVE IS LIVE',
+    { timeout: 10_000 }
+  );
   await expect.poll(socket.token, { timeout: 15_000 }).not.toBeNull();
   const hostToken = socket.token();
 
@@ -206,6 +210,22 @@ const expectLiveBroadcastPopulatedFits = async (
           `${el.tagName.toLowerCase()} overflow sw=${el.scrollWidth} cw=${el.clientWidth}`
         );
       }
+    }
+    const actions = [...consoleEl.querySelectorAll('.director-actions button')].map(
+      (button) => ({
+        text: (button.textContent ?? '').trim().replace(/\s+/g, ' '),
+        disabled: (button as HTMLButtonElement).disabled,
+      })
+    );
+    const action = (label: string) =>
+      actions.find((entry) => entry.text === label);
+    if (!action('GO LIVE')?.disabled) issues.push('GO LIVE is not disabled on air');
+    if (action('END LIVE')?.disabled !== false) issues.push('END LIVE is not enabled on air');
+    if (action('COPY VIEWER LINK')?.disabled !== false) {
+      issues.push('COPY VIEWER LINK is not enabled on air');
+    }
+    if (!(consoleEl.textContent ?? '').includes('LIVE — COPY THE VIEWER LINK')) {
+      issues.push('Broadcast Kit next step is not live');
     }
     issues.push(
       ...scan.scanChildren(stripEl, {
@@ -631,21 +651,6 @@ for (const profile of productionStateProfiles) {
     });
   });
 
-  test.describe(`Film Maker movie paused queue on ${profile.name}`, () => {
-    test.use(profile.options);
-
-    test('pauses the active section when the tab hides and resumes it when the tab returns', async ({
-      page,
-    }) => {
-      test.setTimeout(420_000);
-      const pageErrors: string[] = [];
-      page.on('pageerror', (error) => pageErrors.push(error.message));
-
-      await expectFilmMakerMoviePausedQueueFits(page, { zoom: profile.zoom });
-      expect(pageErrors).toEqual([]);
-    });
-  });
-
   test.describe(`Film Maker paused capture on ${profile.name}`, () => {
     test.use(profile.options);
 
@@ -719,6 +724,29 @@ for (const profile of productionStateProfiles) {
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
       await expectFilmMakerCancelledQueueFits(page, { zoom: profile.zoom });
+      expect(pageErrors).toEqual([]);
+    });
+  });
+}
+
+// A movie section is a fixed 120 s real-time capture, so the paused movie
+// queue only runs on desktop. The 320px/200% and 360px touch profiles already
+// cover the same paused panel in the music paused queue, whose short parts run
+// the identical queue machinery.
+for (const profile of productionStateProfiles.filter(
+  (entry) => entry.options.viewport?.width === 1280
+)) {
+  test.describe(`Film Maker movie paused queue on ${profile.name}`, () => {
+    test.use(profile.options);
+
+    test('pauses the active section when the tab hides and resumes it when the tab returns', async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+
+      await expectFilmMakerMoviePausedQueueFits(page, { zoom: profile.zoom });
       expect(pageErrors).toEqual([]);
     });
   });

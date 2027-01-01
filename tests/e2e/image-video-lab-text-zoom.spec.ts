@@ -1,10 +1,9 @@
 import { test, expect, devices, type Page } from '@playwright/test';
 import {
+  expandLabSections,
   installProductionCamera,
-  mockLiveBroadcastApi,
   openReadyLab,
   productionStateProfiles,
-  seedHostAuth,
   settleLabText,
   waitForLabReady,
 } from './image-video-lab-production-fixtures';
@@ -75,6 +74,23 @@ const ingestStill = async (page: Page, name: string) => {
 };
 
 /** A minimal valid triangle GLB so the import path accepts the model. */
+/**
+ * Lay out CGI editor states without starting the software WebGL stage.
+ * These layout tests never check the rendered 3D picture; real stage output
+ * and bloom are covered by cinema-engine-room.spec.ts.
+ */
+const disableWebGlForLayout = (page: Page) =>
+  page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (
+      type: string,
+      ...args: unknown[]
+    ) {
+      if (/webgl/i.test(type)) return null;
+      return (original as Function).apply(this, [type, ...args]);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+
 const minimalGlb = () => {
   const bin = new Uint8Array(
     new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer
@@ -544,14 +560,7 @@ const expectFxApplyButtonsFit = async (page: Page) => {
  * into the phone edge or the sidebar padding.
  */
 const expectDirectorPlanFits = async (page: Page) => {
-  for (let index = 0; index < 20; index += 1) {
-    const collapsed = page.locator(
-      'app-image-video-lab button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(80);
-  }
+  await expandLabSections(page);
 
   const client = await page.context().newCDPSession(page);
   await client.send('Page.setFontSizes', {
@@ -802,14 +811,7 @@ const expectPopulatedDeckAndRelinkFit = async (page: Page) => {
     );
   await settle();
 
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(60);
-  }
+  await expandLabSections(page);
   await expect(page.locator('.capture-tray')).toBeVisible();
   await expect(page.locator('.director-console')).toBeVisible();
 
@@ -1098,14 +1100,7 @@ const expectCaptureDeckDeviceLabelsFit = async (
         )
     );
   await settle();
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(50);
-  }
+  await expandLabSections(page);
   await expect(page.locator('.capture-deck')).toBeVisible();
   await expect(
     page.locator('.capture-field-label').filter({ hasText: 'Input ·' })
@@ -1482,14 +1477,7 @@ const expectPopulatedMediaCardsFit = async (
     );
   await settle();
 
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(60);
-  }
+  await expandLabSections(page);
   await expect(page.locator('.photo-studio')).toBeVisible();
 
   await page.evaluate(({ url, wide }) => {
@@ -1690,16 +1678,7 @@ const expectPopulatedLiveBroadcastFits = async (
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
         )
     );
-  const openSections = async () => {
-    for (let index = 0; index < 24; index += 1) {
-      const collapsed = page.locator(
-        '.cinema-shell button.section-toggle[aria-expanded="false"]'
-      );
-      if ((await collapsed.count()) === 0) break;
-      await collapsed.first().evaluate((el: HTMLElement) => el.click());
-      await page.waitForTimeout(60);
-    }
-  };
+  const openSections = () => expandLabSections(page);
   await settle();
   await openSections();
   await page.evaluate(() => {
@@ -2098,14 +2077,7 @@ const expectDirectorLongTextFits = async (
         )
     );
   await settle();
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(60);
-  }
+  await expandLabSections(page);
   await page.evaluate(() => {
     const component = (window as any).ng?.getComponent?.(
       document.querySelector('app-image-video-lab')
@@ -2265,16 +2237,7 @@ const expectDirectorLongPlanFits = async (
         )
     );
   await settle();
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed
-      .first()
-      .evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(50);
-  }
+  await expandLabSections(page);
 
   const host = page.locator('app-image-video-lab');
   const generate = host
@@ -2480,14 +2443,7 @@ const expectProviderCardsFit = async (
     );
   await settle();
 
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(50);
-  }
+  await expandLabSections(page);
   await expect(page.locator('.ai-vfx-card')).toBeVisible();
   await expect(page.locator('.vision-card')).toBeVisible();
   await expect(page.locator('.coach-card')).toBeVisible();
@@ -3381,6 +3337,8 @@ for (const profile of zoomProfiles) {
       const pageErrors: string[] = [];
       page.on('pageerror', (error) => pageErrors.push(error.message));
 
+      await disableWebGlForLayout(page);
+
       await page.goto('/image-video-lab');
       await expect(page.locator('.project-console')).toBeVisible({
         timeout: 60_000,
@@ -3623,14 +3581,7 @@ for (const profile of zoomProfiles) {
 
       // Stacked layouts fold the director panels; open every section so the
       // AI VFX action row is rendered for measurement.
-      for (let index = 0; index < 20; index += 1) {
-        const collapsed = page.locator(
-          '.cinema-shell button.section-toggle[aria-expanded="false"]'
-        );
-        if ((await collapsed.count()) === 0) break;
-        await collapsed.first().evaluate((el: HTMLElement) => el.click());
-        await page.waitForTimeout(80);
-      }
+      await expandLabSections(page);
 
       await ingestStill(page, 'row-zoom-clip.png');
 
@@ -4138,14 +4089,7 @@ test.describe('200% text zoom on 320×800', () => {
 
     // Stacked phone sections start folded; open them so the FX racks, Director
     // console, Capture Deck and CGI card all render for measurement.
-    for (let index = 0; index < 24; index += 1) {
-      const collapsed = page.locator(
-        '.cinema-shell button.section-toggle[aria-expanded="false"]'
-      );
-      if ((await collapsed.count()) === 0) break;
-      await collapsed.first().evaluate((el: HTMLElement) => el.click());
-      await page.waitForTimeout(60);
-    }
+    await expandLabSections(page);
     await expect(page.locator('#title-editor-title')).toBeVisible();
     await expect(page.locator('#narration-title')).toBeVisible();
     await expect(page.locator('app-cgi-scene-panel .cgi-card')).toBeVisible();
@@ -4415,14 +4359,7 @@ test.describe('200% text zoom on 320×800', () => {
       .click();
     await expect(page.locator('.broadcast-console')).toBeVisible();
     await settle();
-    for (let index = 0; index < 24; index += 1) {
-      const collapsed = page.locator(
-        '.cinema-shell button.section-toggle[aria-expanded="false"]'
-      );
-      if ((await collapsed.count()) === 0) break;
-      await collapsed.first().evaluate((el: HTMLElement) => el.click());
-      await page.waitForTimeout(60);
-    }
+    await expandLabSections(page);
     const broadcast = await page.evaluate(() => {
       const scan = (window as any).__labLayoutScanner;
       if (!scan) throw new Error('layout scanner not installed');
@@ -4614,14 +4551,7 @@ const openLabAtText = async (page: Page, zoom: boolean) => {
       .toBe('32px');
   }
   await settleLabText(page);
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(50);
-  }
+  await expandLabSections(page);
 };
 
 const TOOLBAR_ANGLE_NAME =
@@ -6079,6 +6009,7 @@ const expectCgiLongModelFits = async (
   page: Page,
   options: { zoom: boolean }
 ) => {
+  await disableWebGlForLayout(page);
   await openReadyLab(page, options.zoom);
   await ingestStill(page, 'cgi-long-model-clip.png');
   await page.getByRole('button', { name: 'ADD CGI LAYER' }).click();
@@ -6567,6 +6498,7 @@ const expectLongProjectListFitsOnDesktop = async (page: Page) => {
 };
 
 const expectCgiFullObjectListFitsOnDesktop = async (page: Page) => {
+  await disableWebGlForLayout(page);
   await openReadyLab(page, false);
   await ingestStill(page, 'cgi-desktop-clip.png');
   await page.getByRole('button', { name: 'ADD CGI LAYER' }).click();
@@ -6843,83 +6775,6 @@ const expectCaptureTrayProductionFits = async (
   expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
 };
 
-const expectLiveBroadcastProductionFits = async (
-  page: Page,
-  options: { zoom: boolean }
-) => {
-  await seedHostAuth(page);
-  await installProductionCamera(page);
-  await mockLiveBroadcastApi(page);
-  await openReadyLab(page, options.zoom);
-  await page
-    .locator('.production-mode-card')
-    .filter({ hasText: 'Social Streaming' })
-    .click();
-  const consoleEl = page.locator('.broadcast-console');
-  await expect(consoleEl).toBeVisible({ timeout: 10_000 });
-  await waitForLabReady(page, options.zoom);
-  await page
-    .locator('.broadcast-console button')
-    .filter({ hasText: /^\s*GO LIVE\s*$/ })
-    .first()
-    .click();
-  await expect(consoleEl).toContainText('ON AIR', { timeout: 20_000 });
-  await expect(page.locator('.ai-feedback-card')).toContainText(
-    'SMUVE IS LIVE',
-    { timeout: 10_000 }
-  );
-  await settleLabText(page);
-
-  const layout = await page.evaluate(() => {
-    const scan = (window as any).__labLayoutScanner;
-    const issues: string[] = [];
-    const consoleEl = document.querySelector(
-      '.broadcast-console'
-    ) as HTMLElement | null;
-    if (!consoleEl) {
-      return { issues: ['missing Broadcast Kit'], ...scan.pageOverflow() };
-    }
-    const text = consoleEl.textContent ?? '';
-    if (consoleEl.scrollWidth > consoleEl.clientWidth + 1) {
-      issues.push(
-        `Broadcast Kit overflow sw=${consoleEl.scrollWidth} cw=${consoleEl.clientWidth}`
-      );
-    }
-    issues.push(
-      ...scan.scanChildren(consoleEl, {
-        name: 'broadcast',
-        boundary: consoleEl,
-        vertical: true,
-        overflow: false,
-        nowrap: false,
-        targets: 'button, select, input, textarea, a',
-      })
-    );
-    const actions = [...consoleEl.querySelectorAll('.director-actions button')].map(
-      (button) => ({
-        text: (button.textContent ?? '').trim().replace(/\s+/g, ' '),
-        disabled: (button as HTMLButtonElement).disabled,
-      })
-    );
-    const action = (label: string) =>
-      actions.find((entry) => entry.text === label);
-    if (!action('GO LIVE')?.disabled) issues.push('GO LIVE is not disabled on air');
-    if (action('END LIVE')?.disabled !== false) issues.push('END LIVE is not enabled on air');
-    if (action('COPY VIEWER LINK')?.disabled !== false) {
-      issues.push('COPY VIEWER LINK is not enabled on air');
-    }
-    if (!text.includes('LIVE — COPY THE VIEWER LINK')) {
-      issues.push('Broadcast Kit next step is not live');
-    }
-    return { issues: [...new Set(issues)].slice(0, 30), ...scan.pageOverflow() };
-  });
-  expect(layout.issues).toEqual([]);
-  expect(layout.shellScrollWidth).toBeLessThanOrEqual(
-    layout.shellClientWidth + 1
-  );
-  expect(layout.docScrollWidth).toBeLessThanOrEqual(layout.viewportWidth + 1);
-};
-
 const expectBootResumeOverlayFits = async (
   page: Page,
   options: { zoom: boolean }
@@ -7063,20 +6918,6 @@ for (const profile of productionStateProfiles) {
     });
   });
 
-  test.describe(`Live Broadcast Kit go-live on ${profile.name}`, () => {
-    test.use(profile.options);
-
-    test('takes the real GO LIVE path on air and keeps its actions inside the console', async ({
-      page,
-    }) => {
-      test.setTimeout(120_000);
-      const pageErrors: string[] = [];
-      page.on('pageerror', (error) => pageErrors.push(error.message));
-
-      await expectLiveBroadcastProductionFits(page, { zoom: profile.zoom });
-      expect(pageErrors).toEqual([]);
-    });
-  });
 }
 
 const resumeOverlayProfiles = productionStateProfiles.filter(

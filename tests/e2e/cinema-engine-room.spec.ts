@@ -1085,6 +1085,11 @@ test('keeps the CGI finish strip visually stable', async ({ page }) => {
   await expect(page.locator('.project-console')).toBeVisible({
     timeout: 60_000,
   });
+  // Keep the floating advisor out of the strip snapshot, as in the object
+  // inspector snapshot below.
+  await page.addStyleTag({
+    content: 'app-smuve-advisor { display: none !important; }',
+  });
   const addLayer = page.getByRole('button', { name: 'ADD CGI LAYER' });
   await expect(page.locator('.cgi-card')).toBeVisible({ timeout: 60_000 });
   await expect(addLayer).toBeVisible({ timeout: 60_000 });

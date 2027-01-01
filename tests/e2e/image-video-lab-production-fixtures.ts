@@ -57,6 +57,36 @@ export const settleLabText = (page: Page) =>
       )
   );
 
+/**
+ * Open every folded Lab section in one browser-side pass. Stacked layouts
+ * mount each section after its toggle is clicked, so wait for Angular to
+ * apply aria-expanded before looking for the next toggle. One round trip
+ * replaces a Playwright click plus fixed sleep per section.
+ */
+export const expandLabSections = async (page: Page) => {
+  await page.evaluate(async () => {
+    const selector =
+      '.cinema-shell button.section-toggle[aria-expanded="false"]';
+    const nextFrame = () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      );
+    for (let index = 0; index < 40; index += 1) {
+      const collapsed = document.querySelector<HTMLElement>(selector);
+      if (!collapsed) return;
+      collapsed.click();
+      const deadline = performance.now() + 1000;
+      while (
+        collapsed.isConnected &&
+        collapsed.getAttribute('aria-expanded') === 'false' &&
+        performance.now() < deadline
+      ) {
+        await nextFrame();
+      }
+    }
+  });
+};
+
 export const waitForLabReady = async (page: Page, zoom: boolean) => {
   await expect(page.locator('.cinema-resume-overlay')).toHaveCount(0, {
     timeout: 60_000,
@@ -73,14 +103,7 @@ export const waitForLabReady = async (page: Page, zoom: boolean) => {
       .toBe('32px');
   }
   await settleLabText(page);
-  for (let index = 0; index < 24; index += 1) {
-    const collapsed = page.locator(
-      '.cinema-shell button.section-toggle[aria-expanded="false"]'
-    );
-    if ((await collapsed.count()) === 0) break;
-    await collapsed.first().evaluate((el: HTMLElement) => el.click());
-    await page.waitForTimeout(50);
-  }
+  await expandLabSections(page);
 };
 
 export const openReadyLab = async (page: Page, zoom: boolean) => {
