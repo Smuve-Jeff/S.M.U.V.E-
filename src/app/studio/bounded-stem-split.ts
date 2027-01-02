@@ -54,11 +54,20 @@ export interface BoundedStemProgress {
 export async function splitBlobToEncodedStems(
   blob: Blob,
   onProgress?: (update: BoundedStemProgress) => void,
+  signal?: AbortSignal,
 ): Promise<CachedStems | null> {
+  const throwIfAborted = () => {
+    if (!signal?.aborted) return;
+    const error = new Error("Stem split cancelled");
+    error.name = "AbortError";
+    throw error;
+  };
+  throwIfAborted();
   const source = await openBoundedTakeSource(blob);
   if (!source) return null;
 
   try {
+    throwIfAborted();
     const totalFrames = source.totalFrames;
     const channelCount = source.channels;
     if (
@@ -80,12 +89,14 @@ export async function splitBlobToEncodedStems(
 
     let position = 0;
     while (position < totalFrames) {
+      throwIfAborted();
       const outStart = position;
       const outEnd = Math.min(totalFrames, outStart + BOUNDED_STEM_CHUNK_FRAMES);
       const sliceStart = Math.max(0, outStart - STEM_CONTEXT_FRAMES);
       const sliceEnd = Math.min(totalFrames, outEnd + STEM_CONTEXT_FRAMES);
       const sliceFrames = sliceEnd - sliceStart;
       const read = await source.readFrames(sliceStart, sliceFrames);
+      throwIfAborted();
       if (!read || read.length !== channelCount) return null;
 
       // Pad short reads with silence so a truncated tail cannot shift frames.
@@ -97,6 +108,7 @@ export async function splitBlobToEncodedStems(
       });
 
       const separated = await separateIntoStems(input, source.sampleRate);
+      throwIfAborted();
       const offset = outStart - sliceStart;
       const frames = outEnd - outStart;
       for (const key of STEM_KEYS) {

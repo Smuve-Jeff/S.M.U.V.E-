@@ -3,6 +3,16 @@ import { defineConfig, devices } from '@playwright/test';
 // Attach to the workspace preview with an explicit origin when needed.
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:4200';
 
+const browserDevices = {
+  chromium: devices['Desktop Chrome'],
+  firefox: devices['Desktop Firefox'],
+  webkit: devices['Desktop Safari'],
+} as const;
+const requestedBrowsers = (process.env.PLAYWRIGHT_BROWSERS ?? 'chromium')
+  .split(',')
+  .map((name) => name.trim())
+  .filter((name): name is keyof typeof browserDevices => name in browserDevices);
+
 export default defineConfig({
   testDir: './tests/e2e',
   // Cloud verification must attach to the host-managed preview, never launch
@@ -37,10 +47,10 @@ export default defineConfig({
     baseURL,
     trace: 'on-first-retry',
   },
-  projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-  ],
+  projects: (requestedBrowsers.length ? requestedBrowsers : ['chromium']).map(
+    (name) => ({
+      name,
+      use: { ...browserDevices[name] },
+    }),
+  ),
 });

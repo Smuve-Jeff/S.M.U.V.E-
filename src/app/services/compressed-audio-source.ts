@@ -6,7 +6,10 @@
  */
 
 export interface CompressedAudioBufferWindow {
-  /** Timestamp in seconds relative to the first audio sample. */
+  /**
+   * Timestamp in seconds on the track's presentation timeline. Audio decoded
+   * for encoder priming may keep a negative timestamp; callers trim it.
+   */
   timestamp: number;
   duration: number;
   buffer: AudioBuffer;
@@ -62,7 +65,12 @@ export async function openCompressedAudioSource(
     const endTimestamp =
       (await input.getDurationFromMetadata([track])) ??
       (await input.computeDuration([track]));
-    const duration = Math.max(0, endTimestamp - firstTimestamp);
+    // A negative first timestamp is encoder priming (for example MP3 delay or
+    // Vorbis pre-skip). Samples before timestamp 0 are not presented, so the
+    // source starts at 0 and callers trim the negative overlap instead of
+    // shifting the priming into the first audible samples.
+    const timelineStart = Math.max(0, firstTimestamp);
+    const duration = Math.max(0, endTimestamp - timelineStart);
     if (!Number.isFinite(duration) || duration <= 0) {
       throw new Error('Compressed audio has no duration');
     }
@@ -73,12 +81,12 @@ export async function openCompressedAudioSource(
       channels,
       async *buffers(startSeconds, endSeconds) {
         for await (const wrapped of sink.buffers(
-          firstTimestamp + Math.max(0, startSeconds),
-          firstTimestamp + Math.max(0, endSeconds),
+          timelineStart + Math.max(0, startSeconds),
+          timelineStart + Math.max(0, endSeconds),
           { skipLiveWait: true },
         )) {
           yield {
-            timestamp: wrapped.timestamp - firstTimestamp,
+            timestamp: wrapped.timestamp - timelineStart,
             duration: wrapped.duration,
             buffer: wrapped.buffer,
           };

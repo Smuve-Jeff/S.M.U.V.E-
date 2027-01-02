@@ -7,13 +7,15 @@ import { mockAppApi, seedAuthenticatedSession } from './helpers';
  * The bounded Arrangement stem splitter in a real browser.
  *
  * A readable WAV and compressed MP3/OGG files must each split into all five
- * stems without a full decode call, cache the WAV blobs, and restore those
- * stems from the IndexedDB cache after a reload still without decoding.
+ * stems without a full decode call, align with a single full decode at every
+ * 10 s compressed decode window boundary, keep different files with equal
+ * metadata apart in the cache, and restore those stems after reload without
+ * decoding. Cancel and error paths are checked too.
  */
 
 const expectApp = expect.configure({ timeout: 30_000 });
 
-const wavFixture = (): Buffer => {
+const wavFixture = (variant = 0): Buffer => {
   const sampleRate = 48_000;
   const seconds = 1;
   const channels = 2;
@@ -34,16 +36,17 @@ const wavFixture = (): Buffer => {
   buffer.write('data', 36);
   buffer.writeUInt32LE(dataBytes, 40);
   let offset = 44;
+  const shift = variant * 250;
   for (let i = 0; i < frames; i += 1) {
     const t = i / sampleRate;
     const left =
-      0.22 * Math.sin(2 * Math.PI * 100 * t) +
-      0.28 * Math.sin(2 * Math.PI * 1000 * t) +
-      0.18 * Math.sin(2 * Math.PI * 3000 * t);
+      0.22 * Math.sin(2 * Math.PI * (100 + shift) * t) +
+      0.28 * Math.sin(2 * Math.PI * (1000 + shift) * t) +
+      0.18 * Math.sin(2 * Math.PI * (3000 + shift) * t);
     const right =
-      0.2 * Math.sin(2 * Math.PI * 120 * t) +
-      0.26 * Math.sin(2 * Math.PI * 900 * t) +
-      0.16 * Math.sin(2 * Math.PI * 2800 * t);
+      0.2 * Math.sin(2 * Math.PI * (120 + shift) * t) +
+      0.26 * Math.sin(2 * Math.PI * (900 + shift) * t) +
+      0.16 * Math.sin(2 * Math.PI * (2800 + shift) * t);
     buffer.writeInt16LE(Math.round(left * 32767), offset);
     buffer.writeInt16LE(Math.round(right * 32767), offset + 2);
     offset += 4;
@@ -110,6 +113,104 @@ const stemRmsAfter = (page: Page, seconds: number) =>
     return { rms: count ? Math.sqrt(sumSquares / count) : 0, count };
   }, seconds);
 
+const verifyBoundarySamples = (
+  page: Page,
+  base64: string,
+  boundaries: number[],
+) =>
+  page.evaluate(
+    async ({ base64, boundaries }) => {
+      const host = document.querySelector('app-arrangement-view') as any;
+      const component = (window as any).ng?.getComponent?.(host);
+      const stems = component?.stemStems?.();
+      if (!stems) throw new Error('No stems to compare');
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const ctx = component.musicManager.engine.ctx;
+      const decoded = (await ctx.decodeAudioData(bytes.buffer.slice(0))) as AudioBuffer;
+      const reference = await component.stemSvc.separate(decoded);
+      const keys = ['vocals', 'drums', 'bass', 'instrumental', 'other'];
+      const half = 4096;
+      const windows = boundaries.map((seconds) => {
+        const start = Math.round(seconds * decoded.sampleRate) - half;
+        let max = 0;
+        let sum = 0;
+        let count = 0;
+        for (const key of keys) {
+          const wav = stems[key].wav as ArrayBuffer;
+          const view = new DataView(wav);
+          const channels = stems[key].channels as number;
+          const frames = Math.floor((wav.byteLength - 44) / (channels * 2));
+          const ref = reference[key] as AudioBuffer;
+          const end = Math.min(frames, decoded.length, start + half * 2);
+          for (let frame = Math.max(0, start); frame < end; frame += 1) {
+            for (let channel = 0; channel < channels; channel += 1) {
+              const actual = view.getInt16(
+                44 + (frame * channels + channel) * 2,
+                true,
+              );
+              const sample = Math.max(
+                -1,
+                Math.min(1, ref.getChannelData(channel)[frame]),
+              );
+              const quantized = Math.trunc(
+                sample < 0 ? sample * 0x8000 : sample * 0x7fff,
+              );
+              const difference = Math.abs(actual - quantized);
+              if (difference > max) max = difference;
+              sum += difference;
+              count += 1;
+            }
+          }
+        }
+        return { seconds, max, mean: count ? sum / count : 0, count };
+      });
+      return {
+        sampleRate: decoded.sampleRate,
+        decodedFrames: decoded.length,
+        windows,
+      };
+    },
+    { base64, boundaries },
+  );
+
+const stemChecksum = (page: Page, stem = 'vocals') =>
+  page.evaluate((key) => {
+    const host = document.querySelector('app-arrangement-view') as any;
+    const component = (window as any).ng?.getComponent?.(host);
+    const wav = component?.stemStems?.()?.[key]?.wav as ArrayBuffer | undefined;
+    if (!wav) return null;
+    const bytes = new Uint8Array(wav);
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i += 1) {
+      hash = Math.imul(hash ^ bytes[i], 0x01000193);
+    }
+    return hash >>> 0;
+  }, stem);
+
+const setStemFileBytes = async (
+  page: Page,
+  file: { name: string; type: string; bytes: Buffer; lastModified: number },
+) => {
+  await page.evaluate(
+    ({ base64, name, type, lastModified }) => {
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      const upload = new File([bytes], name, { type, lastModified });
+      const input = document.querySelector(
+        '[aria-label="Stem Splitter"] input[type="file"]',
+      ) as HTMLInputElement;
+      const transfer = new DataTransfer();
+      transfer.items.add(upload);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    { ...file, base64: file.bytes.toString('base64') },
+  );
+};
+
 const readState = (page: Page) =>
   page.evaluate(() => {
     const host = document.querySelector('app-arrangement-view') as any;
@@ -145,6 +246,7 @@ const readState = (page: Page) =>
       busy: component?.stemBusy?.() ?? false,
       progress: component?.stemProgress?.() ?? 0,
       stage: component?.stemStage?.() ?? null,
+      error: component?.stemError?.() ?? null,
       applyEnabled:
         (dialog?.querySelector('.stem-apply-btn') as HTMLButtonElement | null)
           ?.disabled === false,
@@ -376,6 +478,7 @@ const runLongCompressedStemSplit = async (
     minDuration: number;
     maxDuration: number;
     boundarySeconds: number;
+    boundaries?: number[];
   },
 ) => {
   test.setTimeout(240_000);
@@ -450,6 +553,22 @@ const runLongCompressedStemSplit = async (
   expect(tail?.count).toBeGreaterThan(0);
   expect(tail?.rms).toBeGreaterThan(0.0005);
 
+  if (options.boundaries?.length) {
+    // Compare samples on both sides of each boundary with one full decode
+    // and one full separation pass.
+    const accuracy = await verifyBoundarySamples(
+      page,
+      audio.toString('base64'),
+      options.boundaries,
+    );
+    expect(accuracy.sampleRate).toBe(44_100);
+    for (const window of accuracy.windows) {
+      expect(window.count, `boundary ${window.seconds}s`).toBeGreaterThan(0);
+      expect(window.mean, `boundary ${window.seconds}s mean`).toBeLessThan(1);
+      expect(window.max, `boundary ${window.seconds}s max`).toBeLessThanOrEqual(4);
+    }
+  }
+
   // The split is persisted to IndexedDB and listed as a saved split.
   await expectApp
     .poll(async () => (await readState(page)).savedRows, { timeout: 30_000 })
@@ -506,6 +625,7 @@ test('splits a long OGG past the 10 s compressed decode window and restores it f
     minDuration: 15.5,
     maxDuration: 16.5,
     boundarySeconds: 10,
+    boundaries: [10],
   });
 });
 
@@ -519,5 +639,147 @@ test('splits a compressed file past two 10 s decode windows and restores it from
     minDuration: 23,
     maxDuration: 23.6,
     boundarySeconds: 20,
+    boundaries: [10, 20],
   });
+});
+
+test('keeps different files with the same name and metadata in separate cache entries', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/studio-classic?view=arrangement');
+  await enterArrangement(page);
+  await instrumentSeparate(page);
+  await page.locator('button.stem-btn').click();
+  const dialog = page.getByRole('dialog', { name: 'Stem Splitter' });
+  await expectApp(dialog).toBeVisible();
+  await expectApp.poll(async () => (await readState(page)).busy).toBe(false);
+
+  const firstBytes = wavFixture(0);
+  const secondBytes = wavFixture(1);
+  expect(secondBytes.length).toBe(firstBytes.length);
+  expect(secondBytes.equals(firstBytes)).toBe(false);
+  const metadata = {
+    name: 'same-name.wav',
+    type: 'audio/wav',
+    lastModified: 1234,
+  };
+
+  await setStemFileBytes(page, { ...metadata, bytes: firstBytes });
+  await expectApp
+    .poll(async () => (await readState(page)).stems?.['vocals']?.bytes ?? 0, {
+      timeout: 60_000,
+    })
+    .toBeGreaterThan(44);
+  await expectApp(dialog.locator('.stem-card')).toHaveCount(5);
+  const firstChecksum = await stemChecksum(page);
+  await expectApp
+    .poll(async () => (await readState(page)).savedRows, { timeout: 15_000 })
+    .toBe(1);
+  const firstState = await readState(page);
+  expect(firstState.cachedBadge).toBe(false);
+
+  await setStemFileBytes(page, { ...metadata, bytes: secondBytes });
+  await expectApp
+    .poll(async () => (await stemChecksum(page)) !== firstChecksum, {
+      timeout: 60_000,
+    })
+    .toBe(true);
+  await expectApp(dialog.locator('.stem-card')).toHaveCount(5);
+  await expectApp
+    .poll(async () => (await readState(page)).savedRows, { timeout: 15_000 })
+    .toBe(2);
+  const secondState = await readState(page);
+  expect(secondState.cachedBadge).toBe(false);
+  expect(secondState.decodeCalls).toEqual([]);
+  expect(secondState.separateCalls).toBe(0);
+  await expectApp(dialog.locator('.stem-saved-row')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test('cancels a running split without caching or showing its stems', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/studio-classic?view=arrangement');
+  await enterArrangement(page);
+  await instrumentSeparate(page);
+  await page.locator('button.stem-btn').click();
+  const dialog = page.getByRole('dialog', { name: 'Stem Splitter' });
+  await expectApp(dialog).toBeVisible();
+  await expectApp.poll(async () => (await readState(page)).busy).toBe(false);
+
+  const audio = readFileSync(
+    resolve(process.cwd(), 'src/assets/samples/factory/audio-salamander-a1.mp3'),
+  );
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'cancel-me.mp3',
+    mimeType: 'audio/mpeg',
+    buffer: audio,
+  });
+  await expectApp.poll(async () => (await readState(page)).busy).toBe(true);
+  const cancel = dialog.getByRole('button', { name: 'Cancel stem split' });
+  await expectApp(cancel).toBeVisible();
+  await cancel.click();
+  await expectApp.poll(async () => (await readState(page)).busy).toBe(false);
+  await page.waitForTimeout(1500);
+
+  const state = await readState(page);
+  expect(state.stems).toBeNull();
+  expect(state.cards).toBe(0);
+  expect(state.progress).toBe(0);
+  expect(state.stage).toBeNull();
+  expect(state.error).toBeNull();
+  expect(state.savedRows).toBe(0);
+  expect(state.decodeCalls).toEqual([]);
+  expect(state.separateCalls).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('shows a split error for an unreadable file and recovers on the next upload', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/studio-classic?view=arrangement');
+  await enterArrangement(page);
+  await instrumentSeparate(page);
+  await page.locator('button.stem-btn').click();
+  const dialog = page.getByRole('dialog', { name: 'Stem Splitter' });
+  await expectApp(dialog).toBeVisible();
+  await expectApp.poll(async () => (await readState(page)).busy).toBe(false);
+
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'broken.mp3',
+    mimeType: 'audio/mpeg',
+    buffer: Buffer.from('this is not a readable compressed audio file '.repeat(8)),
+  });
+  const alert = dialog.locator('.stem-error');
+  await expectApp(alert).toContainText('Stem split failed');
+  const failed = await readState(page);
+  expect(failed.busy).toBe(false);
+  expect(failed.progress).toBe(0);
+  expect(failed.stage).toBeNull();
+  expect(failed.stems).toBeNull();
+  expect(failed.cards).toBe(0);
+  expect(failed.decodeCalls.length).toBeGreaterThan(0);
+  expect(failed.separateCalls).toBe(0);
+
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'recovered.wav',
+    mimeType: 'audio/wav',
+    buffer: wavFixture(),
+  });
+  await expectApp(dialog.locator('.stem-card')).toHaveCount(5);
+  await expectApp(alert).toHaveCount(0);
+  const recovered = await readState(page);
+  expect(recovered.busy).toBe(false);
+  expect(recovered.error).toBeNull();
+  expect(recovered.decodeCalls.length).toBe(failed.decodeCalls.length);
+  expect(errors).toEqual([]);
 });

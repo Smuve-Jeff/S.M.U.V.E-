@@ -245,6 +245,8 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   stemStems = signal<CachedStems | null>(null);
   stemFileName = signal<string | null>(null);
   stemBusy = signal(false);
+  /** Last split error shown inside the dialog. */
+  stemError = signal<string | null>(null);
   /** Original upload bytes, kept so A/B never needs a decoded source buffer. */
   stemSourceBlob = signal<Blob | null>(null);
   /** Which source is sounding right now: the upload or one stem. */
@@ -263,6 +265,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   readonly stemSavedBudget = this.stemCache.storageBudgetBytes;
   private stemRestoreToken = 0;
   private stemFileToken = 0;
+  private stemAbort: AbortController | null = null;
   private stemActiveKey: string | null = null;
 
   readonly tracks = this.musicManager.tracks;
@@ -3087,6 +3090,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.stemSourceBlob.set(null);
     this.stemFileName.set(null);
     this.stemStage.set(null);
+    this.stemError.set(null);
     this.stemCached.set(false);
     this.stemActiveKey = null;
     void this.refreshSavedSplits();
@@ -3099,8 +3103,27 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   }
 
   closeStemSplit(): void {
+    if (this.stemBusy()) this.abortStemWork();
     this.stopStemAudition();
     this.stemOpen.set(false);
+  }
+
+  /** Stop the active split and leave the dialog open for another file. */
+  cancelStemSplit(): void {
+    if (!this.stemBusy()) return;
+    this.abortStemWork();
+    this.stemFileName.set(null);
+    this.stemError.set(null);
+    this.snackbar.show("🎚 Stem Split cancelled");
+  }
+
+  private abortStemWork(): void {
+    ++this.stemFileToken;
+    this.stemAbort?.abort();
+    this.stemAbort = null;
+    this.stemBusy.set(false);
+    this.stemProgress.set(0);
+    this.stemStage.set(null);
   }
 
   /** Saved stems survive a reload; restore them the first time the modal opens. */
@@ -3225,6 +3248,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.stemFileName.set(null);
     this.stemProgress.set(0);
     this.stemStage.set(null);
+    this.stemError.set(null);
     this.stemCached.set(false);
     this.stemBusy.set(false);
     this.stemActiveKey = null;
@@ -3234,59 +3258,62 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    const cacheKey = this.stemCache.keyFor(file);
+    this.stemAbort?.abort();
+    const controller = new AbortController();
+    this.stemAbort = controller;
+    const signal = controller.signal;
     const token = ++this.stemFileToken;
-    let cached = this.stemCache.take(cacheKey);
-    if (!cached) {
-      this.stemBusy.set(true);
-      this.stemStage.set("Checking saved stems");
-      cached = await this.stemCache.load(cacheKey);
-      if (token !== this.stemFileToken) return;
-      if (!cached) {
-        this.stemBusy.set(false);
-        this.stemStage.set(null);
-        this.stemProgress.set(0);
-      }
-    }
-    if (cached) {
-      this.stopStemAudition();
-      this.restoreCachedStems(cached);
-      this.stemBusy.set(false);
-      this.snackbar.show(
-        "🎚 Stem Split · " + file.name + " restored from cache",
-      );
-      input.value = "";
-      return;
-    }
+    const sourceMime = file.type || "audio/wav";
     this.stopStemAudition();
     this.stemStems.set(null);
     this.stemSourceBlob.set(null);
     this.stemCached.set(false);
+    this.stemError.set(null);
     this.stemBusy.set(true);
-    this.stemFileName.set(file.name);
-    this.stemProgress.set(15);
-    this.stemStage.set("Spectral decomposition");
-    this.snackbar.show("🎚 Stem Split · analysing " + file.name);
+    this.stemStage.set("Checking saved stems");
+    this.stemProgress.set(0);
     try {
-      const sourceMime = file.type || "audio/wav";
-      let sourceBytes: ArrayBuffer;
+      const sourceBytes = await file.arrayBuffer();
+      if (token !== this.stemFileToken) return;
+      const cacheKey = await this.stemCache.keyFor(file, sourceBytes);
+      if (token !== this.stemFileToken) return;
+      let cached = this.stemCache.take(cacheKey);
+      if (!cached) {
+        cached = await this.stemCache.load(cacheKey);
+        if (token !== this.stemFileToken) return;
+      }
+      if (cached) {
+        this.stopStemAudition();
+        this.restoreCachedStems(cached);
+        this.snackbar.show(
+          "🎚 Stem Split · " + file.name + " restored from cache",
+        );
+        input.value = "";
+        return;
+      }
+      this.stemFileName.set(file.name);
+      this.stemProgress.set(15);
+      this.stemStage.set("Spectral decomposition");
+      this.snackbar.show("🎚 Stem Split · analysing " + file.name);
       let encoded: CachedStems;
       // Readable files stream through bounded chunks and WAV writers. Formats
       // no bounded reader opens keep the decode + separate fallback below.
-      const bounded = await splitBlobToEncodedStems(file, (update) => {
-        if (token !== this.stemFileToken) return;
-        this.stemStage.set(update.label);
-        this.stemProgress.set(10 + Math.round(update.progress * 0.85));
-      });
+      const upload = new Blob([sourceBytes], { type: sourceMime });
+      const bounded = await splitBlobToEncodedStems(
+        upload,
+        (update) => {
+          if (token !== this.stemFileToken) return;
+          this.stemStage.set(update.label);
+          this.stemProgress.set(10 + Math.round(update.progress * 0.85));
+        },
+        signal,
+      );
+      if (token !== this.stemFileToken) return;
       if (bounded) {
-        // Read the original bytes only after separation so the raw upload does
-        // not sit beside decoded source PCM during the split.
-        sourceBytes = await file.arrayBuffer();
         encoded = bounded;
       } else {
-        const fileBytes = await file.arrayBuffer();
         // Keep the original bytes before decodeAudioData detaches its input.
-        sourceBytes = fileBytes.slice(0);
+        const fileBytes = sourceBytes.slice(0);
         const ctx = this.musicManager.engine.ctx;
         // Full PCM is needed only for unreadable formats; it never enters
         // cache state.
@@ -3299,6 +3326,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
           this.stemStage.set(update.label);
           this.stemProgress.set(10 + Math.round(update.progress * 0.85));
         });
+        if (token !== this.stemFileToken) return;
         // Encode the five buffers once; only WAV blobs stay in state and cache.
         encoded = this.stemCache.encodeStems(stems);
       }
@@ -3315,12 +3343,18 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
         `🎚 Stem Split · ${Object.keys(encoded).length} stems ready`,
       );
     } catch (err: any) {
+      if (err?.name === "AbortError" || token !== this.stemFileToken) return;
       console.error("Stem split failed", err);
-      this.snackbar.show(
-        "🎚 Stem Split failed: " + (err?.message ?? "unknown"),
-      );
+      const message = err?.message ?? "unknown";
+      this.stemProgress.set(0);
+      this.stemStage.set(null);
+      this.stemError.set("Stem split failed: " + message);
+      this.snackbar.show("🎚 Stem Split failed: " + message);
     } finally {
-      this.stemBusy.set(false);
+      if (token === this.stemFileToken) {
+        this.stemBusy.set(false);
+        if (this.stemAbort === controller) this.stemAbort = null;
+      }
       input.value = "";
     }
   }
@@ -3435,6 +3469,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   }
 
   private restoreCachedStems(entry: StemCacheEntry): void {
+    this.stemError.set(null);
     this.stemFileName.set(entry.fileName);
     this.stemSourceBlob.set(
       new Blob([entry.source], { type: entry.sourceMime || "audio/wav" }),

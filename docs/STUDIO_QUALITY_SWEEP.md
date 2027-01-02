@@ -4975,22 +4975,41 @@ line that listed take edits as full-buffer processing was corrected.
   existing `separateIntoStems()` DSP on that chunk, and pushes each of the five
   results straight into `WavStreamWriter`. The STFT constants are exported from
   `stem-separation.dsp.ts` so chunk boundaries stay on the hop grid.
-- **Arrangement wiring:** `ArrangementViewComponent.onStemFile()` tries
-  `splitBlobToEncodedStems()` first. Readable uploads never call
-  `decodeAudioData`, never copy channels into the worker and never allocate five
-  full Float32 or `AudioBuffer` stems. The raw upload bytes are read after
-  separation for original A/B and the cache. Unreadable blobs keep the decode +
-  worker fallback. Progress updates run through the existing splitter panel.
+- **Arrangement wiring:** `ArrangementViewComponent.onStemFile()` reads the
+  upload bytes once, builds a cache key from the bytes (SHA-256, with a
+  synchronous fallback), and tries `splitBlobToEncodedStems()` first. Readable
+  uploads never call `decodeAudioData`, never copy channels into the worker and
+  never allocate five full Float32 or `AudioBuffer` stems. Original bytes stay
+  for A/B and the cache. Unreadable blobs keep the decode + worker fallback.
+  Progress updates run through the existing splitter panel.
+- **Compressed priming trim:** `openCompressedAudioSource()` keeps the track's
+  presentation timeline starting at timestamp 0. A negative first timestamp
+  (MP3 encoder delay or Ogg Vorbis pre-skip) is treated as priming, so bounded
+  readers trim the negative overlap instead of shifting it into the first
+  audible samples. Before this fix, the 23.35 s MP3 was offset by 1,105 samples
+  against a single full decode.
+- **Cache identity:** `StemCacheService.keyFor()` includes a SHA-256 digest of
+  the upload bytes, so two files with the same name, type, size and
+  modification time cannot restore each other's stems.
+- **Cancel and errors:** a bounded split accepts an `AbortSignal` and checks it
+  between chunks. The dialog shows a Cancel button while busy; Cancel and Close
+  abort the active controller and reset progress. A failed split shows an
+  inline error, resets progress and clears on the next upload.
 
 ### 101.2 Verification
 
 | Check | Result |
 | --- | --- |
 | `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
-| `bounded-stem-split.spec.ts` + `stem-separation.dsp.spec.ts` | **2 suites, 10/10 passed** |
+| `bounded-stem-split.spec.ts` + `stem-cache.service.spec.ts` | **2 suites, 15/15 passed** (includes aborted signal and missing-stem cache record) |
+| Related compressed-reader specs | `bounded-take-edit`, `smart-recording`, `waveform-peaks`, `audio-to-midi`, `sample-streamer`, `track-study`: **6 suites, 135/135 passed** |
+| Vocal Suite browser spec (`vocal-suite-edited-takes.spec.ts`, Chromium 148) | **2/2 passed** (WAV edit and long compressed playback still pass after the priming trim) |
 | Chunked DSP exactness | A 70,000-frame mono WAV crosses three chunks; every stem WAV matches full-buffer separation within 2/32768 across chunk boundaries |
 | Stereo + unsupported blobs | Stereo output keeps 2 channels and valid WAV metadata; an unreadable blob returns null for the fallback |
 | Arrangement + cache tests | A readable WAV splits with **0 `decodeAudioData` calls** and **0 `StemSeparationService.separate` calls**; 101/101 tests passed with cache restore/eviction |
-| Real-browser check (`tests/e2e/stem-split-bounded.spec.ts`, Chromium 148) | **passed (5/5 tests)**: a 1 s stereo WAV, a 2.56 s mono 44.1 kHz MP3, a 16 s stereo 44.1 kHz MP3, a 15.94 s stereo 44.1 kHz Ogg Vorbis file and a 23.35 s stereo 44.1 kHz MP3 each produce 5 visible stem cards with valid 16-bit WAV metadata; split and post-reload cache restore both have **0 `decodeAudioData` calls** and **0 worker `separate` calls**; the cached badge shows after reload. The 16 s MP3 and 15.94 s OGG cross one 10 s compressed decode window boundary and keep non-silent audio after 10 s. The 23.35 s MP3 crosses the 10 s and 20 s boundaries, evicts the first cached window, and keeps non-silent audio after 20 s in the stems and after cache restore |
+| Real-browser check (`tests/e2e/stem-split-bounded.spec.ts`, Chromium 148 and Firefox 150.0.2) | **passed (8/8 tests in each browser)**: a 1 s stereo WAV, a 2.56 s mono 44.1 kHz MP3, a 16 s stereo 44.1 kHz MP3, a 15.94 s stereo 44.1 kHz Ogg Vorbis file and a 23.35 s stereo 44.1 kHz MP3 each produce 5 visible stem cards with valid 16-bit WAV metadata; split and post-reload cache restore both have **0 `decodeAudioData` calls** and **0 worker `separate` calls**; the cached badge shows after reload. The 23.35 s MP3 crosses the 10 s and 20 s boundaries, evicts the first cached window, and keeps non-silent audio after 20 s in the stems and after cache restore |
+| Boundary sample accuracy | Samples in ±4,096 frames at each 10 s and 20 s MP3 boundary and the 10 s OGG boundary match one full decode + full separation with **zero lag**, max **≤ 4/32768** (observed 2) and mean **< 1 LSB**; before the priming trim the 23.35 s MP3 was shifted by 1,105 samples and failed this check |
+| Cache identity, cancel and error checks | In Chromium and Firefox: two same-name, same-size, same-time WAV files produce different stems and two saved rows; Cancel during a 23.35 s split stops progress, leaves no stems or saved row, and makes 0 decode calls; a broken MP3 shows an inline error with progress 0, then a valid WAV recovers with 5 cards and no extra decode call |
+| WebKit browser check | **not run**: WebKit 2287 could not launch in this VM (missing system libraries). `PLAYWRIGHT_BROWSERS=firefox,webkit` selects extra projects; default stays `chromium` |
 | Production build | **passed** (exit 0; existing budget warning and fonts stylesheet warning) |
 | `git diff --check` | **clean** |

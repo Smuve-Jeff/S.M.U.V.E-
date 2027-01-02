@@ -2823,6 +2823,31 @@ input[type='range'] {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+.stem-cancel-btn {
+  align-self: flex-start;
+  padding: 6px 12px;
+  min-height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--espresso-text, #f1f5ff);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.stem-cancel-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.stem-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 80, 120, 0.45);
+  border-radius: 8px;
+  background: rgba(255, 40, 90, 0.12);
+  color: #ffc7d4;
+  font-size: 11px;
+  line-height: 1.4;
+}
 .stem-results {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));

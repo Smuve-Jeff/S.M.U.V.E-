@@ -1087,6 +1087,20 @@
         </span>
       </div>
 
+      <button
+        *ngIf="stemBusy()"
+        type="button"
+        class="stem-cancel-btn"
+        aria-label="Cancel stem split"
+        (click)="cancelStemSplit()"
+      >
+        Cancel stem split
+      </button>
+
+      <p class="stem-error" role="alert" *ngIf="stemError()">
+        {{ stemError() }}
+      </p>
+
       <div class="stem-saved" *ngIf="stemSaved().length">
         <div class="stem-saved-head">
           <span class="stem-saved-title">

@@ -324,9 +324,41 @@ export class StemCacheService {
     return this.entries[0] ?? null;
   }
 
-  /** Identity of the file itself, so an edited or different file misses. */
-  keyFor(file: Pick<File, "type" | "name" | "size" | "lastModified">): string {
-    return `${file.type}:${file.name}:${file.size}:${file.lastModified}`;
+  /**
+   * Identity of the file contents plus its metadata, so two different files
+   * with the same name, size and modification time cannot share stems.
+   */
+  async keyFor(
+    file: Pick<File, "type" | "name" | "size" | "lastModified">,
+    bytes: ArrayBuffer,
+  ): Promise<string> {
+    const digest = await this.contentDigest(bytes);
+    return `${file.type}:${file.name}:${file.size}:${file.lastModified}:${digest}`;
+  }
+
+  private async contentDigest(bytes: ArrayBuffer): Promise<string> {
+    const subtle = globalThis.crypto?.subtle;
+    if (subtle?.digest) {
+      try {
+        const hash = await subtle.digest("SHA-256", bytes);
+        return Array.from(new Uint8Array(hash), (byte) =>
+          byte.toString(16).padStart(2, "0"),
+        ).join("");
+      } catch {
+        // Fall through to the synchronous hash for non-secure contexts.
+      }
+    }
+    const view = new Uint8Array(bytes);
+    let first = 0x811c9dc5;
+    let second = 5381;
+    for (let index = 0; index < view.length; index += 1) {
+      first = Math.imul(first ^ view[index], 0x01000193);
+      second = Math.imul(second, 33) ^ view[index];
+    }
+    return (
+      (first >>> 0).toString(16).padStart(8, "0") +
+      (second >>> 0).toString(16).padStart(8, "0")
+    );
   }
 
   /** Oldest-first recency: a hit jumps to the front, so re-use is cheap. */

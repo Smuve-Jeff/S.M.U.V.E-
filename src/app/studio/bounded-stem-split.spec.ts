@@ -132,4 +132,16 @@ describe("splitBlobToEncodedStems", () => {
     );
     expect(encoded).toBeNull();
   });
+
+  it("stops with AbortError when the signal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      splitBlobToEncodedStems(
+        makeWav([mixSignal(4000)]),
+        undefined,
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
 });

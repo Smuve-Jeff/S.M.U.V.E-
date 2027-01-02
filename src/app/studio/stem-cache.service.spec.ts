@@ -184,6 +184,47 @@ describe("StemCacheService persistence", () => {
     expect(stored.sourceMime).toBe("audio/mpeg");
   });
 
+  it("keys files by content even when name, size and time match", async () => {
+    const cache = service();
+    const metadata = {
+      type: "audio/wav",
+      name: "same.wav",
+      size: 4,
+      lastModified: 1234,
+    };
+    const first = await cache.keyFor(metadata, makeSourceBytes([1, 2, 3, 4]));
+    const second = await cache.keyFor(metadata, makeSourceBytes([1, 2, 3, 5]));
+    const again = await cache.keyFor(metadata, makeSourceBytes([1, 2, 3, 4]));
+
+    expect(second).not.toBe(first);
+    expect(again).toBe(first);
+  });
+
+  it("drops a saved record when any stem is missing", async () => {
+    const stems = service().encodeStems(makeStems());
+    store.records.set("partial", {
+      key: "partial",
+      fileName: "partial.wav",
+      bytes: 1,
+      sampleRate: 44100,
+      lastUsed: 1,
+      source: makeSourceBytes([82, 73, 70, 70]),
+      sourceMime: "audio/wav",
+      stems: {
+        vocals: stems.vocals.wav,
+        drums: stems.drums.wav,
+        bass: stems.bass.wav,
+        instrumental: stems.instrumental.wav,
+        other: undefined as any,
+      },
+    });
+
+    const cache = service();
+
+    expect(await cache.load("partial")).toBeNull();
+    expect(store.records.has("partial")).toBe(false);
+  });
+
   it("loads by file key and ignores an unknown key", async () => {
     await service().remember(
       "song-key",

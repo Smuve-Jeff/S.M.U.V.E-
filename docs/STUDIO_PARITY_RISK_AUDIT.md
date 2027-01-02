@@ -469,15 +469,28 @@ resident window; unreadable blobs keep the decode fallback.
 `splitBlobToEncodedStems()` opens readable WAV, AIFF/AIFF-C and compressed
 files with `openBoundedTakeSource()`, separates 32,768-frame chunks with
 2,048-frame STFT context on both sides, and writes each of the five stems
-through `WavStreamWriter`. `ArrangementViewComponent.onStemFile()` tries this
-path before any full decode and reads the raw upload bytes only for A/B and
-cache after separation. Unreadable blobs keep the decode + worker fallback.
-Chunked output matches full-buffer separation across chunk boundaries in tests,
-and the component test makes **0 `decodeAudioData` calls**. The real-browser
-check confirms five stem cards and IndexedDB cache restore after reload for WAV,
-MP3 and OGG files (including 16 s MP3 and 15.94 s OGG files that cross one 10 s
-compressed decode window, and a 23.35 s MP3 that crosses two windows and evicts
-the first cached window), all with **0 `decodeAudioData` calls**.
+through `WavStreamWriter`. `ArrangementViewComponent.onStemFile()` reads the
+upload bytes once for a content-hash cache key and for A/B/cache storage, and
+tries this path before any full decode. Unreadable blobs keep the decode +
+worker fallback. Chunked output matches full-buffer separation across chunk
+boundaries in tests, and the component test makes **0 `decodeAudioData` calls**.
+The real-browser check confirms five stem cards and IndexedDB cache restore
+after reload for WAV, MP3 and OGG files (including 16 s MP3 and 15.94 s OGG
+files that cross one 10 s compressed decode window, and a 23.35 s MP3 that
+crosses two windows and evicts the first cached window), all with **0
+`decodeAudioData` calls**.
+
+**Closed 2 Jan 2027 — compressed stem alignment, cache identity, cancel and
+errors.** `openCompressedAudioSource()` now keeps timestamp 0 as the presentation
+start and lets callers trim negative priming timestamps; the previous shift put
+1,105 MP3 encoder-delay samples (or Ogg Vorbis pre-skip) at the front. Browser
+samples around the 10 s and 20 s decode windows now match one full decode within
+4/32768 with zero lag. `StemCacheService.keyFor()` includes a SHA-256 digest of
+the upload bytes, so equal metadata with different content cannot restore the
+wrong stems. The splitter has an AbortSignal-aware bounded split, a Cancel
+button, abort on Close, and an inline error with progress reset; Chromium 148
+and Firefox 150.0.2 pass all 8 stem-split browser tests. WebKit was not run
+because its browser binary could not launch in this VM.
 
 **Closed 2 Jan 2027 — streamed video bed plays and exports audibly.**
 `VideoEngineService.startAudioOverlay()` resumes a suspended AudioContext so a
