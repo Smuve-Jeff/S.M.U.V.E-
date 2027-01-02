@@ -6,9 +6,9 @@ import { mockAppApi, seedAuthenticatedSession } from './helpers';
 /**
  * The bounded Arrangement stem splitter in a real browser.
  *
- * A readable WAV and a compressed MP3 must each split into all five stems
- * without a full decode call, cache the WAV blobs, and restore those stems
- * from the IndexedDB cache after a reload still without decoding.
+ * A readable WAV and compressed MP3/OGG files must each split into all five
+ * stems without a full decode call, cache the WAV blobs, and restore those
+ * stems from the IndexedDB cache after a reload still without decoding.
  */
 
 const expectApp = expect.configure({ timeout: 30_000 });
@@ -367,9 +367,10 @@ test('splits an MP3 into five stems and restores them from cache without decodin
   expect(errors).toEqual([]);
 });
 
-test('splits a long MP3 past the 10 s compressed decode window and restores it from cache without decoding', async ({
-  page,
-}) => {
+const runLongCompressedStemSplit = async (
+  page: Page,
+  options: { path: string; name: string; mimeType: string },
+) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -383,18 +384,14 @@ test('splits a long MP3 past the 10 s compressed decode window and restores it f
   await expectApp(dialog.locator('.stem-card')).toHaveCount(0);
   await expectApp.poll(async () => (await readState(page)).busy).toBe(false);
 
-  // A real 16 s stereo 44.1 kHz MP3. It crosses the 10 s compressed decode
-  // window boundary, and its piano tail after 10 s must not become silence.
-  const mp3 = readFileSync(
-    resolve(
-      process.cwd(),
-      'src/assets/samples/factory/audio-salamander-a2.mp3',
-    ),
-  );
+  // A real 16 s stereo 44.1 kHz compressed file. It crosses the 10 s
+  // compressed decode window boundary, and its piano tail after 10 s must
+  // not become silence.
+  const audio = readFileSync(resolve(process.cwd(), options.path));
   await dialog.locator('input[type="file"]').setInputFiles({
-    name: 'long-compressed-stem.mp3',
-    mimeType: 'audio/mpeg',
-    buffer: mp3,
+    name: options.name,
+    mimeType: options.mimeType,
+    buffer: audio,
   });
 
   await expectApp
@@ -450,9 +447,7 @@ test('splits a long MP3 past the 10 s compressed decode window and restores it f
   await expectApp
     .poll(async () => (await readState(page)).savedRows, { timeout: 30_000 })
     .toBeGreaterThan(0);
-  await expectApp(dialog.locator('.stem-saved-row')).toContainText(
-    'long-compressed-stem.mp3',
-  );
+  await expectApp(dialog.locator('.stem-saved-row')).toContainText(options.name);
 
   // Reload: cache restore must bring back all five stems with no decode call.
   await page.reload();
@@ -479,4 +474,24 @@ test('splits a long MP3 past the 10 s compressed decode window and restores it f
   const restoredTail = await stemRmsAfter(page, 10);
   expect(restoredTail?.rms).toBeGreaterThan(0.0005);
   expect(errors).toEqual([]);
+};
+
+test('splits a long MP3 past the 10 s compressed decode window and restores it from cache without decoding', async ({
+  page,
+}) => {
+  await runLongCompressedStemSplit(page, {
+    path: 'src/assets/samples/factory/audio-salamander-a2.mp3',
+    name: 'long-compressed-stem.mp3',
+    mimeType: 'audio/mpeg',
+  });
+});
+
+test('splits a long OGG past the 10 s compressed decode window and restores it from cache without decoding', async ({
+  page,
+}) => {
+  await runLongCompressedStemSplit(page, {
+    path: 'tests/e2e/fixtures/long-stem.ogg',
+    name: 'long-vorbis-stem.ogg',
+    mimeType: 'audio/ogg',
+  });
 });
