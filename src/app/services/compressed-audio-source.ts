@@ -15,6 +15,81 @@ export interface CompressedAudioBufferWindow {
   buffer: AudioBuffer;
 }
 
+/** LAME stores the decoder delay inside the trailing padding field. */
+const MP3_DECODER_DELAY = 529;
+const MP3_HEAD_BYTES = 262_144;
+const OGG_TAIL_BYTES = 131_072;
+
+/**
+ * Read the LAME/Lavf encoder delay and padding from a Xing/Info header.
+ * Returns the number of trailing padding samples to trim, not counting the
+ * decoder delay that LAME includes in the padding field.
+ */
+export function mp3TrailingTrimSamples(head: Uint8Array): number {
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  for (let i = 0; i + 4 <= head.length; i += 1) {
+    const id =
+      ((head[i] << 24) |
+        (head[i + 1] << 16) |
+        (head[i + 2] << 8) |
+        head[i + 3]) >>>
+      0;
+    if (id !== 0x58696e67 && id !== 0x496e666f) continue;
+    let pos = i + 4;
+    if (pos + 4 > head.length) break;
+    const flags = view.getUint32(pos, false);
+    pos += 4;
+    if (flags & 0x1) pos += 4;
+    if (flags & 0x2) pos += 4;
+    if (flags & 0x4) pos += 100;
+    if (flags & 0x8) pos += 4;
+    if (pos + 24 > head.length) continue;
+    const encoder = String.fromCharCode(
+      head[pos],
+      head[pos + 1],
+      head[pos + 2],
+      head[pos + 3],
+    );
+    if (encoder !== 'LAME' && encoder !== 'Lavf' && encoder !== 'Lavc') {
+      continue;
+    }
+    const padding = ((head[pos + 22] & 0x0f) << 8) | head[pos + 23];
+    return Math.max(0, padding - MP3_DECODER_DELAY);
+  }
+  return 0;
+}
+
+/**
+ * Read the granule position of the final complete Ogg page. For Ogg Vorbis
+ * this is the exact PCM end sample, which can be lower than the last packet's
+ * decoded block end.
+ */
+export function oggLastGranule(tail: Uint8Array): number | null {
+  const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
+  for (let i = tail.length - 27; i >= 0; i -= 1) {
+    if (
+      tail[i] !== 0x4f ||
+      tail[i + 1] !== 0x67 ||
+      tail[i + 2] !== 0x67 ||
+      tail[i + 3] !== 0x53 ||
+      tail[i + 4] !== 0
+    ) {
+      continue;
+    }
+    const segments = tail[i + 26];
+    const headerEnd = i + 27 + segments;
+    if (headerEnd > tail.length) continue;
+    let bodySize = 0;
+    for (let j = 0; j < segments; j += 1) bodySize += tail[i + 27 + j];
+    if (headerEnd + bodySize !== tail.length) continue;
+    const lo = view.getUint32(i + 6, true);
+    const hi = view.getInt32(i + 10, true);
+    if (hi < 0 || hi > 0x1fffff) continue;
+    return hi * 0x100000000 + lo;
+  }
+  return null;
+}
+
 export interface CompressedAudioSource {
   duration: number;
   sampleRate: number;
@@ -70,7 +145,37 @@ export async function openCompressedAudioSource(
     // source starts at 0 and callers trim the negative overlap instead of
     // shifting the priming into the first audible samples.
     const timelineStart = Math.max(0, firstTimestamp);
-    const duration = Math.max(0, endTimestamp - timelineStart);
+    let trailingTrimSeconds = 0;
+    try {
+      const codec = await track.getCodec();
+      if (codec === 'mp3') {
+        const head = new Uint8Array(
+          await blob
+            .slice(0, Math.min(blob.size, MP3_HEAD_BYTES))
+            .arrayBuffer(),
+        );
+        trailingTrimSeconds =
+          mp3TrailingTrimSamples(head) / sampleRate;
+      } else if (codec === 'vorbis') {
+        const tailSize = Math.min(blob.size, OGG_TAIL_BYTES);
+        const tail = new Uint8Array(
+          await blob.slice(blob.size - tailSize).arrayBuffer(),
+        );
+        const granule = oggLastGranule(tail);
+        if (granule !== null) {
+          trailingTrimSeconds = Math.max(
+            0,
+            endTimestamp - timelineStart - granule / sampleRate,
+          );
+        }
+      }
+    } catch {
+      trailingTrimSeconds = 0;
+    }
+    const duration = Math.max(
+      0,
+      endTimestamp - timelineStart - trailingTrimSeconds,
+    );
     if (!Number.isFinite(duration) || duration <= 0) {
       throw new Error('Compressed audio has no duration');
     }

@@ -492,6 +492,15 @@ button, abort on Close, and an inline error with progress reset; Chromium 148
 and Firefox 150.0.2 pass all 8 stem-split browser tests. WebKit was not run
 because its browser binary could not launch in this VM.
 
+**Closed 2 Jan 2027 — compressed stem trailing padding is trimmed.**
+`openCompressedAudioSource()` reads the MP3 Xing/Info LAME padding and trims
+`padding - 529` samples (57, 1,178 and 1,037 samples on the factory fixtures).
+For Ogg Vorbis it reads the final Ogg page granule and trims the last packet
+block to the exact PCM end (43 samples on the 15.94 s fixture). Bounded stems
+now end at the full-decode frame count on MP3 and never extend past a single
+full decode; tail samples match the full decode at the same frame indices in
+Chromium 148 and Firefox 150.0.2.
+
 **Closed 2 Jan 2027 — streamed video bed plays and exports audibly.**
 `VideoEngineService.startAudioOverlay()` resumes a suspended AudioContext so a
 media element routed into the master bus does not stall at 0 s. The real-browser

@@ -8,9 +8,10 @@ import { mockAppApi, seedAuthenticatedSession } from './helpers';
  *
  * A readable WAV and compressed MP3/OGG files must each split into all five
  * stems without a full decode call, align with a single full decode at every
- * 10 s compressed decode window boundary, keep different files with equal
- * metadata apart in the cache, and restore those stems after reload without
- * decoding. Cancel and error paths are checked too.
+ * 10 s compressed decode window boundary and at the stem end (with trailing
+ * encoder padding trimmed), keep different files with equal metadata apart in
+ * the cache, and restore those stems after reload without decoding. Cancel and
+ * error paths are checked too.
  */
 
 const expectApp = expect.configure({ timeout: 30_000 });
@@ -113,7 +114,7 @@ const stemRmsAfter = (page: Page, seconds: number) =>
     return { rms: count ? Math.sqrt(sumSquares / count) : 0, count };
   }, seconds);
 
-const verifyBoundarySamples = (
+const verifyStemAccuracy = (
   page: Page,
   base64: string,
   boundaries: number[],
@@ -132,8 +133,7 @@ const verifyBoundarySamples = (
       const reference = await component.stemSvc.separate(decoded);
       const keys = ['vocals', 'drums', 'bass', 'instrumental', 'other'];
       const half = 4096;
-      const windows = boundaries.map((seconds) => {
-        const start = Math.round(seconds * decoded.sampleRate) - half;
+      const compare = (startFrame: number, endFrame: number) => {
         let max = 0;
         let sum = 0;
         let count = 0;
@@ -143,8 +143,8 @@ const verifyBoundarySamples = (
           const channels = stems[key].channels as number;
           const frames = Math.floor((wav.byteLength - 44) / (channels * 2));
           const ref = reference[key] as AudioBuffer;
-          const end = Math.min(frames, decoded.length, start + half * 2);
-          for (let frame = Math.max(0, start); frame < end; frame += 1) {
+          const end = Math.min(frames, decoded.length, endFrame);
+          for (let frame = Math.max(0, startFrame); frame < end; frame += 1) {
             for (let channel = 0; channel < channels; channel += 1) {
               const actual = view.getInt16(
                 44 + (frame * channels + channel) * 2,
@@ -164,12 +164,29 @@ const verifyBoundarySamples = (
             }
           }
         }
-        return { seconds, max, mean: count ? sum / count : 0, count };
-      });
+        return { max, mean: count ? sum / count : 0, count };
+      };
+      const windows = boundaries.map((seconds) => ({
+        seconds,
+        ...compare(Math.round(seconds * decoded.sampleRate) - half, Math.round(seconds * decoded.sampleRate) + half),
+      }));
+      const vocalsWav = stems.vocals.wav as ArrayBuffer;
+      const vocalsChannels = stems.vocals.channels as number;
+      const stemFrames = Math.floor(
+        (vocalsWav.byteLength - 44) / (vocalsChannels * 2),
+      );
+      const endStop = Math.min(stemFrames, decoded.length);
+      const end = {
+        startFrame: Math.max(0, endStop - half),
+        endFrame: endStop,
+        ...compare(Math.max(0, endStop - half), endStop),
+      };
       return {
         sampleRate: decoded.sampleRate,
         decodedFrames: decoded.length,
+        stemFrames,
         windows,
+        end,
       };
     },
     { base64, boundaries },
@@ -436,6 +453,16 @@ test('splits an MP3 into five stems and restores them from cache without decodin
   expect(split.separateCalls).toBe(0);
   expect(split.cachedBadge).toBe(false);
 
+  // The end of the MP3 stems matches one full decode, with LAME trailing
+  // encoder padding trimmed.
+  const accuracy = await verifyStemAccuracy(page, mp3.toString('base64'), []);
+  expect(accuracy.sampleRate).toBe(44_100);
+  expect(accuracy.decodedFrames).toBe(111_734);
+  expect(accuracy.stemFrames).toBe(accuracy.decodedFrames);
+  expect(accuracy.end.count).toBeGreaterThan(0);
+  expect(accuracy.end.mean, 'end mean').toBeLessThan(1);
+  expect(accuracy.end.max, 'end max').toBeLessThanOrEqual(4);
+
   // The split is persisted to IndexedDB and listed as a saved split.
   await expectApp
     .poll(async () => (await readState(page)).savedRows, { timeout: 15_000 })
@@ -479,6 +506,7 @@ const runLongCompressedStemSplit = async (
     maxDuration: number;
     boundarySeconds: number;
     boundaries?: number[];
+    expectedFrames?: number;
   },
 ) => {
   test.setTimeout(240_000);
@@ -553,20 +581,26 @@ const runLongCompressedStemSplit = async (
   expect(tail?.count).toBeGreaterThan(0);
   expect(tail?.rms).toBeGreaterThan(0.0005);
 
-  if (options.boundaries?.length) {
-    // Compare samples on both sides of each boundary with one full decode
-    // and one full separation pass.
-    const accuracy = await verifyBoundarySamples(
-      page,
-      audio.toString('base64'),
-      options.boundaries,
-    );
-    expect(accuracy.sampleRate).toBe(44_100);
-    for (const window of accuracy.windows) {
-      expect(window.count, `boundary ${window.seconds}s`).toBeGreaterThan(0);
-      expect(window.mean, `boundary ${window.seconds}s mean`).toBeLessThan(1);
-      expect(window.max, `boundary ${window.seconds}s max`).toBeLessThanOrEqual(4);
-    }
+  // Compare the stem end and any window-boundary samples with one full
+  // decode and one full separation pass. The end check catches trailing
+  // encoder padding and a late stem end.
+  const accuracy = await verifyStemAccuracy(
+    page,
+    audio.toString('base64'),
+    options.boundaries ?? [],
+  );
+  expect(accuracy.sampleRate).toBe(44_100);
+  expect(accuracy.stemFrames).toBeLessThanOrEqual(accuracy.decodedFrames);
+  if (options.expectedFrames !== undefined) {
+    expect(accuracy.stemFrames).toBe(options.expectedFrames);
+  }
+  expect(accuracy.end.count, 'end count').toBeGreaterThan(0);
+  expect(accuracy.end.mean, 'end mean').toBeLessThan(1);
+  expect(accuracy.end.max, 'end max').toBeLessThanOrEqual(4);
+  for (const window of accuracy.windows) {
+    expect(window.count, `boundary ${window.seconds}s`).toBeGreaterThan(0);
+    expect(window.mean, `boundary ${window.seconds}s mean`).toBeLessThan(1);
+    expect(window.max, `boundary ${window.seconds}s max`).toBeLessThanOrEqual(4);
   }
 
   // The split is persisted to IndexedDB and listed as a saved split.
@@ -612,6 +646,7 @@ test('splits a long MP3 past the 10 s compressed decode window and restores it f
     minDuration: 15.5,
     maxDuration: 16.5,
     boundarySeconds: 10,
+    expectedFrames: 702_741,
   });
 });
 
@@ -626,6 +661,7 @@ test('splits a long OGG past the 10 s compressed decode window and restores it f
     maxDuration: 16.5,
     boundarySeconds: 10,
     boundaries: [10],
+    expectedFrames: 702_741,
   });
 });
 
@@ -640,6 +676,7 @@ test('splits a compressed file past two 10 s decode windows and restores it from
     maxDuration: 23.6,
     boundarySeconds: 20,
     boundaries: [10, 20],
+    expectedFrames: 1_027_746,
   });
 });
 
