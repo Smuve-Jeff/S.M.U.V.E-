@@ -4746,3 +4746,63 @@ trimmed head plus the latency compensation offset and lasts to the trimmed tail.
 | New test | A 2 s WAV take trimmed to 25–75% with 0.1 s latency routes as a streamed clip at origin 0.6 s, length 0.9 s, 8 kHz mono, offset 0.25 bar, with **0 `decodeAudioData` calls** |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 96. Vocal Suite preview, download and reset stay bounded
+
+### 96.1 Change
+
+An untouched vocal take decoded the whole blob when the singer auditioned it,
+downloaded it or reset the take edits. Routing already streams the raw take.
+
+- `VocalSuiteComponent.auditionTake()` now opens the take blob with
+  `createBlobSampleStreamer()` for its duration and plays the kept region
+  through an `HTMLAudioElement` routed into the output, as the comp-take
+  preview does. Trim, pre-roll, loop, guide sync and the transport loop follow
+  the decoded path. The decoded preview stays as the fallback for edited takes,
+  hosts without media-element support and blobs the streamer cannot read.
+- `downloadRecording()` writes the recorded blob directly for a full untouched
+  take (WAV or compressed, with the matching extension), and encodes a trimmed
+  region from `openWavPcmReader()` frame slices or compressed windows. Edited
+  takes and unsupported containers keep the decode path.
+- `resetTakeEdits()` clears `editedTake` and rebuilds the waveform envelope
+  with `computeWavPeaksFromBlob()` or `computeCompressedPeaksFromBlob()`. Only
+  unsupported blobs decode for the waveform.
+
+### 96.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`vocal-suite`, `vocal-ai`) | **2 suites, 60/60 passed** |
+| New tests | Audition of a trimmed 2 s WAV take plays through a media element at 0.5 s with **0 `decodeAudioData` calls**; a full untouched take downloads as the recorded blob with `.wav`; a 25–75% WAV downloads 16 044 bytes with **0 decodes**; reset rebuilds 160 envelope buckets with **0 decodes** |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |
+
+---
+
+## 97. Vocal AI take analysis reads bounded samples
+
+### 97.1 Change
+
+`VocalAiService.describeVocalTake()` decoded the uploaded take into a full
+`AudioBuffer` to compute seven numbers for the model.
+
+- `analyzeVocalBlob()` reads WAV frames through `openWavPcmReader()` slices and
+  compressed packets through `openCompressedAudioSource()` windows, counting
+  peak, RMS, silence and clipped samples with the same rules as
+  `analyzeVocalBuffer()`. `analyzeVocalBuffer()` now shares the same counting
+  helper so both paths report the same values.
+- `describeVocalTake()` uses the bounded path first and keeps the decoded path
+  (on the shared analysis context) as the fallback for unreadable blobs.
+
+### 97.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused suites (`vocal-suite`, `vocal-ai`) | **2 suites, 60/60 passed** |
+| New tests | A WAV take reports duration 1 s, 50.0% silence, 2 clipped samples and 1ch @ 8 Hz through `analyzeVocalPerformance()` with **0 analysis-context/decode calls**; an unreadable blob returns null and keeps the decode fallback |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |

@@ -31,6 +31,12 @@ import { SnackbarService } from "../../services/snackbar.service";
 import { AudioEngineService } from "../../services/audio-engine.service";
 import { createBlobSampleStreamer } from "../../services/sample-streamer.service";
 import { WavEncoder } from "../wav-encoder.util";
+import {
+  computeCompressedPeaksFromBlob,
+  computeWavPeaksFromBlob,
+  openWavPcmReader,
+} from "../waveform-peaks";
+import { openCompressedAudioSource } from "../../services/compressed-audio-source";
 import { StudioVisualSchedulerService } from "../shared/studio-visual-scheduler.service";
 import {
   padBufferStart,
@@ -156,6 +162,12 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
   /** True when the preview switched the guide's own loop on. */
   private loopingAuditionGuide = false;
   private auditionSource: AudioBufferSourceNode | null = null;
+  /** Streaming audition path: the take blob plays through a media element. */
+  private auditionElement: HTMLAudioElement | null = null;
+  private auditionMediaSource: MediaElementAudioSourceNode | null = null;
+  private auditionObjectUrl: string | null = null;
+  /** Timer for the delayed start, loop or stop of a streamed audition. */
+  private auditionTimer: ReturnType<typeof setTimeout> | null = null;
   /** Guide-track position when the take was paused, so it resumes in sync. */
   private pausedBackingSeconds = 0;
 
@@ -1153,6 +1165,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       this.stopAudition();
       return;
     }
+    if (!this.editedTake && (await this.tryStreamAudition())) return;
     const buffer = await this.resolveTakeBuffer();
     if (!buffer) {
       this.snackbar.error("Record a take first");
@@ -1243,6 +1256,229 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
       this.snackbar.error("Could not play the take");
       this.backing.stop();
     }
+  }
+
+  /**
+   * Play an untouched take through a media element instead of decoding the
+   * whole blob, as the comp-take preview does. Pre-roll, trim and loop follow
+   * the decoded preview so the take still lands with its guide. Returns false
+   * when the host or blob cannot stream so the caller keeps the decode path.
+   */
+  private async tryStreamAudition(): Promise<boolean> {
+    if (this.editedTake) return false;
+    const blob = this.takeBlob();
+    if (!blob) return false;
+    const ctx = this.audioEngine.ctx;
+    if (
+      typeof Audio === "undefined" ||
+      typeof URL === "undefined" ||
+      typeof URL.createObjectURL !== "function" ||
+      typeof ctx.createMediaElementSource !== "function"
+    ) {
+      return false;
+    }
+    let duration = 0;
+    let streamer: Awaited<ReturnType<typeof createBlobSampleStreamer>> = null;
+    try {
+      streamer = await createBlobSampleStreamer(blob);
+      duration = streamer?.getDuration() ?? 0;
+    } catch (error) {
+      this.logger.warn(
+        "VocalSuite: could not measure the take for the preview",
+        error,
+      );
+    } finally {
+      streamer?.destroy();
+    }
+    if (!(duration > 0)) return false;
+    const trim = this.takeTrim();
+    const visualStart = (trim.start / 100) * duration;
+    const visualEnd = (trim.end / 100) * duration;
+    const regionSeconds = visualEnd - visualStart;
+    if (!(regionSeconds > 0.001)) return false;
+    const headTrim = this.headTrimSeconds() + visualStart;
+    if (ctx.state === "suspended") {
+      try {
+        await ctx.resume();
+      } catch {
+        /* the take still previews on its own */
+      }
+    }
+    this.stopAudition();
+    const loop = this.loopAudition();
+    let startAt = ctx.currentTime + 0.06;
+    const guiding = this.backing.hasTrack();
+    let plan: { preRollSeconds: number; beatSecondsByBar: number[] } | null =
+      null;
+    if (this.auditionInMix()) {
+      if (this.audioEngine.isPlaying()) this.audioEngine.stop();
+      plan = this.startTransportForAudition(headTrim, regionSeconds, loop);
+      if (plan) {
+        startAt = Math.max(startAt, this.audioEngine.transportStartTime());
+      }
+    }
+    if (plan && plan.preRollSeconds > 0) {
+      this.startAuditionPreRollCount(plan.beatSecondsByBar);
+    }
+    const takeDelay = plan && !loop ? plan.preRollSeconds : 0;
+    if (plan) {
+      if (guiding && !this.backingFromSong()) {
+        const guideLoops = loop && plan.preRollSeconds > 0;
+        if (guideLoops) this.loopAuditionGuide();
+        this.backing.play(
+          guideLoops ? Math.max(0, headTrim - plan.preRollSeconds) : headTrim,
+          startAt + takeDelay,
+        );
+      }
+    } else if (guiding) {
+      this.backing.play(headTrim, startAt);
+    }
+    let url: string | null = null;
+    let element!: HTMLAudioElement;
+    let mediaSource!: MediaElementAudioSourceNode;
+    try {
+      url = URL.createObjectURL(blob);
+      element = new Audio(url);
+      element.preload = "auto";
+      mediaSource = ctx.createMediaElementSource(element);
+      mediaSource.connect(ctx.destination);
+    } catch (error) {
+      if (url && typeof URL.revokeObjectURL === "function") {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          /* already released */
+        }
+      }
+      this.logger.warn(
+        "VocalSuite: could not stream the take for the preview",
+        error,
+      );
+      this.stopAuditionTransport();
+      this.backing.stop();
+      return false;
+    }
+    this.auditionObjectUrl = url;
+    this.auditionElement = element;
+    this.auditionMediaSource = mediaSource;
+    const enterDelaySeconds = plan ? plan.preRollSeconds : 0;
+    const regionMs = regionSeconds * 1000;
+    const playElement = () => {
+      if (this.auditionElement !== element) return;
+      try {
+        element.currentTime = Math.max(0, visualStart);
+      } catch {
+        /* metadata not loaded yet: play from the start */
+      }
+      try {
+        const started = element.play();
+        if (started && typeof started.catch === "function") {
+          started.catch((error: unknown) => {
+            if (this.auditionElement !== element) return;
+            this.logger.warn("VocalSuite: could not audition the take", error);
+            this.stopAudition();
+            this.snackbar.error("Could not play the take");
+          });
+        }
+      } catch (error) {
+        this.logger.warn("VocalSuite: could not audition the take", error);
+        this.stopAudition();
+        this.snackbar.error("Could not play the take");
+      }
+    };
+    const runCycle = () => {
+      if (this.auditionElement !== element) return;
+      playElement();
+      this.auditionTimer = setTimeout(() => {
+        this.auditionTimer = null;
+        if (this.auditionElement !== element) return;
+        if (!loop) {
+          this.finishStreamAudition(element);
+          return;
+        }
+        try {
+          element.pause();
+        } catch {
+          /* already paused */
+        }
+        this.auditionTimer = setTimeout(() => {
+          this.auditionTimer = null;
+          runCycle();
+        }, enterDelaySeconds * 1000);
+      }, regionMs);
+    };
+    element.onended = () => {
+      if (this.auditionElement !== element) return;
+      if (!loop) this.finishStreamAudition(element);
+    };
+    element.onerror = () => {
+      if (this.auditionElement !== element) return;
+      this.stopAudition();
+      this.snackbar.error("Could not play the take");
+    };
+    this.isAuditioning.set(true);
+    const startDelayMs =
+      Math.max(0, (startAt - ctx.currentTime) * 1000) +
+      enterDelaySeconds * 1000;
+    this.auditionTimer = setTimeout(() => {
+      this.auditionTimer = null;
+      runCycle();
+    }, startDelayMs);
+    return true;
+  }
+
+  private clearAuditionTimer(): void {
+    if (this.auditionTimer === null) return;
+    clearTimeout(this.auditionTimer);
+    this.auditionTimer = null;
+  }
+
+  /** Stop the streamed take and drop its element, node and object URL. */
+  private releaseAuditionElement(): void {
+    const element = this.auditionElement;
+    this.auditionElement = null;
+    const mediaSource = this.auditionMediaSource;
+    this.auditionMediaSource = null;
+    const url = this.auditionObjectUrl;
+    this.auditionObjectUrl = null;
+    if (element) {
+      element.onended = null;
+      element.onerror = null;
+      try {
+        element.pause();
+        element.removeAttribute("src");
+        element.load();
+      } catch {
+        /* already stopped */
+      }
+    }
+    if (mediaSource) {
+      try {
+        mediaSource.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+    if (
+      url &&
+      typeof URL !== "undefined" &&
+      typeof URL.revokeObjectURL === "function"
+    ) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* already released */
+      }
+    }
+  }
+
+  /** A streamed take reached its end: stop the song and free the element. */
+  private finishStreamAudition(element: HTMLAudioElement): void {
+    if (this.auditionElement !== element) return;
+    this.clearAuditionTimer();
+    this.isAuditioning.set(false);
+    this.stopAuditionTransport();
+    this.releaseAuditionElement();
   }
 
   /**
@@ -1484,6 +1720,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
   }
 
   stopAudition(): void {
+    this.clearAuditionTimer();
     const source = this.auditionSource;
     this.auditionSource = null;
     this.isAuditioning.set(false);
@@ -1502,6 +1739,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
         /* already disconnected */
       }
     }
+    this.releaseAuditionElement();
     this.backing.stop();
   }
 
@@ -1515,13 +1753,26 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
         this.snackbar.error("Record a take first");
         return;
       }
-      const buffer = await this.audioEngine.ctx.decodeAudioData(
-        await blob.arrayBuffer(),
-      );
-      this.editedTake = buffer;
+      // Drop any decoded working buffer: routing and preview can stream the
+      // raw take again, and edits decode lazily when they run.
+      this.editedTake = null;
       this.headTrimSeconds.set(0);
       this.takeTrim.set({ start: 0, end: 100 });
-      this.takeEnvelope.set(this.computeEnvelope(buffer));
+      const peaks =
+        (await computeWavPeaksFromBlob(blob, 160)) ??
+        (await computeCompressedPeaksFromBlob(blob, 160));
+      if (peaks) {
+        this.takeEnvelope.set(
+          peaks.map((peak) => Math.min(1, Math.max(0, peak))),
+        );
+      } else {
+        // Unsupported containers keep the full decode fallback for the waveform.
+        const buffer = await this.audioEngine.ctx.decodeAudioData(
+          await blob.arrayBuffer(),
+        );
+        this.editedTake = buffer;
+        this.takeEnvelope.set(this.computeEnvelope(buffer));
+      }
       this.takeStatus.set("Edits reset to the recorded take");
       this.snackbar.success("Edits reset to the recorded take");
     } catch (error) {
@@ -1689,13 +1940,130 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     ctx.stroke();
   }
 
+  /**
+   * Encode the kept region of an untouched take as 16-bit WAV from bounded
+   * reads: WAV frame slices or compressed windows. Returns null for unsupported
+   * blobs so the caller can fall back to the decoded path.
+   */
+  private async encodeTakeRegionFromBlob(blob: Blob): Promise<Blob | null> {
+    const trim = this.takeTrim();
+    try {
+      const reader = await openWavPcmReader(blob);
+      if (reader) {
+        if (reader.channels > 2) return null;
+        const startFrame = Math.floor((trim.start / 100) * reader.totalFrames);
+        const endFrame = Math.ceil((trim.end / 100) * reader.totalFrames);
+        const frames = Math.max(0, endFrame - startFrame);
+        if (!(frames > 0)) return null;
+        const left = new Float32Array(frames);
+        const right = reader.channels > 1 ? new Float32Array(frames) : null;
+        const chunkFrames = 65536;
+        for (let offset = 0; offset < frames; offset += chunkFrames) {
+          const count = Math.min(chunkFrames, frames - offset);
+          const part = await reader.readFrames(startFrame + offset, count);
+          if (!part || part.left.length < count) return null;
+          left.set(part.left.subarray(0, count), offset);
+          if (right) {
+            if (part.right.length < count) return null;
+            right.set(part.right.subarray(0, count), offset);
+          }
+        }
+        return WavEncoder.encodeMultiChannel(
+          right ? [left, right] : [left],
+          "wav-16",
+          reader.sampleRate,
+        );
+      }
+    } catch {
+      /* try the compressed reader below */
+    }
+    let source: Awaited<ReturnType<typeof openCompressedAudioSource>> | null =
+      null;
+    try {
+      source = await openCompressedAudioSource(blob);
+      if (!source || source.channels > 2) return null;
+      const startSeconds = (trim.start / 100) * source.duration;
+      const endSeconds = (trim.end / 100) * source.duration;
+      if (!(endSeconds > startSeconds)) return null;
+      const parts: Float32Array[][] = [[], []];
+      let totalFrames = 0;
+      let bufferChannels = 0;
+      for await (const item of source.buffers(startSeconds, endSeconds)) {
+        const buffer = item.buffer;
+        if (!buffer || buffer.length <= 0) continue;
+        const channels = Math.min(2, buffer.numberOfChannels);
+        if (channels <= 0) continue;
+        bufferChannels = Math.max(bufferChannels, channels);
+        for (let ch = 0; ch < channels; ch++) {
+          parts[ch].push(buffer.getChannelData(ch).slice());
+        }
+        totalFrames += buffer.length;
+      }
+      if (!(totalFrames > 0) || bufferChannels <= 0) return null;
+      const channelsOut: Float32Array[] = [];
+      for (let ch = 0; ch < bufferChannels; ch++) {
+        const channel = new Float32Array(totalFrames);
+        let offset = 0;
+        for (const part of parts[ch]) {
+          channel.set(part, offset);
+          offset += part.length;
+        }
+        channelsOut.push(channel);
+      }
+      return WavEncoder.encodeMultiChannel(
+        channelsOut,
+        "wav-16",
+        source.sampleRate,
+      );
+    } catch {
+      return null;
+    } finally {
+      source?.dispose?.();
+    }
+  }
+
+  /** True when the blob header is a RIFF/WAVE file. */
+  private async isWavBlob(blob: Blob): Promise<boolean> {
+    try {
+      const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+      if (head.byteLength < 12) return false;
+      const tag = (offset: number) =>
+        String.fromCharCode(
+          head[offset],
+          head[offset + 1],
+          head[offset + 2],
+          head[offset + 3],
+        );
+      return tag(0) === "RIFF" && tag(8) === "WAVE";
+    } catch {
+      return false;
+    }
+  }
+
   async downloadRecording() {
-    // Export what the artist edited, encoded as real WAV — not the raw webm
-    // capture with a .wav filename.
-    const buffer = await this.resolveTakeBuffer();
-    const blob = buffer
-      ? this.encodeTake(this.takeRegion(buffer))
-      : this.takeBlob();
+    // Export what the artist edited. Untouched takes keep their recorded bytes
+    // or encode only the kept region from bounded reads; only edited takes and
+    // unsupported containers need the full decoded buffer.
+    let blob: Blob | null = null;
+    let extension = ".wav";
+    const trim = this.takeTrim();
+    if (this.editedTake) {
+      const buffer = await this.resolveTakeBuffer();
+      if (buffer) blob = this.encodeTake(this.takeRegion(buffer));
+    } else {
+      const take = this.takeBlob();
+      if (!take) return;
+      if (trim.start === 0 && trim.end === 100) {
+        blob = take;
+        extension = (await this.isWavBlob(take)) ? ".wav" : ".webm";
+      } else {
+        blob = await this.encodeTakeRegionFromBlob(take);
+      }
+      if (!blob) {
+        const buffer = await this.resolveTakeBuffer();
+        if (buffer) blob = this.encodeTake(this.takeRegion(buffer));
+      }
+    }
     if (!blob) return;
 
     this.showUplink.set(true);
@@ -1707,7 +2075,7 @@ export class VocalSuiteComponent implements AfterViewInit, OnDestroy {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `SMUVE_Vocal_${Date.now()}${buffer ? ".wav" : ".webm"}`;
+    a.download = `SMUVE_Vocal_${Date.now()}${extension}`;
     document.body.appendChild(a);
     a.click();
     a.remove();
