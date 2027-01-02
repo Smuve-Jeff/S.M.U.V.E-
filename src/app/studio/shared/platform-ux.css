@@ -366,7 +366,7 @@
    vocal suite, score view, synthesizer) while the rest of the Studio kept 44, so the
    same kind of button was a different size depending on the panel. The value now
    comes from one place; panels read it as `var(--studio-tap-floor)`. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   :host {
     --studio-tap-floor: 32px;
   }

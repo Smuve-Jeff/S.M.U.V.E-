@@ -1612,7 +1612,7 @@
    axis that is scarce. Portrait already hides it; short landscape does too.
    The footer only carries brand/view/BPM chips — the transport bar keeps the
    transport readouts. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 480px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 480px) {
   .comp-shell {
     /* The status strip is hidden below, so the save-failure alert — anchored to
        status + header — would otherwise drop 28px and cover the topbar it is
@@ -5634,7 +5634,7 @@ button.comp-meta-state-pill:focus-visible {
 
 /* Landscape phones need the timeline height, not a second explanatory row.
    Keep the Guided Start action at the 44px touch floor and drop the copy. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .comp-gate-return {
     margin: 0 8px 0;
     padding: 0;
@@ -5811,7 +5811,7 @@ button.comp-meta-state-pill:focus-visible {
 /* Short landscape phones: the transport row and bottom navigation are
    essential, but the saved-status strip and desktop-sized chrome are not.
    Reclaim that height for the instrument without hiding any command. */
-@media (max-width: 900px) and (orientation: landscape) and (max-height: 480px) {
+@media (max-width: 900px) and (orientation: landscape) and (pointer: coarse) and (max-height: 480px) {
   .comp-drum-view .studio-project-status {
     display: none;
   }

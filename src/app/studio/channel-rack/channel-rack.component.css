@@ -370,7 +370,7 @@
     row-gap: 4px;
   }
 }
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .rack-header {
     height: 44px;
   }
@@ -888,7 +888,7 @@ button[disabled] {
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .channel-rack-channel {
     min-height: 60px;
     padding-top: 7px;
@@ -1834,7 +1834,7 @@ them. Desktop keeps the inline panel. */
    without scrolling the list. The modulator is the only casualty — it cannot
    share a 118px dock with the steps — and it stays available in portrait.
    ============================================================ */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .channel-rack-header {
     min-height: 34px;
     padding: 3px 8px;
@@ -1922,7 +1922,7 @@ them. Desktop keeps the inline panel. */
      correct on its own, overridden here by the two-class selector;
    - this block is last in the file, so it also wins ties on equal specificity.
    ════════════════════════════════════════════════════════════ */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .channel-rack-step-grid {
     flex: 0 1 auto;
     width: auto;
@@ -1951,7 +1951,7 @@ them. Desktop keeps the inline panel. */
    (844) inside a 127px / 171px list, so no channel was ever wholly visible. The lane
    is full width at this tier (706px), so sixteen 32px steps fit on one row and it
    drops from 82px to ~40px; the header gives the list back the rest. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .channel-rack-header {
     height: 28px;
     min-height: 28px;
@@ -2064,9 +2064,11 @@ them. Desktop keeps the inline panel. */
     -webkit-touch-callout: none;
   }
 
+  /* Step cells keep `touch-action: none` from their own rule: a drag-paint
+     swipe must own the gesture, or the browser claims it as a pan and cancels
+     the pointer stream after the first cells. */
   .channel-rack-header button,
-  .channel-rack-channel button,
-  .channel-rack-step-cell {
+  .channel-rack-channel button {
     touch-action: manipulation;
   }
 

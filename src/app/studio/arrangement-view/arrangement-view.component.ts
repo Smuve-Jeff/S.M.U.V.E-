@@ -848,7 +848,20 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
    */
   private fitPhoneTimeline(): void {
     if (typeof window === "undefined") return;
-    const phone = window.innerWidth <= 600 || window.innerHeight <= 500;
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const coarse =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    // Same breakpoints as the Arrangement CSS phone tiers: width <= 768 is
+    // the phone tier, and width <= 932 in landscape on a touch pointer is
+    // the phone-landscape tier. A short but wide desktop Chrome window is
+    // not a phone; keying only on height <= 500 squeezed its rows like a
+    // handset.
+    const landscape = viewportWidth > viewportHeight;
+    const phone =
+      viewportWidth <= 768 ||
+      (coarse && viewportWidth <= 932 && landscape);
     if (!phone) {
       if (this.rulerHeight !== 32) this.rulerHeight = 32;
       if (this.phoneFitApplied && !this.userZoomed) {
@@ -860,7 +873,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
 
     this.phoneFitApplied = true;
-    const landscape = window.innerHeight <= 500;
     const width = this.gridViewport?.nativeElement?.clientWidth ?? 0;
     if (width > 0 && !this.userZoomed) {
       this.barWidth.set(Math.max(24, Math.min(80, Math.round(width / 4))));
@@ -878,9 +890,6 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     // header holds four 44px buttons: a 2 x 2 grid under the 32px name row in
     // portrait (32 + 2 * 44 + 4 = 124px, so 126), and one 44px side-on row in
     // landscape (48 with its padding). A shorter row would clip the header.
-    const coarse =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(pointer: coarse)").matches;
     const touchLane = coarse ? (landscape ? 48 : 126) : 0;
     // Portrait keeps rows at 60px or taller. Below 60 the header switches to
     // the side-on compact layout and widens to 284px, which leaves a narrow
@@ -915,12 +924,37 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
   }
 
+  /**
+   * The element that owns vertical scrolling right now. Portrait and taller
+   * phones scroll `.playlist-content`; the short-landscape tier makes the
+   * container the single column scroller and leaves the content its natural
+   * height, so writing `scrollTop` to the content would move nothing.
+   */
+  private verticalScroller(): HTMLElement | null {
+    const content = this.playlistContent?.nativeElement;
+    if (!content) return null;
+    const contentScrolls =
+      typeof content.scrollHeight === "number" &&
+      content.scrollHeight > content.clientHeight + 1;
+    if (!contentScrolls && typeof content.closest === "function") {
+      const container = content.closest(".playlist-container") as HTMLElement | null;
+      if (
+        container &&
+        typeof container.scrollHeight === "number" &&
+        container.scrollHeight > container.clientHeight + 1
+      ) {
+        return container;
+      }
+    }
+    return content;
+  }
+
   /** Handle scroll wheel for zoom */
   onGridWheel(e: WheelEvent): void {
     if (!e.ctrlKey && !e.metaKey) {
       // The grid cannot scroll vertically (that would drift from the header
       // column), so hand a plain wheel to the shared scroller both live in.
-      const content = this.playlistContent?.nativeElement;
+      const content = this.verticalScroller();
       if (content && e.deltaY) {
         content.scrollTop += e.deltaY;
         e.preventDefault();
@@ -1451,7 +1485,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   onGridTouchStart(event: TouchEvent) {
     if (event.touches.length === 1) {
       const touch = event.touches[0];
-      const content = this.playlistContent?.nativeElement;
+      const content = this.verticalScroller();
       this.gridPan = content
         ? {
             startX: touch.clientX,
@@ -1475,7 +1509,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     if (event.touches.length === 1) {
       const pan = this.gridPan;
       const touch = event.touches[0];
-      const content = this.playlistContent?.nativeElement;
+      const content = this.verticalScroller();
       if (!pan || !content) return;
 
       const dy = pan.startY - touch.clientY;

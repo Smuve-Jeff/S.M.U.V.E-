@@ -137,6 +137,7 @@ describe("StudioComponent", () => {
     updateMetadata: jest.fn(),
     isDirty: signal(false),
     isSaving: signal(false),
+    waitForSaveToFinish: jest.fn(() => Promise.resolve()),
     storageDurability: signal('unknown'),
     persistenceError: signal(''),
     cloudSyncRefusal: signal(''),
@@ -158,6 +159,8 @@ describe("StudioComponent", () => {
     listLocalProjects: jest.fn().mockResolvedValue([]),
     saveLocalVersion: jest.fn().mockResolvedValue(undefined),
     listLocalVersions: jest.fn().mockResolvedValue([]),
+    deleteLocalVersion: jest.fn().mockResolvedValue(true),
+    restoreDeletedVersion: jest.fn().mockResolvedValue(true),
     loadProject: jest.fn().mockResolvedValue(null),
     deleteLocalProject: jest.fn().mockResolvedValue(true),
     keepLocalCloudVersion: jest.fn().mockResolvedValue(false),
@@ -2368,6 +2371,36 @@ describe("StudioComponent", () => {
       expect(mockProjectWorkspace.listLocalProjects).toHaveBeenCalled();
       expect(component.localSets()).toEqual([storedSet]);
       expect(component.setsBusy()).toBe(false);
+    });
+
+    it("keeps the undo button when putting a deleted version back fails", async () => {
+      const version: any = {
+        id: "version_proj_a_3",
+        projectId: "proj_a",
+        savedAt: 100,
+        title: "Rooftop Set",
+        version: 3,
+        payload: { metadata: { id: "proj_a" }, tracks: [] },
+      };
+      component.pendingVersionUndo.set({ version, projectId: "proj_a" });
+      mockProjectWorkspace.restoreDeletedVersion.mockResolvedValueOnce(false);
+
+      await component.undoVersionDelete();
+
+      expect(component.setsError()).toBe("That version could not be put back.");
+      expect(component.pendingVersionUndo()).toEqual({
+        version,
+        projectId: "proj_a",
+      });
+      expect(component.pendingUndoFor(storedSet as any)).toBe(version);
+      expect(mockSnackbar.success).not.toHaveBeenCalled();
+      expect(mockProjectWorkspace.listLocalVersions).not.toHaveBeenCalled();
+
+      mockProjectWorkspace.restoreDeletedVersion.mockResolvedValueOnce(true);
+      await component.undoVersionDelete();
+
+      expect(component.pendingVersionUndo()).toBeNull();
+      expect(mockSnackbar.success).toHaveBeenCalledWith("Version v3 is back");
     });
 
     it("snapshots a dirty sketch before opening another set", async () => {

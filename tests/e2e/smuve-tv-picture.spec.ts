@@ -1,12 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { seedAuthenticatedSession } from './helpers';
+import { isPhoneViewport, seedAuthenticatedSession } from './helpers';
 
 for (const viewport of [
   { width: 390, height: 844 },
   { width: 844, height: 390 },
   { width: 1440, height: 900 },
 ]) {
-  test(`TV programme information stays off the picture at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  test.describe(`${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: isPhoneViewport(viewport) });
+    test(`TV programme information stays off the picture at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await seedAuthenticatedSession(page);
     // Layout/transport coverage must not depend on third-party streams being up.
@@ -61,5 +63,6 @@ for (const viewport of [
       await expect(information).toBeVisible();
       await assertPictureClear();
     }
+    });
   });
 }

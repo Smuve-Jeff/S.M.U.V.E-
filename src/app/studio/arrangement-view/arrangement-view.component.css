@@ -652,7 +652,7 @@
    is raised by the same amount, so lane 1 starts at the row's top edge and
    stays level with header row 1. Hit testing still resolves correctly because
    it works from the canvas's own bounding rect. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 480px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 480px) {
   :host(.gate-active) .track-headers {
     padding-top: 0;
   }
@@ -1333,7 +1333,7 @@
   
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .playlist-header { padding-block: 5px; }
   .arrangement-mode-status { min-height: 28px; }
   .arrangement-overview { padding-block: 3px 5px; }
@@ -1712,7 +1712,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .playlist-header {
     align-items: center;
     flex-wrap: nowrap;
@@ -1794,7 +1794,7 @@
    wrapping row of tabs, transport, tools and actions costs 74px (two rows); on
    one horizontally scrolling rail it costs its tallest child plus padding, and
    the lanes get the difference back instead of being squashed. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .playlist-header {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -2117,7 +2117,9 @@
   flex: 1 1 auto;
   align-items: center;
   min-width: 0;
-  padding: 0 0 0 5px;
+  /* 8px keeps the 20px group caret's -8px hit expansion inside the track
+     header so its left edge is tappable. */
+  padding: 0 0 0 8px;
   gap: 5px;
 }
 
@@ -2190,7 +2192,7 @@
   max-height: 32px;
 }
 
-@media (max-width: 932px) and (orientation: landscape), (pointer: coarse) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .mini-btn,
   .tool-btn,
   .m-btn {
@@ -2541,7 +2543,7 @@
 /* The beginner gate already says the timeline is in guided mode. Its mode
    strip duplicates that and costs the last lane row 28px on a landscape
    phone, where the gate must also have a row. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   :host(.gate-active) .arrangement-mode-status {
     display: none;
   }
@@ -2587,7 +2589,7 @@
    measured result is 44x~29, above WCAG 2.2's 24px floor, and
    arrangement-phone-check.cjs asserts the width, the height, all four edges,
    the name, the grid and the first control button at both phone sizes. */
-@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 768px), (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .track-group-toggle {
     align-self: stretch;
     height: auto;
@@ -2605,7 +2607,7 @@
    the 159px editor taller than the strip it had. The container scrolls as one column
    instead: the lanes keep their natural height, the editor follows them, and either is
    whole once you scroll to it. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .playlist-container {
     overflow-y: auto;
   }

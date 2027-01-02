@@ -812,7 +812,7 @@
    Landscape phones reclaim row layout; touch-friendly tabs;
    focus rings.
    ============================================================ */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .knob-row {
     flex-direction: row;
     flex-wrap: wrap;
@@ -1457,7 +1457,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .synth-header {
     min-height: 48px;
     padding-block: 6px;
@@ -1495,7 +1495,7 @@
    patch rail (55px) and the section tabs (58px) were taking 170 of it, which
    left `.synth-content` a 12px scroller over 365px of knobs. All three rows
    drop to the 32px the shell uses in this tier; the content keeps the rest. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   :host {
 
   }
@@ -1649,7 +1649,7 @@
    section in a 61px row and each one clips its own content (oscillator had 451px of
    controls in 61px, envelope 244, LFO 351). Two columns with natural row heights let
    the pane scroll instead of cutting controls; the scope canvas gets its real 72px. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .synth-content {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: min-content;

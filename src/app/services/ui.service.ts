@@ -69,7 +69,7 @@ export class UIService {
   pendingChatPrompt = signal<string | null>(null);
   visualIntensity = signal(0);
   isCompactMobile = signal(false);
-  /** Portrait tablets (769–1024px, taller than wide) get the mobile shell. */
+  /** Touch portrait tablets (769–1024px, portrait) get the mobile shell. */
   isPortraitTablet = signal(false);
   holographicMode = signal(false);
 
@@ -234,14 +234,48 @@ export class UIService {
   /**
    * Responsive tiering:
    *  - ≤768px → phone (compact shell)
-   *  - 769–1024px in portrait → tablet (mobile nav/drawer, desktop canvas)
-   *  - everything else → desktop shell
+   *  - 769–932px in landscape on touch → phone-landscape tier (compact shell)
+   *  - 769–1024px in portrait on touch → tablet (mobile nav/drawer)
+   *  - everything else → desktop shell, including a desktop Chrome window
+   *    in portrait or in the phone-landscape width range with a mouse
    */
   private applyBreakpoints(): void {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    this.isCompactMobile.set(width <= 768);
-    this.isPortraitTablet.set(width > 768 && width <= 1024 && height > width);
+    const touch = this.isTouchPrimary();
+    const portrait = this.isPortraitViewport(width, height);
+    this.isCompactMobile.set(
+      width <= 768 || (touch && width <= 932 && !portrait),
+    );
+    this.isPortraitTablet.set(
+      width > 768 && width <= 1024 && touch && portrait,
+    );
+  }
+
+  /** CSS counts a square viewport as portrait (height >= width). */
+  private isPortraitViewport(width: number, height: number): boolean {
+    try {
+      if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(orientation: portrait)').matches;
+      }
+    } catch {
+      /* fall through to the geometry check */
+    }
+    return height >= width;
+  }
+
+  /** True when the primary pointer is touch; a desktop keeps its shell. */
+  private isTouchPrimary(): boolean {
+    try {
+      if (typeof window.matchMedia === 'function') {
+        return window.matchMedia('(pointer: coarse)').matches;
+      }
+    } catch {
+      /* fall through to the touch-point check */
+    }
+    return (
+      typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0
+    );
   }
 
   private readModes(key: string): MainViewMode[] {

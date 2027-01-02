@@ -529,7 +529,7 @@
 
 /* Landscape Android: use the short viewport efficiently and keep the dock
    shallow enough for the creative surface. */
-@media (max-width: 900px) and (orientation: landscape) {
+@media (max-width: 900px) and (orientation: landscape) and (pointer: coarse) {
   .comp-topbar {
     min-height: 64px;
     height: 64px;
@@ -584,7 +584,7 @@
    readable by reducing the surrounding chrome to its essential controls.
    The workspace still exposes the complete desktop utility set when the
    viewport has room. */
-@media (max-width: 900px) and (orientation: landscape) and (max-height: 480px) {
+@media (max-width: 900px) and (orientation: landscape) and (pointer: coarse) and (max-height: 480px) {
   .comp-topbar-left {
     flex: 0 0 auto;
     width: 42px;
@@ -780,9 +780,11 @@
   }
 }
 
-/* Portrait tablets (769–1024px, taller than wide): the drawer renders, so its
-   opener must too — the rule above intentionally stops at 1024px. */
-@media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
+/* Touch portrait tablets (769–1024px, portrait): the drawer renders, so its
+   opener must too — the rule above intentionally stops at 1024px. A desktop
+   Chrome portrait window has a mouse and keeps the desktop shell, so it must
+   not get an opener for a drawer that is not rendered. */
+@media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) and (pointer: coarse) {
   .comp-shell button[class~='md:hidden'] {
     display: grid;
   }

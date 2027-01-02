@@ -1,5 +1,8 @@
 .cgi-card {
   display: grid;
+  /* Keep the card track inside the FX panel instead of sizing to the widest
+     child at 320px / 200% text zoom. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.65rem;
   padding: 0.75rem;
   border: 1px solid rgba(148, 163, 184, 0.22);
@@ -16,6 +19,7 @@
 }
 
 .cgi-head {
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 0.5rem;
 }
@@ -47,15 +51,19 @@
 }
 
 .cgi-row {
+  flex-wrap: wrap;
   gap: 0.45rem;
 }
 
 .cgi-row .cgi-field {
-  flex: 1;
+  /* Grow from a 6rem basis so 200% text zoom wraps a phone row instead of
+     letting a select or range spill into the button or neighbour beside it. */
+  flex: 1 1 6rem;
 }
 
 .cgi-field {
   display: grid;
+  min-width: 0;
   gap: 0.28rem;
   color: #94a3b8;
   font-size: 0.58rem;
@@ -77,6 +85,13 @@
 .cgi-field input[type='range'] {
   width: 100%;
   accent-color: #38bdf8;
+}
+
+/* The grid track must not take a control's intrinsic width as its floor: at
+   200% text zoom that floor pushed selects and sliders out of their field. */
+.cgi-field > input,
+.cgi-field > select {
+  min-width: 0;
 }
 
 .cgi-button {
@@ -176,6 +191,16 @@
   color: #e0f2fe;
 }
 
+/* Visible help line under a preset group. Touch has no hover, and a keyboard
+   focus must reveal the same explanation a mouse tooltip used to give. */
+.cgi-hint {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.58rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
 .cgi-preset.is-active {
   border-color: rgba(125, 211, 252, 0.9);
   background: rgba(56, 189, 248, 0.28);
@@ -208,12 +233,17 @@
 
 .cgi-objects {
   display: grid;
+  /* A long unbroken model filename must not widen the implicit column: it
+     pushed the whole object row past the card and the shell. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.3rem;
   max-height: 8rem;
   overflow: auto;
 }
 
 .cgi-object {
+  flex-wrap: wrap;
+  min-width: 0;
   gap: 0.4rem;
   padding: 0.28rem 0.4rem;
   border: 1px solid rgba(148, 163, 184, 0.16);
@@ -227,18 +257,22 @@
 }
 
 .cgi-object-pick {
-  flex: 1;
+  /* Grow from a 7rem basis so the row wraps the halo/remove controls instead
+     of squeezing the object name. A long unbroken model filename wraps too:
+     it is the only cue for which model is selected, and a phone has no hover
+     title. */
+  flex: 1 1 7rem;
   min-width: 0;
   padding: 0.16rem 0;
-  overflow: hidden;
+  overflow: visible;
   border: 0;
   background: transparent;
   color: #cbd5e1;
   font-size: 0.62rem;
   font-weight: 700;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -253,7 +287,10 @@
   letter-spacing: 0.1em;
 }
 
+/* On a wrapped narrow row, keep Halo left and push remove under the color
+   swatch. On a single line the growing name already fills the free space. */
 .cgi-object-halo {
+  margin-right: auto;
   padding: 0.08rem 0.24rem;
   border: 1px solid rgba(56, 189, 248, 0.24);
   border-radius: 999px;
@@ -310,6 +347,9 @@
 
 .cgi-object-editor {
   display: grid;
+  /* The UA fieldset floor is min-content; a long model filename would hold
+     the editor open past the card without this. */
+  min-width: 0;
   gap: 0.45rem;
   margin: 0;
   padding: 0.5rem;
@@ -319,17 +359,25 @@
 }
 
 .cgi-object-editor legend {
+  max-width: 100%;
   padding: 0 0.3rem;
   color: #7dd3fc;
   font-size: 0.52rem;
   font-weight: 900;
   letter-spacing: 0.1em;
+  /* Keep the inherited line box so adding wrap rules does not change the
+     inspector's desktop height; wrapped long model names still space evenly. */
+  line-height: inherit;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .cgi-axis-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Each axis field keeps the 2.75rem touch floor; at 320px / 200% text the
+     three across shrank to 38px, so the grid drops to fewer columns. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 2.75rem), 1fr));
   gap: 0.4rem;
 }
 
@@ -425,6 +473,7 @@
 
 .cgi-key-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
   color: #94a3b8;
@@ -465,26 +514,51 @@
   opacity: 0.6;
 }
 
-/* Touch targets: the row-sized controls in this panel are sized for a mouse at
-   desktop density; a phone needs a finger-sized box for the object name, the
-   halo toggle, the remove button, the finish chips and the key chips. */
-@media (hover: none) {
+/* Angular scopes the Lab's coarse-pointer rules to the parent template, so the
+   child panel carries its own 44px floor and 16px no-zoom rule. */
+@media (hover: none), (pointer: coarse) {
+  /* A two-row object is ~105px tall, so the 8rem scroller showed only one
+     object on wide touch tablets. Let the page scroll instead. */
+  .cgi-objects {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .cgi-button,
+  .cgi-select,
+  .cgi-number,
+  .cgi-field input[type='range'],
+  .cgi-preset,
   .cgi-object-pick,
   .cgi-object-halo,
   .cgi-object-remove,
   .cgi-object input[type='color'],
   .cgi-key,
-  .cgi-preset,
   .cgi-track-head button,
-  .cgi-key-actions button {
-    min-height: 1.9rem;
+  .cgi-key-actions button,
+  .cgi-toggles label,
+  .cgi-import {
+    min-height: 2.75rem;
+  }
+
+  .cgi-card button {
+    min-width: 2.75rem;
+  }
+
+  .cgi-button,
+  .cgi-object-halo,
+  .cgi-key,
+  .cgi-preset {
+    padding-block: 0.4rem;
   }
 
   .cgi-object-halo,
   .cgi-key,
-  .cgi-preset {
-    padding-block: 0.3rem;
-    font-size: 0.62rem;
+  .cgi-preset,
+  .cgi-object-pick,
+  .cgi-key-actions button,
+  .cgi-track-head button {
+    font-size: 0.72rem;
   }
 
   /* The name is the only way to open an object's inspector, so it needs the
@@ -492,22 +566,28 @@
   .cgi-object-pick {
     display: flex;
     align-items: center;
-    font-size: 0.68rem;
   }
 
-  .cgi-object input[type='color'] {
-    width: 2rem;
-    height: 1.9rem;
+  .cgi-object input[type='color'],
+  .cgi-object-remove {
+    width: 2.75rem;
+    height: 2.75rem;
   }
 
   .cgi-object-remove {
-    width: 2rem;
-    height: 2rem;
-    font-size: 1rem;
+    font-size: 1.2rem;
   }
 
   .cgi-key-actions button,
   .cgi-track-head button {
-    padding: 0.35rem 0.55rem;
+    padding: 0.4rem 0.6rem;
+  }
+
+  /* iOS zooms on focus below 16px; keep selects, numbers and text at 16px. */
+  .cgi-select,
+  .cgi-number,
+  .cgi-card input[type='text'],
+  .cgi-card textarea {
+    font-size: 16px;
   }
 }

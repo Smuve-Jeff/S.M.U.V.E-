@@ -40,25 +40,46 @@ const desktopWorkspaces = [
   { name: 'short landscape', width: 1366, height: 768 },
 ];
 
+// One boot per desktop size: switching views in place keeps the exact layout
+// checks without paying the full app boot for all 22 views again. Deep-link
+// boot for every view is covered by studio-quality-sweep.spec.ts.
 for (const viewport of desktopWorkspaces) {
   test.describe(`Studio production views · desktop ${viewport.name}`, () => {
-    for (const view of productionViews) {
-      test(`${view.route} stays inside the production canvas`, async ({ page }) => {
-        const pageErrors: string[] = [];
-        page.on('pageerror', (error) => pageErrors.push(error.message));
+    test('every view stays inside the production canvas', async ({ page }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await seedAuthenticatedSession(page);
+      await page.goto('/studio-classic?view=arrangement');
 
-        await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await seedAuthenticatedSession(page);
-        await page.goto(`/studio-classic?view=${view.route}`);
-        await expect(page).toHaveURL(new RegExp(`/studio-classic\\?view=${view.route}`));
+      const workspace = page.locator('[data-studio-workspace]');
+      const canvas = page.locator('.comp-canvas.studio-primary-canvas');
+      await expect(workspace).toHaveAttribute('data-studio-workspace', 'arrangement');
+      await expect(canvas).toBeVisible();
 
-        const workspace = page.locator('[data-studio-workspace]');
-        const canvas = page.locator('.comp-canvas.studio-primary-canvas');
-        const surface = page.locator(view.selector).first();
+      let activeRoute = 'arrangement';
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) =>
+        pageErrors.push(`${activeRoute}: ${error.message}`),
+      );
 
+      for (const view of productionViews) {
+        activeRoute = view.route;
+        await page.evaluate((target) => {
+          const studio = (window as any).ng.getComponent(
+            document.querySelector('app-studio'),
+          );
+          studio.setActiveView(target);
+        }, view.route);
         await expect(workspace).toHaveAttribute('data-studio-workspace', view.route);
+        const surface = page.locator(view.selector).first();
         await expect(canvas).toBeVisible();
         await expect(surface).toBeVisible();
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        );
 
         const layout = await page.evaluate((surfaceSelector) => {
           const root = document.documentElement;
@@ -94,27 +115,23 @@ for (const viewport of desktopWorkspaces) {
           };
         }, view.selector);
 
-        const horizontalOverflow = Math.max(
-          layout.documentWidth,
-          layout.bodyWidth,
-        ) - layout.viewportWidth;
-        expect(
+        const horizontalOverflow =
+          Math.max(layout.documentWidth, layout.bodyWidth) -
+          layout.viewportWidth;
+        expect.soft(
           horizontalOverflow,
           `${view.route} must not create page-level horizontal overflow`,
         ).toBeLessThanOrEqual(1);
-        expect(layout.workspaceWidth).toBeGreaterThan(0);
-        expect(layout.workspaceHeight).toBeGreaterThan(0);
-        expect(layout.canvasWidth).toBeGreaterThan(320);
-        expect(layout.canvasHeight).toBeGreaterThan(180);
-        expect(layout.surfaceLeft).toBeGreaterThanOrEqual(layout.canvasLeft - 1);
-        expect(layout.surfaceTop).toBeGreaterThanOrEqual(layout.canvasTop - 1);
-        expect(layout.surfaceRight).toBeLessThanOrEqual(layout.canvasRight + 1);
-        expect(layout.surfaceBottom).toBeLessThanOrEqual(layout.canvasBottom + 1);
-        expect(
-          pageErrors,
-          `${view.route} should not emit uncaught browser errors`,
-        ).toEqual([]);
-      });
-    }
+        expect.soft(layout.workspaceWidth, `${view.route} workspace width`).toBeGreaterThan(0);
+        expect.soft(layout.workspaceHeight, `${view.route} workspace height`).toBeGreaterThan(0);
+        expect.soft(layout.canvasWidth, `${view.route} canvas width`).toBeGreaterThan(320);
+        expect.soft(layout.canvasHeight, `${view.route} canvas height`).toBeGreaterThan(180);
+        expect.soft(layout.surfaceLeft, `${view.route} surface left`).toBeGreaterThanOrEqual(layout.canvasLeft - 1);
+        expect.soft(layout.surfaceTop, `${view.route} surface top`).toBeGreaterThanOrEqual(layout.canvasTop - 1);
+        expect.soft(layout.surfaceRight, `${view.route} surface right`).toBeLessThanOrEqual(layout.canvasRight + 1);
+        expect.soft(layout.surfaceBottom, `${view.route} surface bottom`).toBeLessThanOrEqual(layout.canvasBottom + 1);
+      }
+      expect(pageErrors, 'views should not emit uncaught browser errors').toEqual([]);
+    });
   });
 }

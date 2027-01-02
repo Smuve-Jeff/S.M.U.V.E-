@@ -104,6 +104,11 @@ describe('ImageVideoLabComponent section disclosures', () => {
       expect(template).toContain('role="status"');
       expect(template).toContain('resumingProjectName()');
       expect(template).toContain('Reopening your last project');
+      // The gate is a sibling of the transformed shell, never a fixed child
+      // that would anchor to the tall page instead of the viewport.
+      const resumeAt = template.indexOf('class="cinema-resume-overlay"');
+      expect(resumeAt).toBeGreaterThan(template.indexOf('@if (scrubBubble()'));
+      expect(resumeAt).toBeLessThan(template.indexOf('@if (learnOpen())'));
     });
 
     it('keeps the folded groups labelled for assistive tech', () => {
@@ -178,7 +183,7 @@ describe('ImageVideoLabComponent section disclosures', () => {
       );
       expect(template).toContain('h-11 md:h-8');
       // The lane grows with the clip instead of cropping it.
-      expect(template).toContain('class="h-12 bg-background/50');
+      expect(template).toContain('class="timeline-lane bg-background/50');
     });
 
     it('offers the master raster and rate beside the capture window', () => {

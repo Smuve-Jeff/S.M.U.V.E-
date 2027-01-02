@@ -63,13 +63,22 @@
           <button
             type="button"
             class="cgi-preset"
-            [title]="preset.description"
+            aria-describedby="cgi-stage-hint"
+            (focus)="showPresetHint('stage', preset)"
             (click)="applyPreset(preset.id)"
           >
             {{ preset.label }}
           </button>
         }
       </div>
+      <p id="cgi-stage-hint" class="cgi-hint" role="status">
+        {{
+          hintFor(
+            'stage',
+            'Stage looks set the lights, camera, finish and motion together.'
+          )
+        }}
+      </p>
 
       <div class="cgi-finish-all">
         <span class="cgi-finish-label">Finish all</span>
@@ -80,7 +89,8 @@
               class="cgi-preset"
               [class.is-active]="stage.materialPreset === preset.id"
               [attr.aria-pressed]="stage.materialPreset === preset.id"
-              [title]="preset.description"
+              aria-describedby="cgi-finish-hint"
+              (focus)="showPresetHint('finish', preset)"
               (click)="applySceneMaterialPreset(preset.id)"
             >
               {{ preset.label }}
@@ -91,13 +101,17 @@
             class="cgi-preset"
             [class.is-active]="!stage.materialPreset"
             [attr.aria-pressed]="!stage.materialPreset"
-            title="Clear the inherited finish for new primitives."
+            aria-describedby="cgi-finish-hint"
+            (focus)="showClearFinishHint()"
             (click)="clearSceneMaterialPreset()"
           >
             Clear
           </button>
         </div>
       </div>
+      <p id="cgi-finish-hint" class="cgi-hint" role="status">
+        {{ hintFor('finish', 'Finish all gives every object the same finish.') }}
+      </p>
 
       <label class="cgi-field">
         <span>Camera move</span>
@@ -385,6 +399,9 @@
         }
       </fieldset>
 
+      <p id="cgi-halo-hint" class="cgi-hint">
+        HALO turns each object’s bloom glow on or off.
+      </p>
       <div class="cgi-objects" aria-label="CGI scene objects">
         @for (object of stage.objects; track object.id) {
           <div
@@ -415,12 +432,12 @@
               class="cgi-object-halo"
               [class.muted]="object.bloom === false"
               [attr.aria-pressed]="object.bloom !== false"
-              [attr.aria-label]="'Bloom halo for ' + object.name"
-              [title]="
-                object.bloom === false
-                  ? 'Bloom halo is muted for this object'
-                  : 'Mute this object’s bloom halo'
+              [attr.aria-label]="
+                (object.bloom === false
+                  ? 'Turn on bloom halo for '
+                  : 'Mute bloom halo for ') + object.name
               "
+              aria-describedby="cgi-halo-hint"
               (click)="setObjectBloom(object.id, object.bloom === false)"
             >
               {{ object.bloom === false ? 'NO HALO' : 'HALO' }}
@@ -491,13 +508,22 @@
                 <button
                   type="button"
                   class="cgi-preset"
-                  [title]="preset.description"
+                  aria-describedby="cgi-primitive-finish-hint"
+                  (focus)="showPresetHint('object', preset)"
                   (click)="applyMaterialPreset(object.id, preset.id)"
                 >
                   {{ preset.label }}
                 </button>
               }
             </div>
+            <p id="cgi-primitive-finish-hint" class="cgi-hint" role="status">
+              {{
+                hintFor(
+                  'object',
+                  'Choose a finish to change the object’s metal, roughness and glow.'
+                )
+              }}
+            </p>
 
             <div class="cgi-row">
               <label class="cgi-field">
@@ -554,7 +580,8 @@
                 class="cgi-preset"
                 [class.is-active]="!object.materialPreset"
                 [attr.aria-pressed]="!object.materialPreset"
-                title="Keep the model's own metalness, roughness and glow."
+                aria-describedby="cgi-object-finish-hint"
+                (focus)="showOwnFinishHint()"
                 (click)="clearObjectMaterialPreset(object.id)"
               >
                 Own
@@ -565,13 +592,22 @@
                   class="cgi-preset"
                   [class.is-active]="object.materialPreset === preset.id"
                   [attr.aria-pressed]="object.materialPreset === preset.id"
-                  [title]="preset.description"
+                  aria-describedby="cgi-object-finish-hint"
+                  (focus)="showPresetHint('object', preset)"
                   (click)="applyMaterialPreset(object.id, preset.id)"
                 >
                   {{ preset.label }}
                 </button>
               }
             </div>
+            <p id="cgi-object-finish-hint" class="cgi-hint" role="status">
+              {{
+                hintFor(
+                  'object',
+                  'Choose a finish to override the model’s own material.'
+                )
+              }}
+            </p>
           }
 
           <div class="cgi-halo-editor">

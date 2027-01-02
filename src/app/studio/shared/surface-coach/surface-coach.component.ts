@@ -184,7 +184,7 @@ import { Component, EventEmitter, Input, Output } from "@angular/core";
 
       /* Short landscape phones: keep the tip on one compact row so it leaves
          room for the Piano Roll grid inside the short workspace. */
-      @media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+      @media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
         :host {
           padding: 0 8px;
         }
@@ -227,7 +227,7 @@ import { Component, EventEmitter, Input, Output } from "@angular/core";
       /* Very short landscape phones (740×360, 667×375): the optional tip costs
          the whole Piano Roll grid, so keep the editing surface instead. It
          stays visible at 390px landscape and taller. */
-      @media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
+      @media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 380px) {
         :host {
           display: none;
         }

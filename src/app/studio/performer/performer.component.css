@@ -3894,7 +3894,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .performer-header {
     min-height: 52px;
     padding: 6px 10px;
@@ -4217,7 +4217,7 @@ disclosure. Record arm, monitor and phantom stay visible. */
    two bands was on screen and the rack itself was pushed past the canvas. The
    header keeps one line and its brand rail scrolls sideways instead of wrapping.
    Bands are pinned so the metering deck cannot be squeezed. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .performer-shell > * {
     flex: 0 0 auto;
   }
@@ -4267,7 +4267,7 @@ disclosure. Record arm, monitor and phantom stay visible. */
    y=436 — entirely below the screen. Keep the header on one line, fold the
    meters/waveform behind the existing Rack & levels disclosure, and bound the
    take rail so the instrument itself gets the remaining height. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 500px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
   .perf-header {
     flex-wrap: nowrap;
     min-height: 50px;
@@ -4763,7 +4763,7 @@ disclosure. Record arm, monitor and phantom stay visible. */
    viewport first; the instrument rack and record transport stay one tap away
    behind the existing header Rack & levels toggle. The piano rail drops its
    desktop padding so a full playable row fits in the 72px viewport floor. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .performer-shell:not(.perf-tools-open) .performer-rack,
   .performer-shell:not(.perf-tools-open) .performer-meter-deck {
     display: none;

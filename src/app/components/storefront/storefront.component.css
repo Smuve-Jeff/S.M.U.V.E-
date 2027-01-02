@@ -42,6 +42,24 @@
   color: #fff;
 }
 
+/* On a 320px phone the 24px shell padding plus the 32px hero padding left
+   less room than the 38px title word, and the 280px SKU grid track overflowed
+   the 272px content box. Tighten the gutters and let the title wrap. */
+@media (max-width: 480px) {
+  .store-shell {
+    padding: 20px 16px 48px;
+  }
+
+  .store-hero {
+    padding: 20px 16px;
+  }
+
+  .hero-title {
+    font-size: 1.9rem;
+    overflow-wrap: anywhere;
+  }
+}
+
 .hero-sub {
   max-width: 720px;
   font-size: 0.95rem;

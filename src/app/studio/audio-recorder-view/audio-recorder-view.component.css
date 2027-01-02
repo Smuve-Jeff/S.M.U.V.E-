@@ -1778,7 +1778,7 @@
 
 /* Phone landscape: the stacked transport made the REC button and the meter
    fall below the fold on a 390×844 rotated viewport. Two columns fit both. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .arv-shell {
     padding: 8px 10px calc(14px + env(safe-area-inset-bottom, 0px));
     gap: 10px;
@@ -2214,7 +2214,7 @@
    (record button, take metadata, monitor controls) moves ahead of the input picker
    and meters so it is on the first screen; everything keeps its place below and the
    view still scrolls. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .arv-shell {
     padding: 6px 8px;
     gap: 8px;

@@ -682,7 +682,7 @@
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .spg-shell {
     padding: 8px 10px;
     gap: 7px;
@@ -837,7 +837,7 @@
 /* Landscape phones (740x360, 844x390): the 63px header and 29px foot left the pad
    grid 52px (740) / 96px (844) — two rows of thumb-sized cells did not fit. The
    header is one thin line, the grid takes the remaining height with 44px cells. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .spg-shell {
     padding: 2px 8px;
     gap: 3px;

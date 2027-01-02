@@ -19,7 +19,8 @@ import { SnackbarService } from "../../services/snackbar.service";
 import { SmartRecordingService } from "../smart-recording.service";
 import { VocalBackingTrackService } from "../backing-track.service";
 import { AUDITION_PREFS_KEY } from "./audition-settings.util";
-import { makeWavBlob } from "../../testing/mocks/wav-fixture";
+import { AudioImportService } from "../audio-import.service";
+import { makeWavBlob, makeWavBlobFromChannels } from "../../testing/mocks/wav-fixture";
 
 describe("VocalSuiteComponent", () => {
   let component: VocalSuiteComponent;
@@ -36,6 +37,11 @@ describe("VocalSuiteComponent", () => {
   const masteringOutput = { id: "mastering-output" };
   const mockSmartRecording = {
     addTakeFromRecording: jest.fn().mockResolvedValue(null),
+  };
+  const audioImportMock = {
+    pitchShiftBuffer: jest.fn(() => {
+      throw new Error("buffer path should not run for a readable take");
+    }),
   };
 
   beforeEach(async () => {
@@ -177,6 +183,7 @@ describe("VocalSuiteComponent", () => {
       providers: (testProviders = [
         { provide: MusicManagerService, useValue: musicManagerMock },
         { provide: VocalBackingTrackService, useValue: backingMock },
+        { provide: AudioImportService, useValue: audioImportMock },
         {
           provide: AudioEngineLatencyService,
           useValue: (latencyMock = {
@@ -1270,76 +1277,159 @@ describe("VocalSuiteComponent", () => {
     expect(component.takeEnvelope().length).toBeGreaterThan(0);
   });
 
-  it("streams an untouched take for audition instead of full-decoding", async () => {
-    jest.useFakeTimers();
-    const originalAudio = (globalThis as any).Audio;
-    const originalCreateObjectURL = (URL as any).createObjectURL;
-    const originalRevokeObjectURL = (URL as any).revokeObjectURL;
-    const originalMediaElementSource =
-      audioEngineMock.ctx.createMediaElementSource;
-    try {
-      const element: any = {
-        preload: "",
-        currentTime: 0,
-        play: jest.fn().mockResolvedValue(undefined),
-        pause: jest.fn(),
-        load: jest.fn(),
-        removeAttribute: jest.fn(),
-        onended: null,
-        onerror: null,
-      };
-      const connect = jest.fn();
-      const disconnect = jest.fn();
-      const createMediaElementSource = jest.fn(() => ({ connect, disconnect }));
-      const createObjectURL = jest.fn(() => "blob:take");
-      const revokeObjectURL = jest.fn();
-      (globalThis as any).Audio = jest.fn(() => element);
-      (URL as any).createObjectURL = createObjectURL;
-      (URL as any).revokeObjectURL = revokeObjectURL;
-      audioEngineMock.ctx.createMediaElementSource = createMediaElementSource;
-      const decode = jest
-        .fn()
-        .mockRejectedValue(new Error("untouched take should not decode"));
-      audioEngineMock.ctx.decodeAudioData = decode;
-      const take = makeWavBlob(2, 8000, 1);
-      microphoneServiceMock.recordedBlob.set(take);
-      component.takeTrim.set({ start: 25, end: 75 });
+  it("normalizes, trims and streams a WAV take without decoding it", async () => {
+    const sampleRate = 8000;
+    const frames = 8000;
+    const data = new Array(frames).fill(0);
+    for (let i = 2400; i <= 5600; i++) data[i] = 0.2;
+    microphoneServiceMock.recordedBlob.set(
+      makeWavBlobFromChannels([data], sampleRate),
+    );
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("take must not be decoded"));
+    audioEngineMock.ctx.decodeAudioData = decode;
 
-      await component.auditionTake();
-      jest.advanceTimersByTime(120);
-      await Promise.resolve();
+    const normalized = await component.normalizeTake();
 
-      expect(decode).not.toHaveBeenCalled();
-      expect(createMediaElementSource).toHaveBeenCalledWith(element);
-      expect(connect).toHaveBeenCalled();
-      expect(createObjectURL).toHaveBeenCalledWith(take);
-      // 25% of a 2 s take is a 0.5 s start in the kept region.
-      expect(element.currentTime).toBeCloseTo(0.5, 3);
-      expect(element.play).toHaveBeenCalledTimes(1);
-      expect(audioEngineMock.start).toHaveBeenCalled();
-      expect(component.isAuditioning()).toBe(true);
+    expect(normalized).toContain("Normalized");
+    expect(decode).not.toHaveBeenCalled();
+    expect((component as any).editedTake).toBeNull();
+    expect((component as any).editedTakeBlob).toBeTruthy();
+    expect(component.takeEnvelope().length).toBe(160);
+    expect(Math.max(...component.takeEnvelope())).toBeGreaterThan(0.5);
 
-      component.stopAudition();
+    const trimmed = await component.trimTakeSilence();
 
-      expect(element.pause).toHaveBeenCalled();
-      expect(disconnect).toHaveBeenCalled();
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:take");
-      expect(component.isAuditioning()).toBe(false);
-    } finally {
-      (globalThis as any).Audio = originalAudio;
-      (URL as any).createObjectURL = originalCreateObjectURL;
-      (URL as any).revokeObjectURL = originalRevokeObjectURL;
-      audioEngineMock.ctx.createMediaElementSource = originalMediaElementSource;
-      jest.useRealTimers();
-    }
+    expect(trimmed).toContain("Trimmed");
+    expect(decode).not.toHaveBeenCalled();
+    // 20 ms of room tone at 8 kHz is 160 frames: 2400 - 160 = 2240 frames.
+    expect(component.headTrimSeconds()).toBeCloseTo(2240 / sampleRate, 4);
+
+    await component.routeTakeToArrangement();
+
+    expect(decode).not.toHaveBeenCalled();
+    const routed = musicManagerMock.addAudioTrack.mock.calls[0][0];
+    expect(routed.name).toBe("Vocal Take 1");
+    expect(routed.clipStreamer).toBeTruthy();
+    expect(routed.clipStreamer.isAsyncWindowed()).toBe(true);
+    expect(routed.clipOriginSeconds).toBe(0);
+    // The kept region: silent head cut at 2240, tail padded to 5600 + 160 + 1.
+    expect(routed.clipLengthSeconds).toBeCloseTo((5761 - 2240) / sampleRate, 3);
+    // 0.28 s of trimmed head at 120 BPM 4/4 (2 s per bar) = 0.14 bar.
+    expect(routed.offset).toBeCloseTo(0.14, 4);
+    routed.clipStreamer.destroy();
   });
 
-  it("downloads an untouched take without decoding it", async () => {
+  it("voice-shifts a WAV take from bounded reads and streams the shifted take", async () => {
+    const sampleRate = 8000;
+    const frames = 8000;
+    const data = Array.from(
+      { length: frames },
+      (_, i) => Math.sin((i / sampleRate) * Math.PI * 2 * 220) * 0.3,
+    );
+    microphoneServiceMock.recordedBlob.set(
+      makeWavBlobFromChannels([data], sampleRate),
+    );
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("take must not be decoded"));
+    audioEngineMock.ctx.decodeAudioData = decode;
+    audioImportMock.pitchShiftBuffer.mockClear();
+
+    const status = await component.shiftVoice(7);
+
+    expect(status).toContain("Voice shifted +7");
+    expect(decode).not.toHaveBeenCalled();
+    expect(audioImportMock.pitchShiftBuffer).not.toHaveBeenCalled();
+    expect((component as any).editedTake).toBeNull();
+    expect((component as any).editedTakeBlob).toBeTruthy();
+    expect(component.takeEnvelope().length).toBe(160);
+
+    await component.routeTakeToArrangement();
+
+    expect(decode).not.toHaveBeenCalled();
+    const routed = musicManagerMock.addAudioTrack.mock.calls[0][0];
+    expect(routed.clipStreamer).toBeTruthy();
+    // Voice shift keeps the take's length.
+    expect(routed.clipLengthSeconds).toBeCloseTo(frames / sampleRate, 2);
+    expect(routed.offset).toBe(0);
+    routed.clipStreamer.destroy();
+  });
+
+  it("resets edits on a WAV take without decoding it", async () => {
+    microphoneServiceMock.recordedBlob.set(makeWavBlob(0.5, 8000, 1));
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("take must not be decoded"));
+    audioEngineMock.ctx.decodeAudioData = decode;
+    expect(await component.normalizeTake()).toContain("Normalized");
+    component.headTrimSeconds.set(0.25);
+    component.takeTrim.set({ start: 10, end: 80 });
+
+    await component.resetTakeEdits();
+
+    expect(decode).not.toHaveBeenCalled();
+    expect((component as any).editedTakeBlob).toBeNull();
+    expect((component as any).editedTake).toBeNull();
+    expect(component.headTrimSeconds()).toBe(0);
+    expect(component.takeTrim()).toEqual({ start: 0, end: 100 });
+    expect(component.takeStatus()).toContain("reset");
+    expect(component.takeEnvelope().length).toBe(160);
+  });
+
+  it("auditions the kept region of a WAV take without decoding it", async () => {
+    const sampleRate = 8000;
+    const frames = 8000;
+    const data = Array.from(
+      { length: frames },
+      (_, i) => Math.sin((i / sampleRate) * Math.PI * 2 * 220) * 0.3,
+    );
+    microphoneServiceMock.recordedBlob.set(
+      makeWavBlobFromChannels([data], sampleRate),
+    );
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("take must not be decoded"));
+    audioEngineMock.ctx.decodeAudioData = decode;
+    component.auditionInMix.set(false);
+    component.takeTrim.set({ start: 25, end: 75 });
+    const createBufferSpy = jest.spyOn(audioEngineMock.ctx, "createBuffer");
+    const createSourceSpy = jest.spyOn(
+      audioEngineMock.ctx,
+      "createBufferSource",
+    );
+
+    await component.auditionTake();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(decode).not.toHaveBeenCalled();
+    expect(component.isAuditioning()).toBe(true);
+    // 25%..75% of 8000 frames is a 4000-frame region at 8 kHz. It is scheduled
+    // as 0.25 s chunks and never copied into one 4000-frame buffer.
+    expect(createBufferSpy).not.toHaveBeenCalledWith(1, 4000, sampleRate);
+    expect(createBufferSpy).toHaveBeenCalledWith(1, 2000, sampleRate);
+    const starts = createSourceSpy.mock.results
+      .filter((result) => result.type === "return")
+      .map((result: any) => result.value.start.mock.calls[0]?.[0]);
+    expect(starts).toHaveLength(2);
+    expect(starts[0]).toBeCloseTo(0.06, 5);
+    expect(starts[1]).toBeCloseTo(0.31, 5);
+
+    await component.auditionTake();
+
+    expect(component.isAuditioning()).toBe(false);
+  });
+
+  it("downloads a trimmed WAV take from bounded reads without decoding it", async () => {
     jest.useFakeTimers();
     const originalCreateObjectURL = (URL as any).createObjectURL;
     const originalRevokeObjectURL = (URL as any).revokeObjectURL;
-    const createObjectURL = jest.fn(() => "blob:download");
-    (URL as any).createObjectURL = createObjectURL;
+    const written: Blob[] = [];
+    (URL as any).createObjectURL = jest.fn((blob: Blob) => {
+      written.push(blob);
+      return "blob:download";
+    });
     (URL as any).revokeObjectURL = jest.fn();
     const uplink = (component as any).uplinkService;
     const uplinkSpy = jest
@@ -1352,50 +1442,11 @@ describe("VocalSuiteComponent", () => {
         downloadName = this.download;
       });
     try {
-      const take = makeWavBlob(1, 8000, 1);
-      microphoneServiceMock.recordedBlob.set(take);
-      const decode = jest
-        .fn()
-        .mockRejectedValue(new Error("untouched take should not decode"));
-      audioEngineMock.ctx.decodeAudioData = decode;
-
-      await component.downloadRecording();
-
-      expect(decode).not.toHaveBeenCalled();
-      expect(createObjectURL).toHaveBeenCalledWith(take);
-      expect(downloadName).toMatch(/^SMUVE_Vocal_\d+\.wav$/);
-    } finally {
-      click.mockRestore();
-      uplinkSpy.mockRestore();
-      (URL as any).createObjectURL = originalCreateObjectURL;
-      (URL as any).revokeObjectURL = originalRevokeObjectURL;
-      jest.useRealTimers();
-    }
-  });
-
-  it("encodes only the kept region of a trimmed WAV for download", async () => {
-    jest.useFakeTimers();
-    const originalCreateObjectURL = (URL as any).createObjectURL;
-    const originalRevokeObjectURL = (URL as any).revokeObjectURL;
-    const written: Blob[] = [];
-    (URL as any).createObjectURL = jest.fn((blob: Blob) => {
-      written.push(blob);
-      return "blob:trimmed";
-    });
-    (URL as any).revokeObjectURL = jest.fn();
-    const uplink = (component as any).uplinkService;
-    const uplinkSpy = jest
-      .spyOn(uplink, "initiateUplink")
-      .mockResolvedValue(true);
-    const click = jest
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => {});
-    try {
       microphoneServiceMock.recordedBlob.set(makeWavBlob(2, 8000, 1));
       component.takeTrim.set({ start: 25, end: 75 });
       const decode = jest
         .fn()
-        .mockRejectedValue(new Error("trimmed take should not decode"));
+        .mockRejectedValue(new Error("take must not be decoded"));
       audioEngineMock.ctx.decodeAudioData = decode;
 
       await component.downloadRecording();
@@ -1405,6 +1456,7 @@ describe("VocalSuiteComponent", () => {
       // Half of 16 000 frames at 16-bit mono plus the 44-byte header.
       expect(written[0].size).toBe(44 + 8000 * 2);
       expect(written[0].type).toBe("audio/wav");
+      expect(downloadName).toMatch(/^SMUVE_Vocal_\d+\.wav$/);
     } finally {
       click.mockRestore();
       uplinkSpy.mockRestore();
@@ -1412,32 +1464,6 @@ describe("VocalSuiteComponent", () => {
       (URL as any).revokeObjectURL = originalRevokeObjectURL;
       jest.useRealTimers();
     }
-  });
-
-  it("resets take edits without decoding a WAV take", async () => {
-    microphoneServiceMock.recordedBlob.set(makeWavBlob(1, 8000, 1));
-    const decode = jest
-      .fn()
-      .mockRejectedValue(new Error("untouched take should not decode"));
-    audioEngineMock.ctx.decodeAudioData = decode;
-    (component as any).editedTake = new (globalThis as any).AudioBuffer({
-      length: 16,
-      sampleRate: 8000,
-      numberOfChannels: 1,
-    });
-    component.headTrimSeconds.set(0.5);
-    component.takeTrim.set({ start: 10, end: 60 });
-    component.takeStatus.set("edited");
-
-    await component.resetTakeEdits();
-
-    expect(decode).not.toHaveBeenCalled();
-    expect((component as any).editedTake).toBeNull();
-    expect(component.headTrimSeconds()).toBe(0);
-    expect(component.takeTrim()).toEqual({ start: 0, end: 100 });
-    expect(component.takeEnvelope()).toHaveLength(160);
-    expect(component.takeEnvelope().some((value) => value > 0)).toBe(true);
-    expect(component.takeStatus()).toContain("reset");
   });
 
   describe("mounted template", () => {

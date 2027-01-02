@@ -605,7 +605,7 @@ h1 {
   }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .score-surface {
     padding: 8px 10px;
   }
@@ -1118,7 +1118,7 @@ h1 {
    tapped was the one thing you could no longer see. One 44px row that scrolls
    sideways keeps the notation on screen while you edit. Declared after the
    base rules above so the tier wins on source order rather than !important. */
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   /* Landscape phones zoom the staff to 1.4 (see the tier above), which would
      stretch the 44px hit layer to 62px — ten chord positions instead of seven.
      Hold the layer at 44x42 so the extra room buys accuracy instead of a bigger
@@ -1197,7 +1197,7 @@ h1 {
    plus a 10px margin (48px); a one-line rail is 18px high plus a 2px margin,
    which returns the 28px the ruler takes. Declared last so it wins over the
    landscape tier on source order, with no !important. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 380px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 380px) {
   .score-toolbar {
     gap: 8px;
     min-height: 18px;

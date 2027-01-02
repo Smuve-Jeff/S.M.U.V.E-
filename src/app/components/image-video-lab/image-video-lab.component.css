@@ -192,17 +192,41 @@ canvas {
 
 .production-directives-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
+}
+
+/*
+  The three AI VFX actions sit in equal columns at normal text size, but the
+  44px touch floor and 4rem flex basis scale with text. Let the row wrap so
+  200% zoom on a 360px phone stacks the buttons instead of overlapping them.
+*/
+.ai-vfx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.ai-vfx-actions > button {
+  flex: 1 1 4rem;
 }
 
 .director-console,
 .broadcast-console {
   display: grid;
+  /* One shrinkable track: a grid item's min-content width must not push the
+     console past the sidebar at 200% text zoom. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.8rem;
   padding: 1rem;
   border: 1px solid rgba(16, 185, 129, 0.18);
   border-radius: 1rem;
   background: linear-gradient(145deg, rgba(16, 185, 129, 0.08), rgba(15, 23, 42, 0.72));
+}
+
+.director-console > *,
+.broadcast-console > * {
+  min-width: 0;
 }
 
 .broadcast-console {
@@ -298,6 +322,7 @@ canvas {
 
 .director-console-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
@@ -313,6 +338,10 @@ canvas {
 }
 
 .director-state {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 999px;
   padding: 0.3rem 0.55rem;
@@ -381,7 +410,10 @@ canvas {
 
 .director-button {
   /* 2.75rem ≈ 44px thumb target on phones; desktop relaxes at 768px. */
+  overflow-wrap: anywhere;
   min-height: 2.75rem;
+  /* Keeps the RUN button at 44px wide on every pointer type. */
+  min-width: 2.75rem;
   flex: 1 1 8rem;
   border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 0.65rem;
@@ -418,7 +450,7 @@ canvas {
   color: #10b981;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   .director-button {
     min-height: 2.2rem;
   }
@@ -438,10 +470,16 @@ canvas {
 .director-plan-card,
 .command-console {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
   padding: 0.75rem;
   border-radius: 0.7rem;
   background: rgba(2, 6, 23, 0.36);
+}
+
+.director-plan-card > *,
+.command-console > * {
+  min-width: 0;
 }
 
 .director-plan-title {
@@ -449,6 +487,21 @@ canvas {
   font-size: 0.75rem;
   font-weight: 900;
   text-transform: uppercase;
+}
+
+/*
+  Model-authored plan titles, loglines, editorial notes and attribution can
+  arrive as one unbroken token. Without wrapping they widened the Director
+  Console to ~1200-2500px on 360px touch, 1024px/200% text and desktop; only
+  the 16em block wrapped them.
+*/
+.director-plan-title,
+.director-plan-card p,
+.director-plan-editorial,
+.director-plan-editorial li,
+.director-plan-meta > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .director-plan-card p {
@@ -459,6 +512,7 @@ canvas {
 
 .director-plan-editorial {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.2rem;
   margin: 0;
   padding-left: 0.9rem;
@@ -479,6 +533,11 @@ canvas {
   font-size: 0.66rem;
   font-weight: 800;
   letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+}
+
+.director-plan-runtime > span {
+  min-width: 0;
 }
 
 .director-plan-runtime .director-button {
@@ -487,6 +546,7 @@ canvas {
 
 .director-plan-shots {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.2rem;
   margin: 0;
   padding: 0;
@@ -543,10 +603,12 @@ canvas {
 .director-plan-shot-actions {
   grid-column: 2;
   display: flex;
+  flex-wrap: wrap;
   gap: 0.3rem;
 }
 
 .director-plan-shot-actions button {
+  flex: 0 0 auto;
   border: 1px solid rgba(16, 185, 129, 0.35);
   border-radius: 999px;
   background: transparent;
@@ -580,6 +642,14 @@ canvas {
   background: rgba(16, 185, 129, 0.06);
 }
 
+.command-exchange {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.command-console p {
+  overflow-wrap: anywhere;
+}
+
 .command-exchange-label {
   color: #34d399;
   font-size: 0.52rem;
@@ -597,7 +667,7 @@ canvas {
 
 .command-history {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.4rem;
   min-width: 0;
 }
@@ -616,10 +686,12 @@ canvas {
   flex-wrap: wrap;
   gap: 0.3rem;
   min-width: 0;
+  max-width: 100%;
 }
 
 .command-history-chip {
   min-height: 2.75rem;
+  max-width: 100%;
   padding: 0.3rem 0.55rem;
   border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 0.5rem;
@@ -627,8 +699,11 @@ canvas {
   color: #cbd5e1;
   font-size: 0.55rem;
   font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
   text-align: left;
   touch-action: manipulation;
+  white-space: normal;
 }
 
 .command-hint {
@@ -644,6 +719,7 @@ canvas {
   font-weight: 900;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .director-plan-meta {
@@ -715,6 +791,7 @@ canvas {
 
 .panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
@@ -751,24 +828,46 @@ canvas {
   Lane labels stick to the left edge of the lane viewport, so panning a long
   timeline never loses track of which lane you are on. Horizontal only: adding a
   vertical offset here would also pin the label to the scroller's top edge once
-  the lanes scroll vertically, detaching it from its own lane.
+  the lanes scroll vertically, detaching it from its own lane. `sticky` (not
+  `absolute`) is the whole point — an absolutely positioned label travels with
+  the clips and leaves the viewport on the first pan.
 
-  `sticky` (not `absolute`) is the whole point — an absolutely positioned label
-  travels with the clips and leaves the viewport on the first pan.
+  The label used to be full lane height and lay over the clip row at z-20, so a
+  clip at the start of the timeline hid beneath it: a 2s still is 80px wide,
+  narrower than the 80px phone and 96px desktop label, and the selected clip's
+  ring only peeked around the name. It now sits in its own short name row above
+  the clips, reserved by `.timeline-lane`, and never covers a clip.
 */
 .track-label {
   position: sticky;
   left: 0;
   z-index: 20;
-  height: 100%;
-  /*
-    Every lane draws its clips from x=0, so this pinned label sits on top of the
-    head of the timeline — and at z-20 over the z-10 clips it was also eating
-    every pointer event there. A shot that starts at 0 could not be selected or
-    dragged by its first ~90px, which on a short clip is most of it. The label
-    is a name, not a control, so it lets input through to whatever is under it.
-  */
+  height: var(--timeline-lane-name-row, 1.15rem);
   pointer-events: none;
+}
+
+/*
+  Lanes keep their 3rem clip row and add the name row above it. Clip boxes are
+  absolutely placed against the lane, so they start below the name row.
+*/
+.timeline-lane {
+  --timeline-lane-name-row: 1.15rem;
+  height: calc(var(--timeline-lane-name-row) + 3rem);
+}
+
+.timeline-lane .clip-block {
+  top: calc(var(--timeline-lane-name-row) + 0.125rem);
+}
+
+/*
+  Only the fine-pointer desktop drops the 2.75rem clip floor; every touch or
+  coarse-pointer size keeps a 2.75rem clip, so it keeps the compact top inset
+  inside the 3rem clip row instead of spilling below the lane.
+*/
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .timeline-lane .clip-block {
+    top: calc(var(--timeline-lane-name-row) + 0.5rem);
+  }
 }
 
 /*
@@ -805,6 +904,12 @@ canvas {
 .timeline-head > * {
   flex: 0 1 auto;
   min-width: 0;
+}
+
+/* The title and zoom buttons share one row when they fit, and wrap at large
+   text zoom instead of pushing past the timeline head. */
+.timeline-head-title {
+  flex-wrap: wrap;
 }
 
 .timeline-toolbar,
@@ -926,8 +1031,18 @@ canvas {
   color: #64748b;
 }
 
+/* Visible help for terse clip tools; replaces hover-only title text. */
+.clip-tool-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.58rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 .selected-clip-name {
-  max-width: 13rem;
+  max-width: min(13rem, 100%);
   overflow: hidden;
   color: #10b981;
   text-overflow: ellipsis;
@@ -936,14 +1051,59 @@ canvas {
 
 .timeline-ruler {
   position: relative;
-  height: 1.6rem;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  /*
+   * The ruler is the scrub surface and holds the 2.75rem marker chips that
+   * sit on it. At 1.6rem on fine-pointer desktops a chip hung 7px over the
+   * first lane and caught pointers at the top of the clips below it.
+   */
+  height: 2.75rem;
   /*
    * Touch scrub surface: `touch-action: none` is required on Android Chrome —
    * without it the browser treats a horizontal touch drag as a scroll gesture,
    * fires pointercancel, and the press-drag scrub dies mid-gesture.
    */
   touch-action: none;
+}
+
+/*
+ * The focusable scrub surface fills the ruler, border included, so its hit
+ * area keeps the full 44px touch height. Marker chips sit above it.
+ */
+.timeline-ruler-track {
+  position: absolute;
+  inset: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  touch-action: none;
+}
+
+/* The ruler slider is one focus stop for pointer and keyboard seeking. */
+.timeline-ruler-track:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+  border-radius: 0.3rem;
+}
+
+/* Floating time readout that follows the finger during a ruler scrub. */
+.timeline-scrub-bubble {
+  position: fixed;
+  z-index: 80;
+  padding: 0.22rem 0.5rem;
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.94);
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.45);
+  color: #e2e8f0;
+  font-size: 0.68rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
+
+.timeline-scrub-bubble.below {
+  transform: translate(-50%, 0);
 }
 
 /*
@@ -979,6 +1139,21 @@ canvas {
 
 .selected-clip-toolbar > * {
   flex: 0 0 auto;
+}
+
+/*
+  A user-entered Multicam angle name or an imported LUT file name filled the
+  clip strip: the button and the LUT label each reached ~880px at 200% text
+  (443px at normal) inside a 256px-wide scrolling toolbar. Cap the name to the
+  strip width, ellipsize it, and keep the full value in the title.
+*/
+.selected-clip-toolbar .clip-tool-name {
+  display: inline-block;
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 /*
@@ -1037,7 +1212,7 @@ canvas {
   outline-offset: 2px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
   .clip-block {
     min-height: 0;
   }
@@ -1111,6 +1286,13 @@ canvas {
    */
   flex: 0 0 auto;
   touch-action: pan-x pan-y;
+  /*
+   * Query container for the marker chips: `cqw` below resolves against the
+   * visible timeline width, so a chip caps at the scroller instead of at a
+   * fixed rem width that ran past a 256px phone scroller at 200% text and a
+   * 287px stacked desktop timeline.
+   */
+  container-type: inline-size;
 }
 
 /*
@@ -1165,6 +1347,12 @@ canvas {
   text-align: left;
 }
 
+/* Decorative labels only: taps and drags fall through to the ruler. */
+.timeline-tick {
+  display: block;
+  pointer-events: none;
+}
+
 .timeline-tick.bar {
   border-left-color: rgba(16, 185, 129, 0.55);
   color: #10b981;
@@ -1185,6 +1373,8 @@ canvas {
   align-items: stretch;
   width: max-content;
   max-width: 10rem;
+  /* Keeps the 10rem fallback where container query units are unsupported. */
+  max-width: min(10rem, 100cqw);
   height: 2.75rem;
   border: 0;
   border-radius: 0.45rem;
@@ -1600,8 +1790,25 @@ canvas {
   text-shadow: 0 1px 2px rgba(2, 6, 23, 0.9);
 }
 
+/* Clip boxes use timeline pixels, so their padding grows with text zoom while
+   the label does not. Let the name wrap to two lines instead of cutting it. */
+.clip-block > .clip-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+/*
+  A saved project name is no-wrap and the active-project badge can be long.
+  A bounded single track keeps both inside the aside: the auto track used to
+  widen to the name, pushing every card and its delete button offscreen.
+*/
 .project-console {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
   padding: 1rem;
   border: 1px solid rgba(148, 163, 184, 0.16);
@@ -1611,6 +1818,7 @@ canvas {
 
 .project-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   margin: 0;
   padding: 0;
@@ -1620,6 +1828,7 @@ canvas {
 .project-card {
   display: flex;
   align-items: stretch;
+  min-width: 0;
   gap: 0.35rem;
   border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 0.75rem;
@@ -1648,6 +1857,7 @@ canvas {
 
 .project-open {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 2.75rem;
   gap: 0.2rem;
   flex: 1 1 auto;
@@ -1681,6 +1891,7 @@ canvas {
 }
 
 .project-maker span:first-child {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1719,6 +1930,7 @@ canvas {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .project-resume-last {
@@ -1750,6 +1962,7 @@ canvas {
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 /* A restore report has to be actionable, not a line in a toast. */
@@ -1813,6 +2026,17 @@ canvas {
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A missing filename is the only cue for picking the right file, and a touch
+   screen has no hover title: wrap it on touch instead of cutting it short. */
+@media (hover: none) {
+  .project-relink-name {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
 }
 
 .project-relink-pick {
@@ -1922,6 +2146,7 @@ canvas {
 
 .monitor-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 0.2rem;
   padding: 0.2rem;
   border-radius: 999px;
@@ -1958,6 +2183,8 @@ canvas {
   align-items: center;
   gap: 0.4rem;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .monitor-badge {
@@ -1970,7 +2197,12 @@ canvas {
   text-transform: uppercase;
   color: rgba(148, 163, 184, 0.9);
   background: rgba(148, 163, 184, 0.06);
-  white-space: nowrap;
+  max-width: 100%;
+  /* A live camera badge such as "1920×1080 @ 60fps · 15 Mbps" was 384px
+     wide on a 320px phone at 200% text and made the shell scroll sideways.
+     Let the pill wrap inside the head row instead of overflowing. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .monitor-badge.live {
@@ -2119,20 +2351,52 @@ canvas {
 }
 
 /*
+  The monitor card is a size container so the offline viewfinder overlay can
+  read the card's real height in rem: at 200% text the card is 5-9rem tall on
+  phones and narrow desktop columns while the overlay text is doubled.
+*/
+@supports (container-type: size) {
+  .monitor-card {
+    container-type: size;
+    container-name: monitor-card;
+  }
+}
+
+/*
+  Live viewfinder overlays: flip button leading, quality badge trailing. The
+  row wraps, so at 200% text the badge drops below the button instead of
+  drawing on top of it; short-card compaction lives after the base badge rule.
+*/
+.monitor-live-top {
+  position: absolute;
+  z-index: 4;
+  top: 0.75rem;
+  left: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.monitor-live-top > * {
+  pointer-events: auto;
+}
+
+/*
   The flip control sits on the picture itself: that is where a thumb already
   is, and it names the angle it will switch to, so the tap is never a guess.
   Kept at the 44px touch floor for Android gloves-and-thumbs use.
 */
 .monitor-flip {
-  position: absolute;
-  z-index: 4;
-  top: 0.75rem;
-  left: 0.75rem;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
   min-height: 2.75rem;
-  max-width: calc(100% - 1.5rem);
+  max-width: 100%;
+  margin-right: auto;
   padding: 0.4rem 0.7rem;
   border-radius: 0.7rem;
   border: 1px solid rgba(16, 185, 129, 0.35);
@@ -2145,6 +2409,12 @@ canvas {
   text-transform: uppercase;
   cursor: pointer;
   touch-action: manipulation;
+  /* The routed scroller reserves bottom padding for the mobile dock, which
+     would let focus on this on-picture button scroll the monitor top out of
+     the strip. Cancel that padding in the button's scroll box only. */
+  scroll-margin-bottom: calc(
+    -1 * (var(--mobile-dock-height, 92px) + env(safe-area-inset-bottom, 0px) + 16px)
+  );
 }
 
 .monitor-flip span:last-child {
@@ -2255,9 +2525,12 @@ canvas {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
+  /* No fixed height: the inner stack centers with auto margins when it fits
+     and scrolls from the top when text zoom makes it taller than the card. */
   padding: 1.25rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   text-align: center;
   background: radial-gradient(
     circle at 50% 45%,
@@ -2266,7 +2539,19 @@ canvas {
   );
 }
 
-.monitor-empty .material-symbols-outlined {
+.monitor-empty-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 100%;
+  /* Centers when it fits; zero on overflow, so the primary action scrolls
+     into view instead of being clipped above or below the card. */
+  margin: auto;
+}
+
+.monitor-empty-inner > .material-symbols-outlined {
   font-size: 2rem;
   color: rgba(148, 163, 184, 0.5);
 }
@@ -2289,8 +2574,10 @@ canvas {
 .monitor-empty-cta {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.4rem;
   min-height: 2.75rem;
+  max-width: 100%;
   margin-top: 0.35rem;
   padding: 0.5rem 1.1rem;
   border-radius: 0.75rem;
@@ -2300,9 +2587,22 @@ canvas {
   font-size: 0.64rem;
   font-weight: 900;
   letter-spacing: 0.12em;
+  text-align: center;
   text-transform: uppercase;
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.monitor-empty-cta .material-symbols-outlined {
+  /* The overlay's decorative icon rule used to match this icon too and blew
+     the button icon up to 2rem, wrapping the label in narrow cards. */
+  font-size: 1.15em;
+  color: inherit;
+}
+
+.monitor-empty-cta > span:not(.material-symbols-outlined) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .monitor-empty-cta:active:not(:disabled) {
@@ -2314,14 +2614,54 @@ canvas {
   cursor: progress;
 }
 
+/*
+  Short monitor cards at large text: the scaled stack is several times the
+  card height on phones (5-7rem) and narrow desktop columns. Tighten spacing
+  and drop the decorative icon first, then the copy, then the title, so the
+  primary action stays visible. Anything shorter still scrolls in the overlay.
+*/
+@container monitor-card (max-height: 11rem) {
+  .monitor-empty {
+    padding: 0.5rem;
+  }
+
+  .monitor-empty-inner {
+    gap: 0.25rem;
+  }
+
+  .monitor-empty-cta {
+    padding-inline: 0.6rem;
+  }
+
+  .monitor-empty-inner > .material-symbols-outlined {
+    display: none;
+  }
+}
+
+@container monitor-card (max-height: 7rem) {
+  .monitor-empty-copy {
+    display: none;
+  }
+
+  /* At 200% text the 2.75rem recovery chip with a 1rem bottom offset is
+     taller than the shortest PROGRAM cards and its top edge leaves the card. */
+  .camera-retry-chip {
+    bottom: 0.4rem;
+    left: 0.4rem;
+  }
+}
+
+@container monitor-card (max-height: 6rem) {
+  .monitor-empty-title {
+    display: none;
+  }
+}
+
 .monitor-rec {
-  position: absolute;
-  z-index: 3;
-  top: 0.85rem;
-  right: 0.85rem;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  min-width: 0;
   max-width: 70%;
   overflow: hidden;
   padding: 0.3rem 0.65rem;
@@ -2338,12 +2678,92 @@ canvas {
   text-overflow: ellipsis;
 }
 
+.monitor-rec > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .monitor-rec-dot {
   flex: 0 0 auto;
   width: 0.4rem;
   height: 0.4rem;
   border-radius: 999px;
   background: currentColor;
+}
+
+/*
+  Short live viewfinder at large text: the 2.75rem flip button and the quality
+  badge stacked taller than the shortest monitors, so both compact. The px
+  floors keep the 44px touch target and legible text even if a very short
+  monitor is opened without text zoom. This block follows the base rules so
+  the compact values win the cascade.
+*/
+@container monitor-card (max-height: 10rem) {
+  .monitor-live-top {
+    top: 0.4rem;
+    left: 0.4rem;
+    right: 0.4rem;
+    gap: 0.2rem;
+  }
+
+  /* Scoped under the row so these beat the coarse-pointer button floor
+     (`.cinema-shell button`), which would otherwise restore 2.75rem here. */
+  .monitor-live-top .monitor-flip {
+    gap: 0.2rem;
+    min-height: max(1.5rem, 44px);
+    padding: 0.15rem 0.4rem;
+    border-radius: 0.5rem;
+    font-size: max(0.5rem, 10px);
+    letter-spacing: 0.04em;
+  }
+
+  .monitor-live-top .monitor-flip .material-symbols-outlined {
+    flex: 0 0 auto;
+    font-size: max(0.7rem, 12px);
+  }
+
+  .monitor-live-top .monitor-flip span:last-child {
+    min-width: 0;
+  }
+
+  .monitor-live-top .monitor-rec {
+    max-width: 100%;
+    gap: 0.2rem;
+    padding: 0.15rem 0.35rem;
+    font-size: max(0.42rem, 9px);
+    letter-spacing: 0.04em;
+  }
+
+  .monitor-live-top .monitor-rec-dot {
+    width: 0.3rem;
+    height: 0.3rem;
+  }
+}
+
+/*
+  Wide camera feeds (20:9, 2.39:1) make the card too short to stack the badge
+  under the flip button at 200% text. On those cards the two overlays share one
+  row, the flip keeps its touch target, and the badge takes the remaining width
+  and ellipsizes its quality text. The container query measures the content box
+  (1px border outside), so 4.625rem keeps 16:9 at 320px and 2.39:1 at 412px in
+  the stacked tier (~10px HUD clearance) with the full badge text.
+*/
+@container monitor-card (max-height: 4.625rem) {
+  .monitor-live-top {
+    flex-wrap: nowrap;
+  }
+
+  .monitor-live-top .monitor-flip {
+    flex: 0 1 auto;
+    max-width: 50%;
+  }
+
+  .monitor-live-top .monitor-rec {
+    flex: 1 1 0;
+    min-width: 0;
+  }
 }
 
 .monitor-rec.recording {
@@ -2370,6 +2790,7 @@ canvas {
   z-index: 3;
   inset: auto 0.85rem 0.85rem 0.85rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -2406,8 +2827,81 @@ canvas {
   background: currentColor;
 }
 
+/* The idle HUD's two pills wrap onto two rows at 200% text, which is taller
+   than the shortest cards. Compact pills hugging the corner keep both the
+   transport and the source label readable inside the monitor. This block
+   follows the base HUD rules so the compact values win the cascade. The
+   7.25rem cap clears the normal 320px PROGRAM card (7.74rem), which keeps its
+   full-size pills. */
+@container monitor-card (max-height: 7.25rem) {
+  .monitor-hud {
+    inset: auto 0.4rem 0.4rem 0.4rem;
+    gap: 0.25rem;
+  }
+
+  .monitor-transport,
+  .monitor-source-tag {
+    gap: 0.2rem;
+    padding: 0.15rem 0.35rem;
+    border-radius: 0.4rem;
+    font-size: 0.42rem;
+    letter-spacing: 0.04em;
+  }
+
+  .monitor-dot {
+    width: 0.3rem;
+    height: 0.3rem;
+  }
+}
+
+/*
+  A live camera card stacks the flip button and REC badge above the HUD, so it
+  needs the compact HUD sooner than an idle PROGRAM card of the same height:
+  the 160px-wide, 151px-tall landscape card (9.45rem) has room for the badge
+  only with compact pills. Scoping to the HUD beside `.monitor-live-top` keeps
+  the normal 320px PROGRAM card's full-size pills untouched.
+*/
+@container monitor-card (max-height: 10rem) {
+  .monitor-live-top ~ .monitor-hud {
+    inset: auto 0.4rem 0.4rem 0.4rem;
+    gap: 0.25rem;
+  }
+
+  .monitor-live-top ~ .monitor-hud .monitor-transport,
+  .monitor-live-top ~ .monitor-hud .monitor-source-tag {
+    gap: 0.2rem;
+    padding: 0.15rem 0.35rem;
+    border-radius: 0.4rem;
+    font-size: 0.42rem;
+    letter-spacing: 0.04em;
+  }
+
+  .monitor-live-top ~ .monitor-hud .monitor-dot {
+    width: 0.3rem;
+    height: 0.3rem;
+  }
+}
+
+/*
+  Very short live cards: a 568×320 phone at 200% text leaves the monitor about
+  108px tall. Tighter insets keep the one-row overlays and compact HUD clear of
+  each other and of the bottom border.
+*/
+@container monitor-card (max-height: 4rem) {
+  .monitor-live-top {
+    top: 0.3rem;
+    left: 0.3rem;
+    right: 0.3rem;
+  }
+
+  .monitor-live-top ~ .monitor-hud {
+    inset: auto 0.3rem 0.3rem 0.3rem;
+  }
+}
+
 .monitor-transport-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.65rem;
@@ -2505,6 +2999,7 @@ canvas {
 
 .capture-deck-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
@@ -2617,7 +3112,16 @@ canvas {
 }
 
 .capture-field-label {
+  /* The label only names the field: clamp a long unbroken camera name to two
+     rows (it took 7 rows, 161px, on a 320px phone at 200% text). The full
+     name stays in the title, the select options and the angle buttons. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   font-size: 0.56rem;
+  line-height: 1.2;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2637,6 +3141,11 @@ canvas {
 
 .capture-select:disabled {
   opacity: 0.5;
+}
+
+/* The still hold dropdown was only as wide as its "2s" label (38px). */
+.still-hold-select {
+  min-width: 2.75rem;
 }
 
 /*
@@ -2704,7 +3213,10 @@ canvas {
 }
 
 .capture-angle {
-  flex: 1 1 auto;
+  /* Grow to fill the rail, but never shrink: a long device label wraps
+     inside a full rail-width button and the rail scrolls to the next camera
+     instead of squeezing three cameras into one-character-wide columns. */
+  flex: 1 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2840,6 +3352,7 @@ canvas {
   display: grid;
   gap: 0.3rem;
   width: 9.5rem;
+  max-width: 100%;
 }
 
 .capture-thumb {
@@ -2879,13 +3392,18 @@ canvas {
 .capture-card-actions {
   display: flex;
   gap: 0.3rem;
+  min-width: 0;
 }
 
-.capture-card-actions button {
+.cinema-shell .capture-card-actions button {
   flex: 1 1 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  /* Three buttons share a 9.5rem card: let them shrink below the global
+     2.75rem button floor while each target stays wider than 44px. */
+  min-width: 0;
+  padding: 0;
   min-height: 2.75rem;
   border-radius: 0.5rem;
   border: 1px solid rgba(148, 163, 184, 0.2);
@@ -2907,6 +3425,65 @@ canvas {
   color: rgba(148, 163, 184, 0.8);
 }
 
+/*
+  The live status line repeats the camera device name and its frame rate.
+  With a long unbroken hardware name it wrapped to five rows (144px) on a
+  320px phone at 200% text and four rows on a 1024px desktop. Keep it to two
+  rows; the full text stays in the DOM and the title for screen readers and
+  hover, and the name is also in the Input select and angle buttons.
+*/
+.capture-detail-live {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/*
+  Camera device labels come from the user's hardware: USB capture cards and
+  virtual cameras often report long names with no spaces. The deck used to
+  widen to ~1097px on phones, and its Settings pane to 533px inside a 237px
+  desktop column, because the Input and Angle labels, the nowrap angle buttons
+  and the camera failure line had no break point. Keep every deck grid on a
+  shrinkable track, wrap device names anywhere, let each angle button fit the
+  rail that scrolls between cameras (with no flex shrink), and wrap long
+  camera errors inside the deck.
+*/
+.capture-deck,
+.capture-settings,
+.capture-field,
+.capture-angles {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.capture-deck-row > *,
+.capture-field > *,
+.capture-field-label,
+.capture-detail,
+.camera-error,
+.camera-warning {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.capture-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.capture-angle {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.capture-angle .material-symbols-outlined {
+  flex: 0 0 auto;
+}
+
 @media (hover: hover) {
   .capture-shutter:hover:not(:disabled) {
     border-color: rgba(16, 185, 129, 0.5);
@@ -2916,6 +3493,24 @@ canvas {
   .capture-card-actions button:hover {
     border-color: rgba(16, 185, 129, 0.45);
     color: #10b981;
+  }
+}
+
+/*
+  At 200% text zoom the three-column deck no longer fits beside the rem-scaled
+  sidebar: the shutters alone need 440px and squeeze the settings and tray
+  columns to 0px. Stack the deck below 63.99em (2048px at 200%, 1024px at
+  normal text, where the 1023.98px rule already stacks it). Three columns
+  return above that with enough width for the Capture quality select.
+*/
+@media (max-width: 63.99em) {
+  .capture-deck-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .capture-shutters {
+    flex-wrap: wrap;
+    justify-content: center;
   }
 }
 
@@ -2975,6 +3570,7 @@ canvas {
 .timeline-scroller-touch,
 .clip-block,
 .timeline-ruler,
+.timeline-ruler-track,
 .track-label,
 .timeline-marker {
   -webkit-user-select: none;
@@ -2997,15 +3593,6 @@ canvas {
   .clip-block {
     height: 2rem;
     top: 0.25rem;
-  }
-
-  /*
-    The ruler is the scrub surface (press-and-drag), not a decoration, so on
-    touch widths it clears the same 44px floor as every other control instead
-    of being a 26px strip a thumb has to aim at.
-  */
-  .timeline-ruler {
-    height: 2.75rem;
   }
 }
 
@@ -3100,10 +3687,6 @@ canvas {
     border-radius: 0.75rem;
   }
 
-  .monitor-transport-bar {
-    flex-wrap: wrap;
-  }
-
   .monitor-scrub {
     order: 3;
     flex-basis: 100%;
@@ -3135,6 +3718,7 @@ canvas {
 */
 .section-head-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -3144,7 +3728,10 @@ canvas {
    toggle is hidden, so this wrapper is transparent. */
 .section-head-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   gap: 0.5rem;
 }
 
@@ -3215,6 +3802,20 @@ canvas {
   background: rgba(2, 6, 23, 0.35);
 }
 
+/*
+  Phone widths: Title Cards and Voice Overlay actions share two columns, so
+  their labels wrap. Let the button grow past h-10 / 44px instead of spilling
+  text above and below its border. The 16em block refines this at 200% text.
+*/
+@media (max-width: 767.98px) {
+  .fx-action-grid > button {
+    height: auto;
+    padding: 0.35rem 0.25rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+}
+
 .fx-rack-title {
   font-size: 9px;
   font-weight: 900;
@@ -3243,6 +3844,15 @@ canvas {
 .fx-dial-value {
   font-variant-numeric: tabular-nums;
   color: rgba(16, 185, 129, 0.9);
+}
+
+.fx-dial-hint {
+  color: #94a3b8;
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  text-transform: none;
 }
 
 /* Every dial and picker holds the module's touch floor. */
@@ -3447,6 +4057,20 @@ canvas {
 
   .monitor-card {
     max-width: min(100%, calc(42vh * var(--monitor-ratio, 1.7778)));
+    /*
+      A portrait feed (9:16, 3:4) would otherwise shrink under the height cap
+      to ~85-97px wide on an 800×360 or 915×412 phone, where the touch-floor
+      flip button, quality badge and HUD cannot fit. A 10rem floor (160px at
+      100% text, 320px at 200% where the overlay type doubles) keeps the live
+      overlays inside the card. The 42vh height cap still holds that wider
+      card to the short viewport, so its top edge, flip button and HUD fit in
+      the same visible strip instead of building a 569px-tall column; the
+      viewfinder letterboxes the tall feed inside the card. Wide 2.39 presets
+      never reach the floor; 16:9 reaches it only at 200% text, where the card
+      grows to 320px wide and still fits.
+    */
+    min-width: min(100%, 10rem);
+    max-height: 42vh;
   }
 }
 
@@ -3530,6 +4154,25 @@ canvas {
   }
 }
 
+/*
+  At large text zoom 20em is a much wider pixel width: at 200% text a 360px
+  phone crosses this line while a 1024px tablet does not. Stack the mode and
+  blueprint grids so their cards stay inside the viewport instead of being
+  clipped by the page's overflow guard. The phone header's three narrow grid
+  columns also cannot hold FROM PLAYHEAD or ALPHA WEBM at this text size, so
+  let its export controls wrap as flex rows.
+*/
+@media (max-width: 20em) {
+  .production-mode-grid,
+  .production-blueprint-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .header-actions {
+    display: flex;
+  }
+}
+
 .monitor-canvas.path-drawing {
   cursor: crosshair;
   outline: 2px dashed #10b981;
@@ -3546,8 +4189,11 @@ canvas {
   position: fixed;
   inset: 0;
   z-index: 80;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  /* Auto margins on the card center it when it fits and let it scroll from
+     the top when 200% text makes it taller than a short landscape viewport. */
+  overflow-y: auto;
   /* Fixed overlay over a cover-fit viewport: keep its card off the notch and
      the home indicator, never tighter than the desktop padding. */
   padding: max(1.5rem, env(safe-area-inset-top, 0px))
@@ -3561,8 +4207,12 @@ canvas {
 .cinema-resume-card {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 1rem;
   width: min(26rem, 100%);
+  max-width: 100%;
+  min-width: 0;
+  margin: auto;
   padding: 1.25rem 1.4rem;
   border: 1px solid rgba(16, 185, 129, 0.35);
   border-radius: 1rem;
@@ -3596,6 +4246,7 @@ canvas {
   font-weight: 800;
   letter-spacing: 0.16em;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .cinema-resume-title {
@@ -3609,6 +4260,7 @@ canvas {
   color: #94a3b8;
   font-size: 0.8rem;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 @keyframes cinema-resume-spin {
@@ -3685,6 +4337,7 @@ canvas {
 
 .learn-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 1.5rem;
@@ -3694,6 +4347,7 @@ canvas {
 .learn-head-copy {
   display: grid;
   gap: 0.35rem;
+  min-width: 0;
 }
 
 .learn-eyebrow,
@@ -3731,6 +4385,15 @@ canvas {
 
 .learn-head p {
   max-width: 46rem;
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  color: #94a3b8;
+}
+
+/* Shown in the scrollable lesson body when the 16em header drops the intro. */
+.learn-intro-body {
+  display: none;
   margin: 0;
   font-size: 0.8rem;
   line-height: 1.55;
@@ -3877,9 +4540,9 @@ canvas {
 }
 
 .learn-chapter-copy strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Long chapter titles wrap instead of ellipsizing at 320px. */
+  overflow-wrap: anywhere;
+  line-height: 1.3;
   font-size: 0.72rem;
   font-weight: 800;
   color: #f1f5f9;
@@ -4188,6 +4851,10 @@ app-live-relay-strip {
   text-transform: uppercase;
 }
 
+.film-maker-head > div {
+  min-width: 0;
+}
+
 .film-maker-copy,
 .film-maker-help {
   margin: 0.35rem 0 0;
@@ -4195,11 +4862,13 @@ app-live-relay-strip {
   font-size: 0.6rem;
   font-weight: 600;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .film-maker-close,
 .film-maker-bulk button,
 .film-maker-secondary {
+  min-height: 2.75rem;
   border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 0.6rem;
   background: rgba(148, 163, 184, 0.06);
@@ -4217,6 +4886,8 @@ app-live-relay-strip {
 
 .film-maker-grid {
   display: grid;
+  /* Keep the column at panel width, not its 450px min-content. */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @media (min-width: 1024px) {
@@ -4226,6 +4897,7 @@ app-live-relay-strip {
 }
 
 .film-maker-panel {
+  min-width: 0;
   padding: 1rem;
 }
 
@@ -4242,6 +4914,7 @@ app-live-relay-strip {
 
 .film-maker-panel-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
@@ -4262,6 +4935,11 @@ app-live-relay-strip {
   margin-top: 0.6rem;
 }
 
+.film-maker-bulk button {
+  /* ALL was 41.9px wide. */
+  min-width: 2.75rem;
+}
+
 .film-maker-list {
   max-height: 16rem;
   margin-top: 0.6rem;
@@ -4273,6 +4951,7 @@ app-live-relay-strip {
 
 .film-maker-row {
   display: grid;
+  min-height: 2.75rem;
   grid-template-columns: auto 4.4rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.55rem;
@@ -4314,6 +4993,7 @@ app-live-relay-strip {
 
 .film-maker-primary {
   width: 100%;
+  min-height: 2.75rem;
   margin-top: 0.75rem;
   border: 1px solid rgba(34, 211, 238, 0.5);
   border-radius: 0.7rem;
@@ -4331,6 +5011,7 @@ app-live-relay-strip {
 
 .film-maker-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
@@ -4340,6 +5021,19 @@ app-live-relay-strip {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/*
+  A stitch failure message and a blocked-manifest filename can arrive as one
+  unbroken token. Without a shrinkable, wrapping status span and readiness
+  text they widened the Film Maker panels to ~1450px and were clipped at the
+  panel edge on phones and desktop.
+*/
+.film-maker-meta > span[role='status'],
+.film-maker-readiness,
+.film-maker-paused {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .film-maker-paused {
@@ -4379,6 +5073,7 @@ app-live-relay-strip {
 .film-maker-file {
   display: flex;
   flex-direction: column;
+  min-height: 2.75rem;
   gap: 0.4rem;
   margin-top: 0.7rem;
   padding: 0.75rem;
@@ -4411,6 +5106,15 @@ app-live-relay-strip {
   border-bottom: 1px solid rgba(148, 163, 184, 0.09);
   color: rgba(203, 213, 225, 0.78);
   font-size: 0.58rem;
+}
+
+.film-maker-file-list li span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.film-maker-file-list li span:last-child {
+  flex: 0 0 auto;
 }
 
 .film-maker-range {
@@ -4526,7 +5230,9 @@ app-live-relay-strip {
   rest of the module keeps — on the one control a thumb needs to leave.
 */
 @media (max-width: 900px), (max-height: 560px), (pointer: coarse) {
-  .learn-close {
+  .learn-close,
+  .learn-show,
+  .learn-master {
     min-height: 2.75rem;
   }
 }
@@ -4564,11 +5270,543 @@ app-live-relay-strip {
   }
 }
 
+/*
+  Touch: every button, textarea, file input and the keyframe Invert label
+  holds the 44px floor, and form text holds the 16px no-zoom size.
+*/
 @media (pointer: coarse) {
   .cinema-shell input[type='text'],
   .cinema-shell input[type='number'],
   .cinema-shell textarea,
   .cinema-shell select {
     font-size: 16px;
+  }
+
+  .cinema-shell button,
+  .cinema-shell textarea,
+  .cinema-shell input[type='file'] {
+    min-height: 2.75rem;
+  }
+
+  .cinema-shell button {
+    min-width: 2.75rem;
+  }
+
+  .cinema-shell .keyframe-editor label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .film-maker-file input {
+    font-size: 16px;
+  }
+}
+
+/*
+  Narrow Film Maker: the 7.5rem fixed fields and 1rem panel padding squeezed
+  the section picker on a 320px phone. Let the fields share the row and grow,
+  and give the panel back the horizontal room.
+*/
+@media (max-width: 767.98px) {
+  .film-maker {
+    margin: 0.6rem 0.6rem 0;
+  }
+
+  .film-maker-head,
+  .film-maker-panel {
+    padding: 0.75rem;
+  }
+
+  .film-maker-field {
+    flex: 1 1 7.5rem;
+    min-width: 0;
+  }
+
+  .film-maker-field input,
+  .film-maker-field select {
+    width: 100%;
+  }
+}
+
+/*
+  At 200% text zoom a 360–412px phone matches 20em. The four fixed columns
+  squeezed each Film Maker row's time range to 0–28px: the range overlapped
+  the section length and the 360px list scrolled sideways. Put the time range
+  on its own line while the checkbox, part name and length share the first.
+*/
+@media (max-width: 20em) {
+  .film-maker-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'check part length'
+      'time time time';
+    row-gap: 0.35rem;
+  }
+
+  .film-maker-row input {
+    grid-area: check;
+  }
+
+  .film-maker-part {
+    grid-area: part;
+  }
+
+  .film-maker-time {
+    grid-area: time;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .film-maker-length {
+    grid-area: length;
+  }
+}
+
+/*
+  The Neural Assets concept card: a long unbroken prompt, synthesized frame or
+  failed prompt used to widen an implicit auto grid track to ~560px inside the
+  sidebar at every width. Give the card and its inner grids a shrinkable track,
+  cap the generated frame, and let the failed prompt break anywhere.
+*/
+.neural-concept-card,
+.neural-concept-card label,
+.neural-concept-card figure,
+.neural-concept-card > div.grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.neural-concept-card > *,
+.neural-concept-card label > *,
+.neural-concept-card figure > *,
+.neural-concept-card > div.grid > * {
+  min-width: 0;
+}
+
+.neural-concept-card img {
+  max-width: 100%;
+}
+
+.neural-prompt-failure {
+  overflow-wrap: anywhere;
+}
+
+/*
+  AI Special Effects, Vision and Director's Coach show provider answers and a
+  frame grab. An unbroken answer or a full-size frame used to widen the card
+  grid to 840-1076px and push the sidebar past the phone and desktop shell.
+  One shrinkable track, shrinkable children, capped media and anywhere
+  wrapping keep each answer inside its own card.
+*/
+.ai-vfx-card,
+.vision-card,
+.coach-card,
+.vision-card figure,
+.coach-card ol,
+.coach-report {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ai-feedback-card,
+.ai-vfx-card > *,
+.ai-vfx-card-head,
+.ai-vfx-card-head > span,
+.vision-card > *,
+.vision-card figure > *,
+.coach-card > *,
+.coach-card li,
+.coach-card li > span,
+.coach-report > * {
+  min-width: 0;
+}
+
+.vision-card img {
+  max-width: 100%;
+}
+
+.ai-vfx-card-head {
+  flex-wrap: wrap;
+}
+
+.ai-feedback-card p,
+.ai-vfx-card p,
+.ai-vfx-card button,
+.vision-card p,
+.vision-card span,
+.vision-card button,
+.vision-card figcaption,
+.coach-card p,
+.coach-card li span,
+.coach-card button {
+  overflow-wrap: anywhere;
+}
+
+/*
+  Photo Studio, its talking-head panel and the Audio Overlay bed name. A long
+  filename has no spaces: without wrapping and a minmax(0, 1fr) track it grew
+  the Photo Studio grid to 410px inside a 224px phone card and a 254px desktop
+  card. Grid children may shrink, images cap at the card width, and the names
+  wrap anywhere instead of pushing the card wider or clipping behind an
+  ellipsis.
+*/
+.photo-studio,
+.photo-talking-head {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.photo-studio > *,
+.photo-talking-head > *,
+.photo-talking-head-name,
+.audio-overlay-name {
+  min-width: 0;
+}
+
+.photo-studio img,
+.photo-talking-head img {
+  max-width: 100%;
+}
+
+.photo-talking-head-name,
+.audio-overlay-name {
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+/*
+  At 200% text zoom a 360–412px phone matches 16em. The Projects card drops
+  Delete below its body, and the Academy dialog scrolls as one surface so its
+  32px title, progress row and chapters do not push Close or the lesson body
+  offscreen. Normal 320px phones stay above 16em.
+*/
+@media (max-width: 16em) {
+  .project-console {
+    padding: 0.5rem;
+  }
+
+  .project-card {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .project-body {
+    flex-basis: 100%;
+  }
+
+  .project-delete {
+    width: 100%;
+    min-height: 2.75rem;
+    border-left: 0;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+    border-radius: 0 0 0.75rem 0.75rem;
+  }
+
+  /*
+    At 320px / 200% text the console cards have about 190px inside their
+    padding. Give every grid one shrinkable track, let buttons and headings
+    wrap, and stop the FX action buttons and three shutters spilling past
+    their cards.
+  */
+  .director-console,
+  .broadcast-console {
+    padding: 0.5rem;
+  }
+
+  .director-console-heading,
+  .director-field,
+  .broadcast-steps,
+  .broadcast-preview-panel,
+  .viewer-health-editor,
+  .viewer-health-grid {
+    min-width: 0;
+  }
+
+  .broadcast-steps,
+  .broadcast-preview-panel,
+  .viewer-health-editor,
+  .viewer-health-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .director-console-title {
+    overflow-wrap: anywhere;
+  }
+
+  .director-field input,
+  .director-field select,
+  .director-field textarea {
+    min-width: 0;
+  }
+
+  .director-plan-meta .director-state {
+    flex: 1 0 100%;
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+  }
+
+  /*
+    At 200% text the shot row's three fixed columns squeezed the title and
+    actions into a 15px track, so the plan card spilled out of the console.
+    Give each shot full-width lines and let the row title wrap instead of
+    ellipsizing to a single character.
+  */
+  .director-plan-meta {
+    padding: 0.4rem 0.45rem;
+    gap: 0.15rem 0.35rem;
+  }
+
+  .director-plan-shot {
+    grid-template-columns: 1.1rem minmax(0, 1fr);
+    grid-template-areas:
+      'index title'
+      'spec spec'
+      'state state'
+      'actions actions';
+    row-gap: 0.3rem;
+  }
+
+  .director-plan-shot-index {
+    grid-area: index;
+  }
+
+  .director-plan-shot-title {
+    grid-area: title;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .director-plan-shot-spec {
+    grid-area: spec;
+  }
+
+  .director-plan-shot-state {
+    grid-area: state;
+    justify-self: start;
+  }
+
+  .director-plan-shot-actions {
+    grid-area: actions;
+  }
+
+  .director-plan-shot-still {
+    grid-column: 1 / -1;
+    max-width: 100%;
+  }
+
+  /*
+    The history label and its chip shared one row, so the 44px-floor chip
+    could not fit beside RECENT and left the command card. Stack the row and
+    let a long recall chip wrap inside the card.
+  */
+  .command-history {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+  }
+
+  .broadcast-steps {
+    padding: 0.5rem;
+  }
+
+  .broadcast-step-list li {
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+    gap: 0.35rem;
+    overflow-wrap: anywhere;
+  }
+
+  .broadcast-preview-note,
+  .broadcast-preview-warning,
+  .broadcast-next-step {
+    overflow-wrap: anywhere;
+  }
+
+  .photo-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fx-action-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fx-action-grid > button,
+  .fx-apply-button {
+    height: auto;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    white-space: normal;
+  }
+
+  .fx-action-grid > button {
+    padding: 0.35rem 0;
+  }
+
+  .fx-apply-button {
+    padding: 0.35rem 0.5rem;
+  }
+
+  .safe-zone-toggle {
+    max-width: 100%;
+    padding-inline: 0.5rem;
+  }
+
+  .production-directives-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .production-directive-row {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .capture-shutters {
+    gap: 0.25rem;
+  }
+
+  .capture-shutters .capture-shutter {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .capture-shutter-label {
+    letter-spacing: 0.05em;
+  }
+
+  .capture-card {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .capture-name,
+  .capture-sub {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+  }
+
+  .project-relink {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-relink > *,
+  .project-relink-head > div {
+    min-width: 0;
+  }
+
+  .project-relink-list {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+
+  .project-relink-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+  }
+
+  .project-relink-name {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  .project-relink-pick {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.4rem 0.5rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .cinema-resume-overlay {
+    padding: 0.75rem;
+  }
+
+  .cinema-resume-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.75rem;
+  }
+
+  .learn-shell {
+    overflow-y: auto;
+  }
+
+  .learn-head {
+    padding: 0.6rem;
+    gap: 0.5rem;
+  }
+
+  .learn-head p {
+    display: none;
+  }
+
+  .learn-intro-body {
+    display: block;
+  }
+
+  .learn-head-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.4rem 0.75rem;
+  }
+
+  .learn-progress-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  .learn-close {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+
+  .learn-body {
+    flex: 0 0 auto;
+    min-height: auto;
+    padding: 0.75rem;
+    overflow: visible;
+  }
+
+  .learn-player {
+    min-width: 0;
+  }
+
+  .learn-player-caption {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .learn-player-caption > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .learn-chapter {
+    grid-template-columns: 1.5rem minmax(0, 1fr) 1.1rem;
+    gap: 0.4rem;
+    padding: 0.5rem 0.55rem;
+  }
+
+  .learn-chapter-num {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .learn-check {
+    width: 1.1rem;
+    height: 1.1rem;
   }
 }

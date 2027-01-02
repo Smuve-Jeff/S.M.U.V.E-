@@ -13,7 +13,7 @@
   min-height: 44px;
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   /* Landscape phones have a 64px top row. Keep the nested transport at the
      same height so its intrinsic 58px button row cannot push the control
      cluster above the viewport. */

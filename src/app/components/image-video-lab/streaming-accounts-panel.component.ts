@@ -229,6 +229,7 @@ interface AccountRow {
       }
       .accounts-head {
         display: flex;
+        flex-wrap: wrap;
         align-items: flex-start;
         justify-content: space-between;
         gap: 0.75rem;
@@ -390,6 +391,19 @@ interface AccountRow {
         color: #e2e8f0;
         font: inherit;
         font-size: 0.6rem;
+      }
+      /* Touch: account buttons and the Page picker hold the 44px floor and
+         16px no-zoom size in portrait and landscape. */
+      @media (pointer: coarse) {
+        .accounts-link,
+        .accounts-sync,
+        .accounts-button,
+        .accounts-select {
+          min-height: 2.75rem;
+        }
+        .accounts-select {
+          font-size: 16px;
+        }
       }
     `,
   ],

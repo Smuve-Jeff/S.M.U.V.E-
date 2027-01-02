@@ -1300,7 +1300,7 @@
    actions 98) plus 14px gaps made the shell 265px — taller than the 212px frame, so
    the Export buttons sat entirely below the fold. Tighter fields, actions and gaps
    fit the whole surface in the frame. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .export-surface-shell {
     gap: 6px;
     padding: 0;

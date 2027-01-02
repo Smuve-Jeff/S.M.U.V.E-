@@ -640,7 +640,7 @@ export interface ChordProgressionItem {
           padding: 10px;
         }
       }
-      @media (max-width: 932px) and (orientation: landscape) {
+      @media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
         .chord-editor {
           padding: 8px 10px;
           gap: 7px;

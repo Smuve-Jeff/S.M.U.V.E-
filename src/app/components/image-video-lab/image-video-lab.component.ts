@@ -60,6 +60,11 @@ interface EditHistoryEntry {
   audioBed: AudioOverlay | null;
 }
 
+interface RulerTick extends BeatTick {
+  /** False keeps the beat line but drops the number until there is room. */
+  showLabel: boolean;
+}
+
 /** A clip whose cut survived a reopen or recovery but whose bytes did not. */
 interface OfflineClip {
   id: string;
@@ -92,12 +97,14 @@ import {
 } from '../../services/webm-opus';
 import {
   MUSIC_BARS_PER_PART_OPTIONS,
+  barSpanForRange,
   buildFilmManifest,
   checkFilmManifestReadiness,
   planMasterRanges,
   planMusicVideoRanges,
   sanitizeMusicBarsPerPart,
   type FilmSectionRecord,
+  type FilmSectionUnit,
   type MasterExportRange,
 } from '../../services/export-ranges';
 import { assessSource, MASTER_CAPTURE_WINDOW_SECONDS, type SourceAssessment } from 'cinema-engine';
@@ -288,6 +295,15 @@ const PINCH_START_DISTANCE_PX = 24;
 /** One 30fps frame — the step the arrow keys scrub by. */
 const FRAME_STEP_SECONDS = 1 / 30;
 
+/** Short explanations for clip toolbar actions whose labels are terse. */
+type ClipToolHint = 'path' | 'velocity' | 'autoVo' | 'whisper';
+const CLIP_TOOL_HINTS: Record<ClipToolHint, string> = {
+  path: 'DRAW PATH: click the monitor to drop Bezier anchors, then choose DONE PATH.',
+  velocity: 'VELOCITY: hold, swoosh to 4x, then settle.',
+  autoVo: 'AUTO (VO): generate captions from every voiceover line.',
+  whisper: 'WHISPER CLIP: transcribe this clip’s audio on-device.',
+};
+
 /**
  * Narrowest clip (in timeline pixels) that still shows both trim handles.
  *
@@ -297,6 +313,8 @@ const FRAME_STEP_SECONDS = 1 / 30;
 const MIN_TRIM_HANDLE_CLIP_WIDTH = 96;
 /** Ruler density cap: past this, the beat grid steps up by whole bars. */
 const MAX_RULER_TICKS = 120;
+/** Narrowest gap in pixels between two printed ruler numbers. */
+const MIN_RULER_LABEL_GAP_PX = 32;
 /** Countdown length when the host fires the broadcast cue. */
 const BROADCAST_CUE_SECONDS = 3;
 /**
@@ -345,8 +363,18 @@ export const TRANSPARENT_EXPORT_STORAGE_KEY =
 interface PlayheadDragState {
   pointerId: number;
   originLeft: number;
+  originTop: number;
+  originHeight: number;
   /** True once the gesture moved — set by pointermove for click suppression. */
   moved: boolean;
+}
+
+/** Floating time readout that follows the finger during a ruler scrub. */
+interface ScrubBubbleState {
+  time: number;
+  left: number;
+  top: number;
+  below: boolean;
 }
 
 interface ClipDragState {
@@ -454,6 +482,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   aiVfxRecipe = signal<AiVfxRecipe | null>(null);
   aiVfxIntensity = signal(0.75);
   aiVfxStatus = signal<string | null>(null);
+  /** Visible description of the focused or tapped AI VFX preset. */
+  aiVfxPresetHint = signal<string | null>(null);
   readonly aiVfxStyles = AI_VFX_STYLES;
   readonly aiVfxPresets = AI_VFX_PRESETS;
   aiVfxPresetsForStyle = computed(() =>
@@ -605,6 +635,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   lutName = signal<string | null>(null);
   /** Freehand path drawing mode: clicks on the monitor add mask anchors. */
   drawingPath = signal(false);
+  /** Visible help for the terse selected-clip tools. */
+  clipToolHint = signal<string | null>(null);
   @ViewChild('lutFileInput') lutFileInput?: ElementRef<HTMLInputElement>;
   multicamGroups = computed(() => {
     const groups = new Map<string, { id: string; clips: VideoClip[] }>();
@@ -662,6 +694,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   readonly exportPaused = signal(false);
   private exportPausedForHidden = false;
   private exportWakeLock: { release: () => Promise<void> } | null = null;
+  private exportWakeLockPending: Promise<void> | null = null;
   /** A single capture stopped by a hidden tab, restarted when it returns. */
   private pendingHiddenExport: { start: number; seconds: number } | null = null;
   /** Stops the real-time recorder; the frame-locked loop checks the flag. */
@@ -842,10 +875,42 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   );
   makerName = computed(() => (this.isMusicVideoMode() ? 'Music Video Maker' : 'Film Maker'));
   makerButtonLabel = computed(() => (this.isMusicVideoMode() ? 'MUSIC VIDEO MAKER' : 'FILM MAKER'));
+  makerLauncherTitle = computed(
+    () =>
+      `Choose delivery ${this.makerUnitFor(2).toLowerCase()}, export a manifest, and stitch the master`
+  );
+  stitchPanelLabel = computed(
+    () => `Stitch ${this.makerUnitFor(2).toLowerCase()}`
+  );
+  stitchChooseLabel = computed(
+    () => `CHOOSE ${this.makerUnitFor(1)} FILES`
+  );
+  stitchHelpText = computed(
+    () =>
+      `Select the downloaded ${this.makerUnitFor(1).toLowerCase()} files. They are ordered by ${this.makerUnitFor(1).toLowerCase()} filename. MP4 ${this.makerUnitFor(2).toLowerCase()} are joined without re-encoding; mixed formats are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.`
+  );
+  retryBlockingTitle = computed(
+    () =>
+      `Capture only failed, incomplete and skipped ${this.makerUnitFor(
+        this.blockingExportSections().length
+      ).toLowerCase()}; rendered files are kept`
+  );
   makerEyebrow = computed(() => `${this.makerName()} · Delivery`);
   makerTitle = computed(() => (this.isMusicVideoMode() ? 'Cut the song into beat-locked parts' : 'Build the master from sections'));
   makerPickerLabel = computed(() => (this.isMusicVideoMode() ? 'Bar picker' : 'Section picker'));
-  makerUnit = computed(() => (this.isMusicVideoMode() ? 'PARTS' : 'SECTIONS'));
+  makerUnitFor(count: number): string {
+    if (this.isMusicVideoMode()) return count === 1 ? 'PART' : 'PARTS';
+    return count === 1 ? 'SECTION' : 'SECTIONS';
+  }
+  /** Capitalized unit words for manifest readiness messages. */
+  private makerSectionUnitWords(): FilmSectionUnit {
+    const capitalize = (word: string) =>
+      `${word.charAt(0)}${word.slice(1).toLowerCase()}`;
+    return {
+      singular: capitalize(this.makerUnitFor(1)),
+      plural: capitalize(this.makerUnitFor(2)),
+    };
+  }
 
   /** Engine bar length with a sane tempo fallback while the grid is empty. */
   private barSecondsOrFallback(): number {
@@ -901,7 +966,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   readonly manifestReadiness = computed(() =>
     checkFilmManifestReadiness(
       this.exportSections(),
-      this.availableExportRanges()
+      this.availableExportRanges(),
+      this.makerSectionUnitWords()
     )
   );
   exportManifestReady = computed(() => this.manifestReadiness().ready);
@@ -909,11 +975,13 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   renderedSectionCount = computed(
     () => this.exportSections().filter((section) => section.status === 'rendered').length
   );
-  /** Planned parts only: unchecked ranges are recorded as skipped, not queued. */
+  /**
+   * Planned parts include every queued section, even when a stopped queue
+   * turns the remaining ones into skipped. Only ranges left unchecked before
+   * the queue started stay out of this count.
+   */
   plannedSectionCount = computed(
-    () =>
-      this.exportSections().filter((section) => section.status !== 'skipped')
-        .length
+    () => this.exportSections().filter((section) => !section.unchecked).length
   );
 
   /** Safari drops WebM alpha; name the limitation before a take is armed. */
@@ -1009,6 +1077,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Visible window of the timeline, tracked from the scroll container. */
   private readonly timelineViewport = signal({ start: 0, span: 60 });
+  /** Time pill shown near the finger while a ruler scrub is active. */
+  readonly scrubBubble = signal<ScrubBubbleState | null>(null);
   private playheadDrag: PlayheadDragState | null = null;
   private clipDrag: ClipDragState | null = null;
   /** Active trim of a clip edge, driven by the head or tail handle. */
@@ -1067,6 +1137,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   private canvasCtx: CanvasRenderingContext2D | null = null;
   private animFrame: number | null = null;
   private readonly destroyRef = inject(DestroyRef);
+  /** Watches the routed scroller's height while a monitor fit is active. */
+  private monitorStripObserver: ResizeObserver | null = null;
+  private monitorStripScroller: HTMLElement | null = null;
   /** Throttles paint-failure logging so a persistent fault cannot flood it. */
   private lastPaintErrorAt = 0;
   /**
@@ -1293,10 +1366,11 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   });
 
   /** Beat/bar lines for the visible window, thinned so the DOM stays light. */
-  rulerTicks = computed<BeatTick[]>(() => {
+  rulerTicks = computed<RulerTick[]>(() => {
     const { start, span } = this.timelineViewport();
+    const pxPerSecond = this.pxPerSecond();
     const ticks = this.videoEngine.beatTicks(start, start + span, MAX_RULER_TICKS);
-    if (ticks.length > 0) return ticks;
+    if (ticks.length > 0) return this.labelRulerTicks(ticks, pxPerSecond);
     // Too dense (or zoomed far out): fall back to whole bars only.
     const bar = this.videoEngine.barSeconds();
     if (!Number.isFinite(bar) || bar <= 0) return [];
@@ -1307,8 +1381,55 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       lines.push({ time: barIndex * bar, index: barIndex * 4, isBar: true });
       if (lines.length >= MAX_RULER_TICKS) break;
     }
-    return lines;
+    return this.labelRulerTicks(lines, pxPerSecond);
   });
+
+  /**
+   * Keep every beat line, but print numbers only on bars far enough apart to
+   * read. The stride doubles as zoom drops so spacing stays at 32px or more.
+   */
+  private labelRulerTicks(
+    ticks: BeatTick[],
+    pxPerSecond: number
+  ): RulerTick[] {
+    if (!ticks.some((tick) => tick.isBar)) {
+      let lastLabelX = Number.NEGATIVE_INFINITY;
+      return ticks.map((tick) => {
+        const x = tick.time * pxPerSecond;
+        const showLabel = x - lastLabelX >= MIN_RULER_LABEL_GAP_PX;
+        if (showLabel) lastLabelX = x;
+        return { ...tick, showLabel };
+      });
+    }
+    const barPx = this.videoEngine.barSeconds() * pxPerSecond;
+    let stride = 1;
+    while (
+      Number.isFinite(barPx) &&
+      barPx > 0 &&
+      barPx * stride < MIN_RULER_LABEL_GAP_PX &&
+      stride < 1024
+    ) {
+      stride *= 2;
+    }
+    return ticks.map((tick) => ({
+      ...tick,
+      showLabel: tick.isBar && tick.index % (4 * stride) === 0,
+    }));
+  }
+
+  /** Screen-reader values for the ruler slider, rounded to hundredths. */
+  readonly rulerTimeMax = computed(() =>
+    Math.round(Math.max(0, this.videoEngine.duration()) * 100) / 100
+  );
+  readonly rulerTimeNow = computed(() =>
+    Math.min(
+      this.rulerTimeMax(),
+      Math.round(Math.max(0, this.videoEngine.currentTime()) * 100) / 100
+    )
+  );
+  readonly rulerValueText = computed(() =>
+    this.describeRulerTime(this.rulerTimeNow())
+  );
 
   /** Markers inside the visible window (a 2-hour film can hold hundreds). */
   visibleMarkers = computed<SceneMarker[]>(() => {
@@ -1638,7 +1759,51 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       if (live === cameraWasLive) return;
       cameraWasLive = live;
       this.monitorSource.set(live ? 'camera' : 'program');
+      if (live) {
+        this.clearMonitorFit();
+      } else {
+        this.revealMonitorFit('program', true);
+      }
     });
+
+    // Every live camera surface — started from the empty viewfinder, the deck
+    // shutter, a hotkey or a retry, on portrait phones, landscape phones and
+    // desktop — lands with the monitor top edge, flip button and HUD inside the
+    // routed scroller strip. Leaving the live camera surface drops the measured
+    // height cap again.
+    effect(() => {
+      if (this.showCameraSurface() && this.camera.isLive()) {
+        this.revealMonitorFit('camera');
+      } else {
+        this.disconnectMonitorStripObserver();
+        this.clearMonitorFit();
+      }
+    });
+
+    // The fit depends on the viewport, not just the live state: rotating a live
+    // phone from portrait to short landscape must reveal the strip, and
+    // rotating back must drop the inline height cap and keep the monitor in
+    // view. PROGRAM on short landscape phones refits the same way. The scroller
+    // animates its height, so observe it as well.
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.addEventListener === 'function'
+    ) {
+      const refitMonitorSurface = () => {
+        if (this.showCameraSurface() && this.camera.isLive()) {
+          this.revealMonitorFit('camera');
+        } else if (this.showProgramSurface()) {
+          this.revealMonitorFit('program', true);
+        }
+      };
+      window.addEventListener('resize', refitMonitorSurface);
+      window.addEventListener('orientationchange', refitMonitorSurface);
+      this.destroyRef.onDestroy(() => {
+        window.removeEventListener('resize', refitMonitorSurface);
+        window.removeEventListener('orientationchange', refitMonitorSurface);
+        this.disconnectMonitorStripObserver();
+      });
+    }
 
     // Keep the native player aligned with the active timeline clip. This is
     // intentionally an effect rather than a one-time init: changing clips,
@@ -1708,6 +1873,41 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.syncTimelineViewport();
     this.observeTimelineResize();
     this.startCanvasLoop();
+    this.fitIdleProgramMonitor();
+  }
+
+  /**
+   * Fit the idle PROGRAM monitor on first load for short landscape phones.
+   * The shell's enter animation moves the monitor while it runs, and late web
+   * fonts can shift layout above it; refit after each settles. Tall viewports
+   * keep the page at the top.
+   */
+  private fitIdleProgramMonitor(): void {
+    if (!this.isShortMonitorViewport()) return;
+    this.revealMonitorFit('program');
+    const refit = () => {
+      if (this.destroyed || !this.isShortMonitorViewport()) return;
+      this.revealMonitorFit('program');
+    };
+    const shell = this.stageSurface?.nativeElement.closest('.cinema-shell');
+    if (shell) {
+      const onShellAnimationEnd = (event: AnimationEvent) => {
+        if (event.target !== shell) return;
+        shell.removeEventListener('animationend', onShellAnimationEnd);
+        refit();
+      };
+      shell.addEventListener('animationend', onShellAnimationEnd);
+      this.destroyRef.onDestroy(() =>
+        shell.removeEventListener('animationend', onShellAnimationEnd)
+      );
+    }
+    if (typeof document !== 'undefined' && document.fonts?.addEventListener) {
+      const onFontsDone = () => refit();
+      document.fonts.addEventListener('loadingdone', onFontsDone);
+      this.destroyRef.onDestroy(() =>
+        document.fonts.removeEventListener('loadingdone', onFontsDone)
+      );
+    }
   }
 
   /**
@@ -1904,17 +2104,46 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   }
 
   /**
-   * Ruler tick tap. Routed through the component (rather than an inline
-   * handler) so a post-drag synthetic click landing on a tick consumes the
-   * suppression instead of leaving it armed against the next lane tap.
+   * Keyboard seeking from the focused ruler. The arrows step one frame
+   * (Shift steps one second), and Home/End jump to the ends. Handled keys stop
+   * here so the window transport map does not step the playhead twice.
    */
-  onTickClick(event: MouseEvent, time: number): void {
-    event.stopPropagation();
-    if (this.consumeClickSuppression()) return;
-    this.videoEngine.seek(time);
+  onRulerKeydown(event: KeyboardEvent): void {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.stepPlayhead(event.shiftKey ? -1 : -FRAME_STEP_SECONDS);
+      return;
+    }
+    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.stepPlayhead(event.shiftKey ? 1 : FRAME_STEP_SECONDS);
+      return;
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.videoEngine.seek(
+        event.key === 'Home' ? 0 : this.videoEngine.duration()
+      );
+      this.centerOnPlayhead();
+    }
   }
 
-  /** Marker tap — same suppression contract as ticks. */
+  /**
+   * Marker press: stop the timeline/pinch handlers from seeing the gesture and
+   * clear any stale drag-click suppression. A ruler drag can end without its
+   * synthetic click on Android, and without this guard the next marker tap
+   * would be swallowed as if it were that missing click.
+   */
+  onMarkerPointerDown(event: Event): void {
+    event.stopPropagation();
+    this.suppressedClickPointerId = null;
+  }
+
+  /** Marker tap — same suppression contract as the ruler. */
   onMarkerClick(event: MouseEvent, markerId: string): void {
     event.stopPropagation();
     if (this.consumeClickSuppression()) return;
@@ -1939,30 +2168,46 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (!event.isPrimary || event.button > 0) return;
     const target = event.currentTarget as HTMLElement | null;
     if (!target) return;
+    const rect = target.getBoundingClientRect();
     // A stale suppression from a cancelled previous gesture must not eat
     // this gesture's synthetic click.
     this.suppressedClickPointerId = null;
     this.playheadDrag = {
       pointerId: event.pointerId,
-      originLeft: target.getBoundingClientRect().left,
+      originLeft: rect.left,
+      originTop: rect.top,
+      originHeight: rect.height,
       moved: false,
     };
     // Capture keeps the gesture following this element even when the finger
     // drifts off the ruler — without it Android Chrome ends the drag the
     // moment the touch leaves the strip.
     target.setPointerCapture?.(event.pointerId);
-    this.videoEngine.seek(
-      this.timeAtClientX(event.clientX, { left: this.playheadDrag.originLeft })
-    );
+    const time = this.timeAtClientX(event.clientX, { left: rect.left });
+    this.videoEngine.seek(time);
+    this.showScrubBubble(event.clientX, time);
+  }
+
+  /**
+   * Cancel the browser's scroll gesture during a one-finger ruler scrub.
+   * Chromium can drop the click of the next tap after a drag on a
+   * `touch-action: none` surface unless a non-passive touchmove cancels it.
+   * A second finger on the timeline scroller cancels `playheadDrag` in
+   * onTimelinePointerDown, so pinch moves are left alone; a second finger
+   * outside the scroller leaves the scrub running, so its moves stay cancelled.
+   */
+  onRulerTouchMove(event: TouchEvent): void {
+    if (!this.playheadDrag) return;
+    if (event.cancelable) event.preventDefault();
   }
 
   onRulerPointerMove(event: PointerEvent): void {
     const drag = this.playheadDrag;
     if (!drag || drag.pointerId !== event.pointerId) return;
     drag.moved = true;
-    this.videoEngine.seek(
-      this.timeAtClientX(event.clientX, { left: drag.originLeft })
-    );
+    const time = this.timeAtClientX(event.clientX, { left: drag.originLeft });
+    this.videoEngine.seek(time);
+    this.showScrubBubble(event.clientX, time);
   }
 
   onRulerPointerUp(event: PointerEvent): void {
@@ -1971,12 +2216,33 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     target?.releasePointerCapture?.(event.pointerId);
     // A *dragged* scrub releases on the ruler; the browser then fires a
     // synthetic click on it, so remember the pointer for that click. A static
-    // tap arms nothing: its click is the real gesture (a tick/marker seek),
+    // tap arms nothing: its click seeks through the timeline click handler,
     // and arming here would eat the next legitimate lane tap.
     if (this.playheadDrag.moved) {
       this.suppressedClickPointerId = event.pointerId;
     }
     this.playheadDrag = null;
+    this.scrubBubble.set(null);
+  }
+
+  /** Keep the time bubble near the finger and inside the viewport. */
+  private showScrubBubble(clientX: number, time: number): void {
+    const drag = this.playheadDrag;
+    if (!drag) return;
+    const viewportWidth =
+      typeof window === 'undefined' ? 1024 : window.innerWidth;
+    const edge = 44;
+    const left = Math.min(
+      Math.max(clientX, edge),
+      Math.max(edge, viewportWidth - edge)
+    );
+    const above = drag.originTop >= 48;
+    this.scrubBubble.set({
+      time,
+      left,
+      top: above ? drag.originTop - 10 : drag.originTop + drag.originHeight + 10,
+      below: !above,
+    });
   }
 
   /** Zoom out, keeping the visible window anchored on the playhead. */
@@ -2140,6 +2406,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (!drag) return;
     target?.releasePointerCapture?.(drag.pointerId);
     this.playheadDrag = null;
+    this.scrubBubble.set(null);
   }
 
   /** Cancel an in-flight clip drag (a pinch took over the surface). */
@@ -4204,7 +4471,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.exportPaused.set(false);
       void this.acquireExportWakeLock();
       this.aiFeedback.set(
-        'TAB VISIBLE — RESTARTING THE PAUSED SECTION.'
+        `TAB VISIBLE — RESTARTING THE PAUSED ${this.makerUnitFor(1)}.`
       );
       return;
     }
@@ -4215,9 +4482,12 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     // stale sentinel so the visible path can request a fresh one.
     this.exportWakeLock = null;
     this.exportAbort?.();
-    this.aiFeedback.set(
-      'EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE SECTION WILL RESTART WHEN YOU RETURN; COMPLETED PARTS ARE KEPT.'
-    );
+    this.aiFeedback.set(this.hiddenPauseFeedback());
+  }
+
+  /** Feedback for a capture a hidden tab paused; it restarts on return. */
+  private hiddenPauseFeedback(): string {
+    return `EXPORT PAUSED — THE TAB WENT HIDDEN. THE ACTIVE ${this.makerUnitFor(1)} WILL RESTART WHEN YOU RETURN; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`;
   }
 
   @HostListener('document:pointerdown', ['$event'])
@@ -4465,6 +4735,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       return;
     }
     const switched = await this.camera.selectAngle(angle);
+    // A focus/scrollIntoView nudge between the two sensors (the routed
+    // scroller carries bottom dock padding) must not leave the monitor top
+    // above the strip once the angle lands.
+    if (switched) this.revealMonitorFit('camera');
     this.aiFeedback.set(
       switched
         ? 'CAMERA ANGLE: ' +
@@ -4516,7 +4790,15 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   setMonitorSource(source: 'program' | 'camera'): void {
     this.cgiReasonOpen.set(false);
     this.monitorSource.set(source);
-    if (source === 'camera') this.syncCameraElement();
+    if (source === 'camera') {
+      this.clearMonitorFit();
+      this.syncCameraElement();
+    } else {
+      // Tapping PROGRAM can scroll the taller monitor head back into view and
+      // push the program card and HUD below the strip. A switch from a live
+      // camera refits; an idle switch on a tall viewport leaves scroll alone.
+      this.revealMonitorFit('program', this.camera.isLive());
+    }
   }
 
   /** Scrub the transport from the monitor's own slider. */
@@ -6091,8 +6373,17 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.aiFeedback.set(enabled ? `PIP ON (${this.pipPreset().toUpperCase()} ${Math.round(this.pipSize() * 100)}%) FOR ${clip.name.toUpperCase()}.` : 'PIP OFF.');
   }
 
+  showClipToolHint(tool: ClipToolHint): void {
+    this.clipToolHint.set(CLIP_TOOL_HINTS[tool]);
+  }
+
+  showAiVfxPresetHint(preset: { name: string; description: string }): void {
+    this.aiVfxPresetHint.set(`${preset.name}: ${preset.description}`);
+  }
+
   /** Apply a preset speed ramp to the selected clip. */
   applySpeedRamp(preset: 'swoosh' | 'slow-mo' | 'clear'): void {
+    if (preset === 'swoosh') this.showClipToolHint('velocity');
     const clip = this.selectedClip();
     if (!clip) return;
     const d = Math.max(1, clip.duration);
@@ -6151,6 +6442,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Auto captions from the voiceover lane (deterministic, offline). */
   generateCaptionsFromVoiceover(): void {
+    this.showClipToolHint('autoVo');
     const count = this.videoEngine.generateCaptionsFromVoiceovers();
     this.aiFeedback.set(
       count
@@ -6284,6 +6576,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
   /** Start freehand path drawing on the selected clip. */
   startPathDraw(): void {
+    this.showClipToolHint('path');
     const clip = this.selectedClip();
     if (!clip) return;
     this.videoEngine.updateClip(clip.id, {
@@ -6347,6 +6640,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    * (~75 MB); afterwards it runs on-device.
    */
   async transcribeSelectedClip(): Promise<void> {
+    this.showClipToolHint('whisper');
     const clip = this.selectedClip();
     if (!clip || !this.whisper || this.transcribing()) return;
     if (!clip.url) {
@@ -7562,14 +7856,16 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     return this.selectedRangeIndexes().has(index);
   }
 
-  /** Part number for film, bar span for a music video. */
+  /** Section label for film, bar span for a music video. */
   rangeGroupLabel(range: MasterExportRange): string {
-    if (!this.isMusicVideoMode()) return `PART ${range.index + 1}`;
-    const bar = this.videoEngine.barSeconds();
-    if (!Number.isFinite(bar) || bar <= 0) return `PART ${range.index + 1}`;
-    const startBar = Math.floor(range.start / bar + 1e-6) + 1;
-    const endBar = Math.max(startBar, Math.ceil(range.end / bar - 1e-6));
-    return `BAR ${startBar}–${endBar}`;
+    if (!this.isMusicVideoMode()) return `${this.makerUnitFor(1)} ${range.index + 1}`;
+    const span = barSpanForRange(
+      range.start,
+      range.end,
+      this.videoEngine.barSeconds()
+    );
+    if (!span) return `${this.makerUnitFor(1)} ${range.index + 1}`;
+    return `BAR ${span.barStart}–${span.barEnd}`;
   }
 
   toggleExportRange(index: number): void {
@@ -7619,7 +7915,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   async queueSelectedRanges(): Promise<void> {
     const ranges = this.selectedExportRanges();
     if (!ranges.length) {
-      this.aiFeedback.set('SELECT AT LEAST ONE SECTION TO QUEUE.');
+      this.aiFeedback.set(
+        `SELECT AT LEAST ONE ${this.makerUnitFor(1)} TO QUEUE.`
+      );
       return;
     }
     await this.queueExportRanges(ranges);
@@ -7657,16 +7955,19 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const records: FilmSectionRecord[] = preserveCompleted
       ? this.exportSections().map((section) =>
           selected.has(section.index)
-            ? { ...section, status: 'pending' as const }
+            ? { ...section, status: 'pending' as const, unchecked: false }
             : section
         )
-      : this.availableExportRanges().map((range) => ({
-          ...range,
-          fileName: null,
-          status: selected.has(range.index)
-            ? ('pending' as const)
-            : ('skipped' as const),
-        }));
+      : this.availableExportRanges().map((range) =>
+          selected.has(range.index)
+            ? { ...range, fileName: null, status: 'pending' as const }
+            : {
+                ...range,
+                fileName: null,
+                status: 'skipped' as const,
+                unchecked: true,
+              }
+        );
     const queued = records.filter((record) => record.status === 'pending');
     this.exportSections.set(records);
 
@@ -7677,29 +7978,28 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const skippedCount = records.length - queued.length;
     this.aiFeedback.set(
       preserveCompleted
-        ? `RETRYING ${queued.length} ${
-            queued.length === 1 ? 'SECTION' : 'SECTIONS'
-          }. COMPLETED PARTS ARE KEPT.`
-        : `EXPORT QUEUE ARMED: ${queued.length} ${this.makerUnit()} OF ${this.makerSectionSummary()}.${
+        ? `RETRYING ${queued.length} ${this.makerUnitFor(queued.length)}. COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
+        : `EXPORT QUEUE ARMED: ${queued.length} ${this.makerUnitFor(queued.length)} OF ${this.makerSectionSummary()}.${
             skippedCount
-              ? ` ${skippedCount} UNCHECKED ${
-                  skippedCount === 1 ? 'PART IS' : 'PARTS ARE'
+              ? ` ${skippedCount} UNCHECKED ${this.makerUnitFor(skippedCount)} ${
+                  skippedCount === 1 ? 'IS' : 'ARE'
                 } MARKED SKIPPED IN THE MANIFEST.`
               : ''
-          } EACH PART DOWNLOADS WHEN IT FINISHES.`
+          } EACH ${this.makerUnitFor(1)} DOWNLOADS WHEN IT FINISHES.`
     );
 
     const stamp = this.exportStamp();
     const originalStart = this.exportStart();
     let completed = 0;
     let queuedIndex = 0;
+    let stoppedByFailure = false;
     try {
       while (queuedIndex < queued.length && !this.exportQueueCancelled) {
         const record = queued[queuedIndex];
         if (typeof document !== 'undefined' && document.hidden) {
           this.updateSectionRecord(record.index, { status: 'incomplete' });
           this.aiFeedback.set(
-            `SECTION ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.`
+            `${this.makerUnitFor(1)} ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
           );
           await this.waitForVisibleTab();
           if (this.exportQueueCancelled) break;
@@ -7722,7 +8022,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
             // same section instead of skipping it or failing the queue.
             this.updateSectionRecord(record.index, { status: 'incomplete' });
             this.aiFeedback.set(
-              `SECTION ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED PARTS ARE KEPT.`
+              `${this.makerUnitFor(1)} ${queuedIndex + 1} PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO RESTART IT; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
             );
             await this.waitForVisibleTab();
             if (this.exportQueueCancelled) break;
@@ -7730,9 +8030,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
             continue;
           }
           this.updateSectionRecord(record.index, { status: 'failed' });
+          stoppedByFailure = true;
           this.aiFeedback.update(
             (message) =>
-              `${message} EXPORT QUEUE STOPPED AT SECTION ${record.index + 1} OF ${queued.length}.`
+              `${message} EXPORT QUEUE STOPPED AT ${this.makerUnitFor(1)} ${record.index + 1} OF ${queued.length}.`
           );
           break;
         }
@@ -7745,7 +8046,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         this.queueCompleted.set(completed);
         if (completed < queued.length) {
           this.aiFeedback.set(
-            `SECTION ${completed}/${queued.length} COMPLETE. NEXT SECTION STARTS AT ${this.formatClock(record.end)}.`
+            `${this.makerUnitFor(1)} ${completed}/${queued.length} COMPLETE. NEXT ${this.makerUnitFor(1)} STARTS AT ${this.formatClock(record.end)}.`
           );
         }
       }
@@ -7754,13 +8055,13 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         this.markPendingSectionsSkipped();
       }
 
-      if (this.exportQueueCancelled) {
+      if (this.exportQueueCancelled && !stoppedByFailure) {
         this.aiFeedback.set(
-          `EXPORT QUEUE STOPPED AFTER ${completed} OF ${queued.length} SECTIONS.`
+          `EXPORT QUEUE STOPPED AFTER ${completed} OF ${queued.length} ${this.makerUnitFor(queued.length)}.`
         );
-      } else if (completed === queued.length) {
+      } else if (!stoppedByFailure && completed === queued.length) {
         this.aiFeedback.set(
-          `EXPORT QUEUE COMPLETE: ${completed} SECTIONS DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.`
+          `EXPORT QUEUE COMPLETE: ${completed} ${this.makerUnitFor(completed)} DOWNLOADED. DOWNLOAD THE MANIFEST BEFORE STITCHING.`
         );
       }
     } finally {
@@ -7782,6 +8083,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
    */
   private acquireExportWakeLock(): Promise<void> | null {
     if (this.exportWakeLock) return null;
+    if (this.exportWakeLockPending) return this.exportWakeLockPending;
     const wakeLock =
       typeof navigator === 'undefined'
         ? undefined
@@ -7793,15 +8095,24 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
             };
           }).wakeLock;
     if (!wakeLock?.request) return null;
-    return (async () => {
+    // A hidden tab and the returning capture path can both ask for a lock in
+    // the same turn; share the pending request so the second lock is not lost.
+    let pending: Promise<void>;
+    pending = (async () => {
       try {
         this.exportWakeLock = await wakeLock.request('screen');
       } catch {
         // A denied or unsupported lock must not fail the render; the manual
         // keep-visible rule still applies.
         this.exportWakeLock = null;
+      } finally {
+        if (this.exportWakeLockPending === pending) {
+          this.exportWakeLockPending = null;
+        }
       }
     })();
+    this.exportWakeLockPending = pending;
+    return pending;
   }
 
   private releaseExportWakeLock(): void {
@@ -7829,14 +8140,18 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
   cancelExportQueue(): void {
     if (!this.isQueueing()) return;
     this.exportQueueCancelled = true;
-    this.aiFeedback.set('EXPORT QUEUE WILL STOP AFTER THE CURRENT SECTION.');
+    this.aiFeedback.set(
+      `EXPORT QUEUE WILL STOP AFTER THE CURRENT ${this.makerUnitFor(1)}.`
+    );
   }
 
   /** Download the JSON manifest that maps each file back to its timecode. */
   downloadExportManifest(): void {
     const sections = this.exportSections();
     if (!sections.length) {
-      this.aiFeedback.set('NO SECTIONS YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.');
+      this.aiFeedback.set(
+        `NO ${this.makerUnitFor(2)} YET. QUEUE A RANGE BEFORE DOWNLOADING A MANIFEST.`
+      );
       return;
     }
     const readiness = this.manifestReadiness();
@@ -7845,7 +8160,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.aiFeedback.set(
         `MANIFEST NOT READY — ${first.toUpperCase()}${
           rest.length ? ` (+${rest.length} MORE ${rest.length === 1 ? 'ISSUE' : 'ISSUES'})` : ''
-        } FIX THE SECTIONS BEFORE DOWNLOADING.`
+        } FIX THE ${this.makerUnitFor(2)} BEFORE DOWNLOADING.`
       );
       return;
     }
@@ -7883,9 +8198,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       `${prefix}_${this.exportStamp()}.json`
     );
     this.aiFeedback.set(
-      `${this.makerName().toUpperCase()} MANIFEST DOWNLOADED FOR ${sections.length} ${
-        sections.length === 1 ? 'PART' : 'PARTS'
-      }. KEEP IT WITH THE MASTER FILES.`
+      `${this.makerName().toUpperCase()} MANIFEST DOWNLOADED FOR ${sections.length} ${this.makerUnitFor(sections.length)}. KEEP IT WITH THE MASTER FILES.`
     );
   }
 
@@ -7906,8 +8219,8 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.stitchFiles.set(files);
     this.stitchStatus.set(
       files.length
-        ? `${files.length} SECTION${files.length === 1 ? '' : 'S'} READY TO STITCH.`
-        : 'CHOOSE AT LEAST TWO MP4 OR WEBM SECTIONS.'
+        ? `${files.length} ${this.makerUnitFor(files.length)} READY TO STITCH.`
+        : `CHOOSE AT LEAST TWO MP4 OR WEBM ${this.makerUnitFor(2)}.`
     );
   }
 
@@ -7922,7 +8235,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     if (this.isStitching() || this.isExporting() || this.isQueueing()) return;
     const files = this.stitchFiles();
     if (files.length < 2) {
-      this.stitchStatus.set('CHOOSE AT LEAST TWO SECTIONS TO STITCH.');
+      this.stitchStatus.set(
+        `CHOOSE AT LEAST TWO ${this.makerUnitFor(2)} TO STITCH.`
+      );
       return;
     }
     if (!this.ffmpegExport) {
@@ -7932,7 +8247,9 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
     this.isStitching.set(true);
     this.stitchProgress.set(0);
-    this.stitchStatus.set(`STITCHING ${files.length} SECTIONS...`);
+    this.stitchStatus.set(
+      `STITCHING ${files.length} ${this.makerUnitFor(files.length)}...`
+    );
     try {
       const blob = await this.ffmpegExport.stitchToMp4(files, {
         onProgress: (progress) =>
@@ -7944,13 +8261,13 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         `smuve_${this.isMusicVideoMode() ? 'music_video' : 'film'}_stitched_${this.exportStamp()}.mp4`
       );
       this.stitchStatus.set(
-        `STITCHED ${files.length} SECTIONS INTO ONE MP4 MASTER.`
+        `STITCHED ${files.length} ${this.makerUnitFor(files.length)} INTO ONE MP4 MASTER.`
       );
     } catch (error: any) {
       this.stitchStatus.set(
         error?.message
           ? String(error.message).toUpperCase()
-          : 'THE SECTIONS COULD NOT BE STITCHED.'
+          : `THE ${this.makerUnitFor(2)} COULD NOT BE STITCHED.`
       );
     } finally {
       this.isStitching.set(false);
@@ -8018,13 +8335,10 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const wakeLock = this.acquireExportWakeLock();
     if (wakeLock) await wakeLock;
     try {
-      const ok = await this.runExportRange(plan.start, plan.seconds);
-      if (!ok && this.exportPausedForHidden) {
-        this.pendingHiddenExport = {
-          start: plan.start,
-          seconds: plan.seconds,
-        };
-      }
+      await this.runSingleExportAttempt({
+        start: plan.start,
+        seconds: plan.seconds,
+      });
     } finally {
       this.releaseExportWakeLock();
     }
@@ -8038,12 +8352,32 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     const wakeLock = this.acquireExportWakeLock();
     if (wakeLock) await wakeLock;
     try {
-      const ok = await this.runExportRange(plan.start, plan.seconds);
-      if (!ok && this.exportPausedForHidden) {
-        this.pendingHiddenExport = plan;
-      }
+      await this.runSingleExportAttempt(plan);
     } finally {
       this.releaseExportWakeLock();
+    }
+  }
+
+  /**
+   * Run one single-range capture and handle a hidden tab. If the tab returns
+   * before the interrupted pass finishes, no later visibility event will come
+   * to restart it, so restart the same range here instead of parking it.
+   */
+  private async runSingleExportAttempt(plan: {
+    start: number;
+    seconds: number;
+  }): Promise<void> {
+    while (true) {
+      const ok = await this.runExportRange(plan.start, plan.seconds);
+      if (ok || !this.exportPausedForHidden) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.pendingHiddenExport = plan;
+        return;
+      }
+      this.exportPausedForHidden = false;
+      this.exportPaused.set(false);
+      const wakeLock = this.acquireExportWakeLock();
+      if (wakeLock) await wakeLock;
     }
   }
 
@@ -8096,7 +8430,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
       this.exportPausedForHidden = true;
       this.exportPaused.set(true);
       this.aiFeedback.set(
-        'EXPORT PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO START THE CAPTURE; COMPLETED PARTS ARE KEPT.'
+        `EXPORT PAUSED — THE TAB IS HIDDEN. RETURN TO THIS TAB TO START THE CAPTURE; COMPLETED ${this.makerUnitFor(2)} ARE KEPT.`
       );
       return false;
     }
@@ -8238,9 +8572,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
 
       if (this.exportPausedForHidden) {
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 
@@ -8458,9 +8790,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         encoder.close();
         encoder = null;
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 
@@ -8685,9 +9015,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
         encoder.close();
         encoder = null;
         this.exportProgress.set(0);
-        this.aiFeedback.set(
-          'EXPORT PAUSED — THE ACTIVE SECTION WAS NOT KEPT. RETURN TO THIS TAB AND RETRY IT; COMPLETED PARTS ARE KEPT.'
-        );
+        this.aiFeedback.set(this.hiddenPauseFeedback());
         return false;
       }
 
@@ -9138,6 +9466,133 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     );
   }
 
+  /** True on short viewports such as landscape phones. */
+  private isShortMonitorViewport(): boolean {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(max-height: 560px)').matches
+    );
+  }
+
+  /**
+   * Fit the monitor card to the routed scroller strip for the active surface.
+   *
+   * A short viewport (landscape phone) caps the card and puts its top edge at
+   * the top of the strip. On a tall viewport a card taller than the strip is
+   * capped to the strip and top-aligned; a card that fits is revealed whole
+   * with the least scroll, so a monitor head or tab row already in view stays
+   * visible. `alignWhenTall` keeps a live camera, a switch from a live camera
+   * to PROGRAM, and a resize or rotation from stranding the monitor; an
+   * ordinary PROGRAM tab switch on a tall viewport leaves the page scroll
+   * alone.
+   */
+  private revealMonitorFit(
+    surface: 'camera' | 'program',
+    alignWhenTall = surface === 'camera'
+  ): void {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function' ||
+      typeof window.requestAnimationFrame !== 'function'
+    ) {
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      const active =
+        surface === 'camera'
+          ? this.showCameraSurface() && this.camera.isLive()
+          : this.showProgramSurface();
+      if (!active) return;
+      const card = this.stageSurface?.nativeElement;
+      const scroller = card?.closest('.route-anim-host') as HTMLElement | null;
+      if (!card || !scroller) return;
+      this.observeMonitorStrip(scroller);
+      // Measure without the inline cap so a tall card that already fits the
+      // strip (portrait phone, wide feed) keeps its natural height.
+      card.style.removeProperty('max-height');
+      const shortViewport = this.isShortMonitorViewport();
+      if (!shortViewport && !alignWhenTall) return;
+      const strip = scroller.clientHeight;
+      if (strip <= 0) return;
+      const naturalHeight = card.getBoundingClientRect().height;
+      const cap = shortViewport
+        ? Math.min(Math.floor(window.innerHeight * 0.42), strip)
+        : strip;
+      if ((shortViewport || naturalHeight > strip + 1) && cap > 0) {
+        card.style.maxHeight = `${cap}px`;
+        this.alignMonitorTop(card, scroller);
+        return;
+      }
+      this.revealMonitorCard(card, scroller);
+    });
+  }
+
+  /**
+   * Scroll the least amount that puts a card shorter than the strip fully
+   * inside it. A card that already fits stays where it is, so the monitor head
+   * and its tabs remain reachable above it.
+   */
+  private revealMonitorCard(card: HTMLElement, scroller: HTMLElement): void {
+    const strip = scroller.getBoundingClientRect();
+    const rect = card.getBoundingClientRect();
+    let delta = 0;
+    if (rect.bottom > strip.bottom) {
+      delta = rect.bottom - strip.bottom;
+      // If the card turns out taller than the strip, keep its top edge inside
+      // the strip instead of scrolling the top above it.
+      if (rect.top - delta < strip.top) delta = rect.top - strip.top;
+    } else if (rect.top < strip.top) {
+      delta = rect.top - strip.top;
+    }
+    if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
+  }
+
+  /** Put the monitor's top edge at the top of the routed scroller strip. */
+  private alignMonitorTop(card: HTMLElement, scroller: HTMLElement): void {
+    const delta =
+      card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
+  }
+
+  /**
+   * The routed scroller animates its height on rotation, so a single frame
+   * after a resize can still read the old strip. Watch the scroller itself and
+   * fit again whenever its box settles to a new size.
+   */
+  private observeMonitorStrip(scroller: HTMLElement): void {
+    if (typeof ResizeObserver === 'undefined') return;
+    if (this.monitorStripObserver && this.monitorStripScroller === scroller) {
+      return;
+    }
+    this.disconnectMonitorStripObserver();
+    let lastSize = `${scroller.clientWidth}x${scroller.clientHeight}`;
+    const observer = new ResizeObserver(() => {
+      const size = `${scroller.clientWidth}x${scroller.clientHeight}`;
+      if (size === lastSize) return;
+      lastSize = size;
+      if (this.showCameraSurface() && this.camera.isLive()) {
+        this.revealMonitorFit('camera');
+      } else if (this.showProgramSurface()) {
+        this.revealMonitorFit('program', true);
+      }
+    });
+    observer.observe(scroller);
+    this.monitorStripObserver = observer;
+    this.monitorStripScroller = scroller;
+  }
+
+  private disconnectMonitorStripObserver(): void {
+    this.monitorStripObserver?.disconnect();
+    this.monitorStripObserver = null;
+    this.monitorStripScroller = null;
+  }
+
+  /** Drop the inline height cap that a monitor fit applied. */
+  private clearMonitorFit(): void {
+    this.stageSurface?.nativeElement.style.removeProperty('max-height');
+  }
+
   /**
    * Share a screen or window as the capture source. Screen captures land in the
    * same lanes as camera media but are never mirrored (a flipped screen share
@@ -9310,12 +9765,14 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.aiVfxStyle.set(style);
     this.aiVfxRecipe.set(null);
     this.aiVfxStatus.set(null);
+    this.aiVfxPresetHint.set(null);
   }
 
   /** Load one shelf look — the offline path when the provider is unavailable. */
   applyAiVfxPreset(presetId: string): void {
     const preset = presetById(presetId);
     if (!preset) return;
+    this.showAiVfxPresetHint(preset);
     this.aiVfxStyle.set(preset.style);
     this.aiVfxRecipe.set({
       ...preset.recipe,
@@ -10341,6 +10798,34 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
           seconds
         ).padStart(2, '0')}`
       : `${minutes}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  /** Precise clock for the scrub bubble, e.g. 0:10.27 or 1:05:03.20. */
+  formatScrubTime(totalSeconds: number): string {
+    const safe = Math.max(0, Math.round(totalSeconds * 100) / 100);
+    const totalMinutes = Math.floor(safe / 60);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    const seconds = (safe - totalMinutes * 60).toFixed(2).padStart(5, '0');
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+      : `${totalMinutes}:${seconds}`;
+  }
+
+  /** Spoken time for the ruler slider, e.g. '1 hour 5 minutes 3.50 seconds'. */
+  private describeRulerTime(totalSeconds: number): string {
+    const safe = Math.max(0, totalSeconds);
+    const totalMinutes = Math.floor(safe / 60);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    const seconds = (safe - totalMinutes * 60).toFixed(2);
+    const parts: string[] = [];
+    if (hours > 0) parts.push(`${hours} ${hours === 1 ? 'hour' : 'hours'}`);
+    if (hours > 0 || minutes > 0) {
+      parts.push(`${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
+    }
+    parts.push(`${seconds} seconds`);
+    return parts.join(' ');
   }
 
   private resolveTrimAmount(duration: number): number {

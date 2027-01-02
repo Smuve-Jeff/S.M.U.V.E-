@@ -1,37 +1,6 @@
 <div
   class="cinema-shell flex flex-col bg-background animate-enter min-h-full"
 >
-  @if (resumingProject()) {
-    <!--
-      Reopening a project replaces the whole edit. Gate the lab from the first
-      paint so the empty timeline never shows through before it lands.
-    -->
-    <div
-      class="cinema-resume-overlay"
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      aria-busy="true"
-    >
-      <div class="cinema-resume-card">
-        <span class="cinema-resume-pulse" aria-hidden="true"></span>
-        <span class="cinema-resume-copy">
-          <span class="cinema-resume-eyebrow">Restoring session</span>
-          <strong class="cinema-resume-title">
-            @if (resumingProjectName(); as projectName) {
-              Reopening “{{ projectName }}”…
-            } @else {
-              Reopening your last project…
-            }
-          </strong>
-          <span class="cinema-resume-detail"
-            >Timeline, footage and Director plans are coming back.</span
-          >
-        </span>
-      </div>
-    </div>
-  }
-
   <!-- CINEMA HEADER: Fluid & Adaptive -->
   <header
     class="p-4 md:p-8 pb-4 flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-border glass-v42 shadow-v42-xl"
@@ -49,7 +18,7 @@
       <h1
         class="text-2xl md:text-4xl font-black tracking-tighter text-text-main uppercase italic leading-none"
       >
-        CINEMA<span class="text-brand-primary">ENGINE</span>
+        CINEMA<wbr /><span class="text-brand-primary">ENGINE</span>
       </h1>
       <p class="text-[10px] md:text-xs text-text-dim mt-1 md:mt-2 font-medium">
         Professional multi-track video orchestration & neural visual synthesis.
@@ -203,7 +172,7 @@
           type="button"
           (click)="openFilmMaker()"
           class="export-queue film-maker-launch"
-          title="Choose delivery parts, export a manifest, and stitch the master"
+          [title]="makerLauncherTitle()"
         >
           {{ makerButtonLabel() }}
         </button>
@@ -389,13 +358,14 @@
             @if (isQueueing()) {
               QUEUE {{ queueCompleted() }}/{{ queueTotal() }}
             } @else {
-              QUEUE {{ selectedRangeCount() }} {{ makerUnit() }}
+              QUEUE {{ selectedRangeCount() }} {{ makerUnitFor(selectedRangeCount()) }}
             }
           </button>
           @if (exportPaused()) {
             <p class="film-maker-paused" role="status">
-              Export paused — return to this tab and the active section will
-              restart. Completed parts are kept.
+              Export paused — return to this tab and the active
+              {{ makerUnitFor(1).toLowerCase() }} will restart. Completed
+              {{ makerUnitFor(2).toLowerCase() }} are kept.
             </p>
           }
           <div class="film-maker-meta">
@@ -430,25 +400,21 @@
               class="film-maker-secondary film-maker-retry"
               (click)="retryBlockingExportSections()"
               [disabled]="isExporting() || isQueueing()"
-              title="Capture only failed, incomplete and skipped sections; rendered files are kept"
+              [title]="retryBlockingTitle()"
             >
               CAPTURE {{ blockingExportSections().length }} BLOCKING
-              {{ blockingExportSections().length === 1 ? 'SECTION' : 'SECTIONS' }}
+              {{ makerUnitFor(blockingExportSections().length) }}
             </button>
           }
         </section>
 
-        <section class="film-maker-panel" aria-label="Stitch sections">
+        <section class="film-maker-panel" [attr.aria-label]="stitchPanelLabel()">
           <div class="film-maker-panel-head">
             <strong>02 · Stitch the master</strong>
           </div>
-          <p class="film-maker-help">
-            Select the downloaded section files. They are ordered by part
-            filename. MP4 sections are joined without re-encoding; mixed formats
-            are re-encoded into one MP4. Browser stitching is capped at 1.5 GB.
-          </p>
+          <p class="film-maker-help">{{ stitchHelpText() }}</p>
           <label class="film-maker-file">
-            <span>CHOOSE SECTION FILES</span>
+            <span>{{ stitchChooseLabel() }}</span>
             <input
               type="file"
               multiple
@@ -777,54 +743,98 @@
             @if (showCameraSurface()) {
               @if (!camera.isLive()) {
                 <div class="monitor-empty" aria-live="polite">
-                  <span class="material-symbols-outlined">videocam_off</span>
-                  <span class="monitor-empty-title">Viewfinder offline</span>
-                  <span class="monitor-empty-copy">
-                    Open the camera to frame the shot — photos and takes land on
-                    the Capture Deck below.
-                  </span>
-                  <button
-                    type="button"
-                    class="monitor-empty-cta"
-                    [disabled]="camera.isStarting()"
-                    (click)="toggleCamera()"
-                  >
-                    <span class="material-symbols-outlined">videocam</span>
-                    <span>{{
-                      camera.isStarting() ? 'REQUESTING ACCESS…' : 'START CAMERA'
-                    }}</span>
-                  </button>
+                  <div class="monitor-empty-inner">
+                    <span class="material-symbols-outlined">videocam_off</span>
+                    <span class="monitor-empty-title">Viewfinder offline</span>
+                    <span class="monitor-empty-copy">
+                      Open the camera to frame the shot — photos and takes land
+                      on the Capture Deck below.
+                    </span>
+                    <!--
+                      The empty state owns the recovery action: when capture
+                      failed or the frame blocks it, a START CAMERA button and a
+                      separate RETRY chip stacked over it gave an operator two
+                      buttons on top of each other in a short monitor.
+                    -->
+                    @if (camera.canRetry() || camera.isRetrying()) {
+                      <button
+                        type="button"
+                        class="monitor-empty-cta"
+                        [disabled]="camera.isRetrying()"
+                        (click)="retryCamera()"
+                      >
+                        <span
+                          class="material-symbols-outlined"
+                          [class.spin]="camera.isRetrying()"
+                          >refresh</span
+                        >
+                        <span>{{
+                          camera.isRetrying() ? 'RETRYING…' : 'RETRY CAPTURE'
+                        }}</span>
+                      </button>
+                    } @else if (camera.status() === 'embedded') {
+                      <button
+                        type="button"
+                        class="monitor-empty-cta"
+                        (click)="openCaptureInNewTab()"
+                      >
+                        <span class="material-symbols-outlined">open_in_new</span>
+                        <span>OPEN IN NEW TAB</span>
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="monitor-empty-cta"
+                        [disabled]="camera.isStarting()"
+                        (click)="toggleCamera()"
+                      >
+                        <span class="material-symbols-outlined">videocam</span>
+                        <span>{{
+                          camera.isStarting()
+                            ? 'REQUESTING ACCESS…'
+                            : 'START CAMERA'
+                        }}</span>
+                      </button>
+                    }
+                  </div>
                 </div>
               } @else {
-                <div class="monitor-rec" [class.recording]="camera.isRecording()">
-                  <span class="monitor-rec-dot"></span>
-                  <span>{{
-                    camera.isRecording()
-                      ? 'REC ' + camera.recordingSeconds() + 's'
-                      : camera.qualityLabel()
-                  }}</span>
-                </div>
-
                 <!--
-                  The flip button lives on the picture, not in a control row:
-                  that is where an operator's thumb already is, and it names the
-                  angle it switches to so the tap is never a guess.
+                  Live overlays share one wrapping row: the flip button sits
+                  at the leading edge and the quality badge at the trailing
+                  edge. When 200% text makes them wider than the monitor, the
+                  badge wraps onto its own row instead of covering the button.
                 -->
-                @if (camera.angles().length > 1) {
-                  <button
-                    type="button"
-                    class="monitor-flip"
-                    [disabled]="!camera.canSwitchDevice()"
-                    [attr.aria-label]="
-                      'Switch camera angle, currently ' +
-                      camera.activeAngleLabel()
-                    "
-                    (click)="flipCameraAngle()"
-                  >
-                    <span class="material-symbols-outlined">cameraswitch</span>
-                    <span>{{ camera.activeAngleLabel() }}</span>
-                  </button>
-                }
+                <div class="monitor-live-top">
+                  <!--
+                    The flip button lives on the picture, not in a control row:
+                    that is where an operator's thumb already is, and it names
+                    the angle it switches to so the tap is never a guess.
+                  -->
+                  @if (camera.angles().length > 1) {
+                    <button
+                      type="button"
+                      class="monitor-flip"
+                      [disabled]="!camera.canSwitchDevice()"
+                      [attr.aria-label]="
+                        'Switch camera angle, currently ' +
+                        camera.activeAngleLabel()
+                      "
+                      (click)="flipCameraAngle()"
+                    >
+                      <span class="material-symbols-outlined">cameraswitch</span>
+                      <span>{{ camera.activeAngleLabel() }}</span>
+                    </button>
+                  }
+                  <div class="monitor-rec" [class.recording]="camera.isRecording()">
+                    <span class="monitor-rec-dot"></span>
+                    <span>{{
+                      camera.isRecording()
+                        ? 'REC ' + camera.recordingSeconds() + 's'
+                        : camera.qualityLabel()
+                    }}</span>
+                  </div>
+                </div>
               }
             }
 
@@ -834,45 +844,62 @@
               and a start that failed while the monitor sat on PROGRAM must not
               become unreachable.
             -->
-            @if (camera.canRetry() || camera.isRetrying()) {
-              <button
-                type="button"
-                class="camera-retry-chip"
-                [disabled]="camera.isRetrying()"
-                (click)="retryCamera()"
-              >
-                <span
-                  class="material-symbols-outlined"
-                  [class.spin]="camera.isRetrying()"
-                  >refresh</span
+            @if (!showCameraSurface() || camera.isLive()) {
+              @if (camera.canRetry() || camera.isRetrying()) {
+                <button
+                  type="button"
+                  class="camera-retry-chip"
+                  [disabled]="camera.isRetrying()"
+                  (click)="retryCamera()"
                 >
-                <span>{{
-                  camera.isRetrying() ? 'RETRYING…' : 'RETRY CAPTURE'
-                }}</span>
-              </button>
-            } @else if (camera.status() === 'embedded') {
-              <button
-                type="button"
-                class="camera-retry-chip"
-                (click)="openCaptureInNewTab()"
-              >
-                <span class="material-symbols-outlined">open_in_new</span>
-                <span>OPEN IN NEW TAB</span>
-              </button>
+                  <span
+                    class="material-symbols-outlined"
+                    [class.spin]="camera.isRetrying()"
+                    >refresh</span
+                  >
+                  <span>{{
+                    camera.isRetrying() ? 'RETRYING…' : 'RETRY CAPTURE'
+                  }}</span>
+                </button>
+              } @else if (camera.status() === 'embedded') {
+                <button
+                  type="button"
+                  class="camera-retry-chip"
+                  (click)="openCaptureInNewTab()"
+                >
+                  <span class="material-symbols-outlined">open_in_new</span>
+                  <span>OPEN IN NEW TAB</span>
+                </button>
+              }
             }
 
-            <div class="monitor-hud">
-              <span class="monitor-transport" [class.live]="transportActive()">
-                <i class="monitor-dot"></i>{{ transportLabel() }}
-              </span>
-              <span class="monitor-source-tag">{{
-                showCameraSurface()
-                  ? camera.sourceType() === 'screen'
-                    ? 'SCREEN SHARE'
-                    : 'CAMERA'
-                  : 'PROGRAM'
-              }}</span>
-            </div>
+            <!--
+              The HUD duplicates the source and transport state drawn by the
+              offline empty state and the recovery chip, and stacked on top of
+              them in a short monitor it hid the copy and the primary button.
+            -->
+            @if (
+              (!showCameraSurface() || camera.isLive()) &&
+              !camera.canRetry() &&
+              !camera.isRetrying() &&
+              camera.status() !== 'embedded'
+            ) {
+              <div class="monitor-hud">
+                <span
+                  class="monitor-transport"
+                  [class.live]="transportActive()"
+                >
+                  <i class="monitor-dot"></i>{{ transportLabel() }}
+                </span>
+                <span class="monitor-source-tag">{{
+                  showCameraSurface()
+                    ? camera.sourceType() === 'screen'
+                      ? 'SCREEN SHARE'
+                      : 'CAMERA'
+                    : 'PROGRAM'
+                }}</span>
+              </div>
+            }
           </div>
         </div>
 
@@ -1021,7 +1048,9 @@
 
           <div class="capture-settings">
             <label class="capture-field">
-              <span class="capture-field-label"
+              <span
+                class="capture-field-label"
+                [attr.title]="'Quality · ' + camera.maxResolutionLabel()"
                 >Quality · {{ camera.maxResolutionLabel() }}</span
               >
               <select
@@ -1038,7 +1067,11 @@
             </label>
 
             <label class="capture-field">
-              <span class="capture-field-label">Input · {{ camera.deviceName() }}</span>
+              <span
+                class="capture-field-label"
+                [attr.title]="'Input · ' + camera.deviceName()"
+                >Input · {{ camera.deviceName() }}</span
+              >
               <select
                 class="capture-select"
                 aria-label="Camera input device"
@@ -1056,7 +1089,9 @@
             </label>
 
             <div class="capture-angles">
-              <span class="capture-field-label"
+              <span
+                class="capture-field-label"
+                [attr.title]="'Angle · ' + camera.activeAngleLabel()"
                 >Angle · {{ camera.activeAngleLabel() }}</span
               >
               <div
@@ -1088,11 +1123,6 @@
                 [class.firing]="camera.torchLit()"
                 [attr.aria-pressed]="camera.flash()"
                 [disabled]="!camera.torchAvailable()"
-                [attr.title]="
-                  camera.torchAvailable()
-                    ? 'Light the hardware torch for photos and takes'
-                    : 'This camera exposes no torch'
-                "
                 (click)="toggleCameraFlash()"
               >
                 FLASH
@@ -1119,6 +1149,11 @@
                 SCREEN
               </button>
             </div>
+            @if (!camera.torchAvailable()) {
+              <p class="capture-detail">
+                FLASH is available when a camera with a torch is on.
+              </p>
+            }
           </div>
 
           <div class="capture-tray" aria-label="Captured photos and takes">
@@ -1191,7 +1226,13 @@
           </div>
         </div>
 
-        <p class="capture-detail">{{ camera.statusDetail() }}</p>
+        <p
+          class="capture-detail"
+          [class.capture-detail-live]="camera.isLive()"
+          [attr.title]="camera.isLive() ? camera.statusDetail() : null"
+        >
+          {{ camera.statusDetail() }}
+        </p>
         @if (camera.lastError()) {
           <p class="camera-error">{{ camera.lastError() }}</p>
         }
@@ -1205,7 +1246,7 @@
         class="timeline-section bg-surface/50 p-4 md:p-6 border-t border-border"
       >
         <div class="timeline-head flex items-center justify-between">
-          <div class="flex items-center gap-4 md:gap-6">
+          <div class="timeline-head-title flex items-center gap-4 md:gap-6">
             <h3
               class="text-[9px] md:text-[10px] font-black text-text-dim uppercase tracking-widest"
             >
@@ -1281,7 +1322,9 @@
           -->
           <div class="selected-clip-scroll" *ngIf="selectedClip() as clip">
           <div class="selected-clip-toolbar">
-            <span class="selected-clip-name">{{ clip.name }}</span>
+            <span class="selected-clip-name" [title]="clip.name">{{
+              clip.name
+            }}</span>
             <span>{{ clip.startTime | number: '1.2-2' }}s · {{ clip.duration | number: '1.2-2' }}s</span>
             <span class="selected-clip-bars">{{ selectedClipBars() }}</span>
             <button type="button" (click)="nudgeSelectedClip(-1 / 30)">−1F</button>
@@ -1341,7 +1384,7 @@
               <label><input type="checkbox" [ngModel]="maskInvert()" (ngModelChange)="maskInvert.set($event)" /> Invert</label>
               <button type="button" (click)="applyMaskToSelected()">MASK</button>
               <button type="button" (click)="clearMaskFromSelected()">NO MASK</button>
-              <button type="button" (click)="startPathDraw()" title="Click the monitor to drop Bezier anchors">DRAW PATH</button>
+              <button type="button" (click)="startPathDraw()" aria-describedby="clip-tool-hint" (focus)="showClipToolHint('path')">DRAW PATH</button>
               @if (drawingPath()) {
                 <button type="button" (click)="endPathDraw()">DONE PATH</button>
               }
@@ -1357,7 +1400,7 @@
               <button type="button" (click)="togglePip(false)">FULL</button>
             </span>
             <span class="keyframe-editor" aria-label="Speed ramp and stabilization controls">
-              <button type="button" (click)="applySpeedRamp('swoosh')" title="Velocity ramp: hold, swoosh to 4x, settle">VELOCITY</button>
+              <button type="button" (click)="applySpeedRamp('swoosh')" aria-describedby="clip-tool-hint" (focus)="showClipToolHint('velocity')">VELOCITY</button>
               <button type="button" (click)="applySpeedRamp('slow-mo')" title="Slow-motion middle section">SLOW-MO</button>
               <button type="button" (click)="applySpeedRamp('clear')">CONSTANT</button>
               <button type="button" (click)="toggleStabilization(true)" title="Smooth handheld shake on this clip">STABILIZE</button>
@@ -1366,9 +1409,9 @@
             <span class="keyframe-editor" aria-label="Caption controls">
               <input type="text" placeholder="Caption text" aria-label="Caption text" [ngModel]="captionText()" (ngModelChange)="captionText.set($event)" (keyup.enter)="addCaptionAtPlayhead()" />
               <button type="button" (click)="addCaptionAtPlayhead()">+ CAPTION</button>
-              <button type="button" (click)="generateCaptionsFromVoiceover()" title="Generate cues from every voiceover line">AUTO (VO)</button>
+              <button type="button" (click)="generateCaptionsFromVoiceover()" aria-describedby="clip-tool-hint" (focus)="showClipToolHint('autoVo')">AUTO (VO)</button>
               <button type="button" (click)="toggleAutoCaptionCapture()" [attr.aria-pressed]="autoCaptionListening()">{{ autoCaptionListening() ? 'STOP CAPTURING' : 'LIVE CAPTIONS' }}</button>
-              <button type="button" (click)="transcribeSelectedClip()" [disabled]="transcribing()" title="Transcribe this clip's audio on-device with Whisper">{{ transcribing() ? 'TRANSCRIBING…' : 'WHISPER CLIP' }}</button>
+              <button type="button" (click)="transcribeSelectedClip()" [disabled]="transcribing()" aria-describedby="clip-tool-hint" (focus)="showClipToolHint('whisper')">{{ transcribing() ? 'TRANSCRIBING…' : 'WHISPER CLIP' }}</button>
               <span>{{ captionCount() }} cue(s)</span>
             </span>
             <span class="keyframe-editor" aria-label="Template and LUT controls">
@@ -1381,7 +1424,7 @@
               <input #lutFileInput type="file" accept=".cube,text/plain" hidden (change)="onLutFileSelected($event)" />
               <button type="button" (click)="lutFileInput.click()">IMPORT LUT</button>
               @if (lutName()) {
-                <span>{{ lutName() }}</span>
+                <span class="clip-tool-name" [title]="lutName()">{{ lutName() }}</span>
                 <button type="button" (click)="removeLutFromSelected()">NO LUT</button>
               }
             </span>
@@ -1397,13 +1440,23 @@
               @for (group of multicamGroups(); track group.id) {
                 <span>
                   @for (clip of group.clips; track clip.id) {
-                    <button type="button" (click)="switchMulticamAngle(group.id, clip.id)">{{ clip.effects.multicamAngle?.angle ?? clip.name }}</button>
+                    <button
+                      type="button"
+                      class="clip-tool-name"
+                      [title]="clip.effects.multicamAngle?.angle ?? clip.name"
+                      (click)="switchMulticamAngle(group.id, clip.id)"
+                    >
+                      {{ clip.effects.multicamAngle?.angle ?? clip.name }}
+                    </button>
                   }
                 </span>
               }
             </span>
           </div>
           </div>
+          <p id="clip-tool-hint" class="clip-tool-hint" role="status">
+            {{ clipToolHint() || 'Focus or tap a clip tool to see what it does.' }}
+          </p>
         </div>
 
         <!--
@@ -1435,30 +1488,54 @@
             -->
             <div
               class="timeline-ruler"
+              role="group"
               aria-label="Timeline beat ruler"
-              (pointerdown)="onRulerPointerDown($event)"
-              (pointermove)="onRulerPointerMove($event)"
-              (pointerup)="onRulerPointerUp($event)"
-              (pointercancel)="onRulerPointerUp($event)"
             >
               <!--
-                Controls inside the ruler stop their own pointerdown: the ruler
-                captures the pointer for scrubbing, which made the browser send
-                the release and the click to the ruler instead of the tick or
-                marker that was pressed — so both were inert on every device.
+                The slider is its own element so the marker buttons stay
+                separate screen-reader controls. Tick numbers are decoration:
+                the slider handles tap, drag and keyboard seeking, so ticks are
+                not Tab stops.
               -->
-              @for (tick of rulerTicks(); track tick.time) {
-                <button
-                  type="button"
-                  class="timeline-tick"
-                  [class.bar]="tick.isBar"
-                  [style.left.px]="tick.time * pxPerSecond()"
-                  (pointerdown)="$event.stopPropagation()"
-                  (click)="onTickClick($event, tick.time)"
-                >
-                  <span>{{ tick.time | number: '1.0-0' }}</span>
-                </button>
-              }
+              <div
+                class="timeline-ruler-track"
+                role="slider"
+                tabindex="0"
+                aria-label="Playhead time"
+                aria-orientation="horizontal"
+                aria-valuemin="0"
+                [attr.aria-valuemax]="rulerTimeMax()"
+                [attr.aria-valuenow]="rulerTimeNow()"
+                [attr.aria-valuetext]="rulerValueText()"
+                aria-describedby="ruler-keyboard-help"
+                (keydown)="onRulerKeydown($event)"
+                (pointerdown)="onRulerPointerDown($event)"
+                (pointermove)="onRulerPointerMove($event)"
+                (pointerup)="onRulerPointerUp($event)"
+                (pointercancel)="onRulerPointerUp($event)"
+                (touchmove)="onRulerTouchMove($event)"
+              >
+                @for (tick of rulerTicks(); track tick.time) {
+                  <span
+                    class="timeline-tick"
+                    [class.bar]="tick.isBar"
+                    [class.labelled]="tick.showLabel"
+                    [style.left.px]="tick.time * pxPerSecond()"
+                    aria-hidden="true"
+                  >@if (tick.showLabel) {
+                    {{ tick.time | number: '1.0-0' }}
+                  }</span>
+                }
+              </div>
+              <span id="ruler-keyboard-help" class="sr-only">
+                Use the Left and Right arrow keys to move one frame. Hold Shift
+                to move one second. Home and End jump to the start and end.
+              </span>
+              <!--
+                Marker controls stop their own pointerdown: the ruler captures
+                the pointer for scrubbing, which would make the browser send the
+                release and click to the ruler instead of the marker button.
+              -->
               <!--
                 The chip used to delete itself on double-click while the same
                 press jumped the playhead, and its tooltip promised a
@@ -1470,7 +1547,7 @@
                 <span
                   class="timeline-marker"
                   [style.left.px]="marker.time * pxPerSecond()"
-                  (pointerdown)="$event.stopPropagation()"
+                  (pointerdown)="onMarkerPointerDown($event)"
                 >
                   <button
                     type="button"
@@ -1495,7 +1572,7 @@
             </div>
             @for (track of videoEngine.tracks(); track track.id) {
               <div
-                class="h-12 bg-background/50 rounded-lg border border-border relative"
+                class="timeline-lane bg-background/50 rounded-lg border border-border relative"
                 [attr.data-track-id]="track.id"
               >
                 <!--
@@ -1514,7 +1591,7 @@
 
                 @for (clip of track.clips; track clip.id) {
                   <div
-                    class="clip-block absolute h-11 md:h-8 top-0.5 md:top-2 rounded-md border border-brand-primary/30 bg-brand-primary/10 flex items-center px-2 cursor-pointer hover:bg-brand-primary/20 transition-all z-10"
+                    class="clip-block absolute h-11 md:h-8 rounded-md border border-brand-primary/30 bg-brand-primary/10 flex items-center px-2 cursor-pointer hover:bg-brand-primary/20 transition-all z-10"
                     [attr.tabindex]="clip.id === tabbableClipId() ? 0 : -1"
                     [attr.data-clip-id]="clip.id"
                     role="button"
@@ -1599,7 +1676,7 @@
                       />
                     }
                     <span
-                      class="text-[8px] md:text-[9px] font-bold text-text-main truncate"
+                      class="clip-name text-[8px] md:text-[9px] font-bold text-text-main"
                       >{{ clip.name }}</span
                     >
                   </div>
@@ -1633,7 +1710,7 @@
         </h2>
 
         <div
-          class="p-4 rounded-xl bg-brand-primary/5 border border-brand-primary/10 border-l-4 border-l-brand-primary italic"
+          class="ai-feedback-card p-4 rounded-xl bg-brand-primary/5 border border-brand-primary/10 border-l-4 border-l-brand-primary italic"
         >
           <p
             class="text-[9px] md:text-[10px] text-text-main leading-relaxed uppercase font-bold"
@@ -1663,6 +1740,7 @@
               <span
                 class="director-state"
                 [class.busy]="cinemaProjects.isBusy()"
+                [title]="cinemaProjects.activeProject()?.name || 'UNSAVED'"
                 >{{
                   cinemaProjects.activeProject()?.name || 'UNSAVED'
                 }}</span
@@ -1737,7 +1815,9 @@
               <ul class="project-relink-list">
                 @for (clip of missingMediaClips(); track clip.id) {
                   <li class="project-relink-row">
-                    <span class="project-relink-name">{{ clip.name }}</span>
+                    <span class="project-relink-name" [attr.title]="clip.name">{{
+                      clip.name
+                    }}</span>
                     <label class="project-relink-pick">
                       <input
                         type="file"
@@ -1760,6 +1840,7 @@
               class="director-button project-resume-last"
               [disabled]="cinemaProjects.isBusy()"
               [attr.aria-label]="'Resume last project ' + pending.name"
+              [attr.title]="'Resume last project ' + pending.name"
               (click)="resumePendingProject()"
             >
               <span class="material-symbols-outlined" aria-hidden="true"
@@ -1788,6 +1869,7 @@
                       type="button"
                       class="project-open"
                       [attr.aria-label]="'Open ' + project.name"
+                      [attr.title]="project.name"
                       (click)="openProjectFromCard(project, $event)"
                     >
                       <span class="project-name">{{ project.name }}</span>
@@ -1977,7 +2059,6 @@
                 director.shotMediaBusy() !== null
               "
               (click)="autoDirect()"
-              title="Plan, stage, style, animate and perform the whole video as one job — needs the audio bed loaded"
             >
               {{
                 autoDirectProgress()
@@ -2013,6 +2094,10 @@
               CLEAR SHOT LIST
             </button>
           </div>
+          <p class="command-hint">
+            AUTO-DIRECT plans, stages, styles, animates and performs the whole
+            video; load the audio bed first.
+          </p>
           @if (autoDirectProgress(); as progress) {
             <p class="director-plan-runtime" aria-live="polite">
               <span>{{ progress.label | uppercase }}</span>
@@ -2286,8 +2371,8 @@
               </div>
               <div class="broadcast-source-row" role="group" aria-label="Broadcast source">
                 <button type="button" class="director-button" [class.active]="social.videoSource() === 'camera'" [disabled]="social.switchingSource() || social.previewStarting()" (click)="selectBroadcastSource('camera')">CAMERA</button>
-                <button type="button" class="director-button" [class.active]="social.videoSource() === 'screen'" [disabled]="social.switchingSource() || social.previewStarting() || !social.screenShareSupported()" [title]="social.screenShareUnavailableReason() || 'Share a tab, window or display'" (click)="selectBroadcastSource('screen')">SCREEN</button>
-                <button type="button" class="director-button" [class.active]="social.videoSource() === 'camera-pip'" [disabled]="social.switchingSource() || social.previewStarting() || !social.screenShareSupported()" [title]="social.screenShareUnavailableReason() || 'Share a screen with your camera inset'" (click)="selectBroadcastSource('camera-pip')">CAM + SCREEN</button>
+                <button type="button" class="director-button" [class.active]="social.videoSource() === 'screen'" [disabled]="social.switchingSource() || social.previewStarting() || !social.screenShareSupported()" (click)="selectBroadcastSource('screen')">SCREEN</button>
+                <button type="button" class="director-button" [class.active]="social.videoSource() === 'camera-pip'" [disabled]="social.switchingSource() || social.previewStarting() || !social.screenShareSupported()" (click)="selectBroadcastSource('camera-pip')">CAM + SCREEN</button>
                 @if (social.videoSource() === 'camera-pip') {
                   <button type="button" class="director-button" (click)="cycleCompositeCorner()">PIP {{ social.compositeLayout().corner | uppercase }}</button>
                 }
@@ -2300,6 +2385,13 @@
                   {{ social.previewStarting() ? 'CANCEL' : 'STOP PREVIEW' }}
                 </button>
               </div>
+              <p class="broadcast-preview-note">
+                SCREEN shares a tab, window or display. CAM + SCREEN adds your
+                camera as an inset.
+              </p>
+              @if (social.screenShareUnavailableReason(); as reason) {
+                <p class="broadcast-preview-warning">{{ reason }}</p>
+              }
               @if (social.localStream() && (social.previewActive() || social.previewStarting() || broadcastStream())) {
                 <video class="broadcast-preview-video" [srcObject]="social.localStream()" autoplay muted playsinline></video>
                 <p class="broadcast-preview-note" role="status">
@@ -2593,11 +2685,6 @@
               (click)="generateImage()"
               [disabled]="!imagePrompt().trim() || isGenerating()"
               [attr.aria-busy]="isGenerating()"
-              [attr.title]="
-                imagePrompt().trim()
-                  ? 'Synthesize a concept frame from the prompt'
-                  : 'Describe the concept below before synthesizing'
-              "
               class="h-20 md:h-24 rounded-xl bg-surface border border-border hover:border-brand-primary/40 transition-all flex flex-col items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-border"
             >
               @if (isGenerating()) {
@@ -2635,6 +2722,11 @@
               >
             </div>
           </div>
+          @if (!imagePrompt().trim() && !isGenerating()) {
+            <p class="command-hint">
+              Describe the concept below, then tap Synthesize.
+            </p>
+          }
 
           <label
             class="mt-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5"
@@ -2644,7 +2736,7 @@
               >Still hold</span
             >
             <select
-              class="bg-transparent text-[10px] font-black text-text-main outline-none"
+              class="still-hold-select bg-transparent text-[10px] font-black text-text-main outline-none"
               aria-label="Still image hold duration"
               [disabled]="isExporting() || isQueueing()"
               [ngModel]="stillHold()"
@@ -2661,7 +2753,9 @@
             and nothing used to set it: the look presets and the input that feed
             `imagePrompt` were the missing half of that control.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+          <div
+            class="neural-concept-card rounded-xl border border-border bg-surface p-3 grid gap-2"
+          >
             <label class="grid gap-1">
               <span
                 class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
@@ -2721,9 +2815,10 @@
                   class="text-[8px] font-black uppercase tracking-[0.16em] text-brand-primary"
                   >Last synthesize failed — retry reshoots this prompt</span
                 >
-                <span class="text-[10px] font-bold text-text-main break-words">{{
-                  failed
-                }}</span>
+                <span
+                  class="neural-prompt-failure text-[10px] font-bold text-text-main break-words"
+                  >{{ failed }}</span
+                >
                 <button
                   type="button"
                   (click)="retryConceptImage()"
@@ -2741,8 +2836,10 @@
             passes (cartoon / animation / avatar / action / music video) and
             the renderer composites it into the preview and the export.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
-            <div class="flex items-center justify-between gap-2">
+          <div
+            class="ai-vfx-card rounded-xl border border-border bg-surface p-3 grid gap-2"
+          >
+            <div class="ai-vfx-card-head flex items-center justify-between gap-2">
               <span
                 class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
                 >AI Special Effects</span
@@ -2789,11 +2886,16 @@
               class="w-full rounded-lg bg-background border border-border px-3 py-2 text-[11px] font-bold text-text-main outline-none focus:border-brand-primary"
             />
 
-            <div class="flex flex-wrap gap-1.5">
+            <div
+              class="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="AI special effects presets"
+            >
               @for (preset of aiVfxPresetsForStyle(); track preset.id) {
                 <button
                   type="button"
-                  [attr.title]="preset.description"
+                  aria-describedby="ai-vfx-preset-hint"
+                  (focus)="showAiVfxPresetHint(preset)"
                   (click)="applyAiVfxPreset(preset.id)"
                   class="rounded-full border border-border px-2.5 py-1 text-[8px] font-black uppercase tracking-[0.14em] text-text-dim hover:text-brand-primary hover:border-brand-primary/40 transition-all"
                 >
@@ -2801,6 +2903,12 @@
                 </button>
               }
             </div>
+            <p id="ai-vfx-preset-hint" class="text-[8px] text-text-dim">
+              {{
+                aiVfxPresetHint() ||
+                  'Focus or tap a preset to read what it adds.'
+              }}
+            </p>
 
             <button
               type="button"
@@ -2847,7 +2955,7 @@
               />
             </label>
 
-            <div class="grid grid-cols-3 gap-1.5">
+            <div class="ai-vfx-actions">
               <button
                 type="button"
                 (click)="applyAiVfxToSelected()"
@@ -2881,7 +2989,9 @@
             director about it. The answer names a frame that exists —
             an unviewed frame gets no opinion at all.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+          <div
+            class="vision-card rounded-xl border border-border bg-surface p-3 grid gap-2"
+          >
             <span
               class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
             >
@@ -2934,7 +3044,7 @@
             Photo Studio: enhance or cut out one still, then place the
             result on the overlay lane like a concept frame.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+          <div class="photo-studio rounded-xl border border-border bg-surface p-3 grid gap-2">
             <span
               class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
             >
@@ -2961,7 +3071,7 @@
                 alt="Photo loaded for the Photo Studio"
                 class="w-full rounded-lg border border-border"
               />
-              <div class="grid grid-cols-2 gap-2">
+              <div class="photo-actions grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   (click)="enhancePhoto()"
@@ -3001,13 +3111,13 @@
                   overlay's buffer is re-encoded to WAV on-device first —
                   fal cannot open the overlay's blob: URL.
                 -->
-                <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+                <div class="photo-talking-head rounded-xl border border-border bg-surface p-3 grid gap-2">
                   <span
                     class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
                   >
                     Talking Head — Still × Overlay
                   </span>
-                  <span class="text-[9px] uppercase text-text-dim">
+                  <span class="photo-talking-head-name text-[9px] uppercase text-text-dim">
                     Performs “{{ overlay.name }}” (first
                     {{ overlay.duration | number: '1.0-0' }}s, max 60s)
                   </span>
@@ -3047,7 +3157,9 @@
             journey strip is computed from verified console state — the
             narration can never outrun the edit.
           -->
-          <div class="rounded-xl border border-border bg-surface p-3 grid gap-2">
+          <div
+            class="coach-card rounded-xl border border-border bg-surface p-3 grid gap-2"
+          >
             <span
               class="text-[9px] md:text-[10px] font-black uppercase tracking-widest text-text-dim"
             >
@@ -3089,7 +3201,7 @@
               {{ coachBusy() ? 'LISTENING…' : 'Ask the Director' }}
             </button>
             @if (coachReport(); as report) {
-              <div class="grid gap-1">
+              <div class="coach-report grid gap-1">
                 <p class="m-0 text-[11px] font-black uppercase text-brand-primary">
                   {{ report.headline }}
                 </p>
@@ -3140,7 +3252,7 @@
             </div>
 
             @if (videoEngine.audioOverlay(); as overlay) {
-              <span class="text-[10px] font-bold text-text-main truncate">
+              <span class="audio-overlay-name text-[10px] font-bold text-text-main">
                 {{ overlay.name }} · {{ overlay.duration | number: '1.0-0' }}s
               </span>
               <label class="grid gap-1">
@@ -3306,14 +3418,14 @@
 
           <button
             type="button"
-            class="btn-pro btn-pro-primary w-full text-[9px] md:text-[10px] font-black tracking-widest h-10"
+            class="btn-pro btn-pro-primary w-full text-[9px] md:text-[10px] font-black tracking-widest h-10 fx-apply-button"
             (click)="applyEnhancementsToActiveClips()"
           >
             APPLY FX TO ACTIVE CLIPS
           </button>
           <button
             type="button"
-            class="btn-pro w-full text-[9px] md:text-[10px] font-black tracking-widest h-10"
+            class="btn-pro w-full text-[9px] md:text-[10px] font-black tracking-widest h-10 fx-apply-button"
             (click)="gradeWholeTimeline()"
           >
             GRADE WHOLE TIMELINE
@@ -3322,13 +3434,16 @@
           <div class="fx-rack" aria-labelledby="fx-rack-title">
             <h4 id="fx-rack-title" class="fx-rack-title">FX Rack</h4>
             @for (effect of clipEffects; track effect.id) {
-              <label class="fx-dial" [attr.title]="effect.hint">
+              <label class="fx-dial">
                 <span class="fx-dial-head">
                   <span>{{ effect.label }}</span>
                   <span class="fx-dial-value"
                     >{{ fxRack()[effect.id] * 100 | number: '1.0-0' }}%</span
                   >
                 </span>
+                <span class="fx-dial-hint" [id]="'fx-dial-hint-' + effect.id">{{
+                  effect.hint
+                }}</span>
                 <input
                   type="range"
                   min="0"
@@ -3336,6 +3451,7 @@
                   step="0.05"
                   class="w-full accent-brand-primary"
                   [attr.aria-label]="effect.label"
+                  [attr.aria-describedby]="'fx-dial-hint-' + effect.id"
                   [ngModel]="fxRack()[effect.id]"
                   (ngModelChange)="setFxValue(effect.id, +$event)"
                 />
@@ -3343,7 +3459,7 @@
             }
             <button
               type="button"
-              class="btn-pro btn-pro-primary w-full text-[9px] md:text-[10px] font-black tracking-widest h-10"
+              class="btn-pro btn-pro-primary w-full text-[9px] md:text-[10px] font-black tracking-widest h-10 fx-apply-button"
               (click)="applyFxRackToActiveClips()"
             >
               APPLY FX RACK
@@ -3429,7 +3545,7 @@
             </label>
             <button
               type="button"
-              class="btn-pro w-full text-[9px] md:text-[10px] font-black tracking-widest h-10"
+              class="btn-pro w-full text-[9px] md:text-[10px] font-black tracking-widest h-10 fx-apply-button"
               (click)="applyMotionToSelectedClip()"
             >
               APPLY TO SELECTED CLIP
@@ -3508,7 +3624,7 @@
                 (ngModelChange)="titleDuration.set(+$event)"
               />
             </label>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="fx-action-grid grid grid-cols-2 gap-2">
               <button
                 type="button"
                 class="btn-pro btn-pro-primary text-[9px] md:text-[10px] font-black tracking-widest h-10"
@@ -3526,7 +3642,7 @@
             </div>
             <button
               type="button"
-              class="btn-pro w-full text-[9px] md:text-[10px] font-black tracking-widest h-10"
+              class="btn-pro w-full text-[9px] md:text-[10px] font-black tracking-widest h-10 fx-apply-button"
               (click)="loadSelectedTitleIntoEditor()"
             >
               LOAD SELECTED CARD
@@ -3562,7 +3678,7 @@
                 }
               </select>
             </label>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="fx-action-grid grid grid-cols-2 gap-2">
               <button
                 type="button"
                 class="btn-pro btn-pro-primary text-[9px] md:text-[10px] font-black tracking-widest h-10"
@@ -3585,7 +3701,7 @@
             <h4 id="structure-title" class="fx-rack-title">Long-Form Structure</h4>
             <button
               type="button"
-              class="btn-pro w-full text-[9px] md:text-[10px] font-black tracking-widest h-10"
+              class="btn-pro w-full text-[9px] md:text-[10px] font-black tracking-widest h-10 fx-apply-button"
               (click)="cutTimelineIntoScenes()"
             >
               CUT LANE INTO SCENES
@@ -3649,6 +3765,51 @@
   </div>
 
 </div>
+
+  @if (scrubBubble(); as bubble) {
+    <div
+      class="timeline-scrub-bubble"
+      [class.below]="bubble.below"
+      [style.left.px]="bubble.left"
+      [style.top.px]="bubble.top"
+      aria-hidden="true"
+    >
+      {{ formatScrubTime(bubble.time) }}
+    </div>
+  }
+
+  @if (resumingProject()) {
+    <!--
+      Reopening a project replaces the whole edit. Gate the lab from the first
+      paint so the empty timeline never shows through before it lands. This is
+      a sibling of the transformed shell so `position: fixed` tracks the
+      viewport, not the tall page.
+    -->
+    <div
+      class="cinema-resume-overlay"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      aria-busy="true"
+    >
+      <div class="cinema-resume-card">
+        <span class="cinema-resume-pulse" aria-hidden="true"></span>
+        <span class="cinema-resume-copy">
+          <span class="cinema-resume-eyebrow">Restoring session</span>
+          <strong class="cinema-resume-title">
+            @if (resumingProjectName(); as projectName) {
+              Reopening “{{ projectName }}”…
+            } @else {
+              Reopening your last project…
+            }
+          </strong>
+          <span class="cinema-resume-detail"
+            >Timeline, footage and Director plans are coming back.</span
+          >
+        </span>
+      </div>
+    </div>
+  }
 
   @if (learnOpen()) {
     <!--
@@ -3717,6 +3878,11 @@
             <span>Narrated walkthrough · 9 chapters</span>
             <span>Mixed voice narration</span>
           </div>
+          <p class="learn-intro-body">
+            A nine-chapter narrated walkthrough, then ten lessons you can drive
+            yourself. The Display Lab lesson is a written reference with no
+            video chapter. Progress is saved in this browser.
+          </p>
 
           <ol class="learn-chapters">
             @for (lesson of labLessons; track lesson.id) {

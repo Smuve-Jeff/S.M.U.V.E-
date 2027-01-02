@@ -644,6 +644,23 @@ describe('AppComponent', () => {
     });
   });
 
+  it('fades the Lab routes in without a transform for the fixed resume gate', () => {
+    const source = readFileSync(join(__dirname, 'app.component.ts'), 'utf8');
+    expect(source).toContain(
+      "const LAB_ROUTE_PATHS = [\n  'image-video-lab',\n  'image-editor',\n  'video-editor',\n] as const;"
+    );
+    expect(source).toContain('const LAB_ROUTE_ENTER = LAB_ROUTE_PATHS.map');
+    expect(source).toContain(
+      '(LAB_ROUTE_PATHS as readonly string[]).includes(\n      this.activeRoutePath()\n    )'
+    );
+    const labTransition = source.slice(
+      source.indexOf('transition(LAB_ROUTE_ENTER,'),
+      source.indexOf("transition('* <=> *'")
+    );
+    expect(labTransition).toContain('opacity: 0');
+    expect(labTransition).not.toContain('transform');
+  });
+
   it('updates mobile shell state when the viewport changes', async () => {
     const { component } = await createComponent('/hub');
     const originalWidth = window.innerWidth;

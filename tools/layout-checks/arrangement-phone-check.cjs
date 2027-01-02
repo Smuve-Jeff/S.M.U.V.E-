@@ -4,19 +4,20 @@ const { chromium } = require('playwright');
  * Arrangement phone regression probe.
  *
  * The Arrangement header is a deliberate horizontal rail on phones. The rail
- * must have a visible scrollbar, not just hidden overflow, and the final tools
- * must be reachable. The first lane's M/S/copy/delete controls must stay
- * 44px tall, fit inside the header column, and not be intercepted by the
- * Beginner-mode gate pill.
+ * must stay scrollable and its final tools must be reachable. Portrait keeps a
+ * visible thin scrollbar as the cue; a short landscape phone hides the bar on
+ * purpose to give the lanes those pixels. The first lane's M/S/copy/delete
+ * controls must stay 44px tall, fit inside the header column, and not be
+ * intercepted by the Beginner-mode gate pill.
  *
  * The group-collapse caret is a 20px glyph stretched to its name row with a
- * ::after that spreads it to 44px wide. The header is 80px: a 33.47px name row
- * above a 44.53px controls row whose 44px buttons overflow upward, so the
- * honest target is 44x~29 - the row's content box - and a 44px tall target
- * would cover the M button. The probe creates a real group, measures the
+ * ::after that spreads it to 44px wide. On a portrait phone the header is 126px:
+ * a 32px name row above a 2x2 control grid, so the honest target is 44x~32.
+ * On a landscape phone the header is a single side-on row (48px) and the caret
+ * spans its full height. The probe creates a real group, measures the
  * pseudo-element's box from its computed insets, hit-tests four points on that
  * box, and checks the right edge reaches neither the track name nor the
- * timeline grid and the bottom edge stops at the first control button.
+ * timeline grid and the box never overlaps a track control button.
  *
  * Run against a dev server on http://127.0.0.1:3000:
  *   node tools/layout-checks/arrangement-phone-check.cjs
@@ -194,10 +195,9 @@ async function measureCaret(page) {
     const gridRect = grid ? grid.getBoundingClientRect() : null;
     // The first control button, not its container: the 44px buttons overflow
     // above .track-controls, so the button edge is the one that matters.
-    const controls = caret
-      .closest('.track-header')
-      ?.querySelector('.track-controls .mini-btn');
-    const controlsRect = controls ? controls.getBoundingClientRect() : null;
+    const controls = caret.closest('.track-header')
+      ? [...caret.closest('.track-header').querySelectorAll('.track-controls .mini-btn')]
+      : [];
     const hitsCaret = (x, y) => {
       const hit = document.elementFromPoint(x, y);
       return !!hit && !!hit.closest('.track-group-toggle');
@@ -218,11 +218,51 @@ async function measureCaret(page) {
       failedEdges: Object.keys(edges).filter((edge) => !edges[edge]),
       reachesName: nameRect ? target.right > nameRect.left + 0.5 : false,
       reachesGrid: gridRect ? target.right > gridRect.left + 0.5 : false,
-      reachesControls: controlsRect
-        ? target.bottom > controlsRect.top + 0.5
-        : false,
+      // Portrait stacks the controls under the name row; landscape puts them
+      // beside it. Compare real boxes so the side-on layout is not flagged.
+      overlapsControls: controls.some((button) => {
+        const rect = button.getBoundingClientRect();
+        return (
+          target.left < rect.right &&
+          target.right > rect.left &&
+          target.top < rect.bottom &&
+          target.bottom > rect.top
+        );
+      }),
     };
   });
+}
+
+/**
+ * A short landscape phone only scrolls when the lanes outgrow the canvas (a
+ * one-lane project fits). Seed enough tracks so the shared scroller has a real
+ * range for the wheel and finger-drag checks.
+ */
+async function ensureScrollableLanes(page) {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const ready = await page.evaluate(() => {
+      const content = document.querySelector('.playlist-content');
+      if (!content) return false;
+      // Short landscape leaves the content at natural height and scrolls the
+      // container; pick whichever element actually has a vertical range.
+      const scroller =
+        content.scrollHeight > content.clientHeight + 1
+          ? content
+          : content.closest('.playlist-container') || content;
+      return scroller.scrollHeight > scroller.clientHeight + 48;
+    });
+    if (ready) return;
+    const added = await page.evaluate(() => {
+      const addTrack = [...document.querySelectorAll('button')].find((button) =>
+        (button.textContent || '').includes('+ TRACK'),
+      );
+      if (!addTrack) return false;
+      addTrack.click();
+      return true;
+    });
+    if (!added) return;
+    await page.waitForTimeout(200);
+  }
 }
 
 /**
@@ -234,12 +274,17 @@ async function measureSync(page) {
   const grid = page.locator('.grid-viewport');
   if ((await grid.count()) === 0) return null;
   await page.evaluate(() => {
-    const content = document.querySelector('.playlist-content');
-    if (content) content.scrollTop = 0;
+    const el = document.querySelector('.playlist-content');
+    if (!el) return;
+    const content =
+      el.scrollHeight > el.clientHeight + 1
+        ? el
+        : el.closest('.playlist-container') || el;
+    content.scrollTop = 0;
   });
 
   // A real wheel over the lane grid must not scroll the grid itself: vertical
-  // movement belongs to `.playlist-content`, which carries both surfaces.
+  // movement belongs to the shared scroller, which carries both surfaces.
   const box = await grid.boundingBox();
   if (box) {
     await page.mouse.move(
@@ -251,10 +296,16 @@ async function measureSync(page) {
   }
 
   return page.evaluate(async () => {
-    const content = document.querySelector('.playlist-content');
+    const contentEl = document.querySelector('.playlist-content');
     const headers = document.querySelector('.track-headers');
     const gridEl = document.querySelector('.grid-viewport');
-    if (!content || !headers || !gridEl) return null;
+    if (!contentEl || !headers || !gridEl) return null;
+    // Short landscape makes the container the single column scroller and
+    // leaves .playlist-content at natural height; follow the real owner.
+    const content =
+      contentEl.scrollHeight > contentEl.clientHeight + 1
+        ? contentEl
+        : contentEl.closest('.playlist-container') || contentEl;
     const frame = () =>
       new Promise((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(resolve)),
@@ -334,16 +385,25 @@ async function measureTouchDrag(page) {
   if ((await grid.count()) === 0) return null;
 
   await page.evaluate(() => {
-    const content = document.querySelector('.playlist-content');
-    if (content) content.scrollTop = 0;
+    const el = document.querySelector('.playlist-content');
+    if (!el) return;
+    const content =
+      el.scrollHeight > el.clientHeight + 1
+        ? el
+        : el.closest('.playlist-container') || el;
+    content.scrollTop = 0;
   });
   await page.waitForTimeout(100);
 
   const before = await page.evaluate(() => {
-    const content = document.querySelector('.playlist-content');
+    const contentEl = document.querySelector('.playlist-content');
     const headers = document.querySelector('.track-headers');
     const gridEl = document.querySelector('.grid-viewport');
-    if (!content || !headers || !gridEl) return null;
+    if (!contentEl || !headers || !gridEl) return null;
+    const content =
+      contentEl.scrollHeight > contentEl.clientHeight + 1
+        ? contentEl
+        : contentEl.closest('.playlist-container') || contentEl;
     const gridRect = gridEl.getBoundingClientRect();
     const contentRect = content.getBoundingClientRect();
     const visibleTop = Math.max(gridRect.top, contentRect.top);
@@ -376,9 +436,13 @@ async function measureTouchDrag(page) {
   await page.waitForTimeout(250);
 
   const after = await page.evaluate(() => {
-    const content = document.querySelector('.playlist-content');
+    const contentEl = document.querySelector('.playlist-content');
     const headers = document.querySelector('.track-headers');
     const gridEl = document.querySelector('.grid-viewport');
+    const content =
+      contentEl.scrollHeight > contentEl.clientHeight + 1
+        ? contentEl
+        : contentEl.closest('.playlist-container') || contentEl;
     return {
       content: Math.round(content.scrollTop),
       headersTop: headers.getBoundingClientRect().top,
@@ -388,8 +452,13 @@ async function measureTouchDrag(page) {
     };
   });
   await page.evaluate(() => {
-    const content = document.querySelector('.playlist-content');
-    if (content) content.scrollTop = 0;
+    const el = document.querySelector('.playlist-content');
+    if (!el) return;
+    const content =
+      el.scrollHeight > el.clientHeight + 1
+        ? el
+        : el.closest('.playlist-container') || el;
+    content.scrollTop = 0;
   });
 
   return {
@@ -448,6 +517,7 @@ async function runViewport(browser, viewport) {
     result.alignment = await measureAlignment(page);
     await ensureGroupCaret(page);
     result.caret = await measureCaret(page);
+    await ensureScrollableLanes(page);
     result.sync = await measureSync(page);
     result.touch = await measureTouchDrag(page);
     return result;
@@ -481,11 +551,16 @@ async function runViewport(browser, viewport) {
         if (!(result.header.scrollWidth > result.header.clientWidth)) {
           failures.push('header does not overflow');
         }
-        if (result.header.scrollbarWidth !== 'thin') {
-          failures.push('header scrollbar is not thin');
-        }
-        if (!(result.header.scrollbarHeight >= 4)) {
-          failures.push('header scrollbar is not visible');
+        // Short landscape phones hide the rail scrollbar to keep lane height;
+        // portrait and taller viewports must show the thin cue.
+        const hidesRailScrollbar = isLandscape && viewport.height <= 480;
+        if (!hidesRailScrollbar) {
+          if (result.header.scrollbarWidth !== 'thin') {
+            failures.push('header scrollbar is not thin');
+          }
+          if (!(result.header.scrollbarHeight >= 4)) {
+            failures.push('header scrollbar is not visible');
+          }
         }
         if (result.header.overflowX !== 'auto') {
           failures.push('header does not scroll horizontally');
@@ -533,8 +608,8 @@ async function runViewport(browser, viewport) {
         if (result.caret.reachesGrid) {
           failures.push('caret target reaches the timeline grid');
         }
-        if (result.caret.reachesControls) {
-          failures.push('caret target reaches the track controls');
+        if (result.caret.overlapsControls) {
+          failures.push('caret target overlaps a track control');
         }
       }
 
@@ -543,8 +618,11 @@ async function runViewport(browser, viewport) {
         if (!(result.gate.height <= maxGateHeight)) {
           failures.push(`gate is taller than ${maxGateHeight}px`);
         }
-        if (!(result.gate.buttonHeight >= 44)) {
-          failures.push('gate action is not 44px tall');
+        // Landscape keeps the gate a 32px row to give the lanes the height;
+        // portrait keeps the full 44px touch target.
+        const minGateButton = isLandscape ? 32 : 44;
+        if (!(result.gate.buttonHeight >= minGateButton)) {
+          failures.push(`gate action is shorter than ${minGateButton}px`);
         }
         if (result.gate.copyDisplay !== 'none') {
           failures.push('gate secondary copy is visible');

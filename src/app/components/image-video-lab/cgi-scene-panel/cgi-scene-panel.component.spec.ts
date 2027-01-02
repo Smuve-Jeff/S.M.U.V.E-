@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CgiScenePanelComponent } from './cgi-scene-panel.component';
 import {
   MAX_CGI_MODEL_DATA_URL,
@@ -594,5 +596,158 @@ describe('CgiScenePanelComponent', () => {
 
     component.setKeyframeValue('-9999');
     expect(component.keyframeValue()).toBe(spec.min);
+  });
+});
+
+describe('CgiScenePanel touch CSS', () => {
+  const css = readFileSync(
+    join(__dirname, 'cgi-scene-panel.component.css'),
+    'utf8',
+  );
+
+  it('gives every control the 44px touch floor and 16px no-zoom size', () => {
+    const touch = css.slice(css.indexOf('@media (hover: none), (pointer: coarse)'));
+
+    expect(touch).toContain('.cgi-button');
+    expect(touch).toContain('.cgi-select');
+    expect(touch).toContain('.cgi-number');
+    expect(touch).toContain(".cgi-field input[type='range']");
+    expect(touch).toContain('.cgi-object-pick');
+    expect(touch).toContain('.cgi-card button');
+    expect(touch).toContain('.cgi-object-remove');
+    expect(touch).toContain('.cgi-toggles label');
+    expect(touch).toContain('min-height: 2.75rem');
+    expect(touch).toContain('font-size: 16px');
+  });
+
+  it('wraps the rows and lets fields shrink at 320px', () => {
+    expect(css).toMatch(/\.cgi-row \{[^}]*flex-wrap: wrap/s);
+    expect(css).toMatch(/\.cgi-object \{[^}]*flex-wrap: wrap/s);
+    expect(css).toMatch(/\.cgi-key-actions \{[^}]*flex-wrap: wrap/s);
+    expect(css).toMatch(/\.cgi-field \{[^}]*min-width: 0/s);
+    // A 7rem basis makes the object row wrap instead of squeezing the name.
+    expect(css).toMatch(/\.cgi-object-pick \{[^}]*flex: 1 1 7rem/s);
+  });
+
+  it('wraps row fields and lets controls shrink at 200% text zoom', () => {
+    // A zero flex basis let the primitive select stick out of its 35px field
+    // and under ADD OBJECT on a 360px phone at 200% text zoom.
+    expect(css).toMatch(/\.cgi-row \.cgi-field \{[^}]*flex: 1 1 6rem/s);
+    expect(css).toMatch(
+      /\.cgi-field > input,\s*\.cgi-field > select \{[^}]*min-width: 0/s,
+    );
+  });
+
+  it('aligns wrapped Halo and remove across the second row', () => {
+    expect(css).toMatch(/\.cgi-object-halo \{[^}]*margin-right: auto/s);
+  });
+
+  it('lets the object list grow on touch instead of hiding rows in an 8rem scroller', () => {
+    const touch = css.slice(css.indexOf('@media (hover: none), (pointer: coarse)'));
+    const list = touch.slice(touch.indexOf('.cgi-objects {'));
+
+    expect(list).toContain('max-height: none');
+    expect(list).toContain('overflow: visible');
+  });
+
+  it('keeps the CGI card and header inside the FX panel at 320px / 200% zoom', () => {
+    expect(css).toMatch(
+      /\.cgi-card\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s,
+    );
+    expect(css).toMatch(/\.cgi-head\s*\{[^}]*flex-wrap:\s*wrap/s);
+  });
+
+  it('keeps a long unbroken model filename inside the object row and editor', () => {
+    // An imported GLB with a 70-character unbroken name used to widen the
+    // object list and editor fieldset to ~1060px and scroll the shell.
+    expect(css).toMatch(
+      /\.cgi-objects\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s,
+    );
+    expect(css).toMatch(/\.cgi-object\s*\{[^}]*min-width:\s*0/s);
+    expect(css).toMatch(
+      /\.cgi-object-pick\s*\{[^}]*white-space:\s*normal[^}]*overflow-wrap:\s*anywhere/s,
+    );
+    expect(css).toMatch(
+      /\.cgi-object-editor\s*\{[^}]*min-width:\s*0/s,
+    );
+    expect(css).toMatch(
+      /\.cgi-object-editor legend\s*\{[^}]*overflow-wrap:\s*anywhere/s,
+    );
+  });
+
+  it('keeps every axis field at the touch floor at 200% text zoom', () => {
+    // Three fixed columns shrank the X/Y/Z number inputs to 38px at 320px.
+    expect(css).toMatch(
+      /\.cgi-axis-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(100%,\s*2\.75rem\),\s*1fr\)\)/s,
+    );
+  });
+});
+
+describe('CgiScenePanel visible hints', () => {
+  const template = readFileSync(
+    join(__dirname, 'cgi-scene-panel.component.html'),
+    'utf8',
+  );
+
+  const create = (scene: CgiSceneSettings, clipId: string | null = null) => {
+    TestBed.configureTestingModule({ imports: [CgiScenePanelComponent] });
+    const fixture = TestBed.createComponent(CgiScenePanelComponent);
+    fixture.componentRef.setInput('scene', scene);
+    fixture.componentRef.setInput('clipId', clipId);
+    fixture.detectChanges();
+    return { component: fixture.componentInstance, fixture };
+  };
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('replaces hover-only titles with focus and tap help lines', () => {
+    expect(template).not.toMatch(/\[title\]=|\stitle="/);
+    expect(template).toContain('id="cgi-stage-hint"');
+    expect(template).toContain('id="cgi-finish-hint"');
+    expect(template).toContain('id="cgi-object-finish-hint"');
+    expect(template).toContain('id="cgi-primitive-finish-hint"');
+    expect(template).toContain('id="cgi-halo-hint"');
+    expect(template).toContain('(focus)="showPresetHint(\'stage\', preset)"');
+    expect(template).toContain('(focus)="showClearFinishHint()"');
+    expect(template).toContain('(focus)="showOwnFinishHint()"');
+    expect(template).toContain('aria-describedby="cgi-halo-hint"');
+  });
+
+  it('updates only the hint group whose preset was used', () => {
+    const { component } = create(createDefaultCgiScene());
+
+    expect(component.hintFor('stage', 'fallback')).toBe('fallback');
+    component.showHint('stage', 'Neon Noir: dark plate.');
+    expect(component.hintFor('stage', 'fallback')).toBe(
+      'Neon Noir: dark plate.',
+    );
+    expect(component.hintFor('finish', 'finish fallback')).toBe(
+      'finish fallback',
+    );
+
+    component.applyPreset('product-turntable');
+    expect(component.hintFor('stage', '')).toContain('Product Turntable:');
+    component.applyMaterialPreset('cgi-torus', 'neon');
+    expect(component.hintFor('object', '')).toContain('Neon:');
+    component.clearSceneMaterialPreset();
+    expect(component.hintFor('finish', '')).toContain('Clear:');
+  });
+
+  it('clears stale help when the object or layer changes', () => {
+    const { component, fixture } = create(createDefaultCgiScene(), 'clip-a');
+
+    component.applyMaterialPreset('cgi-torus', 'neon');
+    component.selectObject('cgi-other');
+    expect(component.hintFor('object', 'fallback')).toBe('fallback');
+
+    component.applyPreset('neon-noir');
+    fixture.componentRef.setInput('clipId', 'clip-b');
+    fixture.detectChanges();
+    expect(component.hintFor('stage', 'fallback')).toBe('fallback');
+
+    component.applyMaterialPreset('cgi-torus', 'neon');
+    fixture.componentRef.setInput('scene', null);
+    fixture.detectChanges();
+    expect(component.hints()).toEqual({});
   });
 });

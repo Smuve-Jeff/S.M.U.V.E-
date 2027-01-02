@@ -1,5 +1,6 @@
 .live-chat {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.55rem;
   padding: 0.7rem;
   border: 1px solid rgba(56, 189, 248, 0.18);
@@ -9,6 +10,7 @@
 
 .live-chat-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -53,22 +55,29 @@
 
 .live-chat-line {
   display: grid;
-  grid-template-columns: minmax(4rem, auto) minmax(0, 1fr);
+  grid-template-columns: fit-content(5rem) minmax(0, 1fr);
   gap: 0.35rem;
+  min-width: 0;
 }
 
 .live-chat-line strong {
-  overflow: hidden;
+  min-width: 0;
   color: #38bdf8;
   font-size: 0.6rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.live-chat-line span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .live-chat-composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.4rem;
+  min-width: 0;
 }
 
 .live-chat-composer input {
@@ -102,4 +111,34 @@
 .live-chat-composer button:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+@media (pointer: coarse) {
+  .live-chat-composer input {
+    min-height: 2.75rem;
+    font-size: max(16px, 0.7rem);
+  }
+
+  .live-chat-composer button {
+    min-height: 2.75rem;
+  }
+}
+
+@media (max-width: 16em) {
+  .live-chat-composer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .live-chat-composer input {
+    padding-inline: 0.35rem;
+  }
+
+  .live-chat-composer button {
+    width: 100%;
+  }
+
+  .live-chat-line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
 }

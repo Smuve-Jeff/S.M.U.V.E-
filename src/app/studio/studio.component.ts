@@ -103,6 +103,7 @@ import {
 } from "./smart-recording.service";
 import {
   ProjectWorkspaceService,
+  LOCAL_VERSION_UNDO_WINDOW_MS,
   type LocalProjectSummary,
   type LocalProjectVersion,
   type LocalStorageUsage,
@@ -437,7 +438,7 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           padding-bottom: env(safe-area-inset-bottom, 0px);
         }
       }
-      @media (max-width: 932px) and (orientation: landscape) {
+      @media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
         .comp-view {
           padding-bottom: 0;
         }
@@ -465,10 +466,11 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           flex-direction: column;
         }
       }
-      /* Phones and portrait tablets both use the mobile navigation shell, so
-         both get the one-tap lane; landscape tablets and desktops keep the
-         Smart Creation sheet only. */
-      @media (max-width: 768px), (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
+      /* Phones and touch portrait tablets both use the mobile navigation
+         shell, so both get the one-tap lane; landscape tablets and desktops
+         (including a desktop Chrome portrait window) keep the Smart Creation
+         sheet only. */
+      @media (max-width: 768px), (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) and (pointer: coarse) {
         .comp-mobile-start {
           display: grid;
           flex: 0 0 auto;
@@ -715,9 +717,9 @@ const SELF_HOSTING_VIEWS = new Set<string>([
           font-size: 18px;
         }
       }
-      /* Portrait tablets keep the side rail below the lane instead of letting
-         the lane become a third flex column beside it. */
-      @media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) {
+      /* Touch portrait tablets keep the side rail below the lane instead of
+         letting the lane become a third flex column beside it. */
+      @media (min-width: 769px) and (max-width: 1024px) and (orientation: portrait) and (pointer: coarse) {
         .comp-main.comp-has-quick-start {
           display: grid;
           grid-template-columns: 64px minmax(0, 1fr);
@@ -951,7 +953,7 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   } | null>(null);
   private versionUndoTimer: ReturnType<typeof setTimeout> | null = null;
   /** How long a version delete stays undoable. */
-  private readonly versionUndoWindowMs = 8_000;
+  private readonly versionUndoWindowMs = LOCAL_VERSION_UNDO_WINDOW_MS;
   /** The shelf warns at this share of the device's quota. */
   private readonly storageWarnPercent = 80;
 
@@ -4823,16 +4825,17 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
   async undoVersionDelete(): Promise<void> {
     const pending = this.pendingVersionUndo();
     if (!pending) return;
-    this.clearVersionUndoTimer();
-    this.pendingVersionUndo.set(null);
 
     const restored = await this.projectWorkspace.restoreDeletedVersion(
       pending.version,
     );
     if (!restored) {
+      // Keep the undo button and its timer so the artist can try again.
       this.setsError.set('That version could not be put back.');
       return;
     }
+    this.clearVersionUndoTimer();
+    this.pendingVersionUndo.set(null);
     if (this.setsVersionsFor() === pending.projectId) {
       this.setsVersions.set(
         await this.projectWorkspace.listLocalVersions(pending.projectId),
@@ -5147,9 +5150,9 @@ export class StudioComponent implements OnInit, OnDestroy, AfterViewInit {
       const replaced = await this.replaceOpenProject({
         action: 'set_version',
         alreadyConfirmed: true,
-        replace: () => {
+        replace: async () => {
           attempted = true;
-          restored = this.projectWorkspace.restoreLocalVersion(version);
+          restored = await this.projectWorkspace.restoreLocalVersion(version);
           return restored;
         },
         armAutoSave: true,

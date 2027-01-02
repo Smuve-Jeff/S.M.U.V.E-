@@ -1,5 +1,5 @@
 import { test, expect as baseExpect } from '@playwright/test';
-import { mockAppApi, seedAuthenticatedSession } from './helpers';
+import { isPhoneViewport, mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * The Studio defers its heavy workspaces (`@defer (on viewport)`), so on a cold
@@ -60,31 +60,61 @@ const tabletPaneChecks: Record<string, { selector: string; minHeight?: number; m
   score: { selector: '.score-scroll', minHeight: 180 },
 };
 
+// Deep-link boot for every view runs in the phone loop above. The tablet
+// sizes switch views in place so each view keeps its full layout check
+// without a fresh app boot.
 for (const viewport of tabletViewports) {
-  for (const view of views) {
-    test(`${viewport.name} Studio canvas and primary controls: ${view}`, async ({ page }) => {
-      const errors: string[] = [];
-      page.on('pageerror', (error) => errors.push(error.message));
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.goto(`/studio-classic?view=${view}`);
-      await expect(page.locator('[data-studio-workspace]')).toHaveAttribute('data-studio-workspace', view);
-      const canvas = page.locator('.studio-primary-canvas');
+  test(`${viewport.name} Studio canvas and primary controls: every view`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.goto('/studio-classic?view=arrangement');
+    const workspace = page.locator('[data-studio-workspace]');
+    const canvas = page.locator('.studio-primary-canvas');
+    await expect(workspace).toHaveAttribute('data-studio-workspace', 'arrangement');
+    await expect(canvas).toBeVisible();
+
+    let activeView = 'arrangement';
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(`${activeView}: ${error.message}`));
+
+    for (const view of views) {
+      activeView = view;
+      await page.evaluate((target) => {
+        const studio = (window as any).ng.getComponent(
+          document.querySelector('app-studio'),
+        );
+        studio.setActiveView(target);
+      }, view);
+      await expect(workspace).toHaveAttribute('data-studio-workspace', view);
       await expect(canvas).toBeVisible();
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
       const geometry = await canvas.boundingBox();
-      expect(geometry!.width).toBeGreaterThan(600);
-      expect(geometry!.height).toBeGreaterThan(180);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+      expect.soft(geometry!.width, `${view} canvas width`).toBeGreaterThan(600);
+      expect.soft(geometry!.height, `${view} canvas height`).toBeGreaterThan(180);
+      expect.soft(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+        `${view} page horizontal overflow`,
+      ).toBeLessThanOrEqual(1);
       await expect(page.getByRole('button', { name: 'Start playback (Space)', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Stop playback (returns to bar 1)', exact: true })).toBeVisible();
       if (viewport.width === 1024 && tabletPaneChecks[view]) {
         const check = tabletPaneChecks[view];
         const height = await page.locator(check.selector).first().evaluate((el) => el.clientHeight);
-        if (check.minHeight !== undefined) expect(height).toBeGreaterThan(check.minHeight);
-        if (check.maxHeight !== undefined) expect(height).toBeLessThan(check.maxHeight);
+        if (check.minHeight !== undefined) {
+          expect.soft(height, `${view} pane below min height`).toBeGreaterThan(check.minHeight);
+        }
+        if (check.maxHeight !== undefined) {
+          expect.soft(height, `${view} pane above max height`).toBeLessThan(check.maxHeight);
+        }
       }
-      expect(errors).toEqual([]);
-    });
-  }
+    }
+    expect(errors).toEqual([]);
+  });
 }
 
 test('workspace save failures stay visible and exported bundles restore project state', async ({ page }) => {
@@ -93,6 +123,9 @@ test('workspace save failures stay visible and exported bundles restore project 
   const failure = await page.evaluate(async () => {
     const studio = (window as any).ng.getComponent(document.querySelector('app-studio'));
     const workspace = studio.projectWorkspace;
+    // Keep the simulated failure on screen until Retry save is clicked; a
+    // scheduled autosave would otherwise clear it and detach the button.
+    workspace.autoSaveEnabled.set(false);
     const storage = workspace.storage;
     const original = storage.saveItem.bind(storage);
     workspace.updateMetadata({ name: 'Quality Sweep Session' });
@@ -168,9 +201,8 @@ test('WAV export downloads RIFF PCM and honors track gain and mute in a real off
   });
   expect(render.silentPeak).toBe(0);
   expect(render.audiblePeak).toBeGreaterThan(0.01);
-  // The trigger's label grew a description of what it opens, so match its
-  // stable opening rather than the whole sentence.
-  await page.getByLabel(/^More studio controls/).click();
+  // Export lives in the transport bar's secondary studio-controls panel.
+  await page.getByLabel(/^Studio controls — click volume/).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export WAV', exact: true }).click();
   const download = await downloading;
@@ -516,13 +548,15 @@ test('Effects Rack modulation matrix saves several LFO routes', async ({ page })
   await expect(rows.nth(1)).toContainText('50%');
 });
 
-test('classic project menu stays inside short landscape viewports', async ({ page }) => {
-  for (const viewport of [
-    { width: 740, height: 360 },
-    { width: 667, height: 375 },
-    { width: 844, height: 390 },
-    { width: 1440, height: 900 },
-  ]) {
+for (const viewport of [
+  { width: 740, height: 360 },
+  { width: 667, height: 375 },
+  { width: 844, height: 390 },
+  { width: 1440, height: 900 },
+]) {
+  test.describe(`classic project menu at ${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: isPhoneViewport(viewport) });
+    test(`classic project menu stays inside short landscape viewports at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/studio-classic?view=arrangement');
     await expect(page.locator('.comp-shell')).toBeVisible();
@@ -551,8 +585,9 @@ test('classic project menu stays inside short landscape viewports', async ({ pag
         }),
       )
       .toBe(true);
-  }
-});
+    });
+  });
+}
 
 test('safe-area insets keep classic Studio chrome clear of the notch', async ({
   page,
@@ -805,26 +840,31 @@ for (const viewport of [
   { width: 900, height: 900 },
   { width: 1440, height: 900 },
 ]) {
-  test(`Studio menus, mixer and panels remain reachable at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
+  test.describe(`${viewport.width}x${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: isPhoneViewport(viewport) });
+    test(`Studio menus, mixer and panels remain reachable at ${viewport.width}x${viewport.height}`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     await page.goto('/studio-classic?view=mixer');
     await expect(page.locator('app-mixer')).toBeVisible();
 
-    const master = page.locator('.mix-strip-master');
-    for (const button of await master.locator('.mix-msr-btn').all()) {
-      await expect.poll(() => button.evaluate((element) => {
-        const button = element.getBoundingClientRect();
-        const strip = element.closest('.mix-strip')!.getBoundingClientRect();
-        return button.left >= strip.left && button.right <= strip.right;
-      })).toBe(true);
-      await button.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }));
-      await expect.poll(() => button.evaluate((element) => {
-        const rect = element.getBoundingClientRect();
+    await expect.poll(() => page.locator('.mix-strip-master').evaluate((masterEl) => {
+      const issues: string[] = [];
+      for (const button of [...masterEl.querySelectorAll<HTMLElement>('.mix-msr-btn')]) {
+        const box = button.getBoundingClientRect();
+        const strip = button.closest('.mix-strip')?.getBoundingClientRect();
+        if (!strip || box.left < strip.left || box.right > strip.right) {
+          issues.push(`master control outside strip: ${(button.textContent ?? '').trim()}`);
+        }
+        button.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        const rect = button.getBoundingClientRect();
         const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-        return !!hit && element.contains(hit);
-      })).toBe(true);
-    }
+        if (!hit || !button.contains(hit)) {
+          issues.push(`master control not reachable: ${(button.textContent ?? '').trim()}`);
+        }
+      }
+      return issues;
+    })).toEqual([]);
 
     // The portrait drawer must close once, not close then toggle open again.
     const drawerOpener = page.getByRole('tab', { name: 'Open Studio view drawer and tools', exact: true });
@@ -851,14 +891,18 @@ for (const viewport of [
       const rect = element.getBoundingClientRect();
       return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
     })).toBe(true);
-    for (const item of await menu.locator('button').all()) {
-      await item.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await expect.poll(() => item.evaluate((element) => {
-        const rect = element.getBoundingClientRect();
+    await expect.poll(() => menu.evaluate((menuEl) => {
+      const issues: string[] = [];
+      for (const item of [...menuEl.querySelectorAll<HTMLElement>('button')]) {
+        item.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const rect = item.getBoundingClientRect();
         const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-        return !!hit && element.contains(hit);
-      })).toBe(true);
-    }
+        if (!hit || !item.contains(hit)) {
+          issues.push(`menu item not reachable: ${(item.textContent ?? '').trim()}`);
+        }
+      }
+      return issues;
+    })).toEqual([]);
     await menu.locator('button').filter({ hasText: 'Project Details' }).click();
 
     const panels = [
@@ -885,18 +929,33 @@ for (const viewport of [
         const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
         return !!hit && element.contains(hit);
       })).toBe(true);
-      for (const control of await panel.locator('button:visible, input:visible:not([type="checkbox"]), select:visible, textarea:visible').all()) {
-        await control.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }));
-        await expect.poll(() => control.evaluate((element) => {
-          const rect = element.getBoundingClientRect();
+      await expect.poll(() => panel.evaluate((panelEl) => {
+        const issues: string[] = [];
+        const isVisible = (el: HTMLElement) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return false;
+          const style = getComputedStyle(el);
+          return style.display !== 'none' && style.visibility !== 'hidden';
+        };
+        const controls = [...panelEl.querySelectorAll<HTMLElement>('button, input, select, textarea')]
+          .filter((el) => !(el instanceof HTMLInputElement && el.type === 'checkbox'))
+          .filter(isVisible);
+        for (const control of controls) {
+          control.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+          const rect = control.getBoundingClientRect();
           const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-          return !!hit && element.contains(hit);
-        })).toBe(true);
-      }
+          if (!hit || !control.contains(hit)) {
+            const label = control.getAttribute('aria-label') || (control.textContent ?? '').trim().slice(0, 40) || control.tagName;
+            issues.push(`panel control not reachable: ${label}`);
+          }
+        }
+        return issues;
+      })).toEqual([]);
       await closeButton.click();
       await expect.poll(() => page.evaluate((flag) => (window as any).ng.getComponent(document.querySelector('app-studio'))[flag](), flag)).toBe(false);
     }
     await page.screenshot({ path: testInfo.outputPath('studio-sweep.png') });
+    });
   });
 }
 

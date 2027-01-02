@@ -44,6 +44,13 @@ export class WorkProtectionService {
       });
     }
 
+    if (this.workspace.isSaving()) {
+      // A save that is already running will write this sketch. Wait for it and
+      // check again instead of calling autoSave and getting a false refusal.
+      await this.workspace.waitForSaveToFinish();
+      if (!this.workspace.isDirty()) return true;
+    }
+
     if (await this.workspace.autoSave()) return true;
 
     const reason =

@@ -1702,7 +1702,7 @@
   .dm-step-row { min-width: 560px; }
 }
 
-@media (max-width: 932px) and (orientation: landscape) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) {
   .dm-shell { gap: 6px; }
   .dm-header { padding-block: 6px; }
   .dm-style-bar { padding: 7px; }
@@ -2588,7 +2588,7 @@ which parameter the step graph edits and needs a real thumb target. */
    stacked above the step grid, scrolling) now applies at both sizes, the header and
    pattern context stay on one line, and the style bar scrolls sideways instead of
    wrapping into its own fixed height. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   .dm-shell {
     gap: 4px;
   }
@@ -3092,7 +3092,7 @@ which parameter the step graph edits and needs a real thumb target. */
 }
 
 /* Landscape phones keep the one-line strip; Play stays in the bottom bar. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 430px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 430px) {
   /* `.dm-shell` is height: 100% with overflow hidden, so its bands must fit
      the host instead of relying on a view scroller that is not there: the
      96px body minimum plus 50px tablet header, 46px context and 57px nav
@@ -3206,7 +3206,7 @@ which parameter the step graph edits and needs a real thumb target. */
    whole style rail on screen. Its 2,400px of chips became a side-scroll and
    took 55px from the grid. Bring back the phone's Style disclosure and make
    the opened sheet scroll inside itself instead. */
-@media (max-width: 932px) and (orientation: landscape) and (max-height: 500px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
   .dm-phone-tools {
     display: inline-flex;
     align-items: center;
@@ -3242,7 +3242,7 @@ which parameter the step graph edits and needs a real thumb target. */
 
 /* Taller landscape phones keep the context Play: the bottom bar only appears
    at 430px and below, and the portrait phone rules hide this button. */
-@media (max-width: 932px) and (orientation: landscape) and (min-height: 431px) {
+@media (max-width: 932px) and (orientation: landscape) and (pointer: coarse) and (min-height: 431px) {
   .dm-play-toggle {
     display: inline-flex;
   }

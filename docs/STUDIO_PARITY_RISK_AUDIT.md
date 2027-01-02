@@ -419,13 +419,14 @@ offset and kept length as streamed clip fields. Edited takes and unsupported
 blobs keep the full decode path.
 
 **Closed 2 Jan 2027 — vocal take preview, download and reset stay bounded.**
-`VocalSuiteComponent.auditionTake()` plays an untouched take through a media
-element routed into the engine context, with the streamer supplying duration
-for trim, pre-roll and loop timing. `downloadRecording()` writes the raw blob
-for a full take or encodes the kept region from `openWavPcmReader()` slices or
-compressed windows. `resetTakeEdits()` drops `editedTake` and rebuilds the
-waveform from bounded peak readers. Edited takes and unsupported blobs keep
-the decode fallback.
+`VocalSuiteComponent.auditionTake()` plays takes the bounded readers can open
+through `BoundedTakePlayer`, which schedules short chunks on the audio clock
+over the trimmed region. `downloadRecording()` renders the kept region with
+`renderTakeRegion()` from bounded reads, so it never decodes the whole take.
+`resetTakeEdits()` clears the edited copies and rebuilds the waveform with
+`computeBoundedTakeEnvelope()`. Edited takes and unsupported blobs keep the
+decode fallback. A focused test covers the trimmed WAV download with **0
+`decodeAudioData` calls**.
 
 **Closed 2 Jan 2027 — Vocal AI take evidence reads bounded samples.**
 `analyzeVocalBlob()` measures WAV frames through `openWavPcmReader()` slices
