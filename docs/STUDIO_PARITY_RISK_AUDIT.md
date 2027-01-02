@@ -496,10 +496,14 @@ because its browser binary could not launch in this VM.
 `openCompressedAudioSource()` reads the MP3 Xing/Info LAME padding and trims
 `padding - 529` samples (57, 1,178 and 1,037 samples on the factory fixtures).
 For Ogg Vorbis it reads the final Ogg page granule and trims the last packet
-block to the exact PCM end (43 samples on the 15.94 s fixture). Bounded stems
-now end at the full-decode frame count on MP3 and never extend past a single
-full decode; tail samples match the full decode at the same frame indices in
-Chromium 148 and Firefox 150.0.2.
+block to the exact PCM end (43 samples on the 15.94 s fixture). For Ogg Opus
+it reads OpusHead pre-skip (312) and the final granule (765,201), trimming 879
+late frames to end at 764,889 frames at 48 kHz. FLAC and M4A/AAC fixtures
+already end at the full-decode length (702,741 frames at 44.1 kHz). Bounded
+stems now end at the full-decode frame count on all tested formats and never
+extend past a single full decode; tail samples match the full decode at the
+same frame indices in Chromium 148 and Firefox 150.0.2 (M4A/AAC in Chromium;
+Firefox cannot decode AAC on this host).
 
 **Closed 2 Jan 2027 — streamed video bed plays and exports audibly.**
 `VideoEngineService.startAudioOverlay()` resumes a suspended AudioContext so a

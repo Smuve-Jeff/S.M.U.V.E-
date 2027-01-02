@@ -18,7 +18,9 @@ export interface CompressedAudioBufferWindow {
 /** LAME stores the decoder delay inside the trailing padding field. */
 const MP3_DECODER_DELAY = 529;
 const MP3_HEAD_BYTES = 262_144;
+const OGG_HEAD_BYTES = 4_096;
 const OGG_TAIL_BYTES = 131_072;
+const OPUS_SAMPLE_RATE = 48_000;
 
 /**
  * Read the LAME/Lavf encoder delay and padding from a Xing/Info header.
@@ -60,9 +62,32 @@ export function mp3TrailingTrimSamples(head: Uint8Array): number {
 }
 
 /**
+ * Read the pre-skip sample count from an OpusHead identification header.
+ * Opus granule positions include these samples; playback discards them.
+ */
+export function oggOpusPreSkip(head: Uint8Array): number | null {
+  for (let i = 0; i + 12 <= head.length; i += 1) {
+    if (
+      head[i] !== 0x4f ||
+      head[i + 1] !== 0x70 ||
+      head[i + 2] !== 0x75 ||
+      head[i + 3] !== 0x73 ||
+      head[i + 4] !== 0x48 ||
+      head[i + 5] !== 0x65 ||
+      head[i + 6] !== 0x61 ||
+      head[i + 7] !== 0x64
+    ) {
+      continue;
+    }
+    return head[i + 10] | (head[i + 11] << 8);
+  }
+  return null;
+}
+
+/**
  * Read the granule position of the final complete Ogg page. For Ogg Vorbis
  * this is the exact PCM end sample, which can be lower than the last packet's
- * decoded block end.
+ * decoded block end. For Ogg Opus it counts 48 kHz samples including pre-skip.
  */
 export function oggLastGranule(tail: Uint8Array): number | null {
   const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
@@ -156,16 +181,29 @@ export async function openCompressedAudioSource(
         );
         trailingTrimSeconds =
           mp3TrailingTrimSamples(head) / sampleRate;
-      } else if (codec === 'vorbis') {
+      } else if (codec === 'vorbis' || codec === 'opus') {
         const tailSize = Math.min(blob.size, OGG_TAIL_BYTES);
         const tail = new Uint8Array(
           await blob.slice(blob.size - tailSize).arrayBuffer(),
         );
         const granule = oggLastGranule(tail);
         if (granule !== null) {
+          let endSeconds: number;
+          if (codec === 'opus') {
+            const head = new Uint8Array(
+              await blob
+                .slice(0, Math.min(blob.size, OGG_HEAD_BYTES))
+                .arrayBuffer(),
+            );
+            const preSkip = oggOpusPreSkip(head) ?? 0;
+            endSeconds =
+              Math.max(0, granule - preSkip) / OPUS_SAMPLE_RATE;
+          } else {
+            endSeconds = granule / sampleRate;
+          }
           trailingTrimSeconds = Math.max(
             0,
-            endTimestamp - timelineStart - granule / sampleRate,
+            endTimestamp - timelineStart - endSeconds,
           );
         }
       }

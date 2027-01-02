@@ -128,8 +128,19 @@ const verifyStemAccuracy = (
       const bin = atob(base64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      const ctx = component.musicManager.engine.ctx;
-      const decoded = (await ctx.decodeAudioData(bytes.buffer.slice(0))) as AudioBuffer;
+      const baseCtx = component.musicManager.engine.ctx;
+      const stemRate = Number(stems.vocals.sampleRate);
+      const ctx =
+        baseCtx && baseCtx.sampleRate === stemRate
+          ? baseCtx
+          : new OfflineAudioContext(
+              Number(stems.vocals.channels) || 2,
+              1,
+              stemRate,
+            );
+      const decoded = (await ctx.decodeAudioData(
+        bytes.buffer.slice(0),
+      )) as AudioBuffer;
       const reference = await component.stemSvc.separate(decoded);
       const keys = ['vocals', 'drums', 'bass', 'instrumental', 'other'];
       const half = 4096;
@@ -507,6 +518,7 @@ const runLongCompressedStemSplit = async (
     boundarySeconds: number;
     boundaries?: number[];
     expectedFrames?: number;
+    expectedSampleRate?: number;
   },
 ) => {
   test.setTimeout(240_000);
@@ -561,14 +573,15 @@ const runLongCompressedStemSplit = async (
     expect(stem.wave).toBe('WAVE');
     expect(stem.duration).toBeGreaterThan(options.minDuration);
     expect(stem.duration).toBeLessThan(options.maxDuration);
-    expect(stem.sampleRate).toBe(44_100);
+    expect(stem.sampleRate).toBe(options.expectedSampleRate ?? 44_100);
     expect(stem.channels).toBe(2);
     expect(stem.hasBuffer).toBe(false);
   }
   expect(splitBytes.size).toBe(1);
   const stemBytes = [...splitBytes][0];
   const stemFrames = Math.round(
-    (split.stems as any)?.vocals?.duration * 44_100,
+    (split.stems as any)?.vocals?.duration *
+      ((split.stems as any)?.vocals?.sampleRate ?? 44_100),
   );
   expect(stemBytes).toBe(44 + stemFrames * 2 * 2);
   expect(split.applyEnabled).toBe(true);
@@ -589,7 +602,7 @@ const runLongCompressedStemSplit = async (
     audio.toString('base64'),
     options.boundaries ?? [],
   );
-  expect(accuracy.sampleRate).toBe(44_100);
+  expect(accuracy.sampleRate).toBe(options.expectedSampleRate ?? 44_100);
   expect(accuracy.stemFrames).toBeLessThanOrEqual(accuracy.decodedFrames);
   if (options.expectedFrames !== undefined) {
     expect(accuracy.stemFrames).toBe(options.expectedFrames);
@@ -677,6 +690,59 @@ test('splits a compressed file past two 10 s decode windows and restores it from
     boundarySeconds: 20,
     boundaries: [10, 20],
     expectedFrames: 1_027_746,
+  });
+});
+
+test('splits a long Ogg Opus file and trims trailing padding at the granule', async ({
+  page,
+}) => {
+  await runLongCompressedStemSplit(page, {
+    path: 'tests/e2e/fixtures/long-stem.opus',
+    name: 'long-opus-stem.opus',
+    mimeType: 'audio/ogg',
+    minDuration: 15.5,
+    maxDuration: 16.5,
+    boundarySeconds: 10,
+    boundaries: [10],
+    expectedFrames: 764_889,
+    expectedSampleRate: 48_000,
+  });
+});
+
+test('splits a long FLAC file and matches the full-decode end', async ({
+  page,
+}) => {
+  await runLongCompressedStemSplit(page, {
+    path: 'tests/e2e/fixtures/long-stem.flac',
+    name: 'long-flac-stem.flac',
+    mimeType: 'audio/flac',
+    minDuration: 15.5,
+    maxDuration: 16.5,
+    boundarySeconds: 10,
+    boundaries: [10],
+    expectedFrames: 702_741,
+    expectedSampleRate: 44_100,
+  });
+});
+
+test('splits a long M4A AAC file and matches the full-decode end', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== 'chromium',
+    'Full AAC decode is not available in this browser on this host',
+  );
+  await runLongCompressedStemSplit(page, {
+    path: 'tests/e2e/fixtures/long-stem.m4a',
+    name: 'long-aac-stem.m4a',
+    mimeType: 'audio/mp4',
+    minDuration: 15.5,
+    maxDuration: 16.5,
+    boundarySeconds: 10,
+    boundaries: [10],
+    expectedFrames: 702_741,
+    expectedSampleRate: 44_100,
   });
 });
 
