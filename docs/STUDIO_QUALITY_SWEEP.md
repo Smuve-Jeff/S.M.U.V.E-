@@ -4991,6 +4991,6 @@ line that listed take edits as full-buffer processing was corrected.
 | Chunked DSP exactness | A 70,000-frame mono WAV crosses three chunks; every stem WAV matches full-buffer separation within 2/32768 across chunk boundaries |
 | Stereo + unsupported blobs | Stereo output keeps 2 channels and valid WAV metadata; an unreadable blob returns null for the fallback |
 | Arrangement + cache tests | A readable WAV splits with **0 `decodeAudioData` calls** and **0 `StemSeparationService.separate` calls**; 101/101 tests passed with cache restore/eviction |
-| Real-browser check (`tests/e2e/stem-split-bounded.spec.ts`, Chromium 148) | **passed 2/2 runs**: a 1 s stereo WAV produces 5 visible stem cards with valid 16-bit WAV metadata; split and post-reload cache restore both have **0 `decodeAudioData` calls** and **0 worker `separate` calls**; the cached badge shows after reload |
+| Real-browser check (`tests/e2e/stem-split-bounded.spec.ts`, Chromium 148) | **passed**: a 1 s stereo WAV and a 2.56 s mono 44.1 kHz MP3 each produce 5 visible stem cards with valid 16-bit WAV metadata; split and post-reload cache restore both have **0 `decodeAudioData` calls** and **0 worker `separate` calls**; the cached badge shows after reload. The MP3 test passed in the full 2/2 run and in a repeat run |
 | Production build | **passed** (exit 0; existing budget warning and fonts stylesheet warning) |
 | `git diff --check` | **clean** |

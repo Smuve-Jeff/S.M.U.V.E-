@@ -474,8 +474,8 @@ path before any full decode and reads the raw upload bytes only for A/B and
 cache after separation. Unreadable blobs keep the decode + worker fallback.
 Chunked output matches full-buffer separation across chunk boundaries in tests,
 and the component test makes **0 `decodeAudioData` calls**. The real-browser
-check confirms five stem cards and IndexedDB cache restore after reload, both
-with **0 `decodeAudioData` calls**.
+check confirms five stem cards and IndexedDB cache restore after reload for WAV
+and MP3 files, both with **0 `decodeAudioData` calls**.
 
 **Closed 2 Jan 2027 — streamed video bed plays and exports audibly.**
 `VideoEngineService.startAudioOverlay()` resumes a suspended AudioContext so a

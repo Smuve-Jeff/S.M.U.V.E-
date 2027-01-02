@@ -1,12 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { mockAppApi, seedAuthenticatedSession } from './helpers';
 
 /**
  * The bounded Arrangement stem splitter in a real browser.
  *
- * A readable WAV must split into all five stems without a full decode call,
- * cache the WAV blobs, and restore those stems from the IndexedDB cache after
- * a reload still without decoding.
+ * A readable WAV and a compressed MP3 must each split into all five stems
+ * without a full decode call, cache the WAV blobs, and restore those stems
+ * from the IndexedDB cache after a reload still without decoding.
  */
 
 const expectApp = expect.configure({ timeout: 30_000 });
@@ -228,5 +230,110 @@ test('splits a WAV into five stems and restores them from cache without decoding
   expect(restored.separateCalls).toBe(0);
   expect(restored.stems?.['vocals']?.riff).toBe('RIFF');
   expect(restored.stems?.['vocals']?.bytes).toBe(44 + 48_000 * 2 * 2);
+  expect(errors).toEqual([]);
+});
+
+test('splits an MP3 into five stems and restores them from cache without decoding', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/studio-classic?view=arrangement');
+  await enterArrangement(page);
+  await instrumentSeparate(page);
+
+  await page.locator('button.stem-btn').click();
+  const dialog = page.getByRole('dialog', { name: 'Stem Splitter' });
+  await expectApp(dialog).toBeVisible();
+  await expectApp(dialog.locator('.stem-card')).toHaveCount(0);
+  await expectApp.poll(async () => (await readState(page)).busy).toBe(false);
+
+  // A real 2.56 s mono 44.1 kHz MP3 from the factory samples. It crosses
+  // several 32,768-frame bounded chunks and uses the compressed reader.
+  const mp3 = readFileSync(
+    resolve(
+      process.cwd(),
+      'src/assets/samples/factory/audio-casio-a1.mp3',
+    ),
+  );
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'compressed-stem.mp3',
+    mimeType: 'audio/mpeg',
+    buffer: mp3,
+  });
+
+  await expectApp
+    .poll(async () => (await readState(page)).stems?.['vocals']?.bytes ?? 0, {
+      timeout: 60_000,
+    })
+    .toBeGreaterThan(44);
+  await expectApp(dialog.locator('.stem-card')).toHaveCount(5);
+
+  const split = await readState(page);
+  expect(Object.keys(split.stems ?? {}).sort()).toEqual([
+    'bass',
+    'drums',
+    'instrumental',
+    'other',
+    'vocals',
+  ]);
+  expect(split.cardNames).toEqual([
+    'Vocals',
+    'Drums',
+    'Bass',
+    'Instrumental',
+    'Other',
+  ]);
+  const splitBytes = new Set<number>();
+  for (const stem of Object.values(split.stems ?? {}) as any[]) {
+    splitBytes.add(stem.bytes);
+    expect(stem.riff).toBe('RIFF');
+    expect(stem.wave).toBe('WAVE');
+    expect(stem.duration).toBeGreaterThan(2.4);
+    expect(stem.duration).toBeLessThan(2.7);
+    expect(stem.sampleRate).toBe(44_100);
+    expect(stem.channels).toBe(1);
+    expect(stem.hasBuffer).toBe(false);
+  }
+  expect(splitBytes.size).toBe(1);
+  const stemBytes = [...splitBytes][0];
+  const stemFrames = Math.round((split.stems as any)?.vocals?.duration * 44_100);
+  expect(stemBytes).toBe(44 + stemFrames * 2);
+  expect(split.applyEnabled).toBe(true);
+  expect(split.decodeCalls).toEqual([]);
+  expect(split.separateCalls).toBe(0);
+  expect(split.cachedBadge).toBe(false);
+
+  // The split is persisted to IndexedDB and listed as a saved split.
+  await expectApp
+    .poll(async () => (await readState(page)).savedRows, { timeout: 15_000 })
+    .toBeGreaterThan(0);
+  await expectApp(dialog.locator('.stem-saved-row')).toContainText(
+    'compressed-stem.mp3',
+  );
+
+  // Reload: cache restore must bring back all five stems with no decode call.
+  await page.reload();
+  await enterArrangement(page);
+  await instrumentSeparate(page);
+  await page.locator('button.stem-btn').click();
+  const restoredDialog = page.getByRole('dialog', { name: 'Stem Splitter' });
+  await expectApp(restoredDialog).toBeVisible();
+  await expectApp(restoredDialog.locator('.stem-card')).toHaveCount(5);
+
+  const restored = await readState(page);
+  expect(restored.cachedBadge).toBe(true);
+  expect(restored.cardNames).toEqual([
+    'Vocals',
+    'Drums',
+    'Bass',
+    'Instrumental',
+    'Other',
+  ]);
+  expect(restored.decodeCalls).toEqual([]);
+  expect(restored.separateCalls).toBe(0);
+  expect(restored.stems?.['vocals']?.riff).toBe('RIFF');
+  expect(restored.stems?.['vocals']?.bytes).toBe(stemBytes);
   expect(errors).toEqual([]);
 });
