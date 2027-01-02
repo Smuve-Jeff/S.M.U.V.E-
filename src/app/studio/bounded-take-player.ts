@@ -297,15 +297,24 @@ export class BoundedTakePlayer {
     if (this.endTimer !== null || this.stopped || this.schedule !== schedule) {
       return;
     }
+    const checkEnd = () => {
+      if (this.stopped || this.schedule !== schedule) return;
+      // A wall-clock timer can fire before the audio clock reaches the end of
+      // the last chunk. Finish only when the audio clock has passed it, so the
+      // active source is never stopped early and the tail is not cut off.
+      const remainingMs = (schedule.nextTime - this.ctx.currentTime) * 1000;
+      if (remainingMs > 0) {
+        this.endTimer = setTimeout(checkEnd, Math.max(1, remainingMs + 1));
+        return;
+      }
+      this.endTimer = null;
+      this.finish(schedule);
+    };
     const delayMs = Math.max(
       0,
       (schedule.nextTime - this.ctx.currentTime) * 1000,
     );
-    this.endTimer = setTimeout(() => {
-      this.endTimer = null;
-      if (this.stopped || this.schedule !== schedule) return;
-      this.finish(schedule);
-    }, delayMs);
+    this.endTimer = setTimeout(checkEnd, delayMs);
   }
 
   private finish(schedule: PlaybackSchedule): void {

@@ -926,3 +926,15 @@ framework's DSP for both insert points, and the engine hosts the node:
   stop, identity fallback, track release) plus 4 store cases
   (`plugin-store.service.spec.ts`) and 4 caller cases
   (`music-manager.service.spec.ts`, `effects-rack-ui.component.spec.ts`).
+
+### 9g. Bounded compressed playback/export end check (2027-01-02)
+
+- **Early stop fix:** `BoundedTakePlayer.armEndTimer()` now re-checks the audio
+  clock and re-arms instead of finishing on one wall-clock timer. A timer that
+  fired before the final scheduled chunk ended stopped active sources early
+  (observed about 0.11 s early on FLAC).
+- **Coverage:** `tests/e2e/bounded-compressed-ends.spec.ts` checks MP3, Vorbis,
+  Opus, FLAC and M4A/AAC bounded playback and WAV export against one full
+  decode. All five Chromium cases pass with exact frame counts, zero start
+  drift, no early stop and matching tails; `bounded-take-player.spec.ts` covers
+  the early-timer case.

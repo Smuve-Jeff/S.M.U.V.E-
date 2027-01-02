@@ -5029,3 +5029,42 @@ line that listed take edits as full-buffer processing was corrected.
 | WebKit browser check | **not run**: WebKit 2287 could not launch in this VM (missing system libraries). `PLAYWRIGHT_BROWSERS=firefox,webkit` selects extra projects; default stays `chromium` |
 | Production build | **passed** (exit 0; existing budget warning and fonts stylesheet warning) |
 | `git diff --check` | **clean** |
+
+---
+
+## 102. Bounded playback and export end checks after trailing trims
+
+### 102.1 Change
+
+- **End timer no longer cuts the tail:** `BoundedTakePlayer.armEndTimer()`
+  used one wall-clock `setTimeout` based on `ctx.currentTime`. A timer that
+  fired before the audio clock reached `schedule.nextTime` called `finish()`,
+  and `stop()` stopped the last active chunk early. The timer now checks the
+  audio clock and re-arms for the remaining time until the clock passes the
+  final scheduled chunk. A unit test covers the early-timer case.
+- **Browser end coverage:** `tests/e2e/bounded-compressed-ends.spec.ts`
+  drives the Vocal Suite audition and WAV download for MP3, Ogg Vorbis, Ogg
+  Opus, FLAC and M4A/AAC fixtures. Each file crosses the 10 s compressed
+  decode window and carries its format's trailing trim. For each format the
+  spec checks:
+  - playback and export make **0 `decodeAudioData` calls**;
+  - playback schedules the full take in bounded chunks at exact audio times
+    with start drift **< 1e-6 s**;
+  - playback does not stop before the final scheduled chunk ends
+    (`stoppedAt >= scheduledEnd - 0.01 s`);
+  - the last playback chunk matches one full decode in level and peaks;
+  - the exported WAV is 16-bit stereo at the source rate with exact frame
+    count and a quiet tail matching one full decode within **4 LSB** max and
+    **< 1 LSB** mean.
+
+### 102.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx jest src/app/studio/bounded-take-player.spec.ts --runInBand` | **6/6 passed** (includes a wall timer that fires before the audio-clock end) |
+| `tests/e2e/bounded-compressed-ends.spec.ts` (Chromium 148) | **5/5 passed** after the end-timer fix; before the fix FLAC could stop about 0.11 s before the scheduled end |
+| Firefox | skipped: headless Firefox keeps `AudioContext` suspended in this VM, so the bounded audio clock does not run |
+| WebKit | not run (missing system libraries in this VM) |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Production build | **passed** (exit 0; existing budget warning and fonts stylesheet warning) |
+| `git diff --check` | **clean** |

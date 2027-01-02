@@ -171,7 +171,47 @@ describe("BoundedTakePlayer", () => {
       await flushMicrotasks();
       expect(ended).not.toHaveBeenCalled();
 
+      ctx.currentTime = 0.25;
       jest.advanceTimersByTime(300);
+      expect(ended).toHaveBeenCalledTimes(1);
+      expect(player!.isActive()).toBe(false);
+      player!.dispose();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("does not stop early when the wall timer fires before the audio clock end", async () => {
+    jest.useFakeTimers();
+    try {
+      const { ctx, sources } = createMockContext();
+      ctx.currentTime = 0;
+      const player = await BoundedTakePlayer.open(wavBlob(), ctx as any);
+      expect(player).not.toBeNull();
+      const ended = jest.fn();
+      const flushMicrotasks = async () => {
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      };
+
+      player!.start({
+        destination: { connect: jest.fn() } as any,
+        startAt: 0,
+        startSeconds: 0,
+        durationSeconds: 0.25,
+        loop: false,
+        onEnded: ended,
+      });
+      await flushMicrotasks();
+
+      // The timer fires on wall time, but the audio clock is only at 0.1 s.
+      ctx.currentTime = 0.1;
+      jest.advanceTimersByTime(300);
+      expect(ended).not.toHaveBeenCalled();
+      expect(player!.isActive()).toBe(true);
+      expect(sources[0].stop).not.toHaveBeenCalled();
+
+      ctx.currentTime = 0.25;
+      jest.advanceTimersByTime(200);
       expect(ended).toHaveBeenCalledTimes(1);
       expect(player!.isActive()).toBe(false);
       player!.dispose();
