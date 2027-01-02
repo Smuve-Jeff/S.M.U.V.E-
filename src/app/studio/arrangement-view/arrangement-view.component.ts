@@ -33,15 +33,15 @@ import { StudioFocusService } from "../shared/studio-focus.service";
 import { EnhancedTouchGestureService } from "../../services/enhanced-touch-gesture.service";
 import { StudioTrack, StudioClip } from "../../types/studio.types";
 import { trimClipContent } from "../clip-trim.util";
-import {
-  StemSeparationService,
-  Stems,
-} from "../../services/stem-separation.service";
+import { StemSeparationService } from "../../services/stem-separation.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { StemCacheService } from "../stem-cache.service";
 import type {
+  CachedStem,
+  CachedStems,
   StemCacheEntry,
   StemCacheSummary,
+  StemKey,
 } from "../stem-cache.service";
 import { InteractionDialogService } from "../../services/interaction-dialog.service";
 import { LoggingService } from "../../services/logging.service";
@@ -241,7 +241,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   /** Stage label from the separator, e.g. "Bass · L". */
   stemStage = signal<string | null>(null);
   stemProgress = signal(0);
-  stemStems = signal<Stems | null>(null);
+  stemStems = signal<CachedStems | null>(null);
   stemFileName = signal<string | null>(null);
   stemBusy = signal(false);
   /** Original upload bytes, kept so A/B never needs a decoded source buffer. */
@@ -3280,15 +3280,17 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
         this.stemStage.set(update.label);
         this.stemProgress.set(10 + Math.round(update.progress * 0.85));
       });
-      this.stemStems.set(stems);
+      // Encode the five buffers once; only WAV blobs stay in state and cache.
+      const encoded = this.stemCache.encodeStems(stems);
+      this.stemStems.set(encoded);
       this.stemActiveKey = cacheKey;
       void this.stemCache
-        .remember(cacheKey, file.name, sourceBytes, stems, sourceMime)
+        .rememberEncoded(cacheKey, file.name, sourceBytes, encoded, sourceMime)
         .then(() => this.refreshSavedSplits());
       this.stemProgress.set(100);
       this.stemStage.set("Stems Ready");
       this.snackbar.show(
-        `🎚 Stem Split · ${Object.keys(stems).length} stems ready`,
+        `🎚 Stem Split · ${Object.keys(encoded).length} stems ready`,
       );
     } catch (err: any) {
       console.error("Stem split failed", err);
@@ -3309,40 +3311,38 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
     this.stopStemAudition();
     if (key === "original") {
-      this.playStemOriginal();
+      this.playStemBlob(
+        this.stemSourceBlob(),
+        "original",
+        "original audio",
+      );
       return;
     }
-    const ctx = this.musicManager.engine?.ctx;
-    const buffer = this.stemAuditionBuffer(key);
-    if (!ctx?.createBufferSource || !buffer) {
-      this.snackbar.show("🎚 Preview unavailable — audio engine is not ready");
+    const stem = this.cachedStem(key);
+    if (!stem) {
+      this.snackbar.show("🎚 Preview unavailable — stem audio is not ready");
       return;
     }
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.onended = () => {
-      if (this.auditionSource !== source) return;
-      this.auditionSource = null;
-      this.stemAudition.set(null);
-    };
-    this.auditionSource = source;
-    this.stemAudition.set(key as StemAuditionKey);
-    if (ctx.state === "suspended") void ctx.resume();
-    source.start();
-    this.haptic.light();
+    this.playStemBlob(
+      new Blob([stem.wav], { type: "audio/wav" }),
+      key as StemAuditionKey,
+      "stem audio",
+    );
   }
 
-  /** Original A/B plays the uploaded file directly; no full PCM buffer to hold. */
-  private playStemOriginal(): void {
-    const blob = this.stemSourceBlob();
+  /** Play a source or stem WAV straight from its blob; no decoded buffer. */
+  private playStemBlob(
+    blob: Blob | null,
+    key: StemAuditionKey,
+    label: string,
+  ): void {
     const urlApi = typeof URL !== "undefined" ? URL : null;
     if (
       !blob ||
       typeof Audio === "undefined" ||
       typeof urlApi?.createObjectURL !== "function"
     ) {
-      this.snackbar.show("🎚 Preview unavailable — original audio is not ready");
+      this.snackbar.show(`🎚 Preview unavailable — ${label} is not ready`);
       return;
     }
     const url = urlApi.createObjectURL(blob);
@@ -3358,7 +3358,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     };
     this.auditionUrl = url;
     this.auditionAudio = audio;
-    this.stemAudition.set("original");
+    this.stemAudition.set(key);
     const started = audio.play();
     if (started && typeof started.catch === "function") {
       void started.catch(() => {
@@ -3399,16 +3399,17 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  private stemAuditionBuffer(key: string): AudioBuffer | null {
-    if (key === "original") return null;
-    const stems = this.stemStems();
-    if (!stems) return null;
-    if (key === "vocals") return stems.vocals;
-    if (key === "drums") return stems.drums;
-    if (key === "bass") return stems.bass;
-    if (key === "instrumental") return stems.instrumental;
-    if (key === "other") return stems.other;
-    return null;
+  private cachedStem(key: string): CachedStem | null {
+    if (
+      key !== "vocals" &&
+      key !== "drums" &&
+      key !== "bass" &&
+      key !== "instrumental" &&
+      key !== "other"
+    ) {
+      return null;
+    }
+    return this.stemStems()?.[key as StemKey] ?? null;
   }
 
   private restoreCachedStems(entry: StemCacheEntry): void {
@@ -3423,11 +3424,11 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.stemCached.set(true);
   }
 
-  applyStems(): void {
+  async applyStems(): Promise<void> {
     const stems = this.stemStems();
     if (!stems) return;
     this.stopStemAudition();
-    this.musicManager.addStemsAsAudioTracks(stems as any);
+    await this.musicManager.addStreamedStemsAsAudioTracks(stems);
     this.snackbar.show(
       `🎚 ${Object.keys(stems).length} Stem Tracks added`,
     );

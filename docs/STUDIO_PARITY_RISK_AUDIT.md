@@ -458,11 +458,22 @@ separation.
 straight into the arrangement with no full decode; short readable clips use the
 resident window; unreadable blobs keep the decode fallback.
 
-**Still open:** the other `decodeAudioData` call sites (short one-shots,
-full-buffer vocal processing such as take edits, and editor imports that need
-full PCM such as stem separation) still load whole files. The new readout makes
-their heap cost visible; moving those paths onto the streamer is the remaining
-work.
+**Closed 2 Jan 2027 — video bed, captions and cached stems stay bounded.**
+`VideoEngineService.loadAudioOverlay()` opens readable beds with
+`openBoundedTakeSource()`, runs `analyzeBoundedAudioTransients()` over bounded
+chunks and plays through a media element source into `masterGain`; unreadable
+beds keep the decode fallback. `WhisperTranscriptionService.transcribeBlob()`
+reads one 30-second window at a time from bounded sources and resamples each
+window to 16 kHz mono. `StemCacheService` stores the five stems as encoded WAV
+blobs with header metadata, restores without decoding them, and
+`MusicManagerService.addStreamedStemsAsAudioTracks()` attaches streamed clips
+from the WAV blobs; stem audition plays the WAV blob directly.
+
+**Still open:** the other `decodeAudioData` call sites (short one-shots and
+full-buffer vocal processing such as take edits) still load whole files. Stem
+separation itself still produces five full buffers before encoding. The new
+readout makes their heap cost visible; moving those paths onto the streamer is
+the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

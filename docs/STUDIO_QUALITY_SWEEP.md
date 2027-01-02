@@ -4875,3 +4875,44 @@ bounded reader can do the work:
 | Album tests | Readable WAV queue/export has **0 `decodeAudioData` calls**, valid stereo 44.1 kHz RIFF output and correct gap length; bounded resampling covered |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 99. Video bed, captions and cached stems stay bounded
+
+### 99.1 Change
+
+- **Cinema Engine audio bed:** `loadAudioOverlay()` opens readable files with
+  `openBoundedTakeSource()` and gets duration/sample rate/channels without
+  `decodeAudioData`. `analyzeBoundedAudioTransients()` reads bounded chunks and
+  shares hit picking with the decoded analyzer. Playback uses an
+  `HTMLAudioElement` object URL routed through `createMediaElementSource()` ->
+  gain -> `masterGain`, so the bed still follows seek/loop/volume and lands in
+  exports. Blobs no bounded reader opens keep the decoded fallback.
+- **Whisper captions:** `transcribeBlob()` reads one 30-second source window at
+  a time through `openBoundedTakeSource()`, mixes to mono and linearly
+  resamples to 16 kHz per window. It reuses the model, progress text, abort
+  checks, cue timing and transcriber options. Unreadable blobs fall back to
+  `decodeToMono16k()` + `transcribeAudio()`. `ImageVideoLabComponent` calls the
+  new method.
+- **Cached stem streaming:** `StemCacheService` entries now hold five encoded
+  WAV blobs with duration/sample rate/channel metadata, not decoded
+  `AudioBuffer`s. `restore()` validates WAV headers and never decodes stems;
+  `persist()` reuses the same WAV bytes; `rememberEncoded()` stores splits
+  encoded once. Stem audition plays a WAV blob through an `HTMLAudioElement`.
+  `MusicManagerService.addStreamedStemsAsAudioTracks()` creates five audio
+  tracks with `clipStreamer` values from `createBlobSampleStreamer()`, leaving
+  `stemAudioCache` empty and keeping undo/redo references live. A host that
+  cannot open a blob keeps the per-stem decode fallback.
+
+### 99.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused Jest (`video-engine`, `audio-transients`, `whisper-transcription`, `image-video-lab`, `stem-cache` x3, `arrangement-view`, `music-manager`) | **9 suites, 733/733 passed** |
+| Video tests | Valid WAV overlay loads with **0 `decodeAudioData` calls**, bounded transient hits match decoded analysis, media-element routing/seek/pause cleanup covered; decode fallback retained |
+| Caption tests | 32 s WAV transcribes in two bounded windows with **0 decode/AudioContext/OfflineAudioContext calls** and correct cue timing; decode fallback retained |
+| Stem tests | Cache restore creates no `AudioBuffer`; applying five WAV blobs creates five `clipStreamer` clips with **0 `decodeAudioData` calls**, empty `stemAudioCache`, and working undo/redo |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |

@@ -6651,8 +6651,7 @@ export class ImageVideoLabComponent implements OnDestroy, AfterViewInit {
     this.aiFeedback.set('TRANSCRIBING CLIP AUDIO WITH WHISPER - FIRST RUN DOWNLOADS THE MODEL.');
     try {
       const blob = await (await fetch(clip.url)).blob();
-      const audio = await this.whisper.decodeToMono16k(blob);
-      const cues = await this.whisper.transcribeAudio(audio, clip.startTime, {
+      const cues = await this.whisper.transcribeBlob(blob, clip.startTime, {
         onProgress: (message) => this.aiFeedback.set(message),
       });
       let added = 0;

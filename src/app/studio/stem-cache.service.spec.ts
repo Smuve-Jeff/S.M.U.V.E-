@@ -4,6 +4,7 @@ import {
   StemCacheStore,
   type StoredStemRecord,
 } from "./stem-cache.service";
+import { readWavInfo } from "./stem-cache.wav";
 
 class MemoryStore extends StemCacheStore {
   readonly records = new Map<string, StoredStemRecord>();
@@ -118,13 +119,52 @@ describe("StemCacheService persistence", () => {
     const restored = await second.loadMostRecent();
 
     expect(restored?.fileName).toBe("song.wav");
-    expect(restored?.stems.vocals.length).toBe(3);
-    expect(restored?.stems.vocals.getChannelData(0)[1]).toBeCloseTo(0.4, 3);
+    expect(restored?.stems.vocals.duration).toBeCloseTo(3 / 44100, 6);
+    expect(restored?.stems.vocals.sampleRate).toBe(44100);
+    expect(restored?.stems.vocals.channels).toBe(1);
+    expect(readWavInfo(restored!.stems.vocals.wav).frames).toBe(3);
+    expect((restored!.stems.vocals as any).getChannelData).toBeUndefined();
     expect(new Uint8Array(restored!.source)).toEqual(
       new Uint8Array([82, 73, 70, 70, 1, 2]),
     );
     expect(restored?.sourceMime).toBe("audio/x-wav");
     expect(second.mostRecent).toBe(restored);
+  });
+
+  it("restores five WAV blobs without decoding any stem into an AudioBuffer", async () => {
+    const first = service();
+    await first.remember(
+      "key",
+      "song.wav",
+      makeSourceBytes([82, 73, 70, 70]),
+      makeStems(),
+      "audio/wav",
+    );
+    const stored = store.records.get("key")!;
+    expect(readWavInfo(stored.stems.vocals).duration).toBeCloseTo(3 / 44100, 6);
+
+    const OriginalAudioBuffer = (globalThis as any).AudioBuffer;
+    const decodeSpy = jest.fn(() => {
+      throw new Error("restore decoded a stem");
+    });
+    (globalThis as any).AudioBuffer = decodeSpy;
+    try {
+      const restored = await service().load("key");
+      expect(restored).not.toBeNull();
+      for (const key of [
+        "vocals",
+        "drums",
+        "bass",
+        "instrumental",
+        "other",
+      ] as const) {
+        expect(restored!.stems[key].wav).toBe(stored.stems[key]);
+        expect(restored!.stems[key].duration).toBeCloseTo(3 / 44100, 6);
+      }
+      expect(decodeSpy).not.toHaveBeenCalled();
+    } finally {
+      (globalThis as any).AudioBuffer = OriginalAudioBuffer;
+    }
   });
 
   it("keeps original source bytes instead of decoding or re-encoding the source", async () => {

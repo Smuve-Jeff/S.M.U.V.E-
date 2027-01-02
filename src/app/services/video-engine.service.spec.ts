@@ -3,6 +3,7 @@ import { AudioEngineService } from './audio-engine.service';
 import { CinemaSnapshot, VideoClip, VideoEngineService } from './video-engine.service';
 import { AI_VFX_PRESETS } from './ai-vfx';
 import { createDefaultCgiScene, resolveCgiFrame } from './cgi-scene';
+import { makeWavBlobFromChannels } from '../testing/mocks/wav-fixture';
 
 /**
  * The project snapshot is the only thing keeping a film or a broadcast rundown
@@ -1039,6 +1040,7 @@ describe('VideoEngineService audio overlay', () => {
     const gains: (FakeNode & {
       gain: { value: number; setTargetAtTime: jest.Mock };
     })[] = [];
+    const mediaSources: (FakeNode & { media: unknown })[] = [];
     const masterGain = { connect: jest.fn(), disconnect: jest.fn() };
 
     const audio = {
@@ -1069,6 +1071,17 @@ describe('VideoEngineService audio overlay', () => {
           gains.push(gain);
           return gain;
         }),
+        createMediaElementSource: jest.fn((media: unknown) => {
+          const node = {
+            media,
+            connect: jest.fn(),
+            disconnect: jest.fn(),
+            start: jest.fn(),
+            stop: jest.fn(),
+          };
+          mediaSources.push(node);
+          return node;
+        }),
         decodeAudioData: jest.fn(async () => ({ duration: 30 })),
       },
     };
@@ -1086,6 +1099,7 @@ describe('VideoEngineService audio overlay', () => {
       audio,
       sources,
       gains,
+      mediaSources,
       masterGain,
     };
   };
@@ -1186,6 +1200,76 @@ describe('VideoEngineService audio overlay', () => {
     expect(sources[0].stop).toHaveBeenCalled();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:bed.m4a');
     expect(engine.audioOverlay()).toBeNull();
+  });
+
+  it('streams a readable WAV bed without decoding it first', async () => {
+    const { engine, audio, gains, mediaSources, masterGain } = createHarness();
+    const sampleRate = 8000;
+    const frames = sampleRate * 2;
+    const samples = new Float32Array(frames);
+    const clickSamples = Math.round(sampleRate * 0.012);
+    for (let time = 0.5; time < 2; time += 0.5) {
+      const start = Math.round(time * sampleRate);
+      for (let i = 0; i < clickSamples && start + i < frames; i += 1) {
+        const decay = Math.exp(-i / (sampleRate * 0.002));
+        samples[start + i] += Math.sin(i * 1.9) * 0.9 * decay;
+      }
+    }
+    const blob = makeWavBlobFromChannels([Array.from(samples)], sampleRate);
+    (blob as unknown as { name: string }).name = 'click.wav';
+    const file = blob as unknown as File;
+
+    const elements: FakeAudioElement[] = [];
+    class FakeAudioElement {
+      loop = false;
+      preload = '';
+      volume = 1;
+      currentTime = 0;
+      readyState = 4;
+      play = jest.fn(async () => undefined);
+      pause = jest.fn();
+      constructor(public src: string) {
+        elements.push(this);
+      }
+    }
+    const originalAudio = (globalThis as { Audio?: unknown }).Audio;
+    (globalThis as { Audio?: unknown }).Audio = FakeAudioElement;
+    try {
+      const overlay = await engine.loadAudioOverlay(file);
+
+      expect(audio.ctx.decodeAudioData).not.toHaveBeenCalled();
+      expect(overlay.duration).toBeCloseTo(2, 3);
+      expect(overlay.buffer).toBeUndefined();
+      expect(engine.audioOverlay()?.url).toBe('blob:click.wav');
+      expect(engine.audioTransients()?.hits.length).toBeGreaterThan(0);
+
+      engine.play();
+      expect(elements).toHaveLength(1);
+      expect(mediaSources).toHaveLength(1);
+      expect(elements[0].src).toBe('blob:click.wav');
+      expect(elements[0].loop).toBe(true);
+      expect(elements[0].play).toHaveBeenCalled();
+      expect(mediaSources[0].connect).toHaveBeenCalledWith(gains[0]);
+      expect(gains[0].gain.value).toBe(0.8);
+      expect(gains[0].connect).toHaveBeenCalledWith(masterGain);
+
+      engine.seek(1.25);
+      expect(elements).toHaveLength(2);
+      expect(elements[0].pause).toHaveBeenCalled();
+      expect(mediaSources[0].disconnect).toHaveBeenCalled();
+      expect(elements[1].currentTime).toBeCloseTo(1.25, 5);
+      expect(elements[1].play).toHaveBeenCalled();
+
+      engine.pause();
+      expect(elements[1].pause).toHaveBeenCalled();
+      expect(mediaSources[1].disconnect).toHaveBeenCalled();
+    } finally {
+      if (originalAudio === undefined) {
+        delete (globalThis as { Audio?: unknown }).Audio;
+      } else {
+        (globalThis as { Audio?: unknown }).Audio = originalAudio;
+      }
+    }
   });
 });
 

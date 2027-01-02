@@ -75,7 +75,12 @@ import {
   type AiVfxSettings,
   type AiVfxTransientTrack,
 } from './ai-vfx';
-import { analyzeAudioTransients, type TransientMap } from './audio-transients';
+import {
+  analyzeAudioTransients,
+  analyzeBoundedAudioTransients,
+  type TransientMap,
+} from './audio-transients';
+import { openBoundedTakeSource } from '../studio/bounded-take-edit';
 import type { DirectorShotPlan } from './director-shot-plan';
 export type { ClipMaskSettings, PipSettings, PipPreset, MaskShape } from './clip-mask';
 export { sanitizeMask, sanitizePip, pipTransform } from './clip-mask';
@@ -133,10 +138,10 @@ export interface SceneMarker {
 /**
  * A music bed or voice bed imported from the artist's own device.
  *
- * The file is decoded once into an `AudioBuffer` and played through the studio's
- * master bus rather than a detached <audio> element, so the bed is heard in the
- * preview, follows the transport, and lands in the exported master — the export
- * already records that same bus.
+ * Readable files stream from their object URL into the studio's master bus
+ * through a media element source, so the bed is heard in the preview, follows
+ * the transport, and lands in the exported master — the export already records
+ * that same bus. Formats no bounded reader opens keep a decoded fallback.
  */
 export interface AudioOverlay {
   name: string;
@@ -144,7 +149,8 @@ export interface AudioOverlay {
   url: string;
   /** Length of the imported file in seconds. */
   duration: number;
-  buffer: AudioBuffer;
+  /** Decoded fallback; absent when the bed streams from its URL. */
+  buffer?: AudioBuffer;
 }
 
 /** Streamer lower-third graphics, drawn into the preview so exports carry them. */
@@ -804,6 +810,8 @@ export class VideoEngineService {
   /** Repeat the bed under a cut that is longer than the file. */
   audioOverlayLoop = signal(true);
   private audioOverlaySource: AudioBufferSourceNode | null = null;
+  private audioOverlayElement: HTMLAudioElement | null = null;
+  private audioOverlayMediaSource: MediaElementAudioSourceNode | null = null;
   private audioOverlayGain: GainNode | null = null;
 
   private animationFrameId: number | null = null;
@@ -1613,16 +1621,53 @@ export class VideoEngineService {
   // ── Audio overlay transport ────────────────────────────────────────────
 
   /**
-   * Decode a picked audio file and bed it under the timeline.
+   * Open a picked audio file as the bed under the timeline.
+   *
+   * WAV/AIFF and compressed files a bounded reader can open keep only their
+   * object URL and duration; analysis reads bounded chunks and playback uses
+   * a media element source so the bed still lands in the master bus. Formats
+   * no bounded reader opens keep the full-decode fallback.
    *
    * Rejects if the host cannot decode the file (an unsupported codec, or a
    * file the picker handed over truncated), so the caller can name the failure
    * instead of leaving the operator with a silent no-op.
    */
   async loadAudioOverlay(file: File): Promise<AudioOverlay> {
-    const decoded = await this.audioEngine.ctx.decodeAudioData(
-      await file.arrayBuffer()
-    );
+    const ctx = this.audioEngine.ctx;
+    let duration = 0;
+    let decoded: AudioBuffer | null = null;
+    let transients: TransientMap | null = null;
+
+    if (this.canStreamOverlay(ctx)) {
+      let source: Awaited<ReturnType<typeof openBoundedTakeSource>> = null;
+      try {
+        source = await openBoundedTakeSource(file);
+      } catch {
+        source = null;
+      }
+      if (source) {
+        try {
+          if (source.sampleRate > 0 && source.totalFrames > 0) {
+            duration = source.totalFrames / source.sampleRate;
+            transients = await analyzeBoundedAudioTransients(source);
+          }
+        } finally {
+          source.dispose();
+        }
+      }
+    }
+
+    if (!(duration > 0)) {
+      decoded = await ctx.decodeAudioData(await file.arrayBuffer());
+      duration = decoded.duration;
+      // Analyse once on import so the render loop only does a lookup per frame.
+      try {
+        transients = analyzeAudioTransients(decoded);
+      } catch {
+        transients = null;
+      }
+    }
+
     const previous = this.audioOverlay();
     this.stopAudioOverlay();
     if (previous?.url) URL.revokeObjectURL(previous.url);
@@ -1630,18 +1675,24 @@ export class VideoEngineService {
     const overlay: AudioOverlay = {
       name: file.name,
       url: URL.createObjectURL(file),
-      duration: decoded.duration,
-      buffer: decoded,
+      duration,
+      ...(decoded ? { buffer: decoded } : {}),
     };
     this.audioOverlay.set(overlay);
-    // Analyse once on import so the render loop only does a lookup per frame.
-    try {
-      this.audioTransients.set(analyzeAudioTransients(decoded));
-    } catch {
-      this.audioTransients.set(null);
-    }
+    this.audioTransients.set(transients);
     if (this.isPlaying()) this.startAudioOverlay(this.currentTime());
     return overlay;
+  }
+
+  /** Media playback needs an element source; hosts without one keep decoding. */
+  private canStreamOverlay(ctx: AudioContext): boolean {
+    return (
+      typeof (globalThis as { Audio?: unknown }).Audio === 'function' &&
+      typeof URL !== 'undefined' &&
+      typeof URL.createObjectURL === 'function' &&
+      typeof (ctx as { createMediaElementSource?: unknown })
+        .createMediaElementSource === 'function'
+    );
   }
 
   /** Drop the bed and release its blob. */
@@ -1699,29 +1750,105 @@ export class VideoEngineService {
     // A one-shot bed that has already run out contributes nothing more.
     if (!loop && atSeconds >= overlay.duration) return;
 
+    const offset = Math.max(
+      0,
+      loop ? atSeconds % overlay.duration : atSeconds,
+    );
     const ctx = this.audioEngine.ctx;
-    const source = ctx.createBufferSource();
-    source.buffer = overlay.buffer;
-    source.loop = loop;
+    if (overlay.buffer) {
+      const source = ctx.createBufferSource();
+      source.buffer = overlay.buffer;
+      source.loop = loop;
+      const gain = ctx.createGain();
+      gain.gain.value = this.audioOverlayVolume();
+      source.connect(gain);
+      gain.connect(this.audioEngine.masterGain);
+
+      source.start(0, offset);
+      this.audioOverlaySource = source;
+      this.audioOverlayGain = gain;
+      return;
+    }
+
+    const AudioCtor = (
+      globalThis as {
+        Audio?: new (url?: string) => HTMLAudioElement;
+      }
+    ).Audio;
+    const createMediaSource = (
+      ctx as {
+        createMediaElementSource?: (
+          element: HTMLMediaElement,
+        ) => MediaElementAudioSourceNode;
+      }
+    ).createMediaElementSource;
+    if (!AudioCtor || typeof createMediaSource !== 'function') return;
+
+    const element = new AudioCtor(overlay.url);
+    element.loop = loop;
+    element.preload = 'auto';
+    try {
+      element.currentTime = offset;
+    } catch {
+      /* the element may not be seekable until metadata arrives */
+    }
+    let mediaSource: MediaElementAudioSourceNode;
+    try {
+      mediaSource = createMediaSource.call(ctx, element);
+    } catch {
+      try {
+        element.pause();
+      } catch {
+        /* element already unusable */
+      }
+      return;
+    }
     const gain = ctx.createGain();
     gain.gain.value = this.audioOverlayVolume();
-    source.connect(gain);
+    mediaSource.connect(gain);
     gain.connect(this.audioEngine.masterGain);
 
-    const offset = loop ? atSeconds % overlay.duration : atSeconds;
-    source.start(0, Math.max(0, offset));
-    this.audioOverlaySource = source;
+    this.audioOverlayElement = element;
+    this.audioOverlayMediaSource = mediaSource;
     this.audioOverlayGain = gain;
+    try {
+      const started = element.play();
+      if (started && typeof started.catch === 'function') {
+        void started.catch(() => undefined);
+      }
+    } catch {
+      /* media playback is unavailable; pause/clear still tear down cleanly */
+    }
   }
 
   private stopAudioOverlay() {
+    const element = this.audioOverlayElement;
+    const mediaSource = this.audioOverlayMediaSource;
+    this.audioOverlayElement = null;
+    this.audioOverlayMediaSource = null;
     try {
       this.audioOverlaySource?.stop();
     } catch {
       /* already stopped by the browser */
     }
+    if (element) {
+      try {
+        element.pause();
+      } catch {
+        /* test doubles or a torn-down element */
+      }
+    }
     try {
       this.audioOverlaySource?.disconnect();
+    } catch {
+      /* a node torn down twice is not an error */
+    }
+    try {
+      mediaSource?.disconnect();
+    } catch {
+      /* a node torn down twice is not an error */
+    }
+    try {
       this.audioOverlayGain?.disconnect();
     } catch {
       /* a node torn down twice is not an error */

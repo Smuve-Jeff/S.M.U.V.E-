@@ -9,6 +9,7 @@ import {
 import { AudioEngineService } from './audio-engine.service';
 import {
   SampleStreamer,
+  createBlobSampleStreamer,
   isLiveSampleStreamer,
   normalizeRestoredClipStreamer,
 } from './sample-streamer.service';
@@ -6073,6 +6074,163 @@ export class MusicManagerService {
       if (i >= 0 && i < 64) steps[i] = true;
     });
     return steps;
+  }
+
+  /**
+   * Create audio tracks from a stem split kept as WAV blobs. The five clips
+   * stream from bounded resident windows, so applying a cached split never
+   * decodes all stems into AudioBuffers. Hosts that cannot open a blob keep the
+   * decode fallback for that stem only.
+   */
+  async addStreamedStemsAsAudioTracks(stems: Partial<Record<
+    'vocals' | 'drums' | 'bass' | 'instrumental' | 'other',
+    {
+      wav: ArrayBuffer;
+      duration: number;
+      sampleRate?: number;
+      channels?: number;
+    }
+  >>): Promise<void> {
+    const beforeTracks = this.clone(this.tracks());
+    const beforeSel = this.selectedTrackId();
+    const order = ['vocals', 'drums', 'bass', 'instrumental', 'other'] as const;
+    const labels: Record<(typeof order)[number], string> = {
+      vocals: '🎤 Vocals',
+      drums: '🥁 Drums',
+      bass: '🎸 Bass',
+      instrumental: '🎹 Instrumental',
+      other: '🎺 Other',
+    };
+
+    const builtRefs: Array<{
+      trackId: string;
+      clipId: string;
+      name: string;
+      lengthBars: number;
+      duration: number;
+      sampleRate: number;
+      channels: number;
+      streamer: SampleStreamer | null;
+      buffer: AudioBuffer | null;
+    }> = [];
+    const newTracks: TrackModel[] = [];
+
+    for (const key of order) {
+      const asset = stems[key];
+      if (!asset || !asset.wav || !(asset.duration > 0)) continue;
+      let streamer: SampleStreamer | null = null;
+      let buffer: AudioBuffer | null = null;
+      try {
+        if (typeof Blob !== 'undefined') {
+          streamer = await createBlobSampleStreamer(
+            new Blob([asset.wav], { type: 'audio/wav' }),
+            { maxResidentSeconds: 30, shortSampleThresholdSeconds: 10 },
+          );
+        }
+      } catch {
+        streamer = null;
+      }
+      if (!streamer) {
+        try {
+          const ctx = this.engine?.ctx;
+          if (ctx?.decodeAudioData) {
+            buffer = await ctx.decodeAudioData(asset.wav.slice(0));
+          }
+        } catch {
+          buffer = null;
+        }
+      }
+      if (!streamer && !buffer) continue;
+
+      const duration =
+        streamer?.getDuration?.() || buffer?.duration || asset.duration;
+      const sampleRate =
+        streamer?.getSampleRate?.() ||
+        buffer?.sampleRate ||
+        asset.sampleRate ||
+        48000;
+      const channels =
+        streamer?.getChannelCount?.() ||
+        buffer?.numberOfChannels ||
+        asset.channels ||
+        2;
+      const trackId =
+        'track_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      const clipId = 'stem_' + Date.now() + '_' + key;
+      const track = this.buildRecipeTrack(
+        {
+          name: labels[key],
+          instrumentId: 'sampler-elite',
+          notes: [],
+        },
+        false,
+      );
+      track.id = trackId;
+      track.type = 'audio';
+      newTracks.push(track);
+      builtRefs.push({
+        trackId,
+        clipId,
+        name: labels[key],
+        lengthBars: Math.max(1, Math.ceil(duration / (60 / 124 / 4))),
+        duration,
+        sampleRate,
+        channels,
+        streamer,
+        buffer,
+      });
+    }
+    if (builtRefs.length === 0) return;
+
+    const withClips = newTracks.map((track) => {
+      const ref = builtRefs.find((candidate) => candidate.trackId === track.id);
+      if (!ref) return track;
+      return {
+        ...track,
+        clips: [
+          {
+            id: ref.clipId,
+            name: ref.name,
+            start: 0,
+            length: ref.lengthBars,
+            type: 'audio',
+            audioRefId: ref.clipId,
+            clipGain: 1.0,
+            ...(ref.streamer
+              ? {
+                  clipStreamer: ref.streamer,
+                  clipOriginSeconds: 0,
+                  clipLengthSeconds: ref.duration,
+                  clipSampleRate: ref.sampleRate,
+                  clipChannels: ref.channels,
+                }
+              : { reversed: false }),
+          } as any,
+        ],
+      };
+    });
+
+    const restore = () => {
+      builtRefs.forEach((ref) => {
+        if (ref.buffer) this.stemAudioCache.delete(ref.clipId);
+      });
+      this.tracks.set(this.clone(beforeTracks));
+      this.selectedTrackId.set(beforeSel);
+      this.syncSoloIsolation();
+    };
+
+    this.history.execute({
+      name: 'Add Stems (Split)',
+      execute: () => {
+        builtRefs.forEach((ref) => {
+          if (ref.buffer) this.stemAudioCache.set(ref.clipId, ref.buffer);
+          if (ref.streamer) ref.streamer.setPlayhead?.(0);
+        });
+        this.tracks.set(withClips);
+        this.syncSoloIsolation();
+      },
+      undo: restore,
+    });
   }
 
   /**

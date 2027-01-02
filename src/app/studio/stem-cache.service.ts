@@ -1,15 +1,25 @@
 import { Injectable, inject } from "@angular/core";
 import type { Stems } from "../services/stem-separation.service";
-import { decodeWav, encodeWav } from "./stem-cache.wav";
+import { encodeWav, readWavInfo } from "./stem-cache.wav";
 
 const STEM_KEYS = ["vocals", "drums", "bass", "instrumental", "other"] as const;
-type StemKey = (typeof STEM_KEYS)[number];
+export type StemKey = (typeof STEM_KEYS)[number];
 
 const DB_NAME = "smuve-stem-cache";
 const DB_VERSION = 2;
 const META_STORE = "meta";
 const AUDIO_STORE = "audio";
 const LEGACY_STORE = "stems";
+
+/** One cached stem kept as a 16-bit WAV blob, never as decoded PCM. */
+export interface CachedStem {
+  wav: ArrayBuffer;
+  duration: number;
+  sampleRate: number;
+  channels: number;
+}
+
+export type CachedStems = Record<StemKey, CachedStem>;
 
 /** One file's separated stems, kept so re-opening the splitter is instant. */
 export interface StemCacheEntry {
@@ -18,13 +28,15 @@ export interface StemCacheEntry {
   /** Original uploaded bytes, kept so A/B never needs a decoded source. */
   source: ArrayBuffer;
   sourceMime: string;
-  stems: Stems;
+  /** Encoded 16-bit WAV blobs plus metadata; restored without decoding. */
+  stems: CachedStems;
   bytes: number;
 }
 
 /**
- * What actually goes to IndexedDB: 16-bit WAV buffers, not live AudioBuffers.
- * Metadata lives in its own store so pruning never has to load the audio.
+ * What actually goes to IndexedDB: the same 16-bit WAV bytes held in memory,
+ * never live AudioBuffers. Metadata lives in its own store so pruning never
+ * has to load the audio.
  */
 /** Metadata the splitter needs to list saved splits without loading audio. */
 export interface StemCacheSummary {
@@ -292,9 +304,9 @@ export class IndexedDbStemCacheStore extends StemCacheStore {
  * either. Closing the Studio releases the in-memory copy; the saved copy stays
  * until the disk budget evicts it.
  *
- * Stems cost about 85 MB per stereo stem-minute as Float32, so only the newest
- * results live in memory, under a byte budget. The on-disk copy is 16-bit WAV,
- * roughly half that, with its own larger budget.
+ * Entries keep the five stems as 16-bit WAV blobs plus metadata, both in memory
+ * and on disk. Restoring, auditioning and applying a split never decodes all
+ * five stems into AudioBuffers.
  */
 @Injectable()
 export class StemCacheService {
@@ -327,12 +339,45 @@ export class StemCacheService {
     return entry;
   }
 
+  /** Encode the five separated buffers once into cached WAV blobs. */
+  encodeStems(stems: Stems): CachedStems {
+    const encoded = {} as CachedStems;
+    for (const key of STEM_KEYS) {
+      const buffer = stems[key];
+      const wav = encodeWav(buffer);
+      encoded[key] = {
+        wav,
+        duration: buffer.duration,
+        sampleRate: buffer.sampleRate,
+        channels: buffer.numberOfChannels,
+      };
+    }
+    return encoded;
+  }
+
   /** Memory copy is immediate; the saved copy is written in the background. */
   async remember(
     key: string,
     fileName: string,
     source: ArrayBuffer,
     stems: Stems,
+    sourceMime = "",
+  ): Promise<void> {
+    await this.rememberEncoded(
+      key,
+      fileName,
+      source,
+      this.encodeStems(stems),
+      sourceMime,
+    );
+  }
+
+  /** Store already-encoded WAV blobs without encoding or decoding again. */
+  async rememberEncoded(
+    key: string,
+    fileName: string,
+    source: ArrayBuffer,
+    stems: CachedStems,
     sourceMime = "",
   ): Promise<void> {
     const entry: StemCacheEntry = {
@@ -344,7 +389,7 @@ export class StemCacheService {
       bytes: this.entryBytes(source, stems),
     };
     this.putInMemory(entry);
-    // Let the ready state paint before the WAV encoding occupies the thread.
+    // Let the ready state paint before persistence occupies the thread.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     await this.persist(entry);
   }
@@ -431,19 +476,16 @@ export class StemCacheService {
   private async persist(entry: StemCacheEntry): Promise<void> {
     try {
       const stems = {} as Record<StemKey, ArrayBuffer>;
-      // The source stays as its original bytes: no WAV encode and no decode.
-      let bytes = entry.source.byteLength;
       for (const key of STEM_KEYS) {
-        const wav = encodeWav(entry.stems[key]);
-        stems[key] = wav;
-        bytes += wav.byteLength;
+        stems[key] = entry.stems[key].wav;
       }
       await this.store.put({
         key: entry.key,
         fileName: entry.fileName,
-        bytes,
+        bytes: entry.bytes,
         sampleRate: entry.stems.vocals.sampleRate,
         lastUsed: Date.now(),
+        // The source and stems stay as bytes: no WAV encode and no decode.
         source: entry.source,
         sourceMime: entry.sourceMime,
         stems,
@@ -460,9 +502,16 @@ export class StemCacheService {
     const cached = this.take(record.key);
     if (cached) return cached;
     try {
-      const stems = {} as Stems;
+      const stems = {} as CachedStems;
       for (const key of STEM_KEYS) {
-        stems[key] = decodeWav(record.stems[key]);
+        const wav = record.stems[key];
+        const info = readWavInfo(wav);
+        stems[key] = {
+          wav,
+          duration: info.duration,
+          sampleRate: info.sampleRate,
+          channels: info.channels,
+        };
       }
       const entry: StemCacheEntry = {
         key: record.key,
@@ -503,17 +552,10 @@ export class StemCacheService {
     }
   }
 
-  private entryBytes(source: ArrayBuffer, stems: Stems): number {
+  private entryBytes(source: ArrayBuffer, stems: CachedStems): number {
     return (
       source.byteLength +
-      STEM_KEYS.reduce(
-        (total, key) => total + this.audioBufferBytes(stems[key]),
-        0,
-      )
+      STEM_KEYS.reduce((total, key) => total + stems[key].wav.byteLength, 0)
     );
-  }
-
-  private audioBufferBytes(buffer: AudioBuffer): number {
-    return buffer.numberOfChannels * buffer.length * 4;
   }
 }

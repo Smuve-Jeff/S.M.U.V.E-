@@ -42,7 +42,18 @@ export function encodeWav(buffer: AudioBuffer): ArrayBuffer {
   return out;
 }
 
-export function decodeWav(bytes: ArrayBuffer): AudioBuffer {
+/** Header-only view of a cached stem WAV; no sample decoding. */
+export interface WavInfo {
+  sampleRate: number;
+  channels: number;
+  frames: number;
+  duration: number;
+  dataStart: number;
+  dataBytes: number;
+}
+
+/** Parse and validate a 16-bit WAV header without allocating PCM. */
+export function readWavInfo(bytes: ArrayBuffer): WavInfo {
   const view = new DataView(bytes);
   if (
     bytes.byteLength < 44 ||
@@ -79,6 +90,20 @@ export function decodeWav(bytes: ArrayBuffer): AudioBuffer {
   }
   const frames = Math.floor(dataBytes / (channels * 2));
   if (frames < 1) throw new Error("Empty WAV");
+  return {
+    sampleRate,
+    channels,
+    frames,
+    duration: frames / sampleRate,
+    dataStart,
+    dataBytes,
+  };
+}
+
+export function decodeWav(bytes: ArrayBuffer): AudioBuffer {
+  const info = readWavInfo(bytes);
+  const { channels, sampleRate, frames, dataStart } = info;
+  const view = new DataView(bytes);
 
   const buffer = new AudioBuffer({
     length: frames,

@@ -1,4 +1,8 @@
-import { analyzeAudioTransients, type AudioBufferLike } from './audio-transients';
+import {
+  analyzeAudioTransients,
+  analyzeBoundedAudioTransients,
+  type AudioBufferLike,
+} from './audio-transients';
 
 function clickTrack(
   bpm: number,
@@ -114,5 +118,41 @@ describe('analyzeAudioTransients', () => {
     });
 
     expect(map.hits.length).toBeGreaterThan(0);
+  });
+
+  it('matches the decoded detector while reading bounded chunks', async () => {
+    const buffer = clickTrack(120, 12, 8000);
+    const fullData = buffer.getChannelData(0);
+    let reads = 0;
+    let largestRead = 0;
+    const source = {
+      sampleRate: 8000,
+      channels: 1,
+      totalFrames: buffer.length,
+      readFrames: async (startFrame: number, frameCount: number) => {
+        reads += 1;
+        largestRead = Math.max(largestRead, frameCount);
+        return [fullData.slice(startFrame, startFrame + frameCount)];
+      },
+    };
+
+    const bounded = await analyzeBoundedAudioTransients(source);
+    const decoded = analyzeAudioTransients(buffer);
+
+    expect(bounded).toEqual(decoded);
+    expect(reads).toBeGreaterThan(1);
+    expect(largestRead).toBeLessThan(buffer.length);
+  });
+
+  it('returns an empty map when a bounded read fails', async () => {
+    const map = await analyzeBoundedAudioTransients({
+      sampleRate: 8000,
+      channels: 1,
+      totalFrames: 40000,
+      readFrames: async () => null,
+    });
+
+    expect(map.hits).toEqual([]);
+    expect(map.duration).toBe(5);
   });
 });

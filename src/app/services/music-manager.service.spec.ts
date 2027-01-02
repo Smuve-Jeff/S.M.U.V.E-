@@ -2999,6 +2999,59 @@ describe('MusicManagerService recording teardown', () => {
     streamer!.destroy();
   });
 
+  it('streams five cached stem WAV blobs as audio tracks without decoding them', async () => {
+    const decodeAudioData = jest.fn().mockRejectedValue(new Error('must not decode'));
+    const service = configure({}, { ctx: { decodeAudioData } });
+    const wav = await makeWavBlob(2, 8000, 1).arrayBuffer();
+    const stem = { wav, duration: 2, sampleRate: 8000, channels: 1 };
+
+    await service.addStreamedStemsAsAudioTracks({
+      vocals: stem,
+      drums: stem,
+      bass: stem,
+      instrumental: stem,
+      other: stem,
+    });
+
+    const tracks = service.tracks();
+    expect(tracks).toHaveLength(5);
+    const clips = tracks.map((track) => track.clips[0] as any);
+    expect(clips.map((clip) => clip.name)).toEqual([
+      '🎤 Vocals',
+      '🥁 Drums',
+      '🎸 Bass',
+      '🎹 Instrumental',
+      '🎺 Other',
+    ]);
+    expect(
+      clips.every(
+        (clip) =>
+          clip.type === 'audio' &&
+          typeof clip.clipStreamer?.getResidentBuffer === 'function',
+      ),
+    ).toBe(true);
+    expect(
+      clips.every(
+        (clip) =>
+          clip.clipOriginSeconds === 0 &&
+          clip.clipLengthSeconds === 2 &&
+          clip.clipSampleRate === 8000 &&
+          clip.clipChannels === 1,
+      ),
+    ).toBe(true);
+    expect(service.stemAudioCache.size).toBe(0);
+    expect(decodeAudioData).not.toHaveBeenCalled();
+
+    const streamers = clips.map((clip) => clip.clipStreamer);
+    const history = TestBed.inject(HistoryService);
+    history.undo();
+    expect(service.tracks()).toHaveLength(0);
+    history.redo();
+    expect(service.tracks()).toHaveLength(5);
+    expect(service.tracks()[0].clips[0].clipStreamer).toBe(streamers[0]);
+    streamers.forEach((streamer) => streamer.destroy());
+  });
+
   it('leaves the arrangement untouched when the destination track is gone', () => {
     const service = configure({});
     const placement = service.placeRecordedTake({
