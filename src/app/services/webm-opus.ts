@@ -47,6 +47,7 @@ interface Element {
   id: number;
   dataStart: number;
   dataEnd: number;
+  unknownSize: boolean;
 }
 
 function readVint(
@@ -84,7 +85,7 @@ function readElement(
   const unknownSize = size.value === 2 ** (7 * size.length) - 1;
   const dataEnd = unknownSize ? parentEnd : dataStart + size.value;
   if (dataEnd > view.byteLength) throw new Error('EBML element overruns file');
-  return { id: id.value, dataStart, dataEnd };
+  return { id: id.value, dataStart, dataEnd, unknownSize };
 }
 
 function children(view: DataView, start: number, end: number): Element[] {
@@ -96,6 +97,22 @@ function children(view: DataView, start: number, end: number): Element[] {
     offset = item.dataEnd;
   }
   return out;
+}
+
+/**
+ * Find where an unknown-size Cluster ends: MediaRecorder writes each Cluster
+ * with the EBML "unknown size" marker, so the next Cluster's ID is the only
+ * boundary. Stopping at EOF would hide every later Cluster's audio packets.
+ */
+function unknownClusterEnd(view: DataView, start: number, parentEnd: number): number {
+  let offset = start;
+  while (offset < parentEnd) {
+    const id = readVint(view, offset, true).value;
+    if (id === ID.cluster) return offset;
+    const item = readElement(view, offset, parentEnd);
+    offset = item.unknownSize ? parentEnd : item.dataEnd;
+  }
+  return parentEnd;
 }
 
 function uintAt(view: DataView, item: Element): number {
@@ -145,14 +162,26 @@ export function extractWebmOpus(buffer: ArrayBuffer): WebmOpusAudio | null {
     );
     if (!segment) return null;
 
-    const segmentChildren = children(view, segment.dataStart, segment.dataEnd);
+
     let timecodeScale = 1_000_000;
     let audioTrack = -1;
     let codecId = '';
     let sampleRate = 48_000;
     let channels = 2;
+    const clusters: Element[] = [];
 
-    for (const item of segmentChildren) {
+    let cursor = segment.dataStart;
+    while (cursor < segment.dataEnd) {
+      const item = readElement(view, cursor, segment.dataEnd);
+      if (item.id === ID.cluster) {
+        const dataEnd = item.unknownSize
+          ? unknownClusterEnd(view, item.dataStart, segment.dataEnd)
+          : item.dataEnd;
+        clusters.push({ ...item, dataEnd, unknownSize: false });
+        cursor = dataEnd;
+        continue;
+      }
+      cursor = item.dataEnd;
       if (item.id === ID.info) {
         const scale = children(view, item.dataStart, item.dataEnd).find(
           (child) => child.id === ID.timecodeScale,
@@ -188,8 +217,7 @@ export function extractWebmOpus(buffer: ArrayBuffer): WebmOpusAudio | null {
     if (audioTrack < 0 || !/OPUS/i.test(codecId)) return null;
 
     const packets: WebmOpusPacket[] = [];
-    for (const cluster of segmentChildren) {
-      if (cluster.id !== ID.cluster) continue;
+    for (const cluster of clusters) {
       const clusterFields = children(view, cluster.dataStart, cluster.dataEnd);
       const clusterTimecode = clusterFields.find(
         (child) => child.id === ID.clusterTimecode,

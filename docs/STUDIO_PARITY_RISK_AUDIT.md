@@ -418,6 +418,13 @@ fallback.
 offset and kept length as streamed clip fields. Edited takes and unsupported
 blobs keep the full decode path.
 
+**Closed 2 Jan 2027 — vocal take edits stay bounded.**
+`VocalSuiteComponent.normalizeTake()`, `trimTakeSilence()`, `shiftVoice()`,
+`resetTakeEdits()` and `routeTakeToArrangement()` use `bounded-take-edit.ts`
+helpers over WAV/AIFF slices and compressed windows; the browser check makes
+no `decodeAudioData` calls for Normalize, Trim silence, Voice shift and
+audition of a readable take. Only unreadable blobs keep the decode fallback.
+
 **Closed 2 Jan 2027 — vocal take preview, download and reset stay bounded.**
 `VocalSuiteComponent.auditionTake()` plays takes the bounded readers can open
 through `BoundedTakePlayer`, which schedules short chunks on the audio clock
@@ -458,6 +465,14 @@ separation.
 straight into the arrangement with no full decode; short readable clips use the
 resident window; unreadable blobs keep the decode fallback.
 
+**Closed 2 Jan 2027 — streamed video bed plays and exports audibly.**
+`VideoEngineService.startAudioOverlay()` resumes a suspended AudioContext so a
+media element routed into the master bus does not stall at 0 s. The real-browser
+check loads a WAV bed, plays, seeks, toggles loop, changes volume and exports a
+WebM whose Opus track decodes to non-silent bed audio. `extractWebmOpus()` now
+walks every unknown-size Cluster in a MediaRecorder WebM; it previously stopped
+at the first Cluster, dropping later packets and sometimes exporting silence.
+
 **Closed 2 Jan 2027 — video bed, captions and cached stems stay bounded.**
 `VideoEngineService.loadAudioOverlay()` opens readable beds with
 `openBoundedTakeSource()`, runs `analyzeBoundedAudioTransients()` over bounded
@@ -469,11 +484,10 @@ blobs with header metadata, restores without decoding them, and
 `MusicManagerService.addStreamedStemsAsAudioTracks()` attaches streamed clips
 from the WAV blobs; stem audition plays the WAV blob directly.
 
-**Still open:** the other `decodeAudioData` call sites (short one-shots and
-full-buffer vocal processing such as take edits) still load whole files. Stem
-separation itself still produces five full buffers before encoding. The new
-readout makes their heap cost visible; moving those paths onto the streamer is
-the remaining work.
+**Still open:** other `decodeAudioData` call sites (short one-shots and
+unreadable-blob fallbacks) still load whole files. Stem separation itself still
+produces five full buffers before encoding. The new readout makes their heap
+cost visible; moving those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

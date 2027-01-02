@@ -1755,6 +1755,11 @@ export class VideoEngineService {
       loop ? atSeconds % overlay.duration : atSeconds,
     );
     const ctx = this.audioEngine.ctx;
+    // A media element routed into a suspended graph stalls at 0 s; the Play
+    // click is the gesture that lets Web Audio start.
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      void ctx.resume().catch(() => undefined);
+    }
     if (overlay.buffer) {
       const source = ctx.createBufferSource();
       source.buffer = overlay.buffer;

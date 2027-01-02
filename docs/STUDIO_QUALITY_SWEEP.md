@@ -4916,3 +4916,49 @@ bounded reader can do the work:
 | Stem tests | Cache restore creates no `AudioBuffer`; applying five WAV blobs creates five `clipStreamer` clips with **0 `decodeAudioData` calls**, empty `stemAudioCache`, and working undo/redo |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 100. Streamed video bed: browser check and export audio fix
+
+### 100.1 Real-browser check
+
+A new Playwright spec (`tests/e2e/cinema-streamed-audio-bed.spec.ts`) loads a
+6 s WAV bed through the Cinema Engine's real file input. It checks the bed
+loads with **0 `decodeAudioData` calls** into a blob URL and media-element
+source, then uses the real transport to play, scrubs to 1.5 s, toggles
+`Loop · on/off`, lowers the volume slider, and exports a 1 s WebM at 6 fps.
+The export is checked for an `A_OPUS` track and its decoded audio must cover
+the window with non-silent RMS and peak.
+
+### 100.2 Fixes
+
+- **Suspended audio context:** `VideoEngineService.startAudioOverlay()` now
+  resumes a suspended `AudioContext` when the overlay starts. A media element
+  routed into a suspended Web Audio graph stalled at 0 s after Play. The browser
+  test initially found this on the first transport click.
+- **Dropped MediaRecorder clusters:** `extractWebmOpus()` now walks every
+  unknown-size Cluster until the next Cluster ID instead of treating the first
+  one as the rest of the Segment. Export captured only the first ~0.3 s of
+  startup silence when MediaRecorder split its audio into several clusters,
+  which made exported bed audio intermittently silent. A multi-cluster
+  regression test was added to `webm-opus.spec.ts`.
+
+### 100.3 Vocal take edits
+
+Normalize, Trim silence, Voice shift, Reset, route-to-arrangement, audition and
+download already use the bounded readers in `bounded-take-edit.ts` for readable
+WAV/AIFF and compressed takes; only unreadable blobs keep the
+`decodeAudioData` fallback. Existing focus tests and
+`tests/e2e/vocal-suite-edited-takes.spec.ts` cover these paths. The stale audit
+line that listed take edits as full-buffer processing was corrected.
+
+### 100.4 Verification
+
+| Check | Result |
+| --- | --- |
+| `tests/e2e/cinema-streamed-audio-bed.spec.ts` | **passed** in Chromium 148 after the fixes; repeated runs passed 3/3 |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused Jest (`webm-opus`, `video-engine`, `bounded-take-edit`, `vocal-suite`) | **4 suites, 127/127 passed** |
+| Production build | **passed** (exit 0; existing budget warning and fonts stylesheet warning) |
+| `git diff --check` | **clean** |

@@ -70,7 +70,9 @@ const simpleBlock = (
   ]);
 };
 
-function audioWebm(options: { laced?: boolean; unknownSize?: boolean } = {}): ArrayBuffer {
+function audioWebm(
+  options: { laced?: boolean; unknownSize?: boolean; twoClusters?: boolean } = {},
+): ArrayBuffer {
   const track = element(ID.trackEntry, [
     ...element(ID.trackNumber, uintBytes(1)),
     ...element(ID.trackType, uintBytes(2)),
@@ -86,6 +88,10 @@ function audioWebm(options: { laced?: boolean; unknownSize?: boolean } = {}): Ar
     ...simpleBlock(1, 0, options.laced ? 0x82 : 0x80, [1, 2, 3]),
     ...simpleBlock(1, 20, 0x80, [4, 5, 6]),
   ]);
+  const secondCluster = clusterBuilder(ID.cluster, [
+    ...element(ID.clusterTimecode, uintBytes(500)),
+    ...simpleBlock(1, 0, 0x80, [7, 8, 9]),
+  ]);
   const segmentBuilder = options.unknownSize ? unknownElement : element;
   const segment = segmentBuilder(ID.segment, [
     ...element(ID.info, [
@@ -93,6 +99,7 @@ function audioWebm(options: { laced?: boolean; unknownSize?: boolean } = {}): Ar
     ]),
     ...element(ID.tracks, track),
     ...cluster,
+    ...(options.twoClusters ? secondCluster : []),
   ]);
   return new Uint8Array(segment).buffer;
 }
@@ -118,6 +125,19 @@ describe('extractWebmOpus', () => {
     expect(audio).not.toBeNull();
     expect(audio!.packets).toHaveLength(2);
     expect(audio!.packets[0].timestampUs).toBe(100_000);
+  });
+
+  it('reads every unknown-size Cluster, not just the first one', () => {
+    const audio = extractWebmOpus(
+      audioWebm({ unknownSize: true, twoClusters: true }),
+    );
+
+    expect(audio).not.toBeNull();
+    expect(audio!.packets).toHaveLength(3);
+    expect(audio!.packets.map((packet) => packet.timestampUs)).toEqual([
+      100_000, 120_000, 500_000,
+    ]);
+    expect(audio!.packets[2].data).toEqual(new Uint8Array([7, 8, 9]));
   });
 
   it('refuses laced blocks rather than treating frames as one packet', () => {
