@@ -18,8 +18,10 @@
  * sample, replacing four fixed-gain biquad renders that did not add up.
  */
 
-const FFT_SIZE = 2048;
-const HOP = 512;
+export const STEM_FFT_SIZE = 2048;
+export const STEM_HOP = 512;
+const FFT_SIZE = STEM_FFT_SIZE;
+const HOP = STEM_HOP;
 /** Frames between event-loop yields during separation. */
 const FRAMES_PER_YIELD = 48;
 const BAND_EDGE_HZ = 80;

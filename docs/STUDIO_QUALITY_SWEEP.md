@@ -4962,3 +4962,34 @@ line that listed take edits as full-buffer processing was corrected.
 | Focused Jest (`webm-opus`, `video-engine`, `bounded-take-edit`, `vocal-suite`) | **4 suites, 127/127 passed** |
 | Production build | **passed** (exit 0; existing budget warning and fonts stylesheet warning) |
 | `git diff --check` | **clean** |
+
+---
+
+## 101. Stem split streams readable files in bounded chunks
+
+### 101.1 Change
+
+- **Chunked stem split:** `src/app/studio/bounded-stem-split.ts` opens WAV,
+  AIFF/AIFF-C and compressed files through `openBoundedTakeSource()`, reads one
+  32,768-frame chunk plus 2,048 frames of STFT context on each side, runs the
+  existing `separateIntoStems()` DSP on that chunk, and pushes each of the five
+  results straight into `WavStreamWriter`. The STFT constants are exported from
+  `stem-separation.dsp.ts` so chunk boundaries stay on the hop grid.
+- **Arrangement wiring:** `ArrangementViewComponent.onStemFile()` tries
+  `splitBlobToEncodedStems()` first. Readable uploads never call
+  `decodeAudioData`, never copy channels into the worker and never allocate five
+  full Float32 or `AudioBuffer` stems. The raw upload bytes are read after
+  separation for original A/B and the cache. Unreadable blobs keep the decode +
+  worker fallback. Progress updates run through the existing splitter panel.
+
+### 101.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| `bounded-stem-split.spec.ts` + `stem-separation.dsp.spec.ts` | **2 suites, 10/10 passed** |
+| Chunked DSP exactness | A 70,000-frame mono WAV crosses three chunks; every stem WAV matches full-buffer separation within 2/32768 across chunk boundaries |
+| Stereo + unsupported blobs | Stereo output keeps 2 channels and valid WAV metadata; an unreadable blob returns null for the fallback |
+| Arrangement + cache tests | A readable WAV splits with **0 `decodeAudioData` calls** and **0 `StemSeparationService.separate` calls**; 101/101 tests passed with cache restore/eviction |
+| Production build | **passed** (exit 0; existing budget warning and fonts stylesheet warning) |
+| `git diff --check` | **clean** |

@@ -2353,6 +2353,69 @@ describe("ArrangementViewComponent", () => {
     }
   });
 
+  it("splits a readable WAV in bounded chunks without decoding the whole file", async () => {
+    const sampleRate = 8000;
+    const frames = 4096;
+    const channelCount = 1;
+    const dataBytes = frames * channelCount * 2;
+    const bytes = new Uint8Array(44 + dataBytes);
+    const view = new DataView(bytes.buffer);
+    const tag = (offset: number, value: string) => {
+      for (let i = 0; i < value.length; i += 1) {
+        bytes[offset + i] = value.charCodeAt(i);
+      }
+    };
+    tag(0, "RIFF");
+    view.setUint32(4, 36 + dataBytes, true);
+    tag(8, "WAVE");
+    tag(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, channelCount, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * channelCount * 2, true);
+    view.setUint16(32, channelCount * 2, true);
+    view.setUint16(34, 16, true);
+    tag(36, "data");
+    view.setUint32(40, dataBytes, true);
+    for (let i = 0; i < frames; i += 1) {
+      const value =
+        Math.sin((2 * Math.PI * 1000 * i) / sampleRate) * 0.3;
+      view.setInt16(44 + i * 2, Math.round(value * 32767), true);
+    }
+    const blob = new Blob([bytes], { type: "audio/wav" });
+    const file: any = {
+      name: "bounded.wav",
+      size: blob.size,
+      lastModified: 1234,
+      type: "audio/wav",
+      slice: (...args: any[]) => (blob as any).slice(...args),
+      arrayBuffer: () => blob.arrayBuffer(),
+    };
+    const ctx = { state: "running", decodeAudioData: jest.fn() };
+    (TestBed.inject(MusicManagerService) as any).engine.ctx = ctx;
+    const separate = jest.spyOn(
+      TestBed.inject(StemSeparationService),
+      "separate",
+    );
+
+    await component.onStemFile({ target: { files: [file], value: "" } } as any);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(ctx.decodeAudioData).not.toHaveBeenCalled();
+    expect(separate).not.toHaveBeenCalled();
+    const encoded = component.stemStems();
+    expect(encoded).toBeTruthy();
+    expect(encoded!.vocals.wav).toBeInstanceOf(ArrayBuffer);
+    expect(encoded!.vocals.duration).toBeCloseTo(frames / sampleRate, 5);
+    expect(encoded!.vocals.channels).toBe(channelCount);
+    expect((encoded!.vocals as any).getChannelData).toBeUndefined();
+    expect(component.stemSourceBlob()).toBeTruthy();
+    expect(TestBed.inject(StemCacheService).mostRecent?.source).toBeInstanceOf(
+      ArrayBuffer,
+    );
+  });
+
   it("stops stem audition and releases its source when the splitter closes", () => {
     const source = { stop: jest.fn(), disconnect: jest.fn(), onended: jest.fn() };
     (component as any).auditionSource = source;

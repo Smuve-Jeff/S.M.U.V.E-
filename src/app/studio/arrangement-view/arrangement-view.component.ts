@@ -36,6 +36,7 @@ import { trimClipContent } from "../clip-trim.util";
 import { StemSeparationService } from "../../services/stem-separation.service";
 import { SnackbarService } from "../../services/snackbar.service";
 import { StemCacheService } from "../stem-cache.service";
+import { splitBlobToEncodedStems } from "../bounded-stem-split";
 import type {
   CachedStem,
   CachedStems,
@@ -3264,24 +3265,45 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.stemBusy.set(true);
     this.stemFileName.set(file.name);
     this.stemProgress.set(15);
-    this.snackbar.show("🎚 Stem Split · decoding " + file.name);
+    this.stemStage.set("Spectral decomposition");
+    this.snackbar.show("🎚 Stem Split · analysing " + file.name);
     try {
-      const fileBytes = await file.arrayBuffer();
-      // Keep the original bytes before decodeAudioData detaches its input.
-      const sourceBytes = fileBytes.slice(0);
       const sourceMime = file.type || "audio/wav";
-      this.stemSourceBlob.set(new Blob([sourceBytes], { type: sourceMime }));
-      const ctx = this.musicManager.engine.ctx;
-      // Full PCM is needed only for separation; it never enters cache state.
-      const audioBuffer = await ctx.decodeAudioData(fileBytes);
-      this.stemProgress.set(45);
-      this.snackbar.show("🎚 Stem Split · spectral decomposition");
-      const stems = await this.stemSvc.separate(audioBuffer, (update) => {
+      let sourceBytes: ArrayBuffer;
+      let encoded: CachedStems;
+      // Readable files stream through bounded chunks and WAV writers. Formats
+      // no bounded reader opens keep the decode + separate fallback below.
+      const bounded = await splitBlobToEncodedStems(file, (update) => {
+        if (token !== this.stemFileToken) return;
         this.stemStage.set(update.label);
         this.stemProgress.set(10 + Math.round(update.progress * 0.85));
       });
-      // Encode the five buffers once; only WAV blobs stay in state and cache.
-      const encoded = this.stemCache.encodeStems(stems);
+      if (bounded) {
+        // Read the original bytes only after separation so the raw upload does
+        // not sit beside decoded source PCM during the split.
+        sourceBytes = await file.arrayBuffer();
+        encoded = bounded;
+      } else {
+        const fileBytes = await file.arrayBuffer();
+        // Keep the original bytes before decodeAudioData detaches its input.
+        sourceBytes = fileBytes.slice(0);
+        const ctx = this.musicManager.engine.ctx;
+        // Full PCM is needed only for unreadable formats; it never enters
+        // cache state.
+        const audioBuffer = await ctx.decodeAudioData(fileBytes);
+        if (token !== this.stemFileToken) return;
+        this.stemProgress.set(45);
+        this.snackbar.show("🎚 Stem Split · spectral decomposition");
+        const stems = await this.stemSvc.separate(audioBuffer, (update) => {
+          if (token !== this.stemFileToken) return;
+          this.stemStage.set(update.label);
+          this.stemProgress.set(10 + Math.round(update.progress * 0.85));
+        });
+        // Encode the five buffers once; only WAV blobs stay in state and cache.
+        encoded = this.stemCache.encodeStems(stems);
+      }
+      if (token !== this.stemFileToken) return;
+      this.stemSourceBlob.set(new Blob([sourceBytes], { type: sourceMime }));
       this.stemStems.set(encoded);
       this.stemActiveKey = cacheKey;
       void this.stemCache

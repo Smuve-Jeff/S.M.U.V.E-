@@ -141,7 +141,7 @@ decoded buffer through `resampleToRate(ctx, buffer, ctx.sampleRate)` before it
 enters the cache. Unit tests pin 44.1→48 kHz and 48→44.1 kHz. The existing
 `AudioEngineLatencyService` sample-rate warning remains diagnostic.
 
-## 2. Memory & sample streaming — **PARTIAL** (long WAV, AIFF and MP3/Ogg/FLAC/M4A imports and drops stream; other full-PCM paths still decode)
+## 2. Memory & sample streaming — **PARTIAL** (long WAV, AIFF and MP3/Ogg/FLAC/M4A imports and drops stream; stem split chunks readable files; short one-shots and unreadable fallbacks still decode)
 
 `decodeAudioData` appears in 20+ places (`file-loader.service.ts:64/81/133`,
 `library.service.ts:59`, `audio-import.service.ts:770`,
@@ -465,6 +465,16 @@ separation.
 straight into the arrangement with no full decode; short readable clips use the
 resident window; unreadable blobs keep the decode fallback.
 
+**Closed 2 Jan 2027 — stem split streams readable files in chunks.**
+`splitBlobToEncodedStems()` opens readable WAV, AIFF/AIFF-C and compressed
+files with `openBoundedTakeSource()`, separates 32,768-frame chunks with
+2,048-frame STFT context on both sides, and writes each of the five stems
+through `WavStreamWriter`. `ArrangementViewComponent.onStemFile()` tries this
+path before any full decode and reads the raw upload bytes only for A/B and
+cache after separation. Unreadable blobs keep the decode + worker fallback.
+Chunked output matches full-buffer separation across chunk boundaries in tests,
+and the component test makes **0 `decodeAudioData` calls**.
+
 **Closed 2 Jan 2027 — streamed video bed plays and exports audibly.**
 `VideoEngineService.startAudioOverlay()` resumes a suspended AudioContext so a
 media element routed into the master bus does not stall at 0 s. The real-browser
@@ -485,9 +495,8 @@ blobs with header metadata, restores without decoding them, and
 from the WAV blobs; stem audition plays the WAV blob directly.
 
 **Still open:** other `decodeAudioData` call sites (short one-shots and
-unreadable-blob fallbacks) still load whole files. Stem separation itself still
-produces five full buffers before encoding. The new readout makes their heap
-cost visible; moving those paths onto the streamer is the remaining work.
+unreadable-blob fallbacks) still load whole files. The new readout makes their
+heap cost visible; moving those paths onto the streamer is the remaining work.
 
 ## 3. Battery / thermal — **PARTIAL**
 
