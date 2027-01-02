@@ -4826,3 +4826,52 @@ the same; audition copied the kept region into one full-length buffer.
 | New tests | A WAV take reports duration 1 s, 50.0% silence, 2 clipped samples and 1ch @ 8 Hz through `analyzeVocalPerformance()` with **0 analysis-context/decode calls**; an unreadable blob returns null and keeps the decode fallback |
 | Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
 | `git diff --check` | **clean** |
+
+---
+
+## 98. Bounded reference, stems, DAWproject import and album export
+
+### 98.1 Change
+
+Four remaining Studio follow-ups now avoid holding full decoded audio when a
+bounded reader can do the work:
+
+- **Mastering reference:** `analyzeBoundedReference()` reads WAV/AIFF slices and
+  compressed windows via `openBoundedTakeSource()` and feeds chunks to
+  `LoudnessMeter`. It computes peak, RMS and chunked true peak, keeps only the
+  centered 32,768-frame window for `spectralProfileFromBuffer()`, and returns
+  `null` for formats no bounded reader opens so the decode fallback still runs.
+  `toggleReferenceAudition()` uses `BoundedTakePlayer` and bypasses the master
+  chain. Clear/destroy stop the player and release its gain. The decoded
+  fallback still uses `ExportService.analyzeBuffer()` and `playAudition()`.
+- **Stem split:** `ArrangementViewComponent` no longer keeps `stemSourceBuffer`.
+  It keeps the original bytes for original A/B (an `HTMLAudioElement` with
+  object-URL cleanup) and passes those bytes to `StemCacheService`. The cache
+  stores raw source bytes and MIME type, encodes only the five stems to WAV on
+  disk, and restores by decoding stems only. The source `AudioBuffer` is released
+  after separation.
+- **DAWproject import:** `materializeAudioClips()` tries
+  `createBlobSampleStreamer()` on each embedded clip first. Readable clips over
+  10 s attach as streamed clips with no decode call, using bounded duration,
+  sample rate and channel count. Readable short clips cache the resident window
+  and release the streamer. Unreadable blobs keep the decode and injected-stream
+  fallback.
+- **Album sequencing:** `decodeAlbumFiles()` uses `openBoundedTakeSource()` for
+  readable files and stores the file handle plus duration, not an `AudioBuffer`.
+  `renderAlbumWav()` opens one master at a time and pushes 16-bit stereo chunks
+  through `WavStreamWriter`, inserting gap silence and resampling linearly when
+  needed. `exportAlbumWav()` downloads the resulting WAV Blob directly.
+  `renderAlbumBuffer()` stays for legacy decoded tracks.
+
+### 98.2 Verification
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.spec.json` | **0 errors** |
+| Focused Jest (`mastering-suite`, `dawproject-materialize`, `arrangement-view`, `stem-cache` x3, `album-sequencing`, `studio-export-surface`) | **8 suites, 201/201 passed** |
+| Mastering test | WAV reference measured with **0 `decodeAudioData` calls**, **0 `arrayBuffer()` calls**, **0 `analyzeBuffer` calls**, finite stats, 9-band spectrum, bounded A/B start/stop |
+| DAWproject tests | Readable long clip streams with **0 decode calls**; readable short clip caches resident window with **0 decode calls**; invalid blob still decodes; unavailable streaming still caches long audio |
+| Stem split test | One decode for separation only; no source buffer retained; raw source bytes cached; original A/B plays without another decode |
+| Album tests | Readable WAV queue/export has **0 `decodeAudioData` calls**, valid stereo 44.1 kHz RIFF output and correct gap length; bounded resampling covered |
+| Production build | **passed** (exit 0); existing budget warning and fonts stylesheet warning |
+| `git diff --check` | **clean** |

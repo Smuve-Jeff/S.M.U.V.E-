@@ -45,7 +45,7 @@ import {
   clampAlbumGap,
   decodeAlbumFiles,
   formatAlbumDuration,
-  renderAlbumBuffer,
+  renderAlbumWav,
   type AlbumPlacement,
   type AlbumTrack,
 } from './album-sequencing.util';
@@ -191,7 +191,7 @@ export class StudioExportSurfaceComponent {
   readonly presets = signal<ExportPreset[]>(loadExportPresets());
   readonly presetName = signal("");
 
-  /** Album sequencing: ordered decoded masters joined into one WAV + CUE. */
+  /** Album sequencing: ordered masters streamed into one WAV + CUE. */
   readonly albumTracks = signal<AlbumTrack[]>([]);
   readonly albumGapSec = signal(2);
   readonly albumBusy = signal(false);
@@ -216,7 +216,9 @@ export class StudioExportSurfaceComponent {
     this.albumBusy.set(true);
     this.albumError.set("");
     try {
-      const added = await decodeAlbumFiles(files, this.auxAudio.analysisContext());
+      const added = await decodeAlbumFiles(files, () =>
+        this.auxAudio.analysisContext(),
+      );
       this.albumTracks.update((tracks) => [...tracks, ...added]);
       this.feedback.set({
         tone: "ok",
@@ -279,17 +281,13 @@ export class StudioExportSurfaceComponent {
     this.albumBusy.set(true);
     this.albumError.set("");
     try {
-      const buffer = await renderAlbumBuffer(
+      const wav = await renderAlbumWav(
         this.albumTracks(),
         this.albumGapSec(),
         this.sampleRate(),
       );
-      const wav = await this.exportService.audioBufferToWav(buffer, 16);
       const fileName = `${this.projectBase()}_album.wav`;
-      this.exportService.downloadBlob(
-        new Blob([wav], { type: "audio/wav" }),
-        fileName,
-      );
+      this.exportService.downloadBlob(wav, fileName);
       this.feedback.set({ tone: "ok", text: `Album WAV downloaded · ${fileName}` });
     } catch (error) {
       this.albumError.set(

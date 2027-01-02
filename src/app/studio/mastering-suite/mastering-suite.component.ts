@@ -24,6 +24,8 @@ import {
 import { PluginStoreService } from "../../services/plugin-store.service";
 import { MusicManagerService } from "../../services/music-manager.service";
 import { ABSOLUTE_GATE_LUFS } from "../../services/loudness-meter";
+import { BoundedTakePlayer } from "../bounded-take-player";
+import { analyzeBoundedReference } from "./reference-bounded-analysis";
 import { SpectrumAnalyzerComponent } from "../spectrum-analyzer/spectrum-analyzer.component";
 import {
   SPECTRAL_BANDS,
@@ -103,6 +105,9 @@ export class MasteringSuiteComponent implements AfterViewInit, OnDestroy {
 
   /** Toggle audition through the live ctx (bypasses master polish + limiter). */
   auditionToggle(): void {
+    if (this.referencePlayer || this.referenceAuditionPending) {
+      this.stopBoundedReferenceAudition();
+    }
     if (!this.renderedBufferRef) return;
     if (this.audioEngine.auditionPlaying()) {
       this.audioEngine.stopAudition();
@@ -125,7 +130,14 @@ export class MasteringSuiteComponent implements AfterViewInit, OnDestroy {
     durationSec: number;
   }>(null);
   referenceBusy = signal(false);
+  /** Decoded fallback for formats no bounded reader can open. */
   private referenceBuffer: AudioBuffer | null = null;
+  /** Original file when the reference streams through bounded readers. */
+  private referenceBlob: Blob | null = null;
+  private referencePlayer: BoundedTakePlayer | null = null;
+  private referenceGain: GainNode | null = null;
+  private referenceAuditionPending = false;
+  private referenceAuditionToken = 0;
   /** Normalised log-band profile of the loaded reference. */
   referenceSpectrum = signal<number[] | null>(null);
   /** Positive = master has more energy in that band than the reference. */
@@ -133,15 +145,19 @@ export class MasteringSuiteComponent implements AfterViewInit, OnDestroy {
   readonly spectralBands = SPECTRAL_BANDS;
 
   isReferenceLoaded(): boolean {
-    return this.referenceStats() !== null && this.referenceBuffer !== null;
+    return (
+      this.referenceStats() !== null &&
+      (this.referenceBuffer !== null || this.referenceBlob !== null)
+    );
   }
 
   /**
-   * Decode and measure a picked reference track.
+   * Measure a picked reference track.
    *
-   * The reference is measured with `ExportService.analyzeBuffer` — the same
-   * BS.1770-4 meter that grades the mix — so the numbers an artist compares
-   * come from one instrument rather than two that happen to share a label.
+   * Readable references are measured in bounded chunks with the same BS.1770-4
+   * meter that grades the mix, so the numbers an artist compares come from one
+   * instrument without holding the whole song as PCM. Formats no bounded
+   * reader opens keep the full-decode fallback.
    */
   async onReferenceChosen(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
@@ -154,11 +170,27 @@ export class MasteringSuiteComponent implements AfterViewInit, OnDestroy {
       this.snack.error("Reference import unavailable in this browser");
       return;
     }
+    this.stopBoundedReferenceAudition();
     this.referenceBusy.set(true);
     try {
+      const bounded = await analyzeBoundedReference(file);
+      if (bounded) {
+        this.referenceBuffer = null;
+        this.referenceBlob = file;
+        this.referenceName.set(file.name);
+        this.referenceStats.set(bounded.stats);
+        this.referenceSpectrum.set(bounded.spectrum);
+        this.referenceSpectralDelta.set(null);
+        this.snack.success(
+          `Reference loaded · ${bounded.stats.lufs.toFixed(1)} LUFS · ${this.formatSeconds(bounded.stats.durationSec)}`,
+        );
+        this.haptic.medium();
+        return;
+      }
       const bytes = await file.arrayBuffer();
       const buffer: AudioBuffer = await ctx.decodeAudioData(bytes);
       this.referenceBuffer = buffer;
+      this.referenceBlob = null;
       this.referenceName.set(file.name);
       const stats = this.exportService.analyzeBuffer(buffer);
       this.referenceStats.set({
@@ -183,6 +215,7 @@ export class MasteringSuiteComponent implements AfterViewInit, OnDestroy {
       this.haptic.medium();
     } catch (err) {
       this.referenceBuffer = null;
+      this.referenceBlob = null;
       this.referenceName.set(null);
       this.referenceStats.set(null);
       this.referenceSpectrum.set(null);
@@ -262,22 +295,150 @@ export class MasteringSuiteComponent implements AfterViewInit, OnDestroy {
     return "matched";
   }
 
-  /** A/B playhead: audition the reference without the master chain in the way. */
-  toggleReferenceAudition(): void {
-    const buffer = this.referenceBuffer;
-    if (!buffer) return;
+  /**
+   * A/B playhead: audition the reference without the master chain in the way.
+   * A streamed reference schedules bounded chunks straight to the output; the
+   * decoded fallback keeps the engine's audition path.
+   */
+  async toggleReferenceAudition(): Promise<void> {
+    if (this.referencePlayer || this.referenceAuditionPending) {
+      this.stopBoundedReferenceAudition();
+      return;
+    }
+    if (this.referenceBuffer) {
+      if (this.audioEngine.auditionPlaying()) {
+        this.audioEngine.stopAudition();
+        return;
+      }
+      this.audioEngine.playAudition(this.referenceBuffer, () => undefined);
+      return;
+    }
+    const blob = this.referenceBlob;
+    if (!blob) return;
     if (this.audioEngine.auditionPlaying()) {
       this.audioEngine.stopAudition();
       return;
     }
-    this.audioEngine.playAudition(buffer, () => undefined);
+    const ctx = this.audioEngine.ctx;
+    if (
+      !ctx ||
+      typeof ctx.createBuffer !== "function" ||
+      typeof ctx.createBufferSource !== "function"
+    ) {
+      this.snack.info("Reference A/B preview is unavailable in this browser");
+      return;
+    }
+    const token = ++this.referenceAuditionToken;
+    this.referenceAuditionPending = true;
+    let gain: GainNode | null = null;
+    try {
+      const player = await BoundedTakePlayer.open(blob, ctx);
+      if (
+        token !== this.referenceAuditionToken ||
+        this.referenceBlob !== blob
+      ) {
+        player?.dispose();
+        return;
+      }
+      if (!player) {
+        this.referenceAuditionPending = false;
+        this.snack.error("Could not audition the reference");
+        return;
+      }
+      if (typeof ctx.createGain === "function") {
+        gain = ctx.createGain();
+        gain.gain.value = 0.95;
+        gain.connect(ctx.destination);
+      }
+      if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+        try {
+          await ctx.resume();
+        } catch {
+          /* the bounded player can still schedule on a running clock */
+        }
+      }
+      if (
+        token !== this.referenceAuditionToken ||
+        this.referenceBlob !== blob
+      ) {
+        player.dispose();
+        this.disconnectReferenceGain(gain);
+        return;
+      }
+      const started = player.start({
+        destination: gain ?? ctx.destination,
+        startAt: ctx.currentTime + 0.05,
+        startSeconds: 0,
+        durationSeconds: player.totalDurationSeconds,
+        loop: false,
+        onEnded: () => {
+          if (this.referencePlayer !== player) return;
+          this.referencePlayer = null;
+          this.referenceAuditionPending = false;
+          this.referenceGain = null;
+          this.disconnectReferenceGain(gain);
+          this.setReferenceAuditionState(false);
+        },
+      });
+      if (!started) {
+        player.dispose();
+        this.disconnectReferenceGain(gain);
+        this.referenceAuditionPending = false;
+        this.snack.info("Reference has no audio to preview");
+        return;
+      }
+      this.referencePlayer = player;
+      this.referenceGain = gain;
+      this.referenceAuditionPending = false;
+      this.setReferenceAuditionState(true);
+    } catch {
+      this.referenceAuditionPending = false;
+      this.disconnectReferenceGain(gain);
+      this.snack.error("Could not audition the reference");
+    }
+  }
+
+  private stopBoundedReferenceAudition(): void {
+    const hadBounded =
+      this.referencePlayer !== null || this.referenceAuditionPending;
+    this.referenceAuditionToken += 1;
+    this.referenceAuditionPending = false;
+    const player = this.referencePlayer;
+    this.referencePlayer = null;
+    if (player) player.dispose();
+    const gain = this.referenceGain;
+    this.referenceGain = null;
+    this.disconnectReferenceGain(gain);
+    if (hadBounded) this.setReferenceAuditionState(false);
+  }
+
+  private disconnectReferenceGain(gain: GainNode | null): void {
+    if (!gain) return;
+    try {
+      gain.disconnect();
+    } catch {
+      /* already disconnected */
+    }
+  }
+
+  /**
+   * The A/B button reads the engine's audition flag. Keep it in step while a
+   * streamed reference owns playback through the bounded player.
+   */
+  private setReferenceAuditionState(playing: boolean): void {
+    const flag = this.audioEngine.auditionPlaying as unknown as {
+      set?: (value: boolean) => void;
+    };
+    if (typeof flag?.set === "function") flag.set(playing);
   }
 
   clearReference(): void {
+    this.stopBoundedReferenceAudition();
     if (this.referenceBuffer && this.audioEngine.auditionPlaying()) {
       this.audioEngine.stopAudition();
     }
     this.referenceBuffer = null;
+    this.referenceBlob = null;
     this.referenceName.set(null);
     this.referenceStats.set(null);
     this.referenceSpectrum.set(null);
@@ -625,6 +786,7 @@ export class MasteringSuiteComponent implements AfterViewInit, OnDestroy {
     if (this.animationId !== null) {
       cancelAnimationFrame(this.animationId);
     }
+    this.stopBoundedReferenceAudition();
   }
 
   // ── Pro: apply preset ───────────────────────────────────────

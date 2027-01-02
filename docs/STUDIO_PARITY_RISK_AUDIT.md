@@ -435,11 +435,34 @@ and compressed packets through `openCompressedAudioSource()` windows, so
 bounded reader can open it. The shared analysis-context decode remains the
 fallback for unreadable blobs.
 
+**Closed 2 Jan 2027 — mastering reference and album export stay bounded.**
+`analyzeBoundedReference()` reads WAV/AIFF slices and compressed windows through
+`openBoundedTakeSource()`, feeds chunks to `LoudnessMeter`, computes peak/RMS/
+chunked true peak, and reads only the centered 32,768-frame window for the
+spectrum. `MasteringSuiteComponent.toggleReferenceAudition()` plays streamed
+references through `BoundedTakePlayer`. `decodeAlbumFiles()` stores source
+handles and durations instead of decoded buffers, and `renderAlbumWav()` writes
+one 16-bit stereo WAV chunk group at a time with gap silence. Unreadable blobs
+keep the decode fallback.
+
+**Closed 2 Jan 2027 — stem split source PCM is released.**
+`ArrangementViewComponent.onStemFile()` keeps the original upload bytes for
+original-version A/B (through an `HTMLAudioElement`) and for the cache.
+`StemCacheService` stores raw source bytes and encodes only the five stems, and
+restore decodes stems only. The source `AudioBuffer` is released after
+separation.
+
+**Closed 2 Jan 2027 — DAWproject import opens a bounded reader first.**
+`DawprojectMaterializeService.materializeAudioClips()` opens embedded clips with
+`createBlobSampleStreamer()` before decoding. Long readable clips stream
+straight into the arrangement with no full decode; short readable clips use the
+resident window; unreadable blobs keep the decode fallback.
+
 **Still open:** the other `decodeAudioData` call sites (short one-shots,
-full-buffer vocal/mastering processing such as take edits and mastering
-reference analysis, and editor imports that need full PCM such as stem
-separation) still load whole files. The new readout makes their heap cost
-visible; moving those paths onto the streamer is the remaining work.
+full-buffer vocal processing such as take edits, and editor imports that need
+full PCM such as stem separation) still load whole files. The new readout makes
+their heap cost visible; moving those paths onto the streamer is the remaining
+work.
 
 ## 3. Battery / thermal — **PARTIAL**
 

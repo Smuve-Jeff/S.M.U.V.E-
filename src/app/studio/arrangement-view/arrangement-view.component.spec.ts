@@ -2222,6 +2222,7 @@ describe("ArrangementViewComponent", () => {
 
   it("auditions the upload and each stem in place, stopping the previous source", () => {
     const sources: any[] = [];
+    const audios: any[] = [];
     const ctx = {
       state: "running",
       destination: {},
@@ -2242,31 +2243,129 @@ describe("ArrangementViewComponent", () => {
     (TestBed.inject(MusicManagerService) as any).engine.ctx = ctx;
     const make = () =>
       new AudioBuffer({ length: 100, sampleRate: 44100, numberOfChannels: 1 });
-    const original = make();
     const vocals = make();
-    component.stemSourceBuffer.set(original);
-    component.stemStems.set({
-      vocals,
+    const originalBytes = new Uint8Array([82, 73, 70, 70, 1, 2, 3]).buffer;
+    const createObjectURL = jest
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:stem-original");
+    const revokeObjectURL = jest
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const originalAudio = globalThis.Audio;
+    (globalThis as any).Audio = jest.fn(() => {
+      const audio: any = {
+        preload: "",
+        onended: null,
+        onerror: null,
+        play: jest.fn().mockResolvedValue(undefined),
+        pause: jest.fn(),
+      };
+      audios.push(audio);
+      return audio;
+    });
+    try {
+      component.stemSourceBlob.set(new Blob([originalBytes], { type: "audio/wav" }));
+      component.stemStems.set({
+        vocals,
+        drums: make(),
+        bass: make(),
+        instrumental: make(),
+        other: make(),
+      } as any);
+
+      component.toggleStemAudition("original");
+      expect(sources).toHaveLength(0);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(audios[0].play).toHaveBeenCalled();
+      expect(component.stemAudition()).toBe("original");
+
+      component.toggleStemAudition("vocals");
+      expect(audios[0].pause).toHaveBeenCalled();
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:stem-original");
+      expect(sources[0].buffer).toBe(vocals);
+      expect(component.stemAudition()).toBe("vocals");
+
+      // Clicking the sounding stem again stops it instead of restarting.
+      component.toggleStemAudition("vocals");
+      expect(sources[0].stop).toHaveBeenCalled();
+      expect(component.stemAudition()).toBeNull();
+    } finally {
+      (globalThis as any).Audio = originalAudio;
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+    }
+  });
+
+  it("keeps only the original bytes for A/B after a split", async () => {
+    const make = () =>
+      new AudioBuffer({ length: 100, sampleRate: 44100, numberOfChannels: 1 });
+    const source = make();
+    const stems = {
+      vocals: make(),
       drums: make(),
       bass: make(),
       instrumental: make(),
       other: make(),
-    } as any);
+    };
+    const wavBytes = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]).buffer;
+    const ctx = {
+      state: "running",
+      decodeAudioData: jest.fn().mockResolvedValue(source),
+    };
+    (TestBed.inject(MusicManagerService) as any).engine.ctx = ctx;
+    jest
+      .spyOn(TestBed.inject(StemSeparationService), "separate")
+      .mockResolvedValue(stems as any);
+    const file: any = {
+      name: "song.wav",
+      size: 4096,
+      lastModified: 1234,
+      type: "audio/wav",
+      arrayBuffer: jest.fn().mockResolvedValue(wavBytes.slice(0)),
+    };
+    const audios: any[] = [];
+    const createObjectURL = jest
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:stem-a");
+    const revokeObjectURL = jest
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const originalAudio = globalThis.Audio;
+    (globalThis as any).Audio = jest.fn(() => {
+      const audio: any = {
+        preload: "",
+        onended: null,
+        onerror: null,
+        play: jest.fn().mockResolvedValue(undefined),
+        pause: jest.fn(),
+      };
+      audios.push(audio);
+      return audio;
+    });
+    try {
+      await component.onStemFile({ target: { files: [file], value: "" } } as any);
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
-    component.toggleStemAudition("original");
-    expect(sources[0].buffer).toBe(original);
-    expect(sources[0].start).toHaveBeenCalled();
-    expect(component.stemAudition()).toBe("original");
+      expect(ctx.decodeAudioData).toHaveBeenCalledTimes(1);
+      // The decoded source is not retained; only the original bytes remain.
+      expect((component as any).stemSourceBuffer).toBeUndefined();
+      expect(component.stemSourceBlob()).toBeTruthy();
+      const entry = TestBed.inject(StemCacheService).mostRecent!;
+      expect(entry.source).toBeInstanceOf(ArrayBuffer);
+      expect(new Uint8Array(entry.source)).toEqual(new Uint8Array(wavBytes));
+      expect(entry.sourceMime).toBe("audio/wav");
 
-    component.toggleStemAudition("vocals");
-    expect(sources[0].stop).toHaveBeenCalled();
-    expect(sources[1].buffer).toBe(vocals);
-    expect(component.stemAudition()).toBe("vocals");
-
-    // Clicking the sounding stem again stops it instead of restarting.
-    component.toggleStemAudition("vocals");
-    expect(sources[1].stop).toHaveBeenCalled();
-    expect(component.stemAudition()).toBeNull();
+      component.toggleStemAudition("original");
+      expect(audios[0].play).toHaveBeenCalled();
+      expect(component.stemAudition()).toBe("original");
+      expect(ctx.decodeAudioData).toHaveBeenCalledTimes(1);
+      component.stopStemAudition();
+      expect(audios[0].pause).toHaveBeenCalled();
+    } finally {
+      (globalThis as any).Audio = originalAudio;
+      createObjectURL.mockRestore();
+      revokeObjectURL.mockRestore();
+    }
   });
 
   it("stops stem audition and releases its source when the splitter closes", () => {
@@ -2372,7 +2471,8 @@ describe("ArrangementViewComponent", () => {
     const entry = {
       key: "saved",
       fileName: "saved.wav",
-      source: make(),
+      source: new Uint8Array([82, 73, 70, 70]).buffer,
+      sourceMime: "audio/wav",
       stems: {
         vocals: make(),
         drums: make(),
@@ -2403,7 +2503,8 @@ describe("ArrangementViewComponent", () => {
     const entry = {
       key: "saved",
       fileName: "saved.wav",
-      source: make(),
+      source: new Uint8Array([82, 73, 70, 70]).buffer,
+      sourceMime: "audio/wav",
       stems: {
         vocals: make(),
         drums: make(),

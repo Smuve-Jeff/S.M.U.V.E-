@@ -1,7 +1,10 @@
 import { Injectable, inject } from "@angular/core";
 import { AudioEngineService } from "../services/audio-engine.service";
 import { InstrumentsService } from "../services/instruments.service";
-import { createSampleStreamer } from "../services/sample-streamer.service";
+import {
+  createBlobSampleStreamer,
+  createSampleStreamer,
+} from "../services/sample-streamer.service";
 import { AuxAudioContextService } from "../services/aux-audio-context.service";
 import { LoggingService } from "../services/logging.service";
 import {
@@ -61,6 +64,25 @@ export type DawprojectAudioStreamer = (
   decoded: AudioBuffer,
 ) => DawprojectStreamAttachment | null;
 
+/** Bounded reader result: duration, resident window and live streamer. */
+export interface DawprojectBoundedAudio {
+  streamer: {
+    getDuration(): number;
+    getSampleRate(): number;
+    getChannelCount(): number;
+    getResidentBuffer(): AudioBuffer | null;
+    destroy(): void;
+  };
+  duration: number;
+  sampleRate: number;
+  channels: number;
+  resident: AudioBuffer;
+}
+
+export type DawprojectBoundedOpener = (
+  data: Uint8Array,
+) => Promise<DawprojectBoundedAudio | null>;
+
 /** Above this decoded duration the full buffer is not cached; it streams. */
 const STREAM_AUDIO_SECONDS = 10;
 
@@ -81,6 +103,7 @@ export class DawprojectMaterializeService {
     result: DawprojectImportResult,
     decode?: DawprojectAudioDecoder,
     stream?: DawprojectAudioStreamer,
+    openBounded?: DawprojectBoundedOpener,
   ): Promise<DawprojectMaterializeSummary> {
     const summary: DawprojectMaterializeSummary = {
       trackCount: 0,
@@ -93,6 +116,8 @@ export class DawprojectMaterializeService {
     };
     const decodeAudio = decode ?? ((data) => this.decodeAudioData(data));
     const streamAudio = stream ?? ((data, decoded) => this.streamAudioData(data, decoded));
+    const openBoundedAudio =
+      openBounded ?? ((data) => this.openBoundedAudioData(data));
 
     summary.tempoBpm = this.applyTempo(result.project.tempo);
 
@@ -167,6 +192,7 @@ export class DawprojectMaterializeService {
           audioByRef,
           decodeAudio,
           streamAudio,
+          openBoundedAudio,
           meter,
           summary,
         );
@@ -271,6 +297,7 @@ export class DawprojectMaterializeService {
     audioByRef: Map<string, DawprojectAudio>,
     decodeAudio: DawprojectAudioDecoder,
     streamAudio: DawprojectAudioStreamer,
+    openBoundedAudio: DawprojectBoundedOpener,
     meter: { beats: number; unit: number },
     summary: DawprojectMaterializeSummary,
   ): Promise<number> {
@@ -291,6 +318,68 @@ export class DawprojectMaterializeService {
         );
         continue;
       }
+      const clipId = `dawclip_${Date.now().toString(36)}_${clipIndex}_${made}`;
+      const clipName = clip.name || parsed.name;
+      const clipStart = Math.max(0, clip.start);
+      let bounded: DawprojectBoundedAudio | null = null;
+      try {
+        bounded = await openBoundedAudio(bytes);
+      } catch (error) {
+        this.logger.warn(
+          `DAWproject audio stream open failed (${ref?.path})`,
+          error,
+        );
+      }
+      if (bounded) {
+        const fallbackBars = Math.max(
+          MIN_CLIP_BARS,
+          bounded.duration / secondsPerBar,
+        );
+        const clipLength = Math.max(
+          MIN_CLIP_BARS,
+          clip.length || fallbackBars,
+        );
+        if (bounded.duration > STREAM_AUDIO_SECONDS) {
+          // Long readable clips stream from the bounded reader; no full
+          // decode was paid to learn the duration or to attach playback.
+          this.musicManager.addClipToTrack(trackId, {
+            id: clipId,
+            name: clipName,
+            start: clipStart,
+            length: clipLength,
+            type: "audio",
+            audioRefId: clipId,
+            clipStreamer: bounded.streamer,
+            clipOriginSeconds: 0,
+            clipLengthSeconds: bounded.duration,
+            clipSampleRate: bounded.sampleRate,
+            clipChannels: bounded.channels,
+          });
+          made++;
+          summary.audioClipCount++;
+          continue;
+        }
+        // A short clip fits inside the resident window: keep that buffer and
+        // release the reader.
+        const buffer = bounded.resident;
+        try {
+          bounded.streamer.destroy();
+        } catch {
+          /* already disposed */
+        }
+        this.musicManager.stemAudioCache.set(clipId, buffer);
+        this.musicManager.addClipToTrack(trackId, {
+          id: clipId,
+          name: clipName,
+          start: clipStart,
+          length: clipLength,
+          type: "audio",
+          audioRefId: clipId,
+        });
+        made++;
+        summary.audioClipCount++;
+        continue;
+      }
       let buffer: AudioBuffer | null = null;
       try {
         buffer = await decodeAudio(bytes);
@@ -304,13 +393,10 @@ export class DawprojectMaterializeService {
         );
         continue;
       }
-      const clipId = `dawclip_${Date.now().toString(36)}_${clipIndex}_${made}`;
       const fallbackBars = Math.max(
         MIN_CLIP_BARS,
         buffer.duration / secondsPerBar,
       );
-      const clipName = clip.name || parsed.name;
-      const clipStart = Math.max(0, clip.start);
       const clipLength = Math.max(MIN_CLIP_BARS, clip.length || fallbackBars);
       // Long audio streams from a bounded resident window instead of
       // pinning the whole decoded buffer (phones OOM on full-song takes).
@@ -387,6 +473,44 @@ export class DawprojectMaterializeService {
       );
     } catch (error) {
       this.logger.warn("DAWproject audio decode failed", error);
+      return null;
+    }
+  }
+
+  /**
+   * Open embedded bytes with the shared bounded reader first. WAV/AIFF and
+   * compressed assets return their duration, format and a live streamer
+   * without decoding the whole clip into an AudioBuffer.
+   */
+  private async openBoundedAudioData(
+    data: Uint8Array,
+  ): Promise<DawprojectBoundedAudio | null> {
+    try {
+      if (typeof Blob === "undefined") return null;
+      const blob = new Blob([data as unknown as BlobPart], {
+        type: "audio/wav",
+      });
+      const streamer = await createBlobSampleStreamer(blob, {
+        maxResidentSeconds: 30,
+        shortSampleThresholdSeconds: 10,
+        auxAudio: this.auxAudio,
+      });
+      if (!streamer) return null;
+      const duration = streamer.getDuration();
+      const resident = streamer.getResidentBuffer();
+      if (!(duration > 0) || !resident) {
+        streamer.destroy();
+        return null;
+      }
+      return {
+        streamer,
+        duration,
+        sampleRate: streamer.getSampleRate(),
+        channels: streamer.getChannelCount(),
+        resident,
+      };
+    } catch (error) {
+      this.logger.warn("DAWproject bounded audio open failed", error);
       return null;
     }
   }

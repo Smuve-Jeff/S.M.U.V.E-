@@ -10,6 +10,7 @@ import { SnackbarService } from "../../services/snackbar.service";
 import { AiMixAssistantService } from "../effects/ai-mix-assistant.service";
 import { PluginStoreService } from "../../services/plugin-store.service";
 import { MusicManagerService } from "../../services/music-manager.service";
+import { makeWavBlob } from "../../testing/mocks/wav-fixture";
 
 /** BS.1770-style stats `ExportService.analyzeBuffer` returns. */
 const refStats = {
@@ -169,6 +170,82 @@ describe("MasteringSuite reference A/B", () => {
     engineMock.auditionPlaying.set(true);
     component.toggleReferenceAudition();
     expect(engineMock.stopAudition).toHaveBeenCalledTimes(1);
+  });
+
+  it("measures and auditions a readable WAV reference without decoding it", async () => {
+    const blob = makeWavBlob(1, 8000, 1);
+    const arrayBuffer = jest.fn(async () => new ArrayBuffer(8));
+    const file = {
+      name: "ref.wav",
+      size: blob.size,
+      slice: blob.slice.bind(blob),
+      arrayBuffer,
+    } as unknown as File;
+    const decodeAudioData = jest
+      .fn()
+      .mockRejectedValue(new Error("readable reference must not decode"));
+    engineMock.ctx.decodeAudioData = decodeAudioData;
+    engineMock.ctx.destination = {};
+    engineMock.ctx.currentTime = 0;
+    engineMock.ctx.state = "running";
+    const gainNode = {
+      gain: { value: 0 },
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+    };
+    engineMock.ctx.createGain = jest.fn(() => gainNode);
+    engineMock.ctx.createBuffer = jest.fn(
+      (channels: number, length: number, sampleRate: number) => ({
+        numberOfChannels: channels,
+        length,
+        sampleRate,
+        getChannelData: () => new Float32Array(length),
+      }),
+    );
+    const created: any[] = [];
+    engineMock.ctx.createBufferSource = jest.fn(() => {
+      const node: any = {
+        buffer: null,
+        connect: jest.fn(),
+        disconnect: jest.fn(),
+        onended: null,
+        start: jest.fn(),
+        stop: jest.fn(),
+      };
+      created.push(node);
+      return node;
+    });
+
+    await component.onReferenceChosen(fakeInputEvent(file));
+
+    expect(decodeAudioData).not.toHaveBeenCalled();
+    expect(arrayBuffer).not.toHaveBeenCalled();
+    expect(analyzeBuffer).not.toHaveBeenCalled();
+    expect(component.isReferenceLoaded()).toBe(true);
+    expect(component.referenceName()).toBe("ref.wav");
+    const stats = component.referenceStats()!;
+    expect(stats.durationSec).toBeCloseTo(1, 2);
+    expect(stats.peakDb).toBeCloseTo(-10.5, 1);
+    expect(stats.lufs).toBeLessThan(0);
+    expect(stats.lufs).toBeGreaterThan(-40);
+    expect(Number.isFinite(stats.truePeakDb)).toBe(true);
+    expect(stats.truePeakDb).toBeGreaterThanOrEqual(stats.peakDb);
+    expect(component.referenceSpectrum()).toHaveLength(9);
+
+    await component.toggleReferenceAudition();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(decodeAudioData).not.toHaveBeenCalled();
+    expect(engineMock.playAudition).not.toHaveBeenCalled();
+    expect(engineMock.auditionPlaying()).toBe(true);
+    expect(engineMock.ctx.createBufferSource).toHaveBeenCalled();
+    expect(created[0].start).toHaveBeenCalled();
+
+    await component.toggleReferenceAudition();
+
+    expect(engineMock.auditionPlaying()).toBe(false);
+    expect(created[0].stop).toHaveBeenCalled();
+    expect(gainNode.disconnect).toHaveBeenCalled();
   });
 
   describe("delivery targets", () => {

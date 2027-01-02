@@ -15,7 +15,9 @@ const LEGACY_STORE = "stems";
 export interface StemCacheEntry {
   key: string;
   fileName: string;
-  source: AudioBuffer;
+  /** Original uploaded bytes, kept so A/B never needs a decoded source. */
+  source: ArrayBuffer;
+  sourceMime: string;
   stems: Stems;
   bytes: number;
 }
@@ -39,6 +41,7 @@ export interface StoredStemRecord {
   sampleRate: number;
   lastUsed: number;
   source: ArrayBuffer;
+  sourceMime?: string;
   stems: Record<StemKey, ArrayBuffer>;
 }
 
@@ -48,6 +51,7 @@ interface StoredStemMeta {
   bytes: number;
   sampleRate: number;
   lastUsed: number;
+  sourceMime?: string;
 }
 
 interface StoredStemAudio {
@@ -81,6 +85,7 @@ export class IndexedDbStemCacheStore extends StemCacheStore {
       sampleRate,
       lastUsed,
       source,
+      sourceMime,
       stems,
     } = record;
     await new Promise<void>((resolve, reject) => {
@@ -88,7 +93,7 @@ export class IndexedDbStemCacheStore extends StemCacheStore {
       transaction.objectStore(AUDIO_STORE).put({ key, source, stems });
       transaction
         .objectStore(META_STORE)
-        .put({ key, fileName, bytes, sampleRate, lastUsed });
+        .put({ key, fileName, bytes, sampleRate, lastUsed, sourceMime });
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error);
@@ -326,13 +331,15 @@ export class StemCacheService {
   async remember(
     key: string,
     fileName: string,
-    source: AudioBuffer,
+    source: ArrayBuffer,
     stems: Stems,
+    sourceMime = "",
   ): Promise<void> {
     const entry: StemCacheEntry = {
       key,
       fileName,
       source,
+      sourceMime,
       stems,
       bytes: this.entryBytes(source, stems),
     };
@@ -424,21 +431,21 @@ export class StemCacheService {
   private async persist(entry: StemCacheEntry): Promise<void> {
     try {
       const stems = {} as Record<StemKey, ArrayBuffer>;
-      let bytes = 0;
+      // The source stays as its original bytes: no WAV encode and no decode.
+      let bytes = entry.source.byteLength;
       for (const key of STEM_KEYS) {
         const wav = encodeWav(entry.stems[key]);
         stems[key] = wav;
         bytes += wav.byteLength;
       }
-      const source = encodeWav(entry.source);
-      bytes += source.byteLength;
       await this.store.put({
         key: entry.key,
         fileName: entry.fileName,
         bytes,
-        sampleRate: entry.source.sampleRate,
+        sampleRate: entry.stems.vocals.sampleRate,
         lastUsed: Date.now(),
-        source,
+        source: entry.source,
+        sourceMime: entry.sourceMime,
         stems,
       });
       await this.store.prune(this.storageBudgetBytes);
@@ -453,7 +460,6 @@ export class StemCacheService {
     const cached = this.take(record.key);
     if (cached) return cached;
     try {
-      const source = decodeWav(record.source);
       const stems = {} as Stems;
       for (const key of STEM_KEYS) {
         stems[key] = decodeWav(record.stems[key]);
@@ -461,9 +467,10 @@ export class StemCacheService {
       const entry: StemCacheEntry = {
         key: record.key,
         fileName: record.fileName,
-        source,
+        source: record.source,
+        sourceMime: record.sourceMime || "audio/wav",
         stems,
-        bytes: this.entryBytes(source, stems),
+        bytes: this.entryBytes(record.source, stems),
       };
       this.putInMemory(entry);
       return entry;
@@ -496,9 +503,9 @@ export class StemCacheService {
     }
   }
 
-  private entryBytes(source: AudioBuffer, stems: Stems): number {
+  private entryBytes(source: ArrayBuffer, stems: Stems): number {
     return (
-      this.audioBufferBytes(source) +
+      source.byteLength +
       STEM_KEYS.reduce(
         (total, key) => total + this.audioBufferBytes(stems[key]),
         0,

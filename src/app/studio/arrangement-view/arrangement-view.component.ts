@@ -244,11 +244,13 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
   stemStems = signal<Stems | null>(null);
   stemFileName = signal<string | null>(null);
   stemBusy = signal(false);
-  /** Decoded upload, kept so the preview can A/B it against a stem. */
-  stemSourceBuffer = signal<AudioBuffer | null>(null);
+  /** Original upload bytes, kept so A/B never needs a decoded source buffer. */
+  stemSourceBlob = signal<Blob | null>(null);
   /** Which source is sounding right now: the upload or one stem. */
   stemAudition = signal<StemAuditionKey | null>(null);
   private auditionSource: AudioBufferSourceNode | null = null;
+  private auditionAudio: HTMLAudioElement | null = null;
+  private auditionUrl: string | null = null;
   stemCached = signal(false);
   /** Saved splits on disk, newest first, for the cache controls. */
   stemSaved = signal<StemCacheSummary[]>([]);
@@ -3081,7 +3083,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.stemOpen.set(true);
     this.stemProgress.set(0);
     this.stemStems.set(null);
-    this.stemSourceBuffer.set(null);
+    this.stemSourceBlob.set(null);
     this.stemFileName.set(null);
     this.stemStage.set(null);
     this.stemCached.set(false);
@@ -3218,7 +3220,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     ++this.stemRestoreToken;
     this.stopStemAudition();
     this.stemStems.set(null);
-    this.stemSourceBuffer.set(null);
+    this.stemSourceBlob.set(null);
     this.stemFileName.set(null);
     this.stemProgress.set(0);
     this.stemStage.set(null);
@@ -3257,17 +3259,21 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     }
     this.stopStemAudition();
     this.stemStems.set(null);
-    this.stemSourceBuffer.set(null);
+    this.stemSourceBlob.set(null);
     this.stemCached.set(false);
     this.stemBusy.set(true);
     this.stemFileName.set(file.name);
     this.stemProgress.set(15);
     this.snackbar.show("🎚 Stem Split · decoding " + file.name);
     try {
-      const arrayBuffer = await file.arrayBuffer();
+      const fileBytes = await file.arrayBuffer();
+      // Keep the original bytes before decodeAudioData detaches its input.
+      const sourceBytes = fileBytes.slice(0);
+      const sourceMime = file.type || "audio/wav";
+      this.stemSourceBlob.set(new Blob([sourceBytes], { type: sourceMime }));
       const ctx = this.musicManager.engine.ctx;
-      const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-      this.stemSourceBuffer.set(audioBuffer);
+      // Full PCM is needed only for separation; it never enters cache state.
+      const audioBuffer = await ctx.decodeAudioData(fileBytes);
       this.stemProgress.set(45);
       this.snackbar.show("🎚 Stem Split · spectral decomposition");
       const stems = await this.stemSvc.separate(audioBuffer, (update) => {
@@ -3277,7 +3283,7 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       this.stemStems.set(stems);
       this.stemActiveKey = cacheKey;
       void this.stemCache
-        .remember(cacheKey, file.name, audioBuffer, stems)
+        .remember(cacheKey, file.name, sourceBytes, stems, sourceMime)
         .then(() => this.refreshSavedSplits());
       this.stemProgress.set(100);
       this.stemStage.set("Stems Ready");
@@ -3302,6 +3308,10 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
       return;
     }
     this.stopStemAudition();
+    if (key === "original") {
+      this.playStemOriginal();
+      return;
+    }
     const ctx = this.musicManager.engine?.ctx;
     const buffer = this.stemAuditionBuffer(key);
     if (!ctx?.createBufferSource || !buffer) {
@@ -3323,22 +3333,74 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
     this.haptic.light();
   }
 
+  /** Original A/B plays the uploaded file directly; no full PCM buffer to hold. */
+  private playStemOriginal(): void {
+    const blob = this.stemSourceBlob();
+    const urlApi = typeof URL !== "undefined" ? URL : null;
+    if (
+      !blob ||
+      typeof Audio === "undefined" ||
+      typeof urlApi?.createObjectURL !== "function"
+    ) {
+      this.snackbar.show("🎚 Preview unavailable — original audio is not ready");
+      return;
+    }
+    const url = urlApi.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.preload = "auto";
+    audio.onended = () => {
+      if (this.auditionAudio !== audio) return;
+      this.stopStemAudition();
+    };
+    audio.onerror = () => {
+      if (this.auditionAudio !== audio) return;
+      this.stopStemAudition();
+    };
+    this.auditionUrl = url;
+    this.auditionAudio = audio;
+    this.stemAudition.set("original");
+    const started = audio.play();
+    if (started && typeof started.catch === "function") {
+      void started.catch(() => {
+        if (this.auditionAudio === audio) this.stopStemAudition();
+      });
+    }
+    this.haptic.light();
+  }
+
   stopStemAudition(): void {
     const source = this.auditionSource;
+    const audio = this.auditionAudio;
+    const url = this.auditionUrl;
     this.auditionSource = null;
+    this.auditionAudio = null;
+    this.auditionUrl = null;
     this.stemAudition.set(null);
-    if (!source) return;
-    source.onended = null;
-    try {
-      source.stop();
-    } catch {
-      // Already ended — nothing left to release.
+    if (source) {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // Already ended — nothing left to release.
+      }
+      source.disconnect();
     }
-    source.disconnect();
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+      } catch {
+        // Test doubles may not implement pause.
+      }
+    }
+    if (url && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(url);
+    }
   }
 
   private stemAuditionBuffer(key: string): AudioBuffer | null {
-    if (key === "original") return this.stemSourceBuffer();
+    if (key === "original") return null;
     const stems = this.stemStems();
     if (!stems) return null;
     if (key === "vocals") return stems.vocals;
@@ -3351,7 +3413,9 @@ export class ArrangementViewComponent implements AfterViewInit, OnDestroy {
 
   private restoreCachedStems(entry: StemCacheEntry): void {
     this.stemFileName.set(entry.fileName);
-    this.stemSourceBuffer.set(entry.source);
+    this.stemSourceBlob.set(
+      new Blob([entry.source], { type: entry.sourceMime || "audio/wav" }),
+    );
     this.stemStems.set(entry.stems);
     this.stemActiveKey = entry.key;
     this.stemProgress.set(100);

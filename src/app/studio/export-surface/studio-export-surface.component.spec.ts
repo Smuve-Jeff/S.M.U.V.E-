@@ -8,6 +8,7 @@ import { ExportReviewService } from "./export-review.service";
 import { ReleasePipelineService } from "../../services/release-pipeline.service";
 import { CollaborationService } from "../../services/collaboration.service";
 import { MusicManagerService } from "../../services/music-manager.service";
+import { makeWavBlob } from "../../testing/mocks/wav-fixture";
 
 describe("StudioExportSurfaceComponent", () => {
   let fixture: ComponentFixture<StudioExportSurfaceComponent>;
@@ -66,6 +67,14 @@ describe("StudioExportSurfaceComponent", () => {
       reader.onload = () => resolve(String(reader.result));
       reader.onerror = () => reject(reader.error);
       reader.readAsText(blob);
+    });
+
+  const readBlobBytes = (blob: Blob): Promise<Uint8Array> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
     });
 
   beforeEach(() => {
@@ -958,33 +967,55 @@ describe("StudioExportSurfaceComponent", () => {
       expect(cue).toContain('  TRACK 02 AUDIO');
     });
 
-    it("exports one continuous album WAV", async () => {
-      const original = (globalThis as any).OfflineAudioContext;
-      (globalThis as any).OfflineAudioContext = jest.fn().mockImplementation(() => ({
-        destination: {},
-        createBufferSource: jest.fn(() => ({
-          buffer: null,
-          connect: jest.fn(),
-          start: jest.fn(),
-        })),
-        startRendering: jest.fn().mockResolvedValue({ duration: 422 }),
+    const wavFile = (name: string, seconds: number, sampleRate = 8000): File => {
+      const blob = makeWavBlob(seconds, sampleRate, 2) as any;
+      return {
+        name,
+        size: blob.size,
+        slice: blob.slice.bind(blob),
+        arrayBuffer: blob.arrayBuffer.bind(blob),
+      } as unknown as File;
+    };
+
+    it("queues readable WAV masters and exports one continuous album WAV", async () => {
+      const decodeAudioData = jest.fn();
+      const originalAudioContext = (globalThis as any).AudioContext;
+      (globalThis as any).AudioContext = jest.fn().mockImplementation(() => ({
+        decodeAudioData,
+        close: jest.fn(),
       }));
       try {
-        component.albumTracks.set([
-          albumTrack("a", "Intro", 180),
-          albumTrack("b", "Single", 240),
-        ]);
+        await component.addAlbumFiles({
+          target: {
+            files: [wavFile("Intro.wav", 1), wavFile("Single.wav", 0.5)],
+            value: "",
+          },
+        } as unknown as Event);
 
+        expect(component.albumTracks()).toHaveLength(2);
+        expect(
+          component.albumTracks().every((track) => !track.buffer && track.source),
+        ).toBe(true);
+
+        component.setAlbumGap({ target: { value: "1" } } as unknown as Event);
         await component.exportAlbumWav();
 
-        expect(exportService.audioBufferToWav).toHaveBeenCalled();
-        expect(exportService.downloadBlob).toHaveBeenCalledWith(
-          expect.any(Blob),
-          "Demo_Set_album.wav",
-        );
+        expect(decodeAudioData).not.toHaveBeenCalled();
+        expect(exportService.audioBufferToWav).not.toHaveBeenCalled();
+        const call = exportService.downloadBlob.mock.calls.at(-1)!;
+        expect(call[1]).toBe("Demo_Set_album.wav");
+        const bytes = await readBlobBytes(call[0] as Blob);
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("RIFF");
+        expect(String.fromCharCode(...bytes.slice(8, 12))).toBe("WAVE");
+        expect(view.getUint16(22, true)).toBe(2);
+        expect(view.getUint32(24, true)).toBe(44100);
+        // 1 s + 1 s gap + 0.5 s at 44.1 kHz stereo 16-bit.
+        expect(view.getUint32(40, true)).toBe((44100 + 44100 + 22050) * 4);
+        expect(bytes.byteLength).toBe(44 + (44100 + 44100 + 22050) * 4);
         expect(component.feedback()?.tone).toBe("ok");
       } finally {
-        (globalThis as any).OfflineAudioContext = original;
+        (globalThis as any).AudioContext = originalAudioContext;
       }
     });
 

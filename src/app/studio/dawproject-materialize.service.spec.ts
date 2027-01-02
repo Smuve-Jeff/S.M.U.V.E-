@@ -8,6 +8,8 @@ import {
   DawprojectMaterializeService,
   type DawprojectMaterializeSummary,
 } from "./dawproject-materialize.service";
+import { createBlobSampleStreamer } from "../services/sample-streamer.service";
+import { makeWavBlob } from "../testing/mocks/wav-fixture";
 import type { DawprojectImportResult } from "./dawproject-import";
 import type { DawprojectTrack } from "./dawproject-export";
 
@@ -320,6 +322,110 @@ describe("DawprojectMaterializeService", () => {
     expect(clipArg.clipStreamer).toEqual({ fake: true });
     // The full buffer is not pinned when streaming.
     expect(musicManager.stemAudioCache.size).toBe(0);
+  });
+
+  it("streams a readable long clip from the bounded reader without decoding it", async () => {
+    setup();
+    const bytes = new Uint8Array([82, 73, 70, 70]);
+    const result = parsedResult(
+      [
+        midiTrack({
+          id: "a1",
+          name: "Long WAV",
+          type: "audio",
+          clips: [{ name: "Take", start: 0, length: 0, audioId: "audio-1" }],
+        }),
+      ],
+      { audio: [{ id: "audio-1", path: "audio/t.wav", data: bytes }] },
+    );
+    const opened = await createBlobSampleStreamer(makeWavBlob(30, 8000, 1));
+    expect(opened).not.toBeNull();
+    const openBounded = jest.fn(async (data: Uint8Array) => {
+      expect(data).toBe(bytes);
+      return {
+        streamer: opened!,
+        duration: opened!.getDuration(),
+        sampleRate: opened!.getSampleRate(),
+        channels: opened!.getChannelCount(),
+        resident: opened!.getResidentBuffer()!,
+      };
+    });
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("readable long clip must not decode"));
+    try {
+      const summary = await service.materialize(
+        result,
+        decode,
+        undefined,
+        openBounded,
+      );
+
+      expect(openBounded).toHaveBeenCalledWith(bytes);
+      expect(decode).not.toHaveBeenCalled();
+      expect(summary.audioClipCount).toBe(1);
+      const clipArg = musicManager.addClipToTrack.mock.calls[0][1];
+      expect(clipArg).toMatchObject({
+        type: "audio",
+        clipOriginSeconds: 0,
+        clipLengthSeconds: 30,
+        clipSampleRate: 8000,
+        clipChannels: 1,
+      });
+      expect(clipArg.clipStreamer).toBe(opened);
+      // 30 s at 120 BPM is 15 four-beat bars.
+      expect(clipArg.length).toBeCloseTo(15, 3);
+      expect(musicManager.stemAudioCache.size).toBe(0);
+    } finally {
+      opened?.destroy();
+    }
+  });
+
+  it("caches a readable short clip from its resident window without decoding it", async () => {
+    setup();
+    const bytes = new Uint8Array([82, 73, 70, 70]);
+    const resident = { duration: 4 } as AudioBuffer;
+    const streamer = {
+      getDuration: () => 4,
+      getSampleRate: () => 44100,
+      getChannelCount: () => 1,
+      getResidentBuffer: () => resident,
+      destroy: jest.fn(),
+    };
+    const result = parsedResult(
+      [
+        midiTrack({
+          id: "a1",
+          name: "Short WAV",
+          type: "audio",
+          clips: [{ name: "Loop", start: 0, length: 0, audioId: "audio-1" }],
+        }),
+      ],
+      { audio: [{ id: "audio-1", path: "audio/s.wav", data: bytes }] },
+    );
+    const decode = jest
+      .fn()
+      .mockRejectedValue(new Error("readable short clip must not decode"));
+
+    const summary = await service.materialize(
+      result,
+      decode,
+      undefined,
+      async () => ({
+        streamer,
+        duration: 4,
+        sampleRate: 44100,
+        channels: 1,
+        resident,
+      }),
+    );
+
+    expect(decode).not.toHaveBeenCalled();
+    expect(summary.audioClipCount).toBe(1);
+    expect(streamer.destroy).toHaveBeenCalledTimes(1);
+    const clipArg = musicManager.addClipToTrack.mock.calls[0][1];
+    expect(clipArg.clipStreamer).toBeUndefined();
+    expect(musicManager.stemAudioCache.get(clipArg.audioRefId)).toBe(resident);
   });
 
   it("caches long audio when streaming is unavailable", async () => {
