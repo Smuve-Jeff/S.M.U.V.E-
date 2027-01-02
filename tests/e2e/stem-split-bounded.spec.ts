@@ -369,7 +369,14 @@ test('splits an MP3 into five stems and restores them from cache without decodin
 
 const runLongCompressedStemSplit = async (
   page: Page,
-  options: { path: string; name: string; mimeType: string },
+  options: {
+    path: string;
+    name: string;
+    mimeType: string;
+    minDuration: number;
+    maxDuration: number;
+    boundarySeconds: number;
+  },
 ) => {
   test.setTimeout(240_000);
   const errors: string[] = [];
@@ -384,9 +391,9 @@ const runLongCompressedStemSplit = async (
   await expectApp(dialog.locator('.stem-card')).toHaveCount(0);
   await expectApp.poll(async () => (await readState(page)).busy).toBe(false);
 
-  // A real 16 s stereo 44.1 kHz compressed file. It crosses the 10 s
-  // compressed decode window boundary, and its piano tail after 10 s must
-  // not become silence.
+  // A real stereo 44.1 kHz compressed file. It crosses one or two 10 s
+  // compressed decode window boundaries, and the audio after the last
+  // boundary must not become silence.
   const audio = readFileSync(resolve(process.cwd(), options.path));
   await dialog.locator('input[type="file"]').setInputFiles({
     name: options.name,
@@ -421,8 +428,8 @@ const runLongCompressedStemSplit = async (
     splitBytes.add(stem.bytes);
     expect(stem.riff).toBe('RIFF');
     expect(stem.wave).toBe('WAVE');
-    expect(stem.duration).toBeGreaterThan(15.5);
-    expect(stem.duration).toBeLessThan(16.5);
+    expect(stem.duration).toBeGreaterThan(options.minDuration);
+    expect(stem.duration).toBeLessThan(options.maxDuration);
     expect(stem.sampleRate).toBe(44_100);
     expect(stem.channels).toBe(2);
     expect(stem.hasBuffer).toBe(false);
@@ -438,8 +445,8 @@ const runLongCompressedStemSplit = async (
   expect(split.separateCalls).toBe(0);
   expect(split.cachedBadge).toBe(false);
 
-  // Audio after the 10 s window boundary is present in the stems.
-  const tail = await stemRmsAfter(page, 10);
+  // Audio after the last 10 s window boundary is present in the stems.
+  const tail = await stemRmsAfter(page, options.boundarySeconds);
   expect(tail?.count).toBeGreaterThan(0);
   expect(tail?.rms).toBeGreaterThan(0.0005);
 
@@ -471,7 +478,7 @@ const runLongCompressedStemSplit = async (
   expect(restored.separateCalls).toBe(0);
   expect(restored.stems?.['vocals']?.riff).toBe('RIFF');
   expect(restored.stems?.['vocals']?.bytes).toBe(stemBytes);
-  const restoredTail = await stemRmsAfter(page, 10);
+  const restoredTail = await stemRmsAfter(page, options.boundarySeconds);
   expect(restoredTail?.rms).toBeGreaterThan(0.0005);
   expect(errors).toEqual([]);
 };
@@ -483,6 +490,9 @@ test('splits a long MP3 past the 10 s compressed decode window and restores it f
     path: 'src/assets/samples/factory/audio-salamander-a2.mp3',
     name: 'long-compressed-stem.mp3',
     mimeType: 'audio/mpeg',
+    minDuration: 15.5,
+    maxDuration: 16.5,
+    boundarySeconds: 10,
   });
 });
 
@@ -493,5 +503,21 @@ test('splits a long OGG past the 10 s compressed decode window and restores it f
     path: 'tests/e2e/fixtures/long-stem.ogg',
     name: 'long-vorbis-stem.ogg',
     mimeType: 'audio/ogg',
+    minDuration: 15.5,
+    maxDuration: 16.5,
+    boundarySeconds: 10,
+  });
+});
+
+test('splits a compressed file past two 10 s decode windows and restores it from cache without decoding', async ({
+  page,
+}) => {
+  await runLongCompressedStemSplit(page, {
+    path: 'src/assets/samples/factory/audio-salamander-a1.mp3',
+    name: 'two-window-compressed-stem.mp3',
+    mimeType: 'audio/mpeg',
+    minDuration: 23,
+    maxDuration: 23.6,
+    boundarySeconds: 20,
   });
 });

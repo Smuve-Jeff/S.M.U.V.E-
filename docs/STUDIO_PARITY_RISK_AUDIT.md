@@ -475,8 +475,9 @@ cache after separation. Unreadable blobs keep the decode + worker fallback.
 Chunked output matches full-buffer separation across chunk boundaries in tests,
 and the component test makes **0 `decodeAudioData` calls**. The real-browser
 check confirms five stem cards and IndexedDB cache restore after reload for WAV,
-MP3 and OGG files (including 16 s MP3 and 15.94 s OGG files that cross the 10 s
-compressed decode window), all with **0 `decodeAudioData` calls**.
+MP3 and OGG files (including 16 s MP3 and 15.94 s OGG files that cross one 10 s
+compressed decode window, and a 23.35 s MP3 that crosses two windows and evicts
+the first cached window), all with **0 `decodeAudioData` calls**.
 
 **Closed 2 Jan 2027 — streamed video bed plays and exports audibly.**
 `VideoEngineService.startAudioOverlay()` resumes a suspended AudioContext so a
